@@ -25,6 +25,11 @@ import {
   ValidationErrorSchema,
 } from "./error-schemas.ts";
 
+// OpenAPI 3.1 defines no `query` path-item operation, so QUERY routes are omitted from generated docs.
+const OPENAPI_METHOD_KEYS = METHOD_KEYS.filter(
+  (m): m is Exclude<RouteMethod, "query"> => m !== "query",
+);
+
 /**
  * Controls auto-registered error response schemas (400, 415, 500).
  * `false` disables auto-registration entirely; a partial map overrides the schema per status.
@@ -85,7 +90,8 @@ export interface OpenAPIOperation {
 
 /** OpenAPI Path Item Object — operations keyed by method, plus shared path-level parameters. */
 export type OpenAPIPathItem = {
-  [M in RouteMethod]?: OpenAPIOperation;
+  // OpenAPI 3.1 defines no `query` path-item operation, so QUERY routes never appear here.
+  [M in Exclude<RouteMethod, "query">]?: OpenAPIOperation;
 } & {
   summary?: string;
   description?: string;
@@ -242,7 +248,7 @@ export function toOpenAPIPathItem(
     if (params.length) pathItem.parameters = params;
   }
 
-  for (const method of METHOD_KEYS) {
+  for (const method of OPENAPI_METHOD_KEYS) {
     const methodDef = def[method];
     if (!methodDef) continue;
     pathItem[method] = toOpenAPIOperation(methodDef, { hasRouteParams, errors });
@@ -264,6 +270,8 @@ export function buildOpenAPIDocument(options: {
   for (const { route, handler } of options.routes) {
     const key = toOpenAPIPath(route);
     const pathItem = toOpenAPIPathItem(handler, { errors: options.errors });
+    // No operation (e.g. a QUERY-only route) → nothing to document; skip rather than emit an empty item.
+    if (!OPENAPI_METHOD_KEYS.some((method) => pathItem[method])) continue;
     paths[key] = paths[key] ? mergePathItem(paths[key]!, pathItem) : pathItem;
   }
 
@@ -413,7 +421,7 @@ function extractDocumentComponents(paths: Record<string, OpenAPIPathItem>): {
 
   for (const pathItem of Object.values(paths)) {
     refParams(pathItem.parameters);
-    for (const method of METHOD_KEYS) {
+    for (const method of OPENAPI_METHOD_KEYS) {
       const operation = pathItem[method];
       if (!operation) continue;
       refParams(operation.parameters);

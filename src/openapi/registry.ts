@@ -1,5 +1,6 @@
 import type { H3 } from "h3";
 
+import { METHOD_KEYS } from "../route-handler.ts";
 import type {
   DocumentableRouteDef,
   DocumentableRouteHandler,
@@ -115,7 +116,7 @@ export function documentableFromValidated(
   return { "~routeDef": routeDef };
 }
 
-const HTTP_METHODS = new Set(["get", "head", "post", "put", "patch", "delete", "options"]);
+const HTTP_METHODS: ReadonlySet<string> = new Set(METHOD_KEYS);
 
 function normalizeMethod(method: unknown): RouteMethod | undefined {
   const m = typeof method === "string" ? (method.toLowerCase() as RouteMethod) : undefined;

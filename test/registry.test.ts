@@ -7,7 +7,7 @@ import {
   getRegistry,
   harvestRoutes,
 } from "../src/openapi/registry.ts";
-import { defineRoute, defineRouteHandler } from "../src/route-handler.ts";
+import { defineRoute, defineRouteHandler, defineValidatedHandler } from "../src/route-handler.ts";
 
 const info = { title: "Test API", version: "1.0.0" };
 
@@ -55,6 +55,13 @@ describe("harvestRoutes", () => {
     const harvested = harvestRoutes(app);
     expect(harvested.map((r) => r.route)).toEqual(["/raw"]);
     expect(harvested[0]?.handler["~routeDef"].get).toBeDefined();
+  });
+
+  it("collects a validated handler mounted at QUERY, keyed by the mount method", () => {
+    app.query("/q", defineValidatedHandler({ handler: () => "q" }));
+    const harvested = harvestRoutes(app);
+    expect(harvested.map((r) => r.route)).toEqual(["/q"]);
+    expect(harvested[0]?.handler["~routeDef"].query).toBeDefined();
   });
 
   it("ignores plain handlers that carry no ~routeDef", () => {

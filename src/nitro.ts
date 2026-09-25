@@ -8,7 +8,16 @@ import {
 } from "h3-route-tools/openapi";
 
 /** Callable HTTP methods (mirrors the contract's `CallableMethod`; trace/connect are never fetchable). */
-const CALLABLE_METHODS = ["get", "head", "post", "put", "patch", "delete", "options"] as const;
+const CALLABLE_METHODS = [
+  "get",
+  "head",
+  "post",
+  "put",
+  "patch",
+  "delete",
+  "options",
+  "query",
+] as const;
 
 /**
  * The nitro `InternalApi` value for a route file whose `default` export is one of ours:

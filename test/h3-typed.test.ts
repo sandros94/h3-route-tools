@@ -156,6 +156,27 @@ describe("H3Typed — runtime behavior (it is a real H3 app)", () => {
     });
     expect(bad.status).toBe(400);
   });
+
+  it("dispatches a QUERY route via .query() and records it (with body) in the typed map", async () => {
+    const app = new H3Typed().query("/search", {
+      validate: {
+        body: z.object({ term: z.string() }),
+        response: z.object({ term: z.string() }),
+      },
+      handler: async (event) => ({ term: (await event.req.json()).term }),
+    });
+    const res = await app.request("/search", {
+      method: "QUERY",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ term: "hello" }),
+    });
+    expect(await res.json()).toEqual({ term: "hello" });
+
+    type App = InferRoutes<typeof app>;
+    expectTypeOf<keyof App["/search"]>().toEqualTypeOf<"query">();
+    expectTypeOf<App["/search"]["query"]["body"]>().toEqualTypeOf<{ term: string }>();
+    expectTypeOf<App["/search"]["query"]["response"]>().toEqualTypeOf<{ term: string }>();
+  });
 });
 
 describe("H3Typed — openapi config serves a document built from the chained routes", () => {

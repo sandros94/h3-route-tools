@@ -180,6 +180,40 @@ describe("defineRoute — e2e", () => {
     expect(bad.status).toBe(400);
   });
 
+  // QUERY is a body-carrying method (like a cacheable POST) — h3 supports it, so it dispatches and
+  // validates its body just like DELETE/POST.
+  it("reads + validates a QUERY request body (HTTP QUERY method)", async () => {
+    app.register(
+      defineRoute({
+        route: "/search/:kind",
+        params: z.object({ kind: z.string() }),
+        query: {
+          validate: {
+            body: z.object({ filter: z.string() }),
+            response: z.object({ kind: z.string(), filter: z.string() }),
+          },
+          handler: async (event) => ({
+            kind: event.validated.params.kind,
+            filter: (await event.req.json()).filter,
+          }),
+        },
+      }),
+    );
+    const ok = await app.request("/search/posts", {
+      method: "QUERY",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ filter: "recent" }),
+    });
+    expect(await ok.json()).toEqual({ kind: "posts", filter: "recent" });
+
+    const bad = await app.request("/search/posts", {
+      method: "QUERY",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ filter: 42 }),
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it("reads + validates a declared OPTIONS body (overrides auto-OPTIONS)", async () => {
     app.register(
       defineRoute({

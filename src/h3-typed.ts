@@ -123,10 +123,34 @@ export class H3Typed<Routes = {}> extends H3 {
     Patch extends AnyMethodValidate = MethodValidate,
     Trace extends AnyMethodValidate = MethodValidate,
     Connect extends AnyMethodValidate = MethodValidate,
-    const RR extends ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect> =
-      ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>,
+    Query extends AnyMethodValidate = MethodValidate,
+    const RR extends ResponseRecord<
+      Get,
+      Put,
+      Post,
+      Del,
+      Options,
+      Head,
+      Patch,
+      Trace,
+      Connect,
+      Query
+    > = ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>,
   >(
-    def: RouteHandlerInput<P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, RR> & {
+    def: RouteHandlerInput<
+      P,
+      Get,
+      Put,
+      Post,
+      Del,
+      Options,
+      Head,
+      Patch,
+      Trace,
+      Connect,
+      Query,
+      RR
+    > & {
       route: R;
     } & Record<K, unknown>,
     options: RouteHandlerOptions = {},
@@ -134,7 +158,7 @@ export class H3Typed<Routes = {}> extends H3 {
     Prettify<
       MergePair<
         Routes,
-        RouteRecord<R, K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>
+        RouteRecord<R, K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>
       >
     >
   > {
@@ -296,6 +320,26 @@ export class H3Typed<Routes = {}> extends H3 {
     options?: RouteOptions | RouteHandlerOptions,
   ): this {
     return this.#mount("OPTIONS", route, handlerOrDef, options);
+  }
+
+  /** Register a QUERY route — validated def → typed + validated, function → plain h3. See {@link get}. */
+  override query(route: string, handler: HTTPHandler, opts?: RouteOptions): this;
+  override query<
+    R extends string,
+    P extends SchemaWithJSON | undefined = undefined,
+    V extends AnyMethodValidate = MethodValidate,
+    const RH extends InferMethodResponse<V> = InferMethodResponse<V>,
+  >(
+    route: R,
+    def: ValidatedHandlerDef<V, P, RH>,
+    options?: RouteHandlerOptions,
+  ): H3Typed<Prettify<MergePair<Routes, SingleMethodRecord<R, "query", V, P>>>>;
+  override query(
+    route: string,
+    handlerOrDef: MethodInput,
+    options?: RouteOptions | RouteHandlerOptions,
+  ): this {
+    return this.#mount("QUERY", route, handlerOrDef, options);
   }
 
   #mount(

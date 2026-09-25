@@ -23,6 +23,7 @@ describe("RouteMethod", () => {
   it("is the lowercase HTTPMethod union", () => {
     expectTypeOf<"get">().toExtend<RouteMethod>();
     expectTypeOf<"post">().toExtend<RouteMethod>();
+    expectTypeOf<"query">().toExtend<RouteMethod>(); // tracks h3's HTTPMethod, which added QUERY
     expectTypeOf<"GET">().not.toExtend<RouteMethod>();
   });
 });

@@ -166,6 +166,7 @@ export interface RouteHandlerDef<
   put?: PerMethodDef<AnyMethodValidate, P, "put">;
   patch?: PerMethodDef<AnyMethodValidate, P, "patch">;
   delete?: PerMethodDef<AnyMethodValidate, P, "delete">;
+  query?: PerMethodDef<AnyMethodValidate, P, "query">;
   head?: PerMethodDef<AnyMethodValidate, P, "head"> | false;
   options?: PerMethodDef<AnyMethodValidate, P, "options"> | false;
   connect?: PerMethodDef<AnyMethodValidate, P, "connect">;
@@ -221,6 +222,7 @@ export interface ResponseRecord<
   Patch extends AnyMethodValidate,
   Trace extends AnyMethodValidate,
   Connect extends AnyMethodValidate,
+  Query extends AnyMethodValidate,
 > {
   get?: ConstResponse<InferMethodResponse<Get>>;
   put?: ConstResponse<InferMethodResponse<Put>>;
@@ -231,6 +233,7 @@ export interface ResponseRecord<
   patch?: ConstResponse<InferMethodResponse<Patch>>;
   trace?: ConstResponse<InferMethodResponse<Trace>>;
   connect?: ConstResponse<InferMethodResponse<Connect>>;
+  query?: ConstResponse<InferMethodResponse<Query>>;
 }
 
 /**
@@ -249,7 +252,8 @@ export interface RouteHandlerInput<
   Patch extends AnyMethodValidate,
   Trace extends AnyMethodValidate,
   Connect extends AnyMethodValidate,
-  R extends ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>,
+  Query extends AnyMethodValidate,
+  R extends ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>,
 > {
   params?: P;
   middleware?: Middleware[];
@@ -262,6 +266,7 @@ export interface RouteHandlerInput<
   patch?: PerMethodDef<Patch, P, "patch", R["patch"]>;
   delete?: PerMethodDef<Del, P, "delete", R["delete"]>;
   options?: PerMethodDef<Options, P, "options", R["options"]> | false;
+  query?: PerMethodDef<Query, P, "query", R["query"]>;
   // Body-forbidden methods ({@link BodylessMethod}).
   get?: PerMethodDef<Get, P, "get", R["get"]>;
   head?: PerMethodDef<Head, P, "head", R["head"]> | false;
@@ -398,7 +403,10 @@ export type InferMethodResponse<V extends AnyMethodValidate> = V extends { respo
 
 // ─── Public surface ───────────────────────────────────────────────────────────
 
-/** Every lowercase HTTP method key, in OpenAPI path-item order. */
+/**
+ * Every lowercase HTTP method key we dispatch/mount. The first nine are OpenAPI path-item order;
+ * `query` is appended — it has no OpenAPI operation (see `OpenAPIPathItem`), so doc generation skips it.
+ */
 export const METHOD_KEYS: readonly RouteMethod[] = [
   "get",
   "put",
@@ -409,6 +417,7 @@ export const METHOD_KEYS: readonly RouteMethod[] = [
   "patch",
   "trace",
   "connect",
+  "query",
 ];
 
 /** Loose runtime view of a method entry (handler typed permissively for the dispatcher). */
@@ -441,15 +450,16 @@ export function defineRouteHandler<
   Patch extends AnyMethodValidate = MethodValidate,
   Trace extends AnyMethodValidate = MethodValidate,
   Connect extends AnyMethodValidate = MethodValidate,
-  const R extends ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect> =
-    ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>,
+  Query extends AnyMethodValidate = MethodValidate,
+  const R extends ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query> =
+    ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>,
 >(
-  def: RouteHandlerInput<P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, R> &
+  def: RouteHandlerInput<P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query, R> &
     Record<K, unknown>,
   options: RouteHandlerOptions = {},
 ): RouteHandler<
-  RouteHandlerInput<P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, R>,
-  MethodsRecord<K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>
+  RouteHandlerInput<P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query, R>,
+  MethodsRecord<K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>
 > {
   const methods: RuntimeMethods = {
     get: def.get,
@@ -461,6 +471,7 @@ export function defineRouteHandler<
     patch: def.patch,
     trace: def.trace,
     connect: def.connect,
+    query: def.query,
   };
   const dispatcher = makeDispatcher(def.params, methods, options, def.meta, def.onValidationError);
   return Object.assign(dispatcher, { "~routeDef": def, "~options": options });
@@ -509,7 +520,15 @@ export function defineValidatedHandler<
  * Methods exposed in the typed surface (contract + fetcher) — those a fetch client can issue.
  * `trace`/`connect` are excluded; `head`/`options` appear only when explicitly declared.
  */
-export type CallableMethod = "get" | "head" | "post" | "put" | "patch" | "delete" | "options";
+export type CallableMethod =
+  | "get"
+  | "head"
+  | "post"
+  | "put"
+  | "patch"
+  | "delete"
+  | "options"
+  | "query";
 
 /**
  * The typed surface of one method, from a caller's perspective:
@@ -548,6 +567,7 @@ interface MethodValidates<
   Patch extends AnyMethodValidate,
   Trace extends AnyMethodValidate,
   Connect extends AnyMethodValidate,
+  Query extends AnyMethodValidate,
 > {
   get: Get;
   put: Put;
@@ -558,6 +578,7 @@ interface MethodValidates<
   patch: Patch;
   trace: Trace;
   connect: Connect;
+  query: Query;
 }
 
 /**
@@ -577,10 +598,11 @@ export type MethodsRecord<
   Patch extends AnyMethodValidate,
   Trace extends AnyMethodValidate,
   Connect extends AnyMethodValidate,
+  Query extends AnyMethodValidate,
 > = {
   [M in CallableMethod as M extends K ? M : never]: MethodEndpoint<
     M,
-    MethodValidates<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>[M],
+    MethodValidates<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>[M],
     P
   >;
 };
@@ -610,8 +632,22 @@ export type RouteRecord<
   Patch extends AnyMethodValidate,
   Trace extends AnyMethodValidate,
   Connect extends AnyMethodValidate,
+  Query extends AnyMethodValidate,
 > = {
-  [Route in R]: MethodsRecord<K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>;
+  [Route in R]: MethodsRecord<
+    K,
+    P,
+    Get,
+    Put,
+    Post,
+    Del,
+    Options,
+    Head,
+    Patch,
+    Trace,
+    Connect,
+    Query
+  >;
 };
 
 /**
@@ -677,14 +713,40 @@ export function defineRoute<
   Patch extends AnyMethodValidate = MethodValidate,
   Trace extends AnyMethodValidate = MethodValidate,
   Connect extends AnyMethodValidate = MethodValidate,
-  const RR extends ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect> =
-    ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>,
+  Query extends AnyMethodValidate = MethodValidate,
+  const RR extends ResponseRecord<
+    Get,
+    Put,
+    Post,
+    Del,
+    Options,
+    Head,
+    Patch,
+    Trace,
+    Connect,
+    Query
+  > = ResponseRecord<Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>,
 >(
-  def: RouteHandlerInput<P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, RR> & {
+  def: RouteHandlerInput<
+    P,
+    Get,
+    Put,
+    Post,
+    Del,
+    Options,
+    Head,
+    Patch,
+    Trace,
+    Connect,
+    Query,
+    RR
+  > & {
     route: R;
   } & Record<K, unknown>,
   options: RouteHandlerOptions = {},
-): RoutePlugin<RouteRecord<R, K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect>> {
+): RoutePlugin<
+  RouteRecord<R, K, P, Get, Put, Post, Del, Options, Head, Patch, Trace, Connect, Query>
+> {
   const { route, ...rest } = def;
   const handler = defineRouteHandler(rest, options);
   const brand: RoutePluginBrand = { "~routePlugin": true };

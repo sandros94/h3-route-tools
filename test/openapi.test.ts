@@ -266,6 +266,18 @@ describe("toOpenAPIPathItem", () => {
     expect(item.options).toBeUndefined();
   });
 
+  it("omits a declared QUERY operation (OpenAPI 3.1 defines no `query` path-item operation)", () => {
+    const item = toOpenAPIPathItem(
+      defineRouteHandler({
+        get: { handler: () => "g" },
+        query: { validate: { body: z.object({ term: z.string() }) }, handler: () => ({}) },
+      }),
+    );
+    expect(item.get).toBeDefined();
+    // `query` is not a key on OpenAPIPathItem; assert it is also absent at runtime.
+    expect((item as Record<string, unknown>).query).toBeUndefined();
+  });
+
   it("does not emit operations for head: false / options: false", () => {
     const item = toOpenAPIPathItem(
       defineRouteHandler({ get: { handler: () => "g" }, head: false, options: false }),
@@ -303,6 +315,14 @@ describe("buildOpenAPIDocument", () => {
     expect(doc.openapi).toBe("3.1.0");
     expect(doc.info).toEqual(info);
     expect(doc.paths["/users/{id}"]?.get).toBeDefined();
+  });
+
+  it("drops a path whose only method is QUERY (no OpenAPI 3.1 operation to emit)", () => {
+    const handler = defineRouteHandler({
+      query: { validate: { body: z.object({ term: z.string() }) }, handler: () => ({}) },
+    });
+    const doc = buildOpenAPIDocument({ info, routes: routes({ route: "/search/:id", handler }) });
+    expect(doc.paths).toEqual({});
   });
 
   it("omits components when no $id schemas are present", () => {
