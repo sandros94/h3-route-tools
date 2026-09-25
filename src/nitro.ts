@@ -3,6 +3,7 @@ import type { NitroModule, NitroTypes, Serialize, Simplify } from "nitro/types";
 import type { RouteHandler, RouteMethod, ValidatedHandler } from "h3-route-tools";
 import {
   buildOpenAPIDocument,
+  OPENAPI_VERSION,
   documentableFromValidated,
   type RegisteredRoute,
 } from "h3-route-tools/openapi";
@@ -299,7 +300,7 @@ function openAPIHandlerSource(overlayJSON: string): string {
     `  delete paths[${JSON.stringify(NITRO_OPENAPI_BASE_ROUTE)}];`,
     `  const schemas = { ...base.components?.schemas, ...overlay.schemas };`,
     `  const components = Object.keys(schemas).length ? { ...base.components, schemas } : base.components;`,
-    `  const doc = { ...base, paths, ...(components ? { components } : {}) };`,
+    `  const doc = { ...base, openapi: ${JSON.stringify(OPENAPI_VERSION)}, paths, ...(components ? { components } : {}) };`,
     `  const server0 = doc.servers?.[0] ?? {};`,
     `  return defineHandler((event) => ({`,
     `    ...doc,`,

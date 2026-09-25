@@ -23,9 +23,9 @@ function configuredApp() {
 }
 
 describe("getOpenAPIDocument", () => {
-  it("builds a 3.1 document from a configured app's stamped config + harvested routes", () => {
+  it("builds a 3.2 document from a configured app's stamped config + harvested routes", () => {
     const doc = getOpenAPIDocument(configuredApp());
-    expect(doc?.openapi).toBe("3.1.0");
+    expect(doc?.openapi).toBe("3.2.0");
     expect(doc?.info).toEqual({ title: "API", version: "1.0.0" });
     expect(Object.keys(doc?.paths ?? {})).toContain("/posts/{id}");
     expect(doc?.paths["/posts/{id}"]?.get).toBeDefined();
@@ -48,7 +48,7 @@ describe("getOpenAPIDocument", () => {
 
   it("is JSON-serializable for a build-time emit", () => {
     const json = JSON.stringify(getOpenAPIDocument(configuredApp()));
-    expect(JSON.parse(json).openapi).toBe("3.1.0");
+    expect(JSON.parse(json).openapi).toBe("3.2.0");
   });
 });
 
@@ -94,7 +94,7 @@ describe("defineOpenAPI — document hook + global errors", () => {
 
   it("replaces the whole document with a value hook", () => {
     const replacement = {
-      openapi: "3.1.0" as const,
+      openapi: "3.2.0" as const,
       info: { title: "R", version: "9" },
       paths: {},
     };
@@ -158,7 +158,7 @@ describe("writeOpenAPIDocument", () => {
       const returned = await writeOpenAPIDocument(configuredApp(), path);
       const onDisk = JSON.parse(await readFile(path, "utf8"));
       expect(onDisk).toEqual(returned);
-      expect(onDisk.openapi).toBe("3.1.0");
+      expect(onDisk.openapi).toBe("3.2.0");
       expect(Object.keys(onDisk.paths)).toContain("/posts/{id}");
     } finally {
       await rm(path, { force: true });

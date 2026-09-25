@@ -22,10 +22,10 @@ describe("defineOpenAPI — e2e", () => {
     return res.json();
   }
 
-  it("serves a 3.1 document with info at the default path", async () => {
+  it("serves a 3.2 document with info at the default path", async () => {
     app.register(defineOpenAPI({ info }));
     const doc = await fetchDoc();
-    expect(doc.openapi).toBe("3.1.0");
+    expect(doc.openapi).toBe("3.2.0");
     expect(doc.info).toEqual(info);
     expect(doc.paths).toEqual({});
   });

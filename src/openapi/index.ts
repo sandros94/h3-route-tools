@@ -1,12 +1,13 @@
 export { defineOpenAPI } from "./plugin.ts";
 export type { OpenAPIPluginOptions } from "./plugin.ts";
 
-export { buildOpenAPIDocument } from "./document.ts";
+export { buildOpenAPIDocument, OPENAPI_VERSION } from "./document.ts";
 export type {
   OpenAPIDocument,
   OpenAPIInfo,
   OpenAPIOperation,
   OpenAPIPathItem,
+  PathItemMethod,
   OpenAPIParameter,
   OpenAPIMediaType,
   OpenAPIRequestBody,

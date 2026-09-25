@@ -1,6 +1,6 @@
 # h3-route-tools
 
-Type-first routes for [h3](https://h3.dev) v2 — validated params/body/query/response, a typed fetch client, and OpenAPI 3.1 — for plain h3 and [nitro](https://nitro.build) v3.
+Type-first routes for [h3](https://h3.dev) v2 — validated params/body/query/response, a typed fetch client, and OpenAPI 3.2 — for plain h3 and [nitro](https://nitro.build) v3.
 
 > [!NOTE]
 > This is highly experimental with the main goal of exploring a fully type-first route design with a typed fetch client. The idea is based on the work done by [productdevbook](https://github.com/productdevbook) on the upstream [h3#1143](https://github.com/h3js/h3/pull/1143) and [h3#1237](https://github.com/h3js/h3/pull/1237).
@@ -230,7 +230,7 @@ import { H3Typed } from "h3-route-tools";
 const app = new H3Typed({
   openapi: { info: { title: "API", version: "1.0.0" } },
 }).route(/* … */);
-// GET /openapi.json → the generated 3.1 document
+// GET /openapi.json → the generated 3.2 document
 ```
 
 For a plain `H3` app, register the plugin over your `defineRoute` handlers:

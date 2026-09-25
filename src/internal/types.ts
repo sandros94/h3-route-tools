@@ -7,10 +7,7 @@ import type {
 
 export type { StandardSchemaV1, StandardJSONSchemaV1, StandardTypedV1 };
 
-/**
- * Lowercase h3 HTTP method keys. Tracks h3's `HTTPMethod`, so it includes `query` (the HTTP QUERY
- * method); note OpenAPI 3.1 defines no `query` path-item operation, so doc generation omits it.
- */
+/** Lowercase h3 HTTP method keys (tracks h3's `HTTPMethod`, `query` included), matching OpenAPI path-item conventions. */
 export type RouteMethod = Lowercase<HTTPMethod>;
 
 /** Status code key for response maps — numeric (`200`) or string (`"4XX"`, `"default"`). */

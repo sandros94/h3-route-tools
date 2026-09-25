@@ -403,10 +403,7 @@ export type InferMethodResponse<V extends AnyMethodValidate> = V extends { respo
 
 // ─── Public surface ───────────────────────────────────────────────────────────
 
-/**
- * Every lowercase HTTP method key we dispatch/mount. The first nine are OpenAPI path-item order;
- * `query` is appended — it has no OpenAPI operation (see `OpenAPIPathItem`), so doc generation skips it.
- */
+/** Every lowercase HTTP method key we dispatch/mount, in OpenAPI path-item order (`query` last, per 3.2). */
 export const METHOD_KEYS: readonly RouteMethod[] = [
   "get",
   "put",

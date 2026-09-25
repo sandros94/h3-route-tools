@@ -187,7 +187,7 @@ describe("H3Typed — openapi config serves a document built from the chained ro
     });
 
     const doc = await (await app.request("/openapi.json")).json();
-    expect(doc.openapi).toBe("3.1.0");
+    expect(doc.openapi).toBe("3.2.0");
     expect(doc.info).toEqual({ title: "T", version: "1.0.0" });
     expect(Object.keys(doc.paths)).toContain("/posts/{id}");
   });

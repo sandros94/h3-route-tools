@@ -25,11 +25,6 @@ import {
   ValidationErrorSchema,
 } from "./error-schemas.ts";
 
-// OpenAPI 3.1 defines no `query` path-item operation, so QUERY routes are omitted from generated docs.
-const OPENAPI_METHOD_KEYS = METHOD_KEYS.filter(
-  (m): m is Exclude<RouteMethod, "query"> => m !== "query",
-);
-
 /**
  * Controls auto-registered error response schemas (400, 415, 500).
  * `false` disables auto-registration entirely; a partial map overrides the schema per status.
@@ -37,7 +32,8 @@ const OPENAPI_METHOD_KEYS = METHOD_KEYS.filter(
 export type ErrorResponsesOption = false | Partial<Record<StatusCodeKey, SchemaWithJSON>>;
 
 /** The OpenAPI version this library emits. */
-export type OpenAPIVersion = "3.1.0";
+export type OpenAPIVersion = "3.2.0";
+export const OPENAPI_VERSION: OpenAPIVersion = "3.2.0";
 
 /** OpenAPI Info Object. `title` and `version` are required by the spec. */
 export interface OpenAPIInfo {
@@ -88,22 +84,45 @@ export interface OpenAPIOperation {
   responses?: Record<StatusCodeKey, OpenAPIResponse>;
 }
 
+/** Methods with no fixed Path Item field; they are emitted under `additionalOperations`. */
+const ADDITIONAL_METHODS = ["connect"] as const satisfies readonly RouteMethod[];
+type AdditionalMethod = (typeof ADDITIONAL_METHODS)[number];
+/** Methods that are fixed fields on the Path Item Object. */
+export type PathItemMethod = Exclude<RouteMethod, AdditionalMethod>;
+
+function isPathItemMethod(method: RouteMethod): method is PathItemMethod {
+  return !(ADDITIONAL_METHODS as readonly RouteMethod[]).includes(method);
+}
+
 /** OpenAPI Path Item Object — operations keyed by method, plus shared path-level parameters. */
 export type OpenAPIPathItem = {
-  // OpenAPI 3.1 defines no `query` path-item operation, so QUERY routes never appear here.
-  [M in Exclude<RouteMethod, "query">]?: OpenAPIOperation;
+  [M in PathItemMethod]?: OpenAPIOperation;
 } & {
   summary?: string;
   description?: string;
   parameters?: OpenAPIParameter[];
+  /** Operations for methods without a fixed field (e.g. `CONNECT`), keyed by uppercase HTTP method. */
+  additionalOperations?: Record<string, OpenAPIOperation>;
 };
+
+/** Every operation on a path item — fixed-field and additional alike. */
+function pathItemOperations(pathItem: OpenAPIPathItem): OpenAPIOperation[] {
+  const operations: OpenAPIOperation[] = [];
+  for (const method of METHOD_KEYS) {
+    const operation = isPathItemMethod(method) ? pathItem[method] : undefined;
+    if (operation) operations.push(operation);
+  }
+  if (pathItem.additionalOperations)
+    operations.push(...Object.values(pathItem.additionalOperations));
+  return operations;
+}
 
 /** OpenAPI Components Object. `schemas` reuses the shared `$ref`-able registry shape. */
 export interface OpenAPIComponents {
   schemas?: ComponentsRegistry;
 }
 
-/** A complete OpenAPI 3.1 document. */
+/** A complete OpenAPI 3.2 document. */
 export interface OpenAPIDocument {
   openapi: OpenAPIVersion;
   info: OpenAPIInfo;
@@ -248,17 +267,19 @@ export function toOpenAPIPathItem(
     if (params.length) pathItem.parameters = params;
   }
 
-  for (const method of OPENAPI_METHOD_KEYS) {
+  for (const method of METHOD_KEYS) {
     const methodDef = def[method];
     if (!methodDef) continue;
-    pathItem[method] = toOpenAPIOperation(methodDef, { hasRouteParams, errors });
+    const operation = toOpenAPIOperation(methodDef, { hasRouteParams, errors });
+    if (isPathItemMethod(method)) pathItem[method] = operation;
+    else (pathItem.additionalOperations ??= {})[method.toUpperCase()] = operation;
   }
 
   return pathItem;
 }
 
 /**
- * Build a complete OpenAPI 3.1 document from a set of route bindings.
+ * Build a complete OpenAPI 3.2 document from a set of route bindings.
  * Pure — requires no `H3` instance, so the same builder serves runtime emission and static builds.
  */
 export function buildOpenAPIDocument(options: {
@@ -270,13 +291,13 @@ export function buildOpenAPIDocument(options: {
   for (const { route, handler } of options.routes) {
     const key = toOpenAPIPath(route);
     const pathItem = toOpenAPIPathItem(handler, { errors: options.errors });
-    // No operation (e.g. a QUERY-only route) → nothing to document; skip rather than emit an empty item.
-    if (!OPENAPI_METHOD_KEYS.some((method) => pathItem[method])) continue;
+    // A path item with no operation has nothing to document; skip it rather than emit an empty item.
+    if (pathItemOperations(pathItem).length === 0) continue;
     paths[key] = paths[key] ? mergePathItem(paths[key]!, pathItem) : pathItem;
   }
 
   const { components } = extractDocumentComponents(paths);
-  const doc: OpenAPIDocument = { openapi: "3.1.0", info: options.info, paths };
+  const doc: OpenAPIDocument = { openapi: OPENAPI_VERSION, info: options.info, paths };
   if (Object.keys(components).length) doc.components = { schemas: components };
   return doc;
 }
@@ -307,7 +328,7 @@ function toRequestBody(
 
 /**
  * A streamed content type is documented by its {@link StreamDoc}; `true` emits an empty media-type
- * object — the content-type key already identifies the payload, and OpenAPI 3.1 has no `format: "binary"`.
+ * object — the content-type key already identifies the payload, and OpenAPI 3.1+ has no `format: "binary"`.
  */
 function streamMediaType(doc: StreamDoc, direction: "input" | "output"): OpenAPIMediaType {
   if (doc === true) return {};
@@ -421,9 +442,7 @@ function extractDocumentComponents(paths: Record<string, OpenAPIPathItem>): {
 
   for (const pathItem of Object.values(paths)) {
     refParams(pathItem.parameters);
-    for (const method of OPENAPI_METHOD_KEYS) {
-      const operation = pathItem[method];
-      if (!operation) continue;
+    for (const operation of pathItemOperations(pathItem)) {
       refParams(operation.parameters);
       refContent(operation.requestBody?.content);
       if (operation.responses) {
@@ -440,6 +459,8 @@ function mergePathItem(a: OpenAPIPathItem, b: OpenAPIPathItem): OpenAPIPathItem 
   const merged: OpenAPIPathItem = { ...b, ...a };
   const params = [...(a.parameters ?? []), ...(b.parameters ?? [])];
   if (params.length) merged.parameters = params;
+  const additional = { ...b.additionalOperations, ...a.additionalOperations };
+  if (Object.keys(additional).length) merged.additionalOperations = additional;
   return merged;
 }
 
