@@ -7,3 +7,5 @@ export type {
   ExtractComponentsOptions,
   ExtractComponentsResult,
 } from "./extract-components.ts";
+
+export type * from "./types.ts";

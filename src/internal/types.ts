@@ -1,0 +1,88 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+
+/**
+ * A value or a promise of it.
+ *
+ * @example
+ * const load = (): MaybePromise<number> => 1;
+ */
+export type MaybePromise<T> = T | Promise<T>;
+
+/**
+ * The union of an object type's property values.
+ *
+ * @example
+ * type Status = ValuesOf<{ a: "open"; b: "closed" }>; // "open" | "closed"
+ */
+export type ValuesOf<T> = T[keyof T];
+
+/**
+ * The INPUT type of a Standard Schema, distributed over unions of schemas.
+ *
+ * @example
+ * type In = InputOf<typeof schema>;
+ */
+export type InputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferInput<S> : never;
+
+/**
+ * The OUTPUT type of a Standard Schema, distributed over unions of schemas.
+ *
+ * @example
+ * type Out = OutputOf<typeof schema>;
+ */
+export type OutputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<S> : never;
+
+/** Values whose type is never rewritten by {@link Writable} or {@link ConstCompatible}. */
+type Opaque =
+  | Date
+  | RegExp
+  | URL
+  | URLSearchParams
+  | Error
+  | Map<unknown, unknown>
+  | Set<unknown>
+  | Promise<unknown>
+  | Blob
+  | FormData
+  | Response
+  | ReadableStream
+  | ArrayBuffer
+  | ArrayBufferView
+  | ((...args: never[]) => unknown);
+
+/**
+ * Deeply removes `readonly` from objects, arrays and tuples, keeping literal types.
+ *
+ * @example
+ * type T = Writable<{ readonly items: readonly [{ readonly id: 1 }] }>; // { items: [{ id: 1 }] }
+ */
+export type Writable<T> = T extends Opaque
+  ? T
+  : T extends object
+    ? { -readonly [K in keyof T]: Writable<T[K]> }
+    : T;
+
+/**
+ * Widens a type so that a `const`-captured literal of it (with `readonly` arrays) still matches.
+ *
+ * @example
+ * type T = ConstCompatible<{ tags: string[] }>; // { tags: readonly string[] }
+ */
+export type ConstCompatible<T> = T extends Opaque
+  ? T
+  : T extends readonly unknown[]
+    ? { readonly [K in keyof T]: ConstCompatible<T[K]> }
+    : T extends object
+      ? { [K in keyof T]: ConstCompatible<T[K]> }
+      : T;
+
+/**
+ * Flags the keys of `T` outside `Known`: each one must then carry a property named after `Message`,
+ * which no value has, so the error points at the offending key.
+ *
+ * @example
+ * type Check = UnknownKeys<{ qeury: 1 }, "query", `is not a validate key`>;
+ */
+export type UnknownKeys<T, Known, Message extends string> = {
+  [K in Exclude<keyof T, Known>]: { [M in `'${K & (string | number)}' ${Message}`]: never };
+};

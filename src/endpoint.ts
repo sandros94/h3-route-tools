@@ -1,0 +1,703 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+import type {
+  EventHandlerRequest,
+  EventHandlerWithFetch,
+  H3Event,
+  H3EventContext,
+  HTTPMethod,
+  Middleware,
+  defineValidatedHandler,
+  getRequestHeaders,
+} from "h3";
+
+import type {
+  ConstCompatible,
+  InputOf,
+  MaybePromise,
+  OutputOf,
+  UnknownKeys,
+  ValuesOf,
+  Writable,
+} from "./internal/types.ts";
+import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
+import type { OperationObject } from "./openapi/types.ts";
+
+type Schema = StandardSchemaV1;
+
+/**
+ * A media type or media-type range, as used for body and stream keys.
+ *
+ * @example
+ * const type: MediaType = "application/merge-patch+json";
+ */
+export type MediaType = `${string}/${string}`;
+
+/**
+ * Body schemas keyed by media type.
+ *
+ * @example
+ * const body: MediaTypeSchemas = { "application/json": Issue, "multipart/form-data": Upload };
+ */
+export type MediaTypeSchemas = { readonly [mediaType: MediaType]: Schema };
+
+/**
+ * Response schemas keyed by status code.
+ *
+ * @example
+ * const response: StatusSchemas = { 200: Issue, 404: NotFound };
+ */
+export type StatusSchemas = { readonly [status: number]: Schema };
+
+/**
+ * Maps a failed validation to the error thrown instead of the default 400.
+ *
+ * @example
+ * const onError: ValidationErrorHook = (result) => ({ status: 422, message: result.issues[0]?.message });
+ */
+export type ValidationErrorHook = NonNullable<
+  NonNullable<Parameters<typeof defineValidatedHandler>[0]["validate"]>["onError"]
+>;
+
+/**
+ * Schemas of one method in a multi-method endpoint. A bare `body` schema means `application/json`,
+ * a bare `response` schema means status 200.
+ *
+ * @example
+ * const validate: MethodValidate = { query: ListQuery, response: { 200: IssueList, 400: Problem } };
+ */
+export interface MethodValidate {
+  query?: Schema;
+  headers?: Schema;
+  body?: Schema | MediaTypeSchemas;
+  response?: Schema | StatusSchemas;
+  onError?: ValidationErrorHook;
+}
+
+/**
+ * Schemas of a single-form endpoint: {@link MethodValidate} plus the route `params`.
+ *
+ * @example
+ * const validate: EndpointValidate = { params: IssueParams, body: NewIssue, response: Issue };
+ */
+export interface EndpointValidate extends MethodValidate {
+  params?: Schema;
+}
+
+/**
+ * Streamed media types, each `true` or the JSON Schema of one streamed item.
+ *
+ * @example
+ * const media: StreamMediaTypes = { "text/event-stream": { type: "object" }, "application/octet-stream": true };
+ */
+export type StreamMediaTypes = { readonly [mediaType: MediaType]: true | JSONSchemaDocument };
+
+/**
+ * Streamed request bodies and responses, for documentation only. Streams are never validated, and
+ * a streamed status lifts the response-schema constraint from the handler return.
+ *
+ * @example
+ * const stream: EndpointStream = { response: { 200: { "text/event-stream": true } } };
+ */
+export interface EndpointStream {
+  body?: StreamMediaTypes;
+  response?: { readonly [status: number]: StreamMediaTypes };
+}
+
+/**
+ * The `openapi` field: an object merged into the generated operation, or a function that receives
+ * the generated operation and returns the final one.
+ *
+ * @example
+ * const openapi: OpenAPIOperationOverride = (generated) => ({ ...generated, deprecated: true });
+ */
+export type OpenAPIOperationOverride =
+  | Partial<OperationObject>
+  | ((generated: OperationObject) => OperationObject);
+
+/**
+ * The `method` field: one method, or a non-empty list of methods sharing one contract.
+ *
+ * @example
+ * const method: EndpointMethod = ["GET", "QUERY"];
+ */
+export type EndpointMethod = HTTPMethod | readonly [HTTPMethod, ...HTTPMethod[]];
+
+type JSONMediaType = "application/json" | `${string}+json` | "application/*";
+
+type BodyOutput<B> = B extends Schema
+  ? OutputOf<B>
+  : [Extract<keyof B, JSONMediaType>] extends [never]
+    ? unknown
+    : OutputOf<B[Extract<keyof B, JSONMediaType>]>;
+
+/**
+ * The request type of a handler event: the body read by `req.json()` is the body schema OUTPUT.
+ *
+ * @example
+ * type Req = EndpointRequest<{ title: string }>;
+ */
+export interface EndpointRequest<Body> extends EventHandlerRequest {
+  body: Body;
+}
+
+/**
+ * The validated OUTPUT of the declared `params`, `query` and `headers` schemas.
+ *
+ * @example
+ * type Parts = ValidatedInput<{ params: typeof IssueParams }>; // { params: { id: number } }
+ */
+export type ValidatedInput<V> = {
+  -readonly [K in keyof V as K extends "params" | "query" | "headers" ? K : never]-?: OutputOf<
+    Exclude<V[K], undefined>
+  >;
+};
+
+/**
+ * The event a handler receives: an h3 `H3Event` with the validated parts on
+ * `context.validated` and the body OUTPUT behind `req.json()`.
+ *
+ * @example
+ * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
+ */
+export type EndpointEvent<V extends EndpointValidate = {}> = H3Event<
+  V extends { body: infer B } ? EndpointRequest<BodyOutput<B>> : EventHandlerRequest
+> & {
+  readonly context: { readonly validated: ValidatedInput<V> };
+};
+
+type Streamed<St> = St extends { response: infer R }
+  ? [keyof R] extends [never]
+    ? false
+    : true
+  : false;
+
+type ResponseInput<Rs> = Rs extends Schema
+  ? ConstCompatible<InputOf<Rs>>
+  : ConstCompatible<InputOf<ValuesOf<Rs>>> | Response;
+
+/**
+ * What a handler may return: the response schema INPUT (any declared status's INPUT, or a
+ * `Response`, with a status map), or anything without a response schema or with a streamed status.
+ *
+ * @example
+ * type Return = HandlerReturn<{ response: typeof Issue }, {}>;
+ */
+export type HandlerReturn<V, St> =
+  Streamed<St> extends true
+    ? unknown
+    : V extends { response: infer Rs }
+      ? MaybePromise<ResponseInput<Rs>>
+      : unknown;
+
+type CheckMap<T, Known, Message extends string> = T extends Schema
+  ? {}
+  : UnknownKeys<T, Known, Message>;
+
+type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &
+  (V extends { body: infer B } ? { body: CheckMap<B, MediaType, "is not a media type"> } : {}) &
+  (V extends { response: infer Rs }
+    ? { response: CheckMap<Rs, number | `${number}`, "is not a status code"> }
+    : {});
+
+type CheckStream<St> = UnknownKeys<St, keyof EndpointStream, "is not a stream key"> &
+  (St extends { body: infer B } ? { body: UnknownKeys<B, MediaType, "is not a media type"> } : {}) &
+  (St extends { response: infer R }
+    ? {
+        response: UnknownKeys<R, number | `${number}`, "is not a status code"> & {
+          [S in keyof R]: UnknownKeys<R[S], MediaType, "is not a media type">;
+        };
+      }
+    : {});
+
+/**
+ * A single-form endpoint definition.
+ *
+ * @example
+ * const def: SingleEndpointDef = { method: "GET", handler: () => "ok" };
+ */
+export interface SingleEndpointDef<
+  V extends EndpointValidate = EndpointValidate,
+  M extends EndpointMethod | undefined = EndpointMethod | undefined,
+  St extends EndpointStream = EndpointStream,
+  R = unknown,
+> {
+  method?: M;
+  validate?: V & CheckValidate<V, EndpointValidate> & EndpointValidate;
+  stream?: St & CheckStream<St>;
+  middleware?: Middleware[];
+  openapi?: OpenAPIOperationOverride;
+  handler: (event: EndpointEvent<V>) => R;
+}
+
+type WithParams<V, P> = [P] extends [Schema] ? V & { readonly params: P } : V;
+
+/**
+ * One inline method of a multi-form endpoint. The route `params` come from the endpoint's top level.
+ *
+ * @example
+ * const get: MethodEndpointDef = { validate: { query: ListQuery }, handler: () => [] };
+ */
+export interface MethodEndpointDef<
+  V extends EndpointValidate = MethodValidate,
+  St extends EndpointStream = EndpointStream,
+  R = unknown,
+  P extends Schema | undefined = Schema | undefined,
+> {
+  validate?: V & CheckValidate<V, MethodValidate> & MethodValidate;
+  stream?: St & CheckStream<St>;
+  middleware?: Middleware[];
+  openapi?: OpenAPIOperationOverride;
+  handler: (event: EndpointEvent<WithParams<V, P>>) => R;
+}
+
+/**
+ * The types of one operation, as declared: its schemas (route `params` included), its streams and
+ * its handler return.
+ *
+ * @example
+ * type Get = OperationTypes<{ query: typeof ListQuery }, {}, Issue[]>;
+ */
+export interface OperationTypes<V = EndpointValidate, St = EndpointStream, R = unknown> {
+  readonly validate: V;
+  readonly stream: St;
+  readonly return: R;
+}
+
+/**
+ * Operations keyed by method, or by `"*"` for an endpoint answering every method.
+ *
+ * @example
+ * type Ops = OperationMap; // { GET?: OperationTypes; "*"?: OperationTypes; ... }
+ */
+export type OperationMap = { readonly [M in HTTPMethod | "*"]?: OperationTypes };
+
+/**
+ * Which `defineEndpoint` form produced an endpoint.
+ *
+ * @example
+ * const form: EndpointForm = "single";
+ */
+export type EndpointForm = "single" | "multi";
+
+/**
+ * The type-only payload of an endpoint. It is never set at runtime.
+ *
+ * @example
+ * type Ops = NonNullable<(typeof endpoint)["~endpoint"]["~types"]>["operations"];
+ */
+export interface EndpointTypes<
+  Ops extends OperationMap = OperationMap,
+  Form extends EndpointForm = EndpointForm,
+> {
+  readonly form: Form;
+  readonly operations: Ops;
+}
+
+/**
+ * What an endpoint exposes under its `~endpoint` key.
+ *
+ * @example
+ * type Def = (typeof endpoint)["~endpoint"];
+ */
+export interface EndpointDefinition<
+  Ops extends OperationMap = OperationMap,
+  Form extends EndpointForm = EndpointForm,
+> {
+  readonly "~types"?: EndpointTypes<Ops, Form>;
+}
+
+type ValidateOf<Ops> =
+  NonNullable<ValuesOf<Ops>> extends infer Op
+    ? Op extends { readonly validate: infer V }
+      ? V
+      : never
+    : never;
+
+type WirePart<V, K extends string> = V extends { readonly [P in K]: infer S }
+  ? InputOf<S extends Schema ? S : ValuesOf<S>>
+  : unknown;
+
+type WireQuery<V> =
+  WirePart<V, "query"> extends EventHandlerRequest["query"]
+    ? WirePart<V, "query">
+    : EventHandlerRequest["query"];
+
+/**
+ * The request a client sends to an endpoint: the schema INPUT of each declared part.
+ *
+ * @example
+ * type Req = EndpointWireRequest<Operations>;
+ */
+export type EndpointWireRequest<Ops extends OperationMap> = {
+  body: WirePart<ValidateOf<Ops>, "body">;
+  headers: WirePart<ValidateOf<Ops>, "headers">;
+  query: WireQuery<ValidateOf<Ops>>;
+};
+
+type ResponseOutput<Rs> = Rs extends Schema ? OutputOf<Rs> : OutputOf<ValuesOf<Rs>>;
+
+type OperationResponse<Op> =
+  Op extends OperationTypes<infer V, infer St, infer R>
+    ? V extends { response: infer Rs }
+      ? ResponseOutput<Rs> | (Streamed<St> extends true ? Writable<Awaited<R>> : never)
+      : Writable<Awaited<R>>
+    : never;
+
+/**
+ * The response body of an endpoint: the response schema OUTPUT, or the handler return without one.
+ *
+ * @example
+ * type Res = EndpointResponse<Operations>;
+ */
+export type EndpointResponse<Ops extends OperationMap> = {
+  [K in keyof Ops]-?: OperationResponse<Ops[K]>;
+}[keyof Ops];
+
+/**
+ * An endpoint: an h3 handler that carries its operation types.
+ *
+ * @example
+ * const app = new H3().get("/issues", endpoint satisfies Endpoint<OperationMap>);
+ */
+export type Endpoint<
+  Ops extends OperationMap,
+  Form extends EndpointForm = EndpointForm,
+> = EventHandlerWithFetch<EndpointWireRequest<Ops>, EndpointResponse<Ops>> & {
+  readonly "~endpoint": EndpointDefinition<Ops, Form>;
+};
+
+/**
+ * Any endpoint returned by {@link defineEndpoint}.
+ *
+ * @example
+ * const endpoints: AnyEndpoint[] = [listIssues, getIssue];
+ */
+export type AnyEndpoint = EventHandlerWithFetch<any, any> & {
+  readonly "~endpoint": EndpointDefinition;
+};
+
+type EmbeddedEndpoint<M extends HTTPMethod, V, St, R, P> = EventHandlerWithFetch<any, any> & {
+  readonly "~endpoint": {
+    readonly "~types"?: {
+      readonly form: "single";
+      readonly operations: {
+        readonly [K in M | "*"]?: {
+          readonly validate: [P] extends [Schema] ? V & { readonly params?: never } : V;
+          readonly stream: St;
+          readonly return: R;
+        };
+      };
+    };
+  };
+};
+
+type MethodSlot<
+  M extends HTTPMethod,
+  V extends EndpointValidate,
+  St extends EndpointStream,
+  R,
+  P extends Schema | undefined,
+> =
+  | (MethodEndpointDef<V, St, R, P> & { readonly "~endpoint"?: undefined })
+  | (EmbeddedEndpoint<M, V, St, R, P> & { readonly [K in keyof MethodEndpointDef]?: undefined });
+
+/** The type argument of a method slot that is not declared. */
+interface Absent {
+  readonly "~absent": true;
+}
+
+/**
+ * A multi-form endpoint definition: shared `params`, then one slot per method, each an inline
+ * definition or an existing method-less or same-method endpoint.
+ *
+ * @example
+ * const def = { validate: { params: IssueParams }, get: { handler: () => issue }, delete: removeIssue };
+ */
+export interface MultiEndpointDef<
+  P extends Schema | undefined = Schema | undefined,
+  VGet extends EndpointValidate = MethodValidate,
+  SGet extends EndpointStream = EndpointStream,
+  RGet = unknown,
+  VHead extends EndpointValidate = MethodValidate,
+  SHead extends EndpointStream = EndpointStream,
+  RHead = unknown,
+  VPatch extends EndpointValidate = MethodValidate,
+  SPatch extends EndpointStream = EndpointStream,
+  RPatch = unknown,
+  VPost extends EndpointValidate = MethodValidate,
+  SPost extends EndpointStream = EndpointStream,
+  RPost = unknown,
+  VPut extends EndpointValidate = MethodValidate,
+  SPut extends EndpointStream = EndpointStream,
+  RPut = unknown,
+  VDelete extends EndpointValidate = MethodValidate,
+  SDelete extends EndpointStream = EndpointStream,
+  RDelete = unknown,
+  VConnect extends EndpointValidate = MethodValidate,
+  SConnect extends EndpointStream = EndpointStream,
+  RConnect = unknown,
+  VOptions extends EndpointValidate = MethodValidate,
+  SOptions extends EndpointStream = EndpointStream,
+  ROptions = unknown,
+  VTrace extends EndpointValidate = MethodValidate,
+  STrace extends EndpointStream = EndpointStream,
+  RTrace = unknown,
+  VQuery extends EndpointValidate = MethodValidate,
+  SQuery extends EndpointStream = EndpointStream,
+  RQuery = unknown,
+> {
+  validate?: { params?: P } & {
+    readonly [K in Exclude<keyof EndpointValidate, "params">]?: undefined;
+  };
+  middleware?: Middleware[];
+  openapi?: OpenAPIOperationOverride;
+  get?: MethodSlot<"GET", VGet, SGet, RGet, P>;
+  head?: MethodSlot<"HEAD", VHead, SHead, RHead, P>;
+  patch?: MethodSlot<"PATCH", VPatch, SPatch, RPatch, P>;
+  post?: MethodSlot<"POST", VPost, SPost, RPost, P>;
+  put?: MethodSlot<"PUT", VPut, SPut, RPut, P>;
+  delete?: MethodSlot<"DELETE", VDelete, SDelete, RDelete, P>;
+  connect?: MethodSlot<"CONNECT", VConnect, SConnect, RConnect, P>;
+  options?: MethodSlot<"OPTIONS", VOptions, SOptions, ROptions, P>;
+  trace?: MethodSlot<"TRACE", VTrace, STrace, RTrace, P>;
+  query?: MethodSlot<"QUERY", VQuery, SQuery, RQuery, P>;
+}
+
+type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
+
+type NotSingle = {
+  readonly handler?: undefined;
+  readonly method?: undefined;
+  readonly stream?: undefined;
+};
+
+type OperationKey<M> = M extends HTTPMethod ? M : M extends readonly HTTPMethod[] ? M[number] : "*";
+
+type SingleOperations<V extends EndpointValidate, M, St extends EndpointStream, R> = {
+  readonly [K in OperationKey<M>]: OperationTypes<V, St, R>;
+};
+
+type Slot<M extends HTTPMethod, V, St, R, P> = [R] extends [Absent]
+  ? {}
+  : { readonly [K in M]: OperationTypes<WithParams<V, P>, St, R> };
+
+type MultiOperations<
+  P,
+  VGet,
+  SGet,
+  RGet,
+  VHead,
+  SHead,
+  RHead,
+  VPatch,
+  SPatch,
+  RPatch,
+  VPost,
+  SPost,
+  RPost,
+  VPut,
+  SPut,
+  RPut,
+  VDelete,
+  SDelete,
+  RDelete,
+  VConnect,
+  SConnect,
+  RConnect,
+  VOptions,
+  SOptions,
+  ROptions,
+  VTrace,
+  STrace,
+  RTrace,
+  VQuery,
+  SQuery,
+  RQuery,
+> = Slot<"GET", VGet, SGet, RGet, P> &
+  Slot<"HEAD", VHead, SHead, RHead, P> &
+  Slot<"PATCH", VPatch, SPatch, RPatch, P> &
+  Slot<"POST", VPost, SPost, RPost, P> &
+  Slot<"PUT", VPut, SPut, RPut, P> &
+  Slot<"DELETE", VDelete, SDelete, RDelete, P> &
+  Slot<"CONNECT", VConnect, SConnect, RConnect, P> &
+  Slot<"OPTIONS", VOptions, SOptions, ROptions, P> &
+  Slot<"TRACE", VTrace, STrace, RTrace, P> &
+  Slot<"QUERY", VQuery, SQuery, RQuery, P>;
+
+/**
+ * Defines an endpoint, either for one contract (`handler`, optionally bound to `method`) or for
+ * several methods (`get`, `post`, ...) sharing route `params`. The result is a plain h3 handler.
+ *
+ * @example
+ * const getIssue = defineEndpoint({
+ *   method: "GET",
+ *   validate: { params: z.object({ id: z.coerce.number() }), response: Issue },
+ *   handler: (event) => findIssue(event.context.validated.params.id),
+ * });
+ *
+ * const issue = defineEndpoint({
+ *   validate: { params: z.object({ id: z.coerce.number() }) },
+ *   get: { handler: (event) => findIssue(event.context.validated.params.id) },
+ *   delete: { handler: (event) => removeIssue(event.context.validated.params.id) },
+ * });
+ */
+export function defineEndpoint<
+  const V extends EndpointValidate = {},
+  const M extends EndpointMethod | undefined = undefined,
+  const St extends EndpointStream = {},
+  const R extends HandlerReturn<V, St> | Absent = Absent,
+  P extends Schema | undefined = undefined,
+  const VGet extends EndpointValidate = {},
+  const SGet extends EndpointStream = {},
+  const RGet extends HandlerReturn<VGet, SGet> | Absent = Absent,
+  const VHead extends EndpointValidate = {},
+  const SHead extends EndpointStream = {},
+  const RHead extends HandlerReturn<VHead, SHead> | Absent = Absent,
+  const VPatch extends EndpointValidate = {},
+  const SPatch extends EndpointStream = {},
+  const RPatch extends HandlerReturn<VPatch, SPatch> | Absent = Absent,
+  const VPost extends EndpointValidate = {},
+  const SPost extends EndpointStream = {},
+  const RPost extends HandlerReturn<VPost, SPost> | Absent = Absent,
+  const VPut extends EndpointValidate = {},
+  const SPut extends EndpointStream = {},
+  const RPut extends HandlerReturn<VPut, SPut> | Absent = Absent,
+  const VDelete extends EndpointValidate = {},
+  const SDelete extends EndpointStream = {},
+  const RDelete extends HandlerReturn<VDelete, SDelete> | Absent = Absent,
+  const VConnect extends EndpointValidate = {},
+  const SConnect extends EndpointStream = {},
+  const RConnect extends HandlerReturn<VConnect, SConnect> | Absent = Absent,
+  const VOptions extends EndpointValidate = {},
+  const SOptions extends EndpointStream = {},
+  const ROptions extends HandlerReturn<VOptions, SOptions> | Absent = Absent,
+  const VTrace extends EndpointValidate = {},
+  const STrace extends EndpointStream = {},
+  const RTrace extends HandlerReturn<VTrace, STrace> | Absent = Absent,
+  const VQuery extends EndpointValidate = {},
+  const SQuery extends EndpointStream = {},
+  const RQuery extends HandlerReturn<VQuery, SQuery> | Absent = Absent,
+>(
+  def:
+    | (SingleEndpointDef<V, M, St, R> & NotMulti)
+    | (MultiEndpointDef<
+        P,
+        VGet,
+        SGet,
+        RGet,
+        VHead,
+        SHead,
+        RHead,
+        VPatch,
+        SPatch,
+        RPatch,
+        VPost,
+        SPost,
+        RPost,
+        VPut,
+        SPut,
+        RPut,
+        VDelete,
+        SDelete,
+        RDelete,
+        VConnect,
+        SConnect,
+        RConnect,
+        VOptions,
+        SOptions,
+        ROptions,
+        VTrace,
+        STrace,
+        RTrace,
+        VQuery,
+        SQuery,
+        RQuery
+      > &
+        NotSingle),
+): [R] extends [Absent]
+  ? Endpoint<
+      MultiOperations<
+        P,
+        VGet,
+        SGet,
+        RGet,
+        VHead,
+        SHead,
+        RHead,
+        VPatch,
+        SPatch,
+        RPatch,
+        VPost,
+        SPost,
+        RPost,
+        VPut,
+        SPut,
+        RPut,
+        VDelete,
+        SDelete,
+        RDelete,
+        VConnect,
+        SConnect,
+        RConnect,
+        VOptions,
+        SOptions,
+        ROptions,
+        VTrace,
+        STrace,
+        RTrace,
+        VQuery,
+        SQuery,
+        RQuery
+      >,
+      "multi"
+    >
+  : Endpoint<SingleOperations<V, M, St, R>, "single">;
+export function defineEndpoint(_def: object): AnyEndpoint {
+  return notImplemented as unknown as AnyEndpoint;
+}
+
+function notImplemented(): never {
+  throw new Error("defineEndpoint() handlers are not implemented");
+}
+
+type RawParams = NonNullable<H3EventContext["params"]>;
+type RawQuery = NonNullable<EventHandlerRequest["query"]>;
+type RawHeaders = ReturnType<typeof getRequestHeaders>;
+
+type ValidatedOf<E extends H3Event> = E["context"] extends { readonly validated: infer Parts }
+  ? Parts
+  : {};
+
+type PartOr<Parts, K extends string, Raw> = Parts extends { readonly [P in K]: infer Out }
+  ? Out
+  : Raw;
+
+/**
+ * The input of an endpoint's handler event: the validated `params`, `query` and `headers` (h3's
+ * raw values for parts without a schema) and the request.
+ *
+ * @example
+ * type Input = EndpointInput<EndpointEvent<{ params: typeof IssueParams }>>;
+ */
+export interface EndpointInput<E extends H3Event = H3Event> {
+  params: PartOr<ValidatedOf<E>, "params", RawParams>;
+  query: PartOr<ValidatedOf<E>, "query", RawQuery>;
+  headers: PartOr<ValidatedOf<E>, "headers", RawHeaders>;
+  req: E["req"];
+}
+
+/**
+ * Reads the input of an endpoint's handler event in one call.
+ *
+ * @example
+ * defineEndpoint({
+ *   validate: { params: IssueParams },
+ *   handler: (event) => {
+ *     const { params, query, req } = getEndpointInput(event);
+ *     return findIssue(params.id);
+ *   },
+ * });
+ */
+export function getEndpointInput<E extends H3Event>(_event: E): EndpointInput<E> {
+  throw new Error("getEndpointInput() is not implemented");
+}

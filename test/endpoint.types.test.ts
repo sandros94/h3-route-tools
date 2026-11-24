@@ -1,0 +1,591 @@
+import { type } from "arktype";
+import { H3, defineHandler, getQuery, getRouterParam, setCookie } from "h3";
+import type { H3Event, HTTPMethod, Middleware } from "h3";
+import * as v from "valibot";
+import { describe, expectTypeOf, it } from "vitest";
+import { z } from "zod";
+
+import { defineEndpoint, getEndpointInput } from "../src/index.ts";
+import type {
+  AnyEndpoint,
+  EndpointEvent,
+  MultiEndpointDef,
+  OpenAPIOperationOverride,
+} from "../src/index.ts";
+import type { OperationObject } from "../src/openapi/index.ts";
+
+declare module "h3" {
+  interface H3EventContext {
+    user?: { id: string; role: "admin" | "member" };
+  }
+}
+
+type Operations<E extends AnyEndpoint> = NonNullable<E["~endpoint"]["~types"]>["operations"];
+type ResponseOf<E> = E extends (event: never) => infer R ? R : never;
+
+const Params = z.object({ id: z.coerce.number().int() });
+const Query = z.object({
+  limit: z.coerce.number().default(20),
+  since: z.iso.datetime().optional(),
+});
+const Headers = z.object({ "x-tenant": z.string().transform((s) => s.toUpperCase()) });
+const Body = z.object({ title: z.string(), due: z.iso.date().transform((s) => new Date(s)) });
+const Status = z.enum(["open", "closed"]);
+const Issue = z.object({ id: z.number(), status: Status, tags: z.array(z.string()) });
+const NotFound = z.object({ message: z.string() });
+
+describe("single form", () => {
+  it("types validated parts as schema OUTPUT on context.validated", () => {
+    defineEndpoint({
+      validate: { params: Params, query: Query, headers: Headers },
+      handler: (event) => {
+        expectTypeOf(event.context.validated).toEqualTypeOf<{
+          params: { id: number };
+          query: { limit: number; since?: string | undefined };
+          headers: { "x-tenant": string };
+        }>();
+        return null;
+      },
+    });
+  });
+
+  it("only exposes declared parts on context.validated", () => {
+    defineEndpoint({
+      validate: { query: Query },
+      handler: (event) => {
+        expectTypeOf(event.context.validated).toEqualTypeOf<{
+          query: { limit: number; since?: string | undefined };
+        }>();
+        return null;
+      },
+    });
+    defineEndpoint({
+      handler: (event) => {
+        expectTypeOf(event).not.toBeAny();
+        expectTypeOf(event.context.validated).toEqualTypeOf<{}>();
+        expectTypeOf(event.context.params).toEqualTypeOf<Record<string, string> | undefined>();
+        return null;
+      },
+    });
+  });
+
+  it("types req.json() as the body schema OUTPUT", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+      handler: async (event) => {
+        expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+        return null;
+      },
+    });
+  });
+
+  it("keys the operation by method: omitted, string or array", () => {
+    const any = defineEndpoint({ handler: () => "ok" });
+    const get = defineEndpoint({ method: "GET", handler: () => "ok" });
+    const many = defineEndpoint({ method: ["GET", "QUERY"], handler: () => "ok" });
+    expectTypeOf<keyof Operations<typeof any>>().toEqualTypeOf<"*">();
+    expectTypeOf<keyof Operations<typeof get>>().toEqualTypeOf<"GET">();
+    expectTypeOf<keyof Operations<typeof many>>().toEqualTypeOf<"GET" | "QUERY">();
+    expectTypeOf(many).toExtend<AnyEndpoint>();
+  });
+
+  it("accepts every h3 method and nothing else", () => {
+    const query = defineEndpoint({ method: "QUERY", handler: () => 1 });
+    expectTypeOf<keyof Operations<typeof query>>().toEqualTypeOf<"QUERY">();
+    // @ts-expect-error not an HTTP method
+    defineEndpoint({ method: "GETT", handler: () => 1 });
+    // @ts-expect-error methods are uppercase, like h3's HTTPMethod
+    defineEndpoint({ method: "get", handler: () => 1 });
+    // @ts-expect-error an empty method list answers nothing
+    defineEndpoint({ method: [], handler: () => 1 });
+  });
+
+  it("types validate.onError from h3's validation error hook", () => {
+    defineEndpoint({
+      validate: {
+        query: Query,
+        onError: (result) => {
+          expectTypeOf(result.issues).toExtend<readonly unknown[]>();
+          return { status: 422, message: "Invalid input" };
+        },
+      },
+      handler: () => null,
+    });
+  });
+});
+
+describe("validate.body media-type map", () => {
+  const Form = z.object({ file: z.instanceof(File) });
+
+  it("types req.json() per declared JSON media type", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: {
+        body: {
+          "application/json": Body,
+          "application/merge-patch+json": z.object({ title: z.string().optional() }),
+          "multipart/form-data": Form,
+        },
+      },
+      handler: async (event) => {
+        expectTypeOf(await event.req.json()).toEqualTypeOf<
+          { title: string; due: Date } | { title?: string | undefined }
+        >();
+        expectTypeOf(await event.req.formData()).toEqualTypeOf<FormData>();
+        expectTypeOf(await event.req.text()).toEqualTypeOf<string>();
+        return null;
+      },
+    });
+  });
+
+  it("leaves req.json() as h3 types it without a JSON media type", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: { body: { "multipart/form-data": Form } },
+      handler: async (event) => {
+        expectTypeOf(await event.req.json()).toEqualTypeOf<
+          Awaited<ReturnType<H3Event["req"]["json"]>>
+        >();
+        return null;
+      },
+    });
+  });
+
+  it("rejects keys that are not media types", () => {
+    defineEndpoint({
+      method: "POST",
+      // @ts-expect-error `json` is not a media type
+      validate: { body: { json: Body } },
+      handler: () => null,
+    });
+  });
+});
+
+describe("handler return", () => {
+  it("is checked against the response schema INPUT, keeping literals without `as const`", () => {
+    defineEndpoint({
+      validate: { response: Issue },
+      handler: () => ({ id: 1, status: "open", tags: ["a11y"] }),
+    });
+    defineEndpoint({
+      validate: { response: Issue },
+      handler: async () => ({ id: 1, status: "closed", tags: [] }),
+    });
+    defineEndpoint({
+      validate: { params: Params, response: Issue },
+      handler(event) {
+        return { id: event.context.validated.params.id, status: "open", tags: [] };
+      },
+    });
+    defineEndpoint({
+      validate: { response: Issue },
+      // @ts-expect-error "pending" is not a declared status
+      handler: () => ({ id: 1, status: "pending", tags: [] }),
+    });
+  });
+
+  it("types the response as the schema OUTPUT", () => {
+    const ep = defineEndpoint({
+      validate: { response: z.object({ at: z.date().transform((d) => d.getTime()) }) },
+      handler: () => ({ at: new Date() }),
+    });
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<{ at: number }>();
+  });
+
+  it("accepts any declared status INPUT, or a Response, with a status map", () => {
+    const ep = defineEndpoint({
+      validate: { params: Params, response: { 200: Issue, 404: NotFound } },
+      handler: (event) => {
+        if (event.context.validated.params.id === 0) return { message: "Issue not found" };
+        if (event.context.validated.params.id < 0) return new Response(null, { status: 410 });
+        return { id: 1, status: "open", tags: [] };
+      },
+    });
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<
+      { id: number; status: "open" | "closed"; tags: string[] } | { message: string }
+    >();
+    defineEndpoint({
+      validate: { response: { 200: Issue, 404: NotFound } },
+      // @ts-expect-error neither the 200 nor the 404 shape
+      handler: () => ({ nope: true }),
+    });
+  });
+
+  it("is inferred without a response schema, literals kept and readonly stripped", () => {
+    const ep = defineEndpoint({ handler: () => ({ ok: true, items: [{ id: 1 }] }) });
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<{ ok: true; items: [{ id: 1 }] }>();
+    const fromStore = defineEndpoint({
+      handler: () => ({ status: "open" as "open" | "closed", count: 2 as number }),
+    });
+    expectTypeOf<ResponseOf<typeof fromStore>>().toEqualTypeOf<{
+      status: "open" | "closed";
+      count: number;
+    }>();
+  });
+});
+
+describe("stream slot", () => {
+  it("documents streamed bodies and responses", () => {
+    defineEndpoint({
+      method: "POST",
+      stream: {
+        body: { "application/jsonl": { type: "object" } },
+        response: { 200: { "text/event-stream": true } },
+      },
+      handler: () => new ReadableStream(),
+    });
+  });
+
+  it("leaves streamed statuses unconstrained by response schemas", () => {
+    defineEndpoint({
+      validate: { response: { 400: NotFound } },
+      stream: { response: { 200: { "text/event-stream": true } } },
+      handler: () => new ReadableStream(),
+    });
+    defineEndpoint({
+      validate: { response: { 400: NotFound } },
+      // @ts-expect-error without a streamed status the handler must match the schemas
+      handler: () => new ReadableStream(),
+    });
+  });
+
+  it("rejects stream entries that are not media types", () => {
+    defineEndpoint({
+      // @ts-expect-error `sse` is not a media type
+      stream: { response: { 200: { sse: true } } },
+      handler: () => null,
+    });
+  });
+});
+
+describe("multi form", () => {
+  it("types each method from its own validate plus the shared params", () => {
+    const ep = defineEndpoint({
+      validate: { params: Params },
+      get: {
+        validate: { query: Query },
+        handler: (event) => {
+          expectTypeOf(event.context.validated).toEqualTypeOf<{
+            params: { id: number };
+            query: { limit: number; since?: string | undefined };
+          }>();
+          return { id: event.context.validated.params.id };
+        },
+      },
+      patch: {
+        validate: { body: Body, response: Issue },
+        handler: async (event) => {
+          expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+          expectTypeOf(event.context.validated).toEqualTypeOf<{ params: { id: number } }>();
+          return { id: 1, status: "closed", tags: [] };
+        },
+      },
+      delete: { handler: () => null },
+    });
+    expectTypeOf<keyof Operations<typeof ep>>().toEqualTypeOf<"GET" | "PATCH" | "DELETE">();
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<
+      { id: number } | { id: number; status: "open" | "closed"; tags: string[] } | null
+    >();
+  });
+
+  it("has one slot per h3 method", () => {
+    type Slots = Extract<keyof MultiEndpointDef, Lowercase<HTTPMethod>>;
+    expectTypeOf<Slots>().toEqualTypeOf<Lowercase<HTTPMethod>>();
+    const ep = defineEndpoint({
+      get: { handler: () => 1 },
+      head: { handler: () => 1 },
+      patch: { handler: () => 1 },
+      post: { handler: () => 1 },
+      put: { handler: () => 1 },
+      delete: { handler: () => 1 },
+      connect: { handler: () => 1 },
+      options: { handler: () => 1 },
+      trace: { handler: () => 1 },
+      query: { handler: () => 1 },
+    });
+    expectTypeOf<keyof Operations<typeof ep>>().toEqualTypeOf<HTTPMethod>();
+  });
+
+  it("checks literal returns against per-method response schemas", () => {
+    defineEndpoint({
+      get: {
+        validate: { response: z.object({ ok: z.literal(true) }) },
+        handler: () => ({ ok: true }),
+      },
+    });
+    defineEndpoint({
+      get: {
+        validate: { response: z.object({ ok: z.literal(true) }) },
+        // @ts-expect-error false is not the declared literal
+        handler: () => ({ ok: false }),
+      },
+    });
+  });
+
+  it("keeps params at the top level only", () => {
+    defineEndpoint({
+      get: {
+        // @ts-expect-error params are shared by every method
+        validate: { params: Params },
+        handler: () => null,
+      },
+    });
+    // @ts-expect-error only params are shared
+    defineEndpoint({
+      validate: { query: Query },
+      get: { handler: () => null },
+    });
+  });
+});
+
+describe("embedded endpoints", () => {
+  const list = defineEndpoint({
+    validate: { query: Query, response: z.array(Issue) },
+    handler: () => [],
+  });
+  const create = defineEndpoint({
+    method: "POST",
+    validate: { body: Body },
+    handler: async (event) => ({ title: (await event.req.json()).title }),
+  });
+  const read = defineEndpoint({
+    validate: { params: Params },
+    handler: (event) => ({ id: event.context.validated.params.id }),
+  });
+
+  it("accepts method-less and matching endpoints as method values", () => {
+    const ep = defineEndpoint({ get: list, post: create, delete: { handler: () => null } });
+    type Ops = Operations<typeof ep>;
+    expectTypeOf<keyof Ops>().toEqualTypeOf<"GET" | "POST" | "DELETE">();
+    expectTypeOf<Ops["GET"]>().toEqualTypeOf<Operations<typeof list>["*"]>();
+    expectTypeOf<Ops["POST"]>().toEqualTypeOf<Operations<typeof create>["POST"]>();
+  });
+
+  it("accepts an endpoint whose method list includes the slot, keeping only that method", () => {
+    const both = defineEndpoint({ method: ["GET", "QUERY"], handler: () => 1 });
+    const ep = defineEndpoint({ get: both });
+    expectTypeOf<keyof Operations<typeof ep>>().toEqualTypeOf<"GET">();
+    expectTypeOf<Operations<typeof ep>["GET"]>().toEqualTypeOf<Operations<typeof both>["GET"]>();
+    defineEndpoint({ get: both, query: both });
+  });
+
+  it("rejects multi-form endpoints as method values", () => {
+    const multi = defineEndpoint({ get: { handler: () => 1 }, post: { handler: () => 2 } });
+    // @ts-expect-error only single-form endpoints can be embedded
+    defineEndpoint({ get: multi });
+  });
+
+  it("rejects an endpoint bound to another method", () => {
+    // @ts-expect-error `create` answers POST only
+    defineEndpoint({ get: create });
+  });
+
+  it("keeps the embedded params when none are shared", () => {
+    const ep = defineEndpoint({ get: read });
+    type Get = Operations<typeof ep>["GET"];
+    expectTypeOf<Get["validate"]["params"]>().toEqualTypeOf<typeof Params>();
+  });
+
+  it("rejects params declared both outside and inside", () => {
+    // @ts-expect-error `read` declares its own params
+    defineEndpoint({ validate: { params: Params }, get: read });
+    defineEndpoint({ validate: { params: Params }, get: list });
+  });
+
+  it("rejects plain h3 handlers", () => {
+    // @ts-expect-error not a defineEndpoint result
+    defineEndpoint({ get: defineHandler(() => 1) });
+  });
+});
+
+describe("handler event", () => {
+  it("stays an H3Event that every h3 util accepts", () => {
+    defineEndpoint({
+      validate: { params: Params, query: Query, body: Body },
+      handler: (event) => {
+        const base: H3Event = event;
+        setCookie(event, "seen", "1");
+        expectTypeOf(getRouterParam(event, "id")).toEqualTypeOf<string | undefined>();
+        expectTypeOf(getQuery(event)).toEqualTypeOf<Partial<Record<string, string | string[]>>>();
+        return base.url.pathname;
+      },
+    });
+  });
+
+  it("carries H3EventContext augmentation set by middleware", () => {
+    const auth: Middleware = (event) => {
+      event.context.user = { id: "giulia", role: "admin" };
+    };
+    defineEndpoint({
+      middleware: [auth],
+      handler: (event) => {
+        expectTypeOf(event.context.user).toEqualTypeOf<
+          { id: string; role: "admin" | "member" } | undefined
+        >();
+        return event.context.user?.id;
+      },
+    });
+    defineEndpoint({
+      middleware: [auth],
+      get: {
+        middleware: [auth],
+        handler: (event) => event.context.user?.role,
+      },
+    });
+  });
+
+  it("is exported for handlers declared outside the call", () => {
+    type V = { params: typeof Params; body: typeof Body };
+    const handler = async (event: EndpointEvent<V>) => ({
+      id: event.context.validated.params.id,
+      title: (await event.req.json()).title,
+    });
+    defineEndpoint({ method: "PUT", validate: { params: Params, body: Body }, handler });
+  });
+
+  it("mounts on h3", () => {
+    const ep = defineEndpoint({ get: { handler: () => 1 } });
+    new H3().get("/a", ep).all("/b", ep).on("QUERY", "/c", ep);
+  });
+});
+
+describe("getEndpointInput", () => {
+  it("returns the validated parts and the request", () => {
+    defineEndpoint({
+      validate: { params: Params, headers: Headers, body: Body },
+      handler: async (event) => {
+        const input = getEndpointInput(event);
+        expectTypeOf(input.params).toEqualTypeOf<{ id: number }>();
+        expectTypeOf(input.headers).toEqualTypeOf<{ "x-tenant": string }>();
+        expectTypeOf(input.query).toEqualTypeOf<Partial<Record<string, string | string[]>>>();
+        expectTypeOf(input.req).toEqualTypeOf(event.req);
+        expectTypeOf(await input.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+        return null;
+      },
+    });
+  });
+
+  it("falls back to h3's raw shapes for a plain event", () => {
+    type Input = ReturnType<typeof getEndpointInput<H3Event>>;
+    expectTypeOf<Input["params"]>().toEqualTypeOf<Record<string, string>>();
+    expectTypeOf<Input["headers"]>().toEqualTypeOf<Record<string, string>>();
+  });
+});
+
+describe("typos and form mixing", () => {
+  it("rejects misspelled keys", () => {
+    // @ts-expect-error valdiate
+    defineEndpoint({ valdiate: { query: Query }, handler: () => null });
+    // @ts-expect-error hander
+    defineEndpoint({ validate: { query: Query }, hander: () => null });
+    // @ts-expect-error gett
+    defineEndpoint({ gett: { handler: () => null } });
+    // @ts-expect-error qeury
+    defineEndpoint({ validate: { qeury: Query }, handler: () => null });
+    // @ts-expect-error qeury next to a valid key
+    defineEndpoint({ validate: { params: Params, qeury: Query }, handler: () => null });
+    // @ts-expect-error qeury inside a method
+    defineEndpoint({ get: { validate: { qeury: Query }, handler: () => null } });
+    // @ts-expect-error hander inside a method
+    defineEndpoint({ get: { hander: () => null } });
+    // @ts-expect-error parmas
+    defineEndpoint({ validate: { parmas: Params }, get: { handler: () => null } });
+  });
+
+  it("rejects mixing the single and multi forms", () => {
+    // @ts-expect-error handler next to a method slot
+    defineEndpoint({ handler: () => null, get: { handler: () => null } });
+    // @ts-expect-error method next to a method slot
+    defineEndpoint({ method: "GET", get: { handler: () => null } });
+    // @ts-expect-error stream belongs to a method
+    defineEndpoint({ stream: {}, get: { handler: () => null } });
+  });
+});
+
+describe("openapi", () => {
+  it("accepts an operation object or a function of the generated one", () => {
+    defineEndpoint({ openapi: { operationId: "listIssues", tags: ["issues"] }, handler: () => 1 });
+    defineEndpoint({
+      openapi: (generated) => {
+        expectTypeOf(generated).toEqualTypeOf<OperationObject>();
+        return { ...generated, deprecated: true };
+      },
+      handler: () => 1,
+    });
+    defineEndpoint({
+      openapi: { tags: ["issues"] },
+      get: { openapi: { operationId: "getIssue" }, handler: () => 1 },
+      patch: {
+        openapi: (generated) => {
+          expectTypeOf(generated).toEqualTypeOf<OperationObject>();
+          return generated;
+        },
+        handler: () => 1,
+      },
+    });
+    defineEndpoint({
+      openapi: (generated) => {
+        expectTypeOf(generated).toEqualTypeOf<OperationObject>();
+        return generated;
+      },
+      get: { handler: () => 1 },
+    });
+    expectTypeOf<OpenAPIOperationOverride>().toEqualTypeOf<
+      Partial<OperationObject> | ((generated: OperationObject) => OperationObject)
+    >();
+  });
+
+  it("rejects unknown operation fields", () => {
+    // @ts-expect-error operationID
+    defineEndpoint({ openapi: { operationID: "x" }, handler: () => 1 });
+  });
+});
+
+describe("schema libraries", () => {
+  it("valibot", () => {
+    const ep = defineEndpoint({
+      validate: {
+        params: v.object({ id: v.pipe(v.string(), v.transform(Number)) }),
+        query: v.object({ status: v.optional(v.picklist(["open", "closed"])) }),
+        body: v.object({ title: v.string() }),
+        response: v.object({ id: v.number(), status: v.picklist(["open", "closed"]) }),
+      },
+      handler: async (event) => {
+        expectTypeOf(event.context.validated).toEqualTypeOf<{
+          params: { id: number };
+          query: { status?: "open" | "closed" | undefined };
+        }>();
+        expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string }>();
+        return { id: event.context.validated.params.id, status: "open" };
+      },
+    });
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<{
+      id: number;
+      status: "open" | "closed";
+    }>();
+  });
+
+  it("arktype", () => {
+    const ep = defineEndpoint({
+      validate: {
+        params: type({ id: "string.integer.parse" }),
+        query: type({ "status?": "'open' | 'closed'" }),
+        body: type({ title: "string" }),
+        response: type({ id: "number", status: "'open' | 'closed'" }),
+      },
+      handler: async (event) => {
+        expectTypeOf(event.context.validated.params.id).toEqualTypeOf<number>();
+        expectTypeOf(event.context.validated.query.status).toEqualTypeOf<
+          "open" | "closed" | undefined
+        >();
+        expectTypeOf((await event.req.json()).title).toEqualTypeOf<string>();
+        return { id: event.context.validated.params.id, status: "closed" };
+      },
+    });
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<{
+      id: number;
+      status: "open" | "closed";
+    }>();
+  });
+});

@@ -25,5 +25,12 @@
   "rules": {
     "oxc/only-used-in-recursion": "off",
     "typescript/unbound-method": "off"
-  }
+  },
+
+  "overrides": [
+    {
+      "files": ["test/**/*.types.test.ts"],
+      "rules": { "vitest/expect-expect": "off" }
+    }
+  ]
 }
