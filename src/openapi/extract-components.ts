@@ -1,9 +1,21 @@
-import type {
-  ComponentsRegistry,
-  ExtractComponentsOptions,
-  ExtractComponentsResult,
-  JSONSchemaDocument,
-} from "../internal/types.ts";
+import type { JSONSchemaDocument } from "./json-schema.ts";
+
+/** Map of component schemas keyed by `$id`, ready to drop into `components.schemas`. */
+export type ComponentsRegistry = Record<string, JSONSchemaDocument>;
+
+/** Options for {@link extractComponents}. */
+export interface ExtractComponentsOptions {
+  /** Pre-existing components map. Its entries win over newly extracted ones with the same `$id`. */
+  components?: Readonly<ComponentsRegistry>;
+}
+
+/** Result of {@link extractComponents}. */
+export interface ExtractComponentsResult {
+  /** The input schema with every `$id`-bearing subschema replaced by a `$ref`. */
+  schema: JSONSchemaDocument;
+  /** The merged components map (existing entries plus newly extracted ones). */
+  components: ComponentsRegistry;
+}
 
 /**
  * Walk a JSON Schema and extract every `$id`-bearing subschema into a components map,

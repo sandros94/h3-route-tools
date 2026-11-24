@@ -1,5 +1,13 @@
 import type { StandardJSONSchemaV1, StandardTypedV1 } from "@standard-schema/spec";
-import type { GetJSONSchemaOptions } from "../internal/types.ts";
+
+/** A JSON Schema document body, as produced by `StandardJSONSchemaV1.Converter`. */
+export type JSONSchemaDocument = Record<string, unknown>;
+
+/** Options for {@link getStandardJSONSchema}. */
+export interface GetJSONSchemaOptions {
+  direction?: "input" | "output";
+  target?: StandardJSONSchemaV1.Target;
+}
 
 /**
  * Type guard: does this schema additionally implement `StandardJSONSchemaV1`?
@@ -23,7 +31,7 @@ export function hasJSONSchema<T extends StandardTypedV1>(
 export function getStandardJSONSchema(
   schema: StandardTypedV1,
   options: GetJSONSchemaOptions = {},
-): Record<string, unknown> | undefined {
+): JSONSchemaDocument | undefined {
   if (!hasJSONSchema(schema)) return undefined;
   const direction = options.direction ?? "output";
   const target = options.target ?? "draft-2020-12";
@@ -38,11 +46,9 @@ export function getStandardJSONSchema(
 }
 
 /**
- * Read `$id` from an emitted JSON Schema, if present.
- * The `$id` keyword is the canonical JSON Schema 2020-12 identifier; subschemas carrying
- * it are extracted into `components.schemas` by `extractComponents`.
+ * Read the string `$id` of an emitted JSON Schema, if present.
  */
-export function readSchemaId(jsonSchema: Record<string, unknown> | undefined): string | undefined {
+export function readSchemaId(jsonSchema: JSONSchemaDocument | undefined): string | undefined {
   if (!jsonSchema) return undefined;
   const id = jsonSchema["$id"];
   return typeof id === "string" ? id : undefined;

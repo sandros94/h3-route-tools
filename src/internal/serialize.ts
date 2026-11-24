@@ -1,14 +1,11 @@
 /**
- * `Serialize<T>` — the type a value becomes after a JSON round-trip (`JSON.stringify` on the server,
- * `JSON.parse`/`Response.json()` on the client). Used to type a fetch response from a route's response
- * schema: a handler validates the pre-serialization value (e.g. a `Date`), but the client receives the
- * wire shape (a `string`), so the typed client must report the wire shape.
+ * The type a value becomes after a JSON round-trip (`JSON.stringify`, then `JSON.parse`).
  *
- * Mirrors `JSON.stringify` semantics: `Date`/any `toJSON()` → its return, `undefined`/function/symbol
- * properties dropped, `Map`/`Set` → `{}`, tuples keep their arity (non-JSON members → `null`). Idempotent
- * (`Serialize<Serialize<T>> = Serialize<T>`), so it's safe to apply to already-wire-shaped types too.
+ * Follows `JSON.stringify` semantics: `toJSON()` (e.g. `Date`) yields its return type, `undefined`,
+ * function and symbol properties are dropped, `Map`/`Set` become `{}`, and tuples keep their arity
+ * with non-JSON members turned into `null`. Applying it twice yields the same type.
  *
- * @see https://github.com/remix-run/remix — the original serialize type this is adapted from.
+ * @see https://github.com/remix-run/remix
  */
 export type Serialize<T> =
   IsAny<T> extends true
@@ -53,18 +50,11 @@ type SerializeObject<T extends object> = {
 };
 
 /**
- * `Simplify<T>` — deeply resolve a type to its concrete shape, purely for display. It changes no
- * type-checking behavior (`Simplify<T>` is structurally identical to `T`); it forces TypeScript to
- * eagerly evaluate nested mapped/conditional types so IDE hovers and errors show the wire shape
- * (`{ created: string }`) instead of the lazy wrapper (`Serialize<{ created: Date }>`).
+ * Deeply resolve a type to its concrete shape for display, without changing assignability.
+ * Wrap a {@link Serialize} result with it so hovers show `{ created: string }` instead of
+ * `Serialize<{ created: Date }>`. Arrays, `Date` and non-object types pass through unchanged.
  *
- * The deep counterpart of {@link Prettify} (which flattens one level). Meant to wrap a {@link Serialize}
- * result: that output is already plain JSON (no `Date`/function/class members left), so the recursion
- * only walks plain objects and can't mangle anything. Arrays are passed through to preserve tuple arity
- * and element types; non-objects (primitives, `unknown`) pass through untouched — mapping over their
- * `keyof` would otherwise turn `unknown` into `{}`.
- *
- * @see https://github.com/ianstormtaylor/superstruct — the original of this deep-simplify type.
+ * @see https://github.com/ianstormtaylor/superstruct
  */
 export type Simplify<T> = T extends unknown[] | Date
   ? T

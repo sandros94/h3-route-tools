@@ -1,6 +1,7 @@
 /**
- * Parse a `Content-Type` header value down to its lowercase media type (no parameters).
- * `application/json; charset=utf-8` → `application/json`.
+ * Parse a `Content-Type` header value down to its lowercase media type, without parameters.
+ *
+ * @example parseMediaType("application/json; charset=utf-8") // "application/json"
  */
 export function parseMediaType(contentType: string | null | undefined): string | undefined {
   if (!contentType) return undefined;
@@ -32,13 +33,10 @@ export function matchMediaType(
   return undefined;
 }
 
-/** Names of the standard `Request` body-parser methods we dispatch on. */
+/** Names of the standard `Request` body-parser methods. */
 export type ParserName = "json" | "formData" | "text" | "arrayBuffer";
 
-/**
- * Sentinel keys for parser dispatch in content-type-aware body validation.
- * Recognized at runtime; anything else falls back to `arrayBuffer`/raw body.
- */
+/** The `Request` body parser for each known media type. Unlisted media types use `arrayBuffer`. */
 export const PARSER_BY_MEDIA_TYPE: Record<string, ParserName> = {
   "application/json": "json",
   "multipart/form-data": "formData",
