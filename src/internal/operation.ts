@@ -6,7 +6,7 @@ import { bodyKind, matchMediaType } from "./media-type.ts";
 import { validatedRequest } from "./request.ts";
 import type { BodyGate } from "./request.ts";
 import { validatedResponse } from "./response.ts";
-import { missingContentType, validate } from "./validate.ts";
+import { missingContentType, unsupportedMediaType, validate } from "./validate.ts";
 
 /**
  * Builds the h3 handler of one operation. Per request it runs `middleware`, then gates `method`
@@ -55,7 +55,8 @@ function bodyGate(
   }
   const type = requireContentType(event, [...declared]);
   const key = matchMediaType(declared, { against: type });
-  const schema = body && key && Object.hasOwn(body, key) ? body[key as MediaType] : undefined;
+  if (key === undefined) throw unsupportedMediaType(type, { declared });
+  const schema = body && Object.hasOwn(body, key) ? body[key as MediaType] : undefined;
   return schema && { schema, kind: bodyKind(type), declared, onError };
 }
 
@@ -71,14 +72,14 @@ async function validatedParts(
   const parts: Record<string, unknown> = {};
   if (params) {
     const raw = { ...getRouterParams(event) };
-    parts.params = await validate(params, raw, { source: "params", onError });
+    parts.params = await validate(params, { data: raw, source: "params", onError });
   }
   if (query) {
-    parts.query = await validate(query, getQuery(event), { source: "query", onError });
+    parts.query = await validate(query, { data: getQuery(event), source: "query", onError });
   }
   if (headers) {
     const raw = Object.fromEntries(event.req.headers);
-    parts.headers = await validate(headers, raw, { source: "headers", onError });
+    parts.headers = await validate(headers, { data: raw, source: "headers", onError });
   }
   return parts;
 }

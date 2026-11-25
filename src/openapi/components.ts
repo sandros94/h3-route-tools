@@ -1,4 +1,5 @@
-import { define, equal, isPlainObject } from "./merge.ts";
+import { isPlainObject } from "../internal/object.ts";
+import { define, equal } from "./merge.ts";
 import { childOf, fromPointer, toPointer } from "./pointer.ts";
 import type { SchemaObject } from "./types.ts";
 
@@ -195,7 +196,7 @@ export function extractComponents<O>(
       ? { kind: "inline", resolving: [] }
       : { kind: "site", at, definitions: { names: new Map(), bodies: new Map() } };
   return {
-    schema: withDefinitions(emit(schema, context, state), context) as SchemaObject,
+    schema: withDefinitions(emit(schema, { context, state }), context) as SchemaObject,
     invalid: [...state.invalid],
     unresolved: state.unresolved,
   };
@@ -228,7 +229,7 @@ export function resolveComponents<O>(
     const output = group.find((claim) => claim.direction === "output");
     if (manualNames.has(name) || !input || !output) continue;
     dependencies.set(name, new Set([...input.refs, ...output.refs]));
-    if (!equal(input.body, output.body)) split.add(name);
+    if (!equal(input.body, { to: output.body })) split.add(name);
   }
   for (let grew = true; grew;) {
     grew = false;
@@ -247,7 +248,7 @@ export function resolveComponents<O>(
     const name = keyOf(claim.name, claim.direction);
     const first = winners.get(name);
     if (!first) winners.set(name, claim);
-    else if (manualNames.has(name) || equal(first.body, claim.body)) continue;
+    else if (manualNames.has(name) || equal(first.body, { to: claim.body })) continue;
     else if (!conflicts.some((c) => c.name === name && c.origin === claim.origin)) {
       conflicts.push({ name, origin: claim.origin, first: first.origin });
     }
@@ -279,7 +280,7 @@ function marksOf(root: unknown): Map<unknown, string> {
   visit(root);
   const marks = new Map<unknown, string>();
   const targets = named.map(([node]) =>
-    typeof node.$ref === "string" ? locate(root, node.$ref)?.chain.at(-1) : undefined,
+    typeof node.$ref === "string" ? locate(root, { ref: node.$ref })?.chain.at(-1) : undefined,
   );
   for (const [index, [node, name]] of named.entries()) {
     if (!isPlainObject(targets[index])) marks.set(node, name);
@@ -301,7 +302,7 @@ interface Location {
   readonly chain: readonly unknown[];
 }
 
-function locate(root: unknown, ref: string): Location | undefined {
+function locate(root: unknown, { ref }: { ref: string }): Location | undefined {
   if (!ref.startsWith("#")) return undefined;
   let segments: string[] | undefined;
   try {
@@ -319,21 +320,29 @@ function locate(root: unknown, ref: string): Location | undefined {
   const chain: unknown[] = [definition === undefined ? root : definitions?.[definition]];
   const path = definition === undefined ? segments : rest;
   for (const segment of path) {
-    const child = childOf(chain.at(-1), segment);
+    const child = childOf(chain.at(-1), { segment });
     if (child === undefined) return undefined;
     chain.push(child);
   }
   return { definition, path, chain };
 }
 
+interface Walk<O> {
+  readonly context: Context;
+  readonly state: State<O>;
+}
+
 /** Copies a subschema, or with `body` the body of the component the subschema is marked as. */
-function emit<O>(node: unknown, context: Context, state: State<O>, body = false): unknown {
-  if (Array.isArray(node)) return node.map((item) => emit(item, context, state));
+function emit<O>(
+  node: unknown,
+  { context, state, body = false }: Walk<O> & { body?: boolean },
+): unknown {
+  if (Array.isArray(node)) return node.map((item) => emit(item, { context, state }));
   if (!isPlainObject(node) || typeof node.$id === "string") return node;
   const name = body ? undefined : state.marks.get(node);
   if (name !== undefined) {
-    claim(node, name, state);
-    return reference(name, [], context, state);
+    claim(node, { name, state });
+    return reference(name, { segments: [], context, state });
   }
   const label = node[OPENAPI_REF_KEY];
   if (typeof label === "string" && !COMPONENT_NAME.test(label)) state.invalid.add(label);
@@ -342,21 +351,23 @@ function emit<O>(node: unknown, context: Context, state: State<O>, body = false)
   for (const [key, value] of Object.entries(node)) {
     if (key === OPENAPI_REF_KEY || (key === "$ref" && local !== undefined)) continue;
     if (key === "$defs" && node === state.root) continue;
-    define(
-      copy,
+    define(copy, {
       key,
-      DATA_KEYWORDS.has(key)
+      value: DATA_KEYWORDS.has(key)
         ? value
         : MAP_KEYWORDS.has(key) && isPlainObject(value)
-          ? mapValues(value, (subschema) => emit(subschema, context, state))
-          : emit(value, context, state),
-    );
+          ? mapValues(value, { transform: (subschema) => emit(subschema, { context, state }) })
+          : emit(value, { context, state }),
+    });
   }
-  return local === undefined ? copy : follow(local, copy, context, state);
+  return local === undefined ? copy : follow(local, { siblings: copy, context, state });
 }
 
-function follow<O>(ref: string, siblings: Node, context: Context, state: State<O>): unknown {
-  const location = locate(state.root, ref);
+function follow<O>(
+  ref: string,
+  { siblings, context, state }: Walk<O> & { siblings: Node },
+): unknown {
+  const location = locate(state.root, { ref });
   if (!location) {
     if (context.kind === "component") return { $ref: ref, ...siblings };
     if (context.kind === "site")
@@ -369,8 +380,8 @@ function follow<O>(ref: string, siblings: Node, context: Context, state: State<O
   if (marked !== -1) {
     const target = chain[marked];
     const name = state.marks.get(target)!;
-    claim(target, name, state);
-    return reference(name, path.slice(marked), context, state, siblings);
+    claim(target, { name, state });
+    return reference(name, { segments: path.slice(marked), context, state, siblings });
   }
   if (context.kind === "inline") {
     if (context.resolving.includes(ref)) {
@@ -378,7 +389,7 @@ function follow<O>(ref: string, siblings: Node, context: Context, state: State<O
       return {};
     }
     const resolving = [...context.resolving, ref];
-    const resolved = emit(chain.at(-1), { kind: "inline", resolving }, state);
+    const resolved = emit(chain.at(-1), { context: { kind: "inline", resolving }, state });
     return isPlainObject(resolved) ? { ...resolved, ...siblings } : resolved;
   }
   if (context.kind === "site" && definition === undefined) {
@@ -386,18 +397,27 @@ function follow<O>(ref: string, siblings: Node, context: Context, state: State<O
   }
   const segments =
     definition === undefined
-      ? ["$defs", carry(chain.at(-1), path.length > 0 ? path.join(".") : "root", context, state)]
-      : ["$defs", carry(chain[0], definition, context, state), ...path];
+      ? [
+          "$defs",
+          carry(chain.at(-1), {
+            preferred: path.length > 0 ? path.join(".") : "root",
+            context,
+            state,
+          }),
+        ]
+      : ["$defs", carry(chain[0], { preferred: definition, context, state }), ...path];
   return context.kind === "site"
     ? { $ref: `#${encodeURI(`${context.at}${toPointer(segments)}`)}`, ...siblings }
-    : reference(context.name, segments, context, state, siblings);
+    : reference(context.name, { segments, context, state, siblings });
 }
 
 function carry<O>(
   node: unknown,
-  preferred: string,
-  context: Exclude<Context, { kind: "inline" }>,
-  state: State<O>,
+  {
+    preferred,
+    context,
+    state,
+  }: { preferred: string; context: Exclude<Context, { kind: "inline" }>; state: State<O> },
 ): string {
   const { names, bodies } = context.definitions;
   const known = names.get(node);
@@ -406,11 +426,11 @@ function carry<O>(
   for (let n = 2; bodies.has(name); n++) name = `${preferred}_${n}`;
   names.set(node, name);
   bodies.set(name, undefined);
-  bodies.set(name, emit(node, context, state));
+  bodies.set(name, emit(node, { context, state }));
   return name;
 }
 
-function claim<O>(node: unknown, name: string, state: State<O>): void {
+function claim<O>(node: unknown, { name, state }: { name: string; state: State<O> }): void {
   if (state.claimed.has(node)) return;
   state.claimed.add(node);
   const context: Context = {
@@ -419,17 +439,19 @@ function claim<O>(node: unknown, name: string, state: State<O>): void {
     definitions: { names: new Map(), bodies: new Map() },
     refs: new Set(),
   };
-  const body = withDefinitions(emit(node, context, state, true), context) as SchemaObject;
+  const body = withDefinitions(emit(node, { context, state, body: true }), context) as SchemaObject;
   const { direction, origin } = state;
   state.collection.claims.push({ name, direction, body, refs: context.refs, origin });
 }
 
 function reference<O>(
   name: string,
-  segments: readonly string[],
-  context: Context,
-  state: State<O>,
-  siblings: Node = {},
+  {
+    segments,
+    context,
+    state,
+    siblings = {},
+  }: Walk<O> & { segments: readonly string[]; siblings?: Node },
 ): Node {
   const suffix = encodeURI(toPointer(segments));
   const node = { $ref: `${COMPONENTS}${name}${suffix}`, ...siblings };
@@ -442,13 +464,14 @@ function withDefinitions(schema: unknown, context: Context): unknown {
   if (context.kind === "inline" || context.definitions.bodies.size === 0) return schema;
   if (!isPlainObject(schema)) return schema;
   const definitions = isPlainObject(schema.$defs) ? { ...schema.$defs } : {};
-  for (const [name, body] of context.definitions.bodies) define(definitions, name, body);
-  define(schema, "$defs", definitions);
+  for (const [name, body] of context.definitions.bodies)
+    define(definitions, { key: name, value: body });
+  define(schema, { key: "$defs", value: definitions });
   return schema;
 }
 
-function mapValues(map: Node, transform: (value: unknown) => unknown): Node {
+function mapValues(map: Node, { transform }: { transform: (value: unknown) => unknown }): Node {
   const mapped: Node = {};
-  for (const [key, value] of Object.entries(map)) define(mapped, key, transform(value));
+  for (const [key, value] of Object.entries(map)) define(mapped, { key, value: transform(value) });
   return mapped;
 }

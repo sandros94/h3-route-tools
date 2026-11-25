@@ -307,6 +307,95 @@ describe("parameters", () => {
     });
   });
 
+  it("groups operations by template, excluding the ones naming its params differently", () => {
+    const get = defineEndpoint({
+      method: "GET",
+      validate: { params: z.object({ id: z.string() }) },
+      handler: () => null,
+    });
+    const post = defineEndpoint({ method: "POST", handler: () => null });
+    const remove = defineEndpoint({ method: "DELETE", handler: () => null });
+    const result = generate([
+      { route: "/a/:id", handler: get },
+      { route: "/a/:name", handler: post },
+      { route: "/a/:id", handler: remove },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/a/{id}"]);
+    expect(Object.keys(result.document.paths!["/a/{id}"]!)).toEqual(["get", "delete"]);
+    expect(result.diagnostics.filter((d) => d.code === "path-template-conflict")).toEqual([
+      {
+        code: "path-template-conflict",
+        severity: "error",
+        route: "/a/:name",
+        method: "POST",
+        pointer: "/paths/~1a~1{id}",
+        message:
+          "POST /a/:name is not documented: its template /a/{name} names the params of /a/{id}, which GET /a/:id documents first, differently",
+      },
+    ]);
+  });
+
+  it("excludes a route with a literal brace, which no request reaches", () => {
+    const result = generate([
+      { route: "/a/{x}/:id", method: "GET", handler: ping },
+      { route: "/b", method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/b"]);
+    expect(result.diagnostics.find((d) => d.code === "route-template")).toMatchObject({
+      severity: "info",
+      route: "/a/{x}/:id",
+      method: "GET",
+      message:
+        "/a/{x}/:id is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode",
+    });
+  });
+
+  it("ignores the accept, content-type and authorization headers, as OpenAPI does", () => {
+    const endpoint = defineEndpoint({
+      method: "GET",
+      validate: {
+        headers: z.object({
+          "Accept": z.string(),
+          "content-type": z.string(),
+          "authorization": z.string(),
+          "x-tenant": z.string(),
+        }),
+      },
+      handler: () => [],
+    });
+    const result = generate([{ route: "/issues", handler: endpoint }]);
+    expect(result.document.paths!["/issues"]!.get!.parameters).toEqual([
+      { name: "x-tenant", in: "header", required: true, schema: { type: "string" } },
+    ]);
+    expect(result.diagnostics.filter((d) => d.code === "header-parameter-ignored")).toMatchObject(
+      ["Accept", "content-type", "authorization"].map((name) => ({
+        severity: "info",
+        route: "/issues",
+        method: "GET",
+        pointer: "/paths/~1issues/get/parameters",
+        message: `header '${name}' is not documented as a parameter, which OpenAPI ignores for it`,
+      })),
+    );
+  });
+
+  it("reports a headers schema without properties", () => {
+    const endpoint = defineEndpoint({
+      method: "GET",
+      validate: { headers: z.record(z.string(), z.string()) },
+      handler: () => [],
+    });
+    const result = generate([{ route: "/issues", handler: endpoint }]);
+    expect(result.document.paths!["/issues"]!.get!.parameters).toBeUndefined();
+    expect(result.diagnostics.find((d) => d.code === "parameters-unsupported")).toMatchObject({
+      severity: "warning",
+      route: "/issues",
+      method: "GET",
+      pointer: "/paths/~1issues/get/parameters",
+      message:
+        "the headers schema has no properties, which header parameters need: it is not documented",
+    });
+  });
+
   it("expands query and headers schemas in the input direction", () => {
     const endpoint = defineEndpoint({
       method: "GET",
@@ -807,6 +896,9 @@ describe("diagnostics", () => {
       "missing-response": "info",
       "component-conflict": "error",
       "component-name-invalid": "error",
+      "path-template-conflict": "error",
+      "parameters-unsupported": "warning",
+      "header-parameter-ignored": "info",
     });
   });
 });

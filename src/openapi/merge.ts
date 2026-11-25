@@ -1,3 +1,4 @@
+import { isPlainObject } from "../internal/object.ts";
 import type { OperationObject, ParameterObject, ReferenceObject } from "./types.ts";
 
 /**
@@ -7,7 +8,8 @@ import type { OperationObject, ParameterObject, ReferenceObject } from "./types.
  * - `deep-merge`: objects merge key by key, recursively, so `responses` merge by status and
  *   `content` by media type
  * - `concat-unique`: generated values first, then the patch ones, duplicates dropped
- * - `merge-by-location`: parameters with the same `in` and `name` deep-merge, others are appended
+ * - `merge-by-location`: parameters with the same `in` and `name` deep-merge, others are appended.
+ *   A `parameters` map, as Link Objects hold, deep-merges instead
  * - `remove`: an explicit `undefined` deletes the field
  *
  * @example
@@ -71,15 +73,15 @@ export type OpenAPIPatch<T> = T extends readonly unknown[]
 export type OperationPatch = OpenAPIPatch<OperationObject>;
 
 type Value = unknown;
-type Strategy = (base: Value, patch: Value) => Value;
+type Strategy = (base: Value, options: { patch: Value }) => Value;
 
 const FIELD_STRATEGIES: Record<MergeStrategy, Strategy> = {
-  "replace": (_base, patch) => patch,
-  "deep-merge": (base, patch) => mergeValue(base, patch),
-  "concat-unique": (base, patch) =>
+  "replace": (_base, { patch }) => patch,
+  "deep-merge": (base, { patch }) => mergeValue(base, { patch }),
+  "concat-unique": (base, { patch }) =>
     Array.isArray(base) && Array.isArray(patch) ? [...new Set([...base, ...patch])] : patch,
-  "merge-by-location": (base, patch) =>
-    Array.isArray(base) && Array.isArray(patch) ? mergeParameters(base, patch) : patch,
+  "merge-by-location": (base, { patch }) =>
+    Array.isArray(base) && Array.isArray(patch) ? mergeParameters(base, { patch }) : patch,
   "remove": () => undefined,
 };
 
@@ -102,48 +104,55 @@ export function mergeOperation(base: OperationObject, patch: OperationPatch): Op
  * const item = mergeObject(generatedPathItem, { summary: "Issues", get: { deprecated: true } });
  */
 export function mergeObject<T extends object>(base: T, patch: NoInfer<OpenAPIPatch<T>>): T {
-  return mergeValue(base, patch) as T;
+  return mergeValue(base, { patch }) as T;
 }
 
-function mergeValue(base: Value, patch: Value): Value {
-  if (!isPlainObject(patch)) return patch;
-  if (!isPlainObject(base)) return clone(patch);
+function mergeValue(base: Value, { patch }: { patch: Value }): Value {
+  if (!isPlainObject(patch) || !isPlainObject(base)) return clone(patch);
   const merged: Record<string, Value> = {};
-  for (const [key, value] of Object.entries(base)) define(merged, key, value);
+  for (const [key, value] of Object.entries(base)) define(merged, { key, value });
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) {
       delete merged[key];
       continue;
     }
-    const strategy: MergeStrategy = Object.hasOwn(OPERATION_MERGE_RULES.fields, key)
-      ? OPERATION_MERGE_RULES.fields[key as keyof typeof OPERATION_MERGE_RULES.fields]
-      : isPlainObject(value)
-        ? OPERATION_MERGE_RULES.object
-        : Array.isArray(value)
-          ? OPERATION_MERGE_RULES.array
-          : OPERATION_MERGE_RULES.scalar;
     const next = Object.hasOwn(merged, key)
-      ? FIELD_STRATEGIES[strategy](merged[key], value)
-      : clone(value);
-    define(merged, key, strategy === "replace" ? clone(next) : next);
+      ? FIELD_STRATEGIES[strategyOf(key, { value })](merged[key], { patch: value })
+      : value;
+    define(merged, { key, value: clone(next) });
   }
   return merged;
+}
+
+function strategyOf(key: string, { value }: { value: Value }): MergeStrategy {
+  const kind = isPlainObject(value)
+    ? OPERATION_MERGE_RULES.object
+    : Array.isArray(value)
+      ? OPERATION_MERGE_RULES.array
+      : OPERATION_MERGE_RULES.scalar;
+  if (!Object.hasOwn(OPERATION_MERGE_RULES.fields, key)) return kind;
+  const field: MergeStrategy =
+    OPERATION_MERGE_RULES.fields[key as keyof typeof OPERATION_MERGE_RULES.fields];
+  return field === "merge-by-location" && !Array.isArray(value) ? kind : field;
 }
 
 type Parameter = ParameterObject | ReferenceObject;
 
-function mergeParameters(base: readonly Parameter[], patch: readonly Parameter[]): Parameter[] {
+function mergeParameters(
+  base: readonly Parameter[],
+  { patch }: { patch: readonly Parameter[] },
+): Parameter[] {
   const merged = [...base];
   for (const parameter of patch) {
-    const at = "in" in parameter ? merged.findIndex((p) => sameLocation(p, parameter)) : -1;
+    const at = "in" in parameter ? merged.findIndex((p) => sameLocation(p, { to: parameter })) : -1;
     if (at === -1) merged.push(clone(parameter));
-    else merged[at] = mergeValue(merged[at], parameter) as Parameter;
+    else merged[at] = mergeValue(merged[at], { patch: parameter }) as Parameter;
   }
   return merged;
 }
 
-function sameLocation(a: Parameter, b: ParameterObject): boolean {
-  return "in" in a && a.in === b.in && a.name === b.name;
+function sameLocation(a: Parameter, { to }: { to: ParameterObject }): boolean {
+  return "in" in a && a.in === to.in && a.name === to.name;
 }
 
 function clone<T>(value: T): T {
@@ -151,7 +160,7 @@ function clone<T>(value: T): T {
   if (!isPlainObject(value)) return value;
   const copy: Record<string, Value> = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (entry !== undefined) define(copy, key, clone(entry));
+    if (entry !== undefined) define(copy, { key, value: clone(entry) });
   }
   return copy as T;
 }
@@ -161,9 +170,9 @@ function clone<T>(value: T): T {
  * reaches the prototype setter.
  *
  * @example
- * define(target, "__proto__", value);
+ * define(target, { key: "__proto__", value });
  */
-export function define(target: object, key: string, value: Value): void {
+export function define(target: object, { key, value }: { key: string; value: Value }): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,
@@ -173,32 +182,22 @@ export function define(target: object, key: string, value: Value): void {
 }
 
 /**
- * Whether a value is a plain object, as JSON objects are.
- *
- * @example
- * isPlainObject({ type: "string" }); // true
- */
-export function isPlainObject(value: Value): value is Record<string, Value> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
  * Whether two JSON values are structurally equal.
  *
  * @example
- * equal({ type: "string" }, { type: "string" }); // true
+ * equal({ type: "string" }, { to: { type: "string" } }); // true
  */
-export function equal(a: Value, b: Value): boolean {
+export function equal(a: Value, { to: b }: { to: Value }): boolean {
   if (a === b) return true;
   if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((item, i) => equal(item, b[i]));
+    return (
+      Array.isArray(b) && a.length === b.length && a.every((item, i) => equal(item, { to: b[i] }))
+    );
   }
   if (!isPlainObject(a) || !isPlainObject(b)) return false;
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&
-    keys.every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]))
+    keys.every((key) => Object.hasOwn(b, key) && equal(a[key], { to: b[key] }))
   );
 }

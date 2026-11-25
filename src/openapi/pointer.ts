@@ -1,4 +1,4 @@
-import { isPlainObject } from "./merge.ts";
+import { isPlainObject } from "../internal/object.ts";
 
 /**
  * Encodes path segments as an RFC 6901 JSON Pointer.
@@ -29,14 +29,14 @@ export function fromPointer(pointer: string): string[] | undefined {
  * Reads the value at an RFC 6901 JSON Pointer, `undefined` when there is none.
  *
  * @example
- * resolvePointer({ $defs: { a: true } }, "/$defs/a"); // true
+ * resolvePointer({ $defs: { a: true } }, { pointer: "/$defs/a" }); // true
  */
-export function resolvePointer(value: unknown, pointer: string): unknown {
+export function resolvePointer(value: unknown, { pointer }: { pointer: string }): unknown {
   const segments = fromPointer(pointer);
   if (!segments) return undefined;
   let node = value;
   for (const segment of segments) {
-    node = childOf(node, segment);
+    node = childOf(node, { segment });
     if (node === undefined) return undefined;
   }
   return node;
@@ -46,9 +46,9 @@ export function resolvePointer(value: unknown, pointer: string): unknown {
  * The value under one path segment of an array or a plain object, `undefined` when there is none.
  *
  * @example
- * childOf({ items: [true] }, "items"); // [true]
+ * childOf({ items: [true] }, { segment: "items" }); // [true]
  */
-export function childOf(node: unknown, segment: string): unknown {
+export function childOf(node: unknown, { segment }: { segment: string }): unknown {
   if (Array.isArray(node))
     return /^(0|[1-9]\d*)$/.test(segment) ? node[Number(segment)] : undefined;
   return isPlainObject(node) && Object.hasOwn(node, segment) ? node[segment] : undefined;

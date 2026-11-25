@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toOpenAPIPath } from "../../src/openapi/paths.ts";
+import { scanRoute, toOpenAPIPath } from "../../src/openapi/paths.ts";
 
 describe("toOpenAPIPath", () => {
   it.each([
@@ -50,5 +50,15 @@ describe("toOpenAPIPath", () => {
 
   it("keeps escaped characters literal", () => {
     expect(toOpenAPIPath("/time/12\\:30")).toEqual({ path: "/time/12:30", params: [], losses: [] });
+  });
+
+  it("percent-encodes literal braces, which scanRoute reports", () => {
+    expect(toOpenAPIPath("/a/{x}/:id")).toEqual({
+      path: "/a/%7Bx%7D/{id}",
+      params: ["id"],
+      losses: [],
+    });
+    expect(scanRoute("/a/\\{x}").literalBrace).toBe(true);
+    expect(scanRoute("/p/:id(\\d{2})")).toMatchObject({ path: "/p/{id}", literalBrace: false });
   });
 });

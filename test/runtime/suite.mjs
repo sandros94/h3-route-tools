@@ -104,6 +104,16 @@ export const cases = {
       });
     },
   ],
+  "clone is validated like the request": [
+    "/clone",
+    json(rawIssue),
+    async (res, eq) => eq(await res.json(), { dueIsDate: true, text: rawIssue }),
+  ],
+  "invalid body read from a clone is a 400": [
+    "/clone",
+    json({ title: "" }),
+    async (res, eq) => eq(res.status, 400),
+  ],
   "arrayBuffer is raw and unvalidated": [
     "/raw",
     json("{"),

@@ -296,6 +296,21 @@ describe("refusals", () => {
       /validate\.body: 'json' is not a media type/,
     ],
     [
+      "a body media type with parameters",
+      { validate: { body: { "application/json;charset=utf-8": Body } }, handler },
+      /validate\.body: 'application\/json;charset=utf-8' is not a media type: declare it without parameters/,
+    ],
+    [
+      "a body media type with whitespace",
+      { validate: { body: { "application/json ": Body } }, handler },
+      /validate\.body: 'application\/json ' is not a media type/,
+    ],
+    [
+      "a stream body media type with parameters",
+      { stream: { body: { "text/plain; charset=utf-8": true } }, handler },
+      /stream\.body: 'text\/plain; charset=utf-8' is not a media type: declare it without parameters/,
+    ],
+    [
       "a response key that is no status code",
       { validate: { response: { ok: Issue } }, handler },
       /validate\.response: 'ok' is not a status code/,

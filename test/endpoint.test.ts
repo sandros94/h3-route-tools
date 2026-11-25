@@ -561,6 +561,35 @@ describe("body", () => {
   });
 });
 
+describe("req.clone()", () => {
+  const due = "2026-03-01";
+
+  it("validates the body read from a clone, like the request itself", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+      handler: async (event) => {
+        const body = await event.req.clone().clone().json();
+        return { due: body.due instanceof Date, original: (await event.req.json()).title };
+      },
+    });
+    const ok = await ep.fetch(request("/", json({ title: "a", due })));
+    expect(await ok.json()).toEqual({ due: true, original: "a" });
+    const bad = await ep.fetch(request("/", json({ title: 1, due })));
+    expect(bad.status).toBe(400);
+  });
+
+  it("refuses an invalid body read as text from a clone", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+      handler: async (event) => event.req.clone().text(),
+    });
+    const res = await ep.fetch(request("/", json({ title: 1, due })));
+    expect(res.status).toBe(400);
+  });
+});
+
 describe("getEndpointInput", () => {
   it("reads the validated parts, h3's raw values otherwise, and the request", async () => {
     let input: unknown;

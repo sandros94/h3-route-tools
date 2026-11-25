@@ -34,6 +34,7 @@ const decoder = new TextDecoder();
  * - `json()` resolves to the schema OUTPUT of a JSON body
  * - `text()` and `formData()` resolve to the original body, once it is valid
  * - `arrayBuffer()`, `bytes()` and `blob()` resolve to the raw, unvalidated body
+ * - `clone()` is a copy wrapped alike
  * - `body` is the raw stream, which bypasses every reader above
  *
  * @example
@@ -86,7 +87,7 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
   };
   const validated = () =>
     (output ??= parse().then((data) =>
-      validate(gate.schema, data, { source: "body", onError: gate.onError }),
+      validate(gate.schema, { data, source: "body", onError: gate.onError }),
     ));
 
   const readers: Readers = {
@@ -101,12 +102,14 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
     blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
   };
 
+  const clone = () => validatedRequest(req.clone(), gate);
   const bound = new WeakMap<Function, Function>();
   return new Proxy(req, {
     get(target, prop) {
       if (typeof prop === "string" && Object.hasOwn(readers, prop)) {
         return readers[prop as keyof Readers];
       }
+      if (prop === "clone") return clone;
       const value: unknown = Reflect.get(target, prop, target);
       if (typeof value !== "function") return value;
       let method = bound.get(value);

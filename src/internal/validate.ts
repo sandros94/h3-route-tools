@@ -19,12 +19,15 @@ const VALIDATION_FAILED = "Validation failed";
  * validated handlers throw: a 400 `HTTPError`, or the one built from `onError`'s details.
  *
  * @example
- * const query = await validate(Query, getQuery(event), { source: "query", onError });
+ * const query = await validate(Query, { data: getQuery(event), source: "query", onError });
  */
 export async function validate(
   schema: StandardSchemaV1,
-  data: unknown,
-  { source, onError }: { source: ValidationSource; onError: ValidationErrorHook | undefined },
+  {
+    data,
+    source,
+    onError,
+  }: { data: unknown; source: ValidationSource; onError: ValidationErrorHook | undefined },
 ): Promise<unknown> {
   const result = await schema["~standard"].validate(data);
   if (!result.issues) return result.value;
@@ -72,5 +75,22 @@ export function missingContentType(declared: readonly string[]): HTTPError {
     status: 415,
     statusText: "Unsupported Media Type",
     message: `Missing Content-Type. Expected one of: ${declared.join(", ")}`,
+  });
+}
+
+/**
+ * The 415 for a request body whose media type matches no declared one.
+ *
+ * @example
+ * throw unsupportedMediaType("text/plain", { declared: ["application/json"] });
+ */
+export function unsupportedMediaType(
+  type: string,
+  { declared }: { declared: readonly string[] },
+): HTTPError {
+  return new HTTPError({
+    status: 415,
+    statusText: "Unsupported Media Type",
+    message: `Unsupported Content-Type: ${type}. Expected one of: ${declared.join(", ")}`,
   });
 }

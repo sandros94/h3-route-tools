@@ -95,14 +95,40 @@ describe("single form", () => {
     });
   });
 
-  it("keeps the event an H3Event with an optional body", () => {
+  it("keeps the event an H3Event with an optional or nullable body, typed as declared", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: Body.optional() },
       handler: async (event) => {
         const base: H3Event = event;
-        expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+        expectTypeOf(await event.req.json()).toEqualTypeOf<
+          { title: string; due: Date } | undefined
+        >();
         return base.url.pathname;
+      },
+    });
+    defineEndpoint({
+      method: "POST",
+      validate: { body: Body.nullable() },
+      handler: async (event) => {
+        const base: H3Event = event;
+        expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date } | null>();
+        expectTypeOf(await event.req.clone().json()).toEqualTypeOf<{
+          title: string;
+          due: Date;
+        } | null>();
+        return base.url.pathname;
+      },
+    });
+  });
+
+  it("types req.clone() like the request", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+      handler: async (event) => {
+        expectTypeOf(await event.req.clone().json()).toEqualTypeOf<{ title: string; due: Date }>();
+        return null;
       },
     });
   });
@@ -191,6 +217,25 @@ describe("validate.body media-type map", () => {
         method: "POST",
         // @ts-expect-error `json` is not a media type
         validate: { body: { json: Body } },
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
+  });
+
+  it("rejects media types with parameters or whitespace", () => {
+    expect(() =>
+      defineEndpoint({
+        method: "POST",
+        // @ts-expect-error a media type key declares no parameters
+        validate: { body: { "application/json;charset=utf-8": Body } },
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineEndpoint({
+        method: "POST",
+        // @ts-expect-error a media type key has no whitespace
+        stream: { body: { "text/plain; charset=utf-8": true } },
         handler: () => null,
       }),
     ).toThrow(TypeError);

@@ -1,4 +1,9 @@
-/** The segments of a path, without the empty segment of a trailing slash. */
+/**
+ * The segments of a path, without the empty segment of a trailing slash.
+ *
+ * @example
+ * type S = Segments<"/projects/:id/">; // ["projects", ":id"]
+ */
 export type Segments<Path extends string> = Path extends `/${infer Head}/${infer Rest}`
   ? [Head, ...Segments<`/${Rest}`>]
   : Path extends `/${infer Last}`
@@ -7,7 +12,12 @@ export type Segments<Path extends string> = Path extends `/${infer Head}/${infer
       : [Last]
     : [];
 
-/** The keys a {@link PathTree} uses for its non-static children. */
+/**
+ * The keys a {@link PathTree} uses for its non-static children.
+ *
+ * @example
+ * interface Keys extends PathTreeKeys { leaf: ""; dynamic: ":"; wildcard: "**"; namedWildcard: "**:" }
+ */
 export interface PathTreeKeys {
   readonly leaf: PropertyKey;
   readonly dynamic: PropertyKey;
@@ -36,6 +46,9 @@ type Group<Paths extends string, Depth extends unknown[], Keys extends PathTreeK
 /**
  * The rou3 paths of a route map as a tree of segments: a static segment is keyed `/segment`, the
  * others by `Keys`, and a leaf holds the paths ending there.
+ *
+ * @example
+ * type T = PathTree<"/a" | "/a/:id", Keys>; // { "/a": { "": "/a"; ":": { "": "/a/:id" } } }
  */
 export type PathTree<
   Paths extends string,
@@ -50,7 +63,12 @@ export type PathTree<
       }
     : never;
 
-/** `true` for a 2xx status or `default`. */
+/**
+ * `true` for a 2xx status or `default`.
+ *
+ * @example
+ * type Ok = IsSuccess<201>; // true
+ */
 export type IsSuccess<Status> = Status extends "default"
   ? true
   : `${Status & number}` extends `2${string}`

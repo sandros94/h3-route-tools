@@ -38,7 +38,7 @@ import type {
 type Schema = StandardSchemaV1;
 
 /**
- * A media type or media-type range, as used for body and stream keys.
+ * A media type or media-type range, as used for body and stream keys, without parameters.
  *
  * @example
  * const type: MediaType = "application/merge-patch+json";
@@ -157,14 +157,19 @@ type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> :
 
 /**
  * The request of a handler event: an h3 request whose `json()` resolves to the validated JSON body
- * OUTPUT. `text()` and `formData()` resolve to the original body once it is valid, while
- * `arrayBuffer()`, `bytes()`, `blob()` and the `body` stream are raw and never validated.
+ * OUTPUT. `text()` and `formData()` resolve to the original body once it is valid, `clone()` is
+ * validated alike, while `arrayBuffer()`, `bytes()`, `blob()` and the `body` stream are raw and
+ * never validated. It stays assignable to h3's request.
  *
  * @example
  * const title = async (req: EndpointRequest<{ title: string }>) => (await req.json()).title;
  */
-export interface EndpointRequest<Json = unknown> extends Omit<TypedServerRequest, "json"> {
-  json(): Promise<Json>;
+export interface EndpointRequest<Json = unknown> extends Omit<
+  TypedServerRequest,
+  "json" | "clone"
+> {
+  json: (() => Promise<Json>) & TypedServerRequest["json"];
+  clone: (() => EndpointRequest<Json>) & TypedServerRequest["clone"];
 }
 
 /**
@@ -181,7 +186,7 @@ export type ValidatedInput<V> = {
 
 type WithJsonBody<V> = [JsonOutput<V>] extends [never]
   ? H3Event
-  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<NonNullable<JsonOutput<V>>> };
+  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JsonOutput<V>> };
 
 /**
  * The event a handler receives: an h3 `H3Event` with the validated parts on
@@ -223,18 +228,27 @@ type CheckMap<T, Known, Message extends string> = T extends Schema
   ? {}
   : UnknownKeys<T, Known, Message>;
 
+type Parameterized<K> = K extends `${string}${";" | " " | "\t" | "\n" | "\r"}${string}` ? K : never;
+
+type CheckMediaTypes<T> = UnknownKeys<T, MediaType, "is not a media type"> &
+  UnknownKeys<
+    T,
+    Exclude<keyof T, Parameterized<keyof T>>,
+    "is not a media type: declare it without parameters or whitespace"
+  >;
+
 type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &
-  (V extends { body: infer B } ? { body: CheckMap<B, MediaType, "is not a media type"> } : {}) &
+  (V extends { body: infer B } ? { body: B extends Schema ? {} : CheckMediaTypes<B> } : {}) &
   (V extends { response: infer Rs }
     ? { response: CheckMap<Rs, number | `${number}`, "is not a status code"> }
     : {});
 
 type CheckStream<St> = UnknownKeys<St, keyof EndpointStream, "is not a stream key"> &
-  (St extends { body: infer B } ? { body: UnknownKeys<B, MediaType, "is not a media type"> } : {}) &
+  (St extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
   (St extends { response: infer R }
     ? {
         response: UnknownKeys<R, number | `${number}`, "is not a status code"> & {
-          [S in keyof R]: UnknownKeys<R[S], MediaType, "is not a media type">;
+          [S in keyof R]: CheckMediaTypes<R[S]>;
         };
       }
     : {});

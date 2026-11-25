@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, StreamMediaTypes } from "../endpoint.ts";
+import { defined, isPlainObject } from "../internal/object.ts";
 import {
   COMPONENT_NAME,
   OPENAPI_REF_KEY,
@@ -19,8 +20,8 @@ import type {
   JSONSchemaDocument,
   VendorLibraryOptions,
 } from "./json-schema.ts";
-import { define, equal, isPlainObject, mergeObject, mergeOperation } from "./merge.ts";
-import { toOpenAPIPath } from "./paths.ts";
+import { define, equal, mergeObject, mergeOperation } from "./merge.ts";
+import { scanRoute } from "./paths.ts";
 import type { OpenAPIPath, RouteTemplateLoss } from "./paths.ts";
 import { resolvePointer, toPointer } from "./pointer.ts";
 import type {
@@ -156,6 +157,8 @@ const SEQUENTIAL_MEDIA_TYPES = new Set([
   "multipart/mixed",
 ]);
 
+const IGNORED_HEADERS = new Set(["accept", "content-type", "authorization"]);
+
 const LOSSES: Record<RouteTemplateLoss["kind"], string> = {
   "catch-all": "spans several segments",
   "unnamed": "is unnamed",
@@ -229,9 +232,22 @@ export function generateOpenAPIDocument(
     operation: OperationDefinition;
     built: Built;
   }[] = [];
-  for (const { entry, path, method, operation } of resolveClaims(entries, generator)) {
+  const templates = new Map<string, Claim>();
+  for (const claim of resolveClaims(entries, generator)) {
+    const { entry, path, method, operation } = claim;
     if (!operation) continue;
-    const site: Site = { route: entry.route, path, method, at: operationAt(path.path, method) };
+    const first = templates.get(templateKey(path.path));
+    if (!first) templates.set(templateKey(path.path), claim);
+    else if (first.path.path !== path.path) {
+      generator.report("path-template-conflict", {
+        route: entry.route,
+        method,
+        pointer: toPointer(["paths", first.path.path]),
+        message: `${method} ${entry.route} is not documented: its template ${path.path} names the params of ${first.path.path}, which ${first.method} ${first.entry.route} documents first, differently`,
+      });
+      continue;
+    }
+    const site: Site = { route: entry.route, path, method, at: operationAt(path.path, { method }) };
     operations.push({ entry, site, operation, built: build(operation, { site, generator }) });
   }
   const { schemas, conflicts } = resolveComponents(generator.components, {
@@ -281,8 +297,8 @@ interface Claim {
 function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generator): Claim[] {
   const byMethod = new Map<string, Claim>();
   const byAll: Claim[] = [];
-  const keyOf = ({ method, path }: Claim) => `${method} ${path.path.replace(/\{[^}]*\}/g, "{}")}`;
-  const shadowed = (claim: Claim, reason: string) =>
+  const keyOf = ({ method, path }: Claim) => `${method} ${templateKey(path.path)}`;
+  const shadowed = (claim: Claim, { reason }: { reason: string }) =>
     generator.report("duplicate-operation", {
       route: claim.entry.route,
       method: claim.method,
@@ -291,11 +307,20 @@ function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generat
   for (const [order, entry] of entries.entries()) {
     const resolved = resolveOperations(entry, generator);
     if (!resolved) continue;
-    const path = toOpenAPIPath(entry.route);
+    const { literalBrace, ...path } = scanRoute(entry.route);
+    if (literalBrace) {
+      generator.report("route-template", {
+        route: entry.route,
+        method: entry.method ? entry.method.toUpperCase() : undefined,
+        message: `${entry.route} is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode`,
+      });
+      continue;
+    }
     for (const [method, operation] of resolved.operations) {
       const claim: Claim = { entry, order, path, method, operation };
       if (!resolved.explicit) byAll.push(claim);
-      else if (byMethod.has(keyOf(claim))) shadowed(claim, "h3 matches an earlier registration");
+      else if (byMethod.has(keyOf(claim)))
+        shadowed(claim, { reason: "h3 matches an earlier registration" });
       else byMethod.set(keyOf(claim), claim);
     }
   }
@@ -303,8 +328,9 @@ function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generat
   const claims = [...byMethod.values()];
   for (const claim of byAll) {
     const key = keyOf(claim);
-    if (byMethod.has(key)) shadowed(claim, `h3 matches the ${claim.method} registration first`);
-    else if (byAllKeys.has(key)) shadowed(claim, "h3 matches an earlier registration");
+    if (byMethod.has(key))
+      shadowed(claim, { reason: `h3 matches the ${claim.method} registration first` });
+    else if (byAllKeys.has(key)) shadowed(claim, { reason: "h3 matches an earlier registration" });
     else {
       byAllKeys.add(key);
       claims.push(claim);
@@ -352,7 +378,11 @@ function resolveOperations(
   return { explicit: false, operations: definition.method.map((m) => [m, operations[m]]) };
 }
 
-function operationAt(path: string, method: string): readonly string[] {
+function templateKey(path: string): string {
+  return path.replace(/\{[^}]*\}/g, "{}");
+}
+
+function operationAt(path: string, { method }: { method: string }): readonly string[] {
   const field = method.toLowerCase();
   return (METHOD_FIELDS as readonly string[]).includes(field)
     ? ["paths", path, field]
@@ -542,7 +572,14 @@ function objectParameters(
   const root = documentSchema(schema, { ...parts, part, within });
   const properties = propertiesOf(root);
   if (!properties) {
-    if (location !== "query") return [];
+    if (location !== "query") {
+      parts.pending.push({
+        code: "parameters-unsupported",
+        within,
+        message: `the ${part} schema has no properties, which header parameters need: it is not documented`,
+      });
+      return [];
+    }
     const { schema: whole, unresolved } = extract(root, { ...parts, part, within, root });
     if (unresolved) reportUnresolved(parts, { name: "query" });
     return [
@@ -554,16 +591,26 @@ function objectParameters(
     ];
   }
   const required = isPlainObject(root) && Array.isArray(root.required) ? root.required : [];
-  return Object.entries(properties).map(([name, property]) =>
-    parameter(property, {
-      ...parts,
-      part,
-      root,
-      name,
-      location,
-      required: required.includes(name),
-    }),
-  );
+  return Object.entries(properties).flatMap(([name, property]) => {
+    if (location === "header" && IGNORED_HEADERS.has(name.toLowerCase())) {
+      parts.pending.push({
+        code: "header-parameter-ignored",
+        within,
+        message: `header '${name}' is not documented as a parameter, which OpenAPI ignores for it`,
+      });
+      return [];
+    }
+    return [
+      parameter(property, {
+        ...parts,
+        part,
+        root,
+        name,
+        location,
+        required: required.includes(name),
+      }),
+    ];
+  });
 }
 
 function parameter(
@@ -617,8 +664,11 @@ function requestContent(operation: OperationDefinition, parts: Parts): ContentOb
   for (const [mediaType, schema] of Object.entries(operation.body ?? {})) {
     const within = ["requestBody", "content", mediaType, "schema"];
     const documented = documentSchema(schema, { ...parts, part: "body", within, mediaType });
-    define(content, mediaType, {
-      schema: extract(documented, { ...parts, part: "body", within }).schema,
+    define(content, {
+      key: mediaType,
+      value: {
+        schema: extract(documented, { ...parts, part: "body", within }).schema,
+      },
     });
   }
   streamContent(content, operation.stream?.body, {
@@ -637,7 +687,7 @@ function streamContent(
   for (const [mediaType, item] of Object.entries(media ?? {})) {
     if (Object.hasOwn(content, mediaType)) continue;
     if (item === true) {
-      define(content, mediaType, {});
+      define(content, { key: mediaType, value: {} });
       continue;
     }
     const field = SEQUENTIAL_MEDIA_TYPES.has(mediaType) ? "itemSchema" : "schema";
@@ -651,7 +701,10 @@ function streamContent(
       direction: directionOf(part),
       vendor: undefined,
     });
-    define(content, mediaType, { [field]: extract(schema, { ...parts, part, within: at }).schema });
+    define(content, {
+      key: mediaType,
+      value: { [field]: extract(schema, { ...parts, part, within: at }).schema },
+    });
   }
 }
 
@@ -668,15 +721,18 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
       mediaType,
       status,
     });
-    define(documented, status, {
-      content: {
-        [mediaType]: { schema: extract(json, { ...parts, part: "response", within }).schema },
+    define(documented, {
+      key: status,
+      value: {
+        content: {
+          [mediaType]: { schema: extract(json, { ...parts, part: "response", within }).schema },
+        },
       },
     });
   }
   for (const [status, media] of Object.entries(operation.stream?.response ?? {})) {
     const response = documented[status] ?? {};
-    define(documented, status, response);
+    define(documented, { key: status, value: response });
     const content: ContentObject = (response.content ??= {});
     streamContent(content, media, {
       ...parts,
@@ -737,7 +793,8 @@ function customize(
   }
   for (const { code, within, message } of pending) {
     const pointer = toPointer(within);
-    if (!equal(resolvePointer(baseline, pointer), resolvePointer(op, pointer))) continue;
+    if (!equal(resolvePointer(baseline, { pointer }), { to: resolvePointer(op, { pointer }) }))
+      continue;
     generator.report(code, {
       route: site.route,
       method: site.method,
@@ -760,10 +817,10 @@ function assemble(
       const field = method.toLowerCase();
       if ((METHOD_FIELDS as readonly string[]).includes(field))
         item[field as MethodField] = operation;
-      else define((item.additionalOperations ??= {}), method, operation);
+      else define((item.additionalOperations ??= {}), { key: method, value: operation });
     }
     const manual = basePaths && Object.hasOwn(basePaths, path) ? basePaths[path] : undefined;
-    define(paths, path, sortPathItem(manual ? mergeObject(item, manual) : item));
+    define(paths, { key: path, value: sortPathItem(manual ? mergeObject(item, manual) : item) });
   }
   const components = componentsOf({ paths, base: baseComponents, schemas });
   return { openapi: "3.2.0", ...rest, paths, ...(components && { components }) };
@@ -773,7 +830,7 @@ function sortPathItem(item: PathItemObject): PathItemObject {
   const { additionalOperations, ...rest } = item;
   const sorted: PathItemObject = {};
   for (const [key, value] of Object.entries(rest)) {
-    if (!(METHOD_FIELDS as readonly string[]).includes(key)) define(sorted, key, value);
+    if (!(METHOD_FIELDS as readonly string[]).includes(key)) define(sorted, { key, value });
   }
   for (const field of METHOD_FIELDS) if (rest[field]) sorted[field] = rest[field];
   if (additionalOperations) {
@@ -788,7 +845,7 @@ function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
   const rank = (status: string) => (status === "default" ? "9" : status.toUpperCase());
   const sorted: Record<string, T> = {};
   for (const status of Object.keys(responses).sort((a, b) => rank(a).localeCompare(rank(b)))) {
-    define(sorted, status, responses[status]);
+    define(sorted, { key: status, value: responses[status] });
   }
   return sorted;
 }
@@ -827,7 +884,7 @@ function componentsOf({
   collect(base);
   if (added.size === 0) return base;
   const merged: Record<string, SchemaObject> = { ...baseSchemas };
-  for (const [name, schema] of added) define(merged, name, schema);
+  for (const [name, schema] of added) define(merged, { key: name, value: schema });
   return {
     ...base,
     schemas: Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))),
@@ -836,8 +893,4 @@ function componentsOf({
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function defined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 }

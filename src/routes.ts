@@ -3,6 +3,7 @@ import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
 import type { AnyEndpoint } from "./endpoint.ts";
+import type { UnionToIntersection } from "./internal/types.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
 
 /**
@@ -183,13 +184,7 @@ type NestedOf<V> = V extends { readonly "~endpoints": EndpointsDefinition<infer 
 
 type RecordOf<T> = [NestedOf<T>] extends [never] ? T : NestedOf<T>;
 
-type Intersect<U> = (U extends unknown ? (union: U) => void : never) extends (
-  intersection: infer I,
-) => void
-  ? I
-  : never;
-
-type NestedRoutes<R, Base extends string> = Intersect<
+type NestedRoutes<R, Base extends string> = UnionToIntersection<
   {
     [K in keyof R & string]: [NestedOf<R[K]>] extends [never]
       ? never

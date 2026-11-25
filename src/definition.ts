@@ -14,8 +14,14 @@ import type {
   SingleEndpointDef,
   StreamMediaTypes,
 } from "./endpoint.ts";
+import { defined } from "./internal/object.ts";
 
-/** The own property of an endpoint handler that holds its definition. */
+/**
+ * The own property of an endpoint handler that holds its definition.
+ *
+ * @example
+ * const isEndpoint = Object.hasOwn(handler, ENDPOINT_KEY);
+ */
 export const ENDPOINT_KEY = "~endpoint";
 
 const VERSION = 1;
@@ -76,7 +82,9 @@ const isMethodValidateKey = knownKeys<MethodValidate>({
 const isValidateKey = (key: string) => key === "params" || isMethodValidateKey(key);
 const isSharedValidateKey = knownKeys<Pick<EndpointValidate, "params">>({ params: true });
 const isStreamKey = knownKeys<EndpointStream>({ body: true, response: true });
-const isMediaType = (key: string) => /^[^\s/]+\/[^\s/]+$/.test(key);
+const isMediaType = (key: string) => /^[^\s/;]+\/[^\s/;]+$/.test(key);
+const mediaTypeHint = (key: string) =>
+  key.includes(";") ? "declare it without parameters" : undefined;
 const isStatus = (key: string) => /^[1-5]\d\d$/.test(key);
 
 type Raw = { readonly [key: string]: unknown };
@@ -94,6 +102,7 @@ interface At {
 interface KeyCheck extends At {
   readonly known: (key: string) => boolean;
   readonly what: string;
+  readonly hint?: (key: string) => string | undefined;
 }
 
 const NO_LAYERS: Layers = Object.freeze({ params: undefined, openapi: [], middleware: [] });
@@ -226,6 +235,7 @@ function operationOf(
         at: `${validateAt}body.`,
         known: isMediaType,
         what: "a media type",
+        hint: mediaTypeHint,
         bare: "application/json",
       }),
       response: schemasOf(validate.response, {
@@ -298,6 +308,7 @@ function streamMediaTypes(value: unknown, { at }: At): StreamMediaTypes {
     at,
     known: isMediaType,
     what: "a media type",
+    hint: mediaTypeHint,
     item: (item, { at: itemAt }) =>
       item === true || isObject(item)
         ? item
@@ -343,9 +354,11 @@ function middlewareOf(value: unknown, { at }: At): readonly Middleware[] {
   refuse({ at, reason: "is not a list of functions" });
 }
 
-function checkKeys(value: Raw, { at, known, what }: KeyCheck): void {
+function checkKeys(value: Raw, { at, known, what, hint }: KeyCheck): void {
   for (const [key] of entries(value)) {
-    if (!known(key)) refuse({ at, reason: `'${key}' is not ${what}` });
+    if (known(key)) continue;
+    const why = hint?.(key);
+    refuse({ at, reason: `'${key}' is not ${what}${why ? `: ${why}` : ""}` });
   }
 }
 
@@ -355,10 +368,6 @@ function record(value: unknown, { at }: At): Raw {
 
 function entries(value: Raw): [string, unknown][] {
   return Object.entries(value).filter(([, entry]) => entry !== undefined);
-}
-
-function defined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 }
 
 function isObject(value: unknown): value is Raw {

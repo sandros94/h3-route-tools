@@ -1,5 +1,6 @@
 import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts";
 
+import type { UnionToIntersection } from "../internal/types.ts";
 import type { IsSuccess, PathTree } from "./paths.ts";
 
 type Bodies<R, Success extends boolean> = {
@@ -33,12 +34,6 @@ interface FetchdtsKeys {
   readonly wildcard: typeof WildcardParam;
   readonly namedWildcard: typeof WildcardParam;
 }
-
-type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (
-  x: infer I,
-) => void
-  ? I
-  : never;
 
 type EndpointsOf<Routes, Paths> = UnionToIntersection<
   Paths extends keyof Routes ? FetchdtsMethods<Routes[Paths]> : never

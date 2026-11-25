@@ -71,6 +71,21 @@ const search = defineEndpoint({
   handler: async (event) => ({ method: event.req.method, body: await event.req.json() }),
 });
 
+const anyJson = defineEndpoint({
+  method: ["POST", "PUT", "PATCH", "DELETE", "QUERY"],
+  validate: { body: z.json() },
+  handler: async (event) => ({
+    type: event.req.headers.get("content-type"),
+    body: await event.req.json(),
+  }),
+});
+
+const text = defineEndpoint({
+  method: "POST",
+  validate: { body: { "text/plain": z.string() } },
+  handler: (event) => event.req.text(),
+});
+
 const anyMethod = defineEndpoint({
   handler: (event) => ({ method: event.req.method, query: getQuery(event) }),
 });
@@ -82,6 +97,9 @@ const endpoints = defineEndpoints({
   "/uploads": upload,
   "/search": search,
   "/any": anyMethod,
+  "/json": anyJson,
+  "/text": text,
+  "/all/**": echoParams,
 });
 
 type Routes = InferRoutes<typeof endpoints>;
@@ -89,6 +107,7 @@ type Routes = InferRoutes<typeof endpoints>;
 const app = new H3().register(endpoints);
 
 const $fetch = createEndpointFetch<Routes>({ fetch: app.request, retry: 0 });
+const untyped = $fetch as unknown as (path: string, options?: object) => Promise<unknown>;
 
 describe("createEndpointFetch", () => {
   it("substitutes and encodes params, keeping slashes of a wildcard", async () => {
@@ -105,7 +124,6 @@ describe("createEndpointFetch", () => {
   });
 
   it("throws on a missing param", async () => {
-    const untyped = $fetch as (path: string, options: object) => Promise<unknown>;
     await expect(
       untyped("/projects/:id/issues/:number", { params: { id: "web" } }),
     ).rejects.toThrow(TypeError);
@@ -149,6 +167,45 @@ describe("createEndpointFetch", () => {
       method: "QUERY",
       body: { q: "bug" },
     });
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE", "QUERY"] as const)(
+    "round-trips every JSON value as the body of %s",
+    async (method) => {
+      for (const body of ["hi", "", 0, false, null, [], {}, { a: [1, "x"] }]) {
+        expect(await untyped("/json", { method, body })).toEqual({
+          type: "application/json",
+          body,
+        });
+      }
+    },
+  );
+
+  it("sends a string body as is under a non-JSON content type", async () => {
+    expect(
+      await $fetch("/text", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "hi",
+      }),
+    ).toBe("hi");
+  });
+
+  it.each([".", "..", ""])("refuses the param value %j", async (id) => {
+    await expect(
+      $fetch("/projects/:id/issues/:number", { params: { id, number: 7 } }),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it.each(["a/../b", "./a", "a/.", "a//b", ""])("refuses the wildcard value %j", async (path) => {
+    await expect($fetch("/echo/:id/**:path", { params: { id: "x", path } })).rejects.toThrow(
+      TypeError,
+    );
+  });
+
+  it("refuses an unnamed wildcard in the path", async () => {
+    await expect(untyped("/all/**")).rejects.toThrow(TypeError);
+    expect(await $fetch("/all/a/b")).toEqual({ 0: "a/b", _: "a/b" });
   });
 
   it("answers any method on a method-less endpoint", async () => {

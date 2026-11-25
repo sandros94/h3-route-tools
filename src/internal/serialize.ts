@@ -5,6 +5,8 @@
  * function and symbol properties are dropped, `Map`/`Set` become `{}`, and tuples keep their arity
  * with non-JSON members turned into `null`. Applying it twice yields the same type.
  *
+ * @example
+ * type Wire = Serialize<{ at: Date; run: () => void }>; // { at: string }
  * @see https://github.com/remix-run/remix
  */
 export type Serialize<T> =
@@ -48,16 +50,3 @@ type SerializeTuple<T extends [unknown, ...unknown[]]> = {
 type SerializeObject<T extends object> = {
   [K in keyof Omit<T, FilterKeys<T, NonJsonPrimitive>>]: Serialize<T[K]>;
 };
-
-/**
- * Deeply resolve a type to its concrete shape for display, without changing assignability.
- * Wrap a {@link Serialize} result with it so hovers show `{ created: string }` instead of
- * `Serialize<{ created: Date }>`. Arrays, `Date` and non-object types pass through unchanged.
- *
- * @see https://github.com/ianstormtaylor/superstruct
- */
-export type Simplify<T> = T extends unknown[] | Date
-  ? T
-  : T extends object
-    ? { [K in keyof T]: Simplify<T[K]> }
-    : T;

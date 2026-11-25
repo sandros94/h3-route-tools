@@ -1,6 +1,13 @@
 import { describe, expectTypeOf, it } from "vitest";
 
-import type { Serialize, Simplify } from "../../src/internal/serialize.ts";
+import type { Serialize } from "../../src/internal/serialize.ts";
+
+/** Deeply resolves a type to its concrete shape, so nested results compare by structure. */
+type Simplify<T> = T extends unknown[] | Date
+  ? T
+  : T extends object
+    ? { [K in keyof T]: Simplify<T[K]> }
+    : T;
 
 describe("Serialize", () => {
   it("maps toJSON() values to their return type", () => {

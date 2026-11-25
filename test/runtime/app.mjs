@@ -92,6 +92,17 @@ export const app = new H3()
     }),
   )
   .post(
+    "/clone",
+    defineEndpoint({
+      method: "POST",
+      validate: { body: NewIssue },
+      handler: async (event) => {
+        const clone = event.req.clone();
+        return { dueIsDate: (await clone.json()).due instanceof Date, text: await clone.text() };
+      },
+    }),
+  )
+  .post(
     "/raw",
     defineEndpoint({
       method: "POST",

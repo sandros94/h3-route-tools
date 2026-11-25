@@ -75,6 +75,7 @@ type Routes = InferRoutes<{
   "/search": typeof search;
   "/events": typeof events;
   "/files/**:path": typeof files;
+  "/assets/**": typeof files;
   "/health": typeof health;
 }>;
 
@@ -121,6 +122,9 @@ describe("createEndpointFetch", () => {
       await $fetch("/nope");
       // @ts-expect-error a named wildcard needs one segment
       await $fetch("/files");
+      // @ts-expect-error an unnamed wildcard has no pattern form
+      await $fetch("/assets/**");
+      expectTypeOf(await $fetch("/assets/a/b.png")).toEqualTypeOf<"file">();
     }),
   );
 

@@ -157,6 +157,40 @@ describe("mergeOperation", () => {
     expect(Object.keys(merged.responses!)).toEqual(["200"]);
   });
 
+  it("parameters of a link: deep-merged like any object", () => {
+    const base: OperationObject = {
+      responses: { "200": { links: { a: { operationId: "x", parameters: { x: "1", y: "2" } } } } },
+    };
+    const merged = mergeOperation(base, {
+      responses: { "200": { links: { a: { parameters: { x: "9" } } } } },
+    });
+    expect(merged.responses!["200"]).toEqual({
+      links: { a: { operationId: "x", parameters: { x: "9", y: "2" } } },
+    });
+  });
+
+  it("never returns a patch value by reference", () => {
+    const patch = {
+      responses: { "200": { links: { a: { parameters: { x: "9" } } } } },
+      parameters: [{ name: "q", in: "query" as const, schema: { type: "string" } }],
+      tags: ["x"],
+      security: [{ bearer: [] }],
+    };
+    const merged = mergeOperation(
+      { responses: { "200": { links: { a: { parameters: { y: "2" } } } } }, security: [] },
+      patch,
+    );
+    patch.responses["200"].links.a.parameters.x = "mutated";
+    patch.parameters[0]!.schema.type = "mutated";
+    patch.security[0]!.bearer.push("mutated" as never);
+    expect(merged).toEqual({
+      responses: { "200": { links: { a: { parameters: { y: "2", x: "9" } } } } },
+      parameters: [{ name: "q", in: "query", schema: { type: "string" } }],
+      tags: ["x"],
+      security: [{ bearer: [] }],
+    });
+  });
+
   it("never mutates its inputs", () => {
     const before = structuredClone(generated);
     const patch = { tags: ["x"], responses: { "200": { description: "ok" } } };

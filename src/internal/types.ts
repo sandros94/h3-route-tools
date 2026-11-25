@@ -32,6 +32,18 @@ export type InputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferInpu
  */
 export type OutputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<S> : never;
 
+/**
+ * The intersection of every member of a union.
+ *
+ * @example
+ * type Both = UnionToIntersection<{ a: 1 } | { b: 2 }>; // { a: 1 } & { b: 2 }
+ */
+export type UnionToIntersection<U> = (U extends unknown ? (member: U) => void : never) extends (
+  member: infer I,
+) => void
+  ? I
+  : never;
+
 /** Values whose type is never rewritten by {@link Writable} or {@link ConstCompatible}. */
 type Opaque =
   | Date

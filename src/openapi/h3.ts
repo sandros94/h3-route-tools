@@ -54,7 +54,7 @@ export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler
     if (!app) throw new TypeError("defineOpenAPIHandler serves the app it is registered on");
     const entries = getRouteEntries(app);
     let current = built.get(app);
-    if (!current || !sameEntries(current.entries, entries)) {
+    if (!current || !sameEntries(current.entries, { to: entries })) {
       const { document, diagnostics } = generateOpenAPIDocument(entries, generator);
       if (onDiagnostics) onDiagnostics(diagnostics);
       else logDiagnostics(diagnostics, { path: event.url.pathname });
@@ -67,7 +67,10 @@ export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler
   });
 }
 
-function sameEntries(a: readonly OpenAPIRouteEntry[], b: readonly OpenAPIRouteEntry[]): boolean {
+function sameEntries(
+  a: readonly OpenAPIRouteEntry[],
+  { to: b }: { to: readonly OpenAPIRouteEntry[] },
+): boolean {
   return (
     a.length === b.length &&
     a.every(

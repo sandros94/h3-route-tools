@@ -142,7 +142,9 @@ type CallArgs<Routes, Path extends string, M, R, E> =
     : [options: CallOptions<Routes, Path, M, R, E>];
 
 type PathInput<Routes, Path extends string> = Path extends keyof Routes
-  ? Path
+  ? "**" extends Segments<Path>[number]
+    ? `${Path} has an unnamed wildcard: call it with a concrete path`
+    : Path
   : PathMatches<Routes, Path> extends []
     ? keyof Routes & string
     : Path;
@@ -243,28 +245,36 @@ type PathParams = Readonly<Record<string, Stringable | null | undefined>>;
 type CallInit = FetchOptions & { params?: PathParams };
 
 const PARAM = /(\/?)(\*\*)?:(\w+)(?:\([^)]*\))?([?*+])?/g;
+const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 
-function fillParams(pattern: string, params: PathParams): string {
+function fillParams(pattern: string, { params }: { params: PathParams }): string {
   return pattern.replace(PARAM, (_match, slash: string, wildcard, name: string, modifier) => {
     const value = params[name];
     if (value === undefined) {
       if (modifier === "?" || modifier === "*") return "";
       throw new TypeError(`Missing param '${name}' for '${pattern}'`);
     }
-    const text = String(value);
     const multi = wildcard !== undefined || modifier === "*" || modifier === "+";
-    return (
-      slash + (multi ? text.split("/").map(encodeURIComponent).join("/") : encodeURIComponent(text))
-    );
+    const segments = multi ? String(value).split("/") : [String(value)];
+    const unsafe = segments.find((segment) => UNSAFE_SEGMENTS.has(segment));
+    if (unsafe !== undefined) {
+      throw new TypeError(
+        `Invalid param '${name}' for '${pattern}': ${JSON.stringify(unsafe)} is an empty or dot segment`,
+      );
+    }
+    return slash + segments.map(encodeURIComponent).join("/");
   });
 }
 
-// ofetch JSON-encodes the body of these methods only, so the client encodes it for the others.
-const ENCODED_BY_OFETCH = new Set(["PATCH", "POST", "PUT", "DELETE"]);
+function checkPath(path: string): void {
+  if (path.split("?")[0]!.split("/").includes("**")) {
+    throw new TypeError(`'${path}' has an unnamed wildcard: call it with a concrete path`);
+  }
+}
 
 function isJsonValue(value: unknown): boolean {
-  if (typeof value === "number" || typeof value === "boolean") return true;
-  if (typeof value !== "object" || value === null) return false;
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
+  if (typeof value !== "object") return false;
   if (Array.isArray(value) || typeof (value as { toJSON?: unknown }).toJSON === "function") {
     return true;
   }
@@ -272,17 +282,27 @@ function isJsonValue(value: unknown): boolean {
   return proto === Object.prototype || proto === null;
 }
 
-function toFetchOptions(init: FetchOptions): FetchOptions {
-  const method = init.method?.toUpperCase() ?? "GET";
-  if (ENCODED_BY_OFETCH.has(method) || !isJsonValue(init.body)) return init;
+function isJsonType(type: string): boolean {
+  const media = type.split(";")[0]!.trim().toLowerCase();
+  return media === "application/json" || media.endsWith("+json");
+}
+
+function toFetchOptions(
+  init: FetchOptions,
+  { defaults }: { defaults: FetchOptions },
+): FetchOptions {
+  if (!isJsonValue(init.body)) return init;
   const headers = new Headers(init.headers);
-  if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  const type = headers.get("content-type") ?? new Headers(defaults.headers).get("content-type");
+  if (type && !isJsonType(type)) return init;
+  if (!type) headers.set("content-type", "application/json");
   return { ...init, headers, body: JSON.stringify(init.body) };
 }
 
 /**
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
- * it. Requests go through ofetch.
+ * it. Requests go through ofetch. A JSON value body (a string included) is sent as JSON with every
+ * method, unless the call sets a non-JSON `content-type`.
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });
@@ -295,8 +315,13 @@ export function createEndpointFetch<Routes>(
   const base = transport
     ? ofetch.create(defaults, { fetch: async (input, init) => transport(input, init) })
     : ofetch.create(defaults);
-  const resolve = (path: string, { params, ...init }: CallInit = {}) =>
-    [params ? fillParams(path, params) : path, toFetchOptions(init)] as const;
+  const resolve = (path: string, { params, ...init }: CallInit = {}) => {
+    checkPath(path);
+    return [
+      params ? fillParams(path, { params }) : path,
+      toFetchOptions(init, { defaults }),
+    ] as const;
+  };
 
   const call = async (path: string, init?: CallInit) => base(...resolve(path, init));
   call.raw = async (path: string, init?: CallInit) => base.raw(...resolve(path, init));
