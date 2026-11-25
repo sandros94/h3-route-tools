@@ -425,6 +425,58 @@ describe("multi form", () => {
   });
 });
 
+describe("contextual types", () => {
+  const take = <E extends AnyEndpoint>(endpoint: E) => endpoint;
+
+  it("leave the operations of a multi-form endpoint as declared", () => {
+    const bound = defineEndpoint({
+      validate: { params: Params },
+      get: { validate: { query: Query }, handler: () => [] },
+      post: {
+        validate: { body: Body, response: Issue },
+        handler: () => ({ id: 1, status: "open", tags: [] }),
+      },
+    });
+    const satisfied = defineEndpoint({
+      validate: { params: Params },
+      get: { validate: { query: Query }, handler: () => [] },
+      post: {
+        validate: { body: Body, response: Issue },
+        handler: () => ({ id: 1, status: "open", tags: [] }),
+      },
+    }) satisfies AnyEndpoint;
+    const passed = take(
+      defineEndpoint({
+        validate: { params: Params },
+        get: { validate: { query: Query }, handler: () => [] },
+        post: {
+          validate: { body: Body, response: Issue },
+          handler: () => ({ id: 1, status: "open", tags: [] }),
+        },
+      }),
+    );
+    expectTypeOf<keyof Operations<typeof satisfied>>().toEqualTypeOf<"GET" | "POST">();
+    expectTypeOf(satisfied).toEqualTypeOf(bound);
+    expectTypeOf(passed).toEqualTypeOf(bound);
+  });
+
+  it("leave the operations of a single-form endpoint as declared", () => {
+    const bound = defineEndpoint({ handler: () => 1 });
+    const satisfied = defineEndpoint({ handler: () => 1 }) satisfies AnyEndpoint;
+    expectTypeOf<keyof Operations<typeof satisfied>>().toEqualTypeOf<"*">();
+    expectTypeOf(satisfied).toEqualTypeOf(bound);
+    expectTypeOf(take(defineEndpoint({ handler: () => 1 }))).toEqualTypeOf(bound);
+  });
+
+  it("leave the operations of an inline embedded endpoint as declared", () => {
+    const read = defineEndpoint({ handler: () => 1 });
+    const bound = defineEndpoint({ get: read });
+    const inline = defineEndpoint({ get: defineEndpoint({ handler: () => 1 }) });
+    expectTypeOf<keyof Operations<typeof inline>>().toEqualTypeOf<"GET">();
+    expectTypeOf(inline).toEqualTypeOf(bound);
+  });
+});
+
 describe("embedded endpoints", () => {
   const list = defineEndpoint({
     validate: { query: Query, response: z.array(Issue) },

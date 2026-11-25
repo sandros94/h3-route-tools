@@ -34,6 +34,8 @@ describe("createEndpointFetch over the route registry", () => {
       await $fetch("/issues/:id");
       // @ts-expect-error title is a string
       await $fetch("/issues/7", { method: "PATCH", body: { title: 1 } });
+      // @ts-expect-error `/issues/:id` answers GET and PATCH only
+      await $fetch("/issues/7", { method: "DELETE" });
       // @ts-expect-error `/api/health` answers GET only
       await $fetch("/api/health", { method: "POST" });
       // @ts-expect-error no registered route matches

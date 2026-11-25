@@ -298,3 +298,94 @@ describe("generated route modules", () => {
     expectTypeOf<EndpointOperation<typeof search, "/search", "GET">>().toBeNever();
   });
 });
+
+describe("inline endpoints", () => {
+  it("keep the methods of a multi-form endpoint", () => {
+    const inline = defineEndpoints({
+      "/projects/:id/issues": defineEndpoint({
+        validate: { params: ProjectParams },
+        get: { validate: { query: z.object({ limit: z.coerce.number() }) }, handler: () => [] },
+        post: {
+          validate: { body: NewIssue, response: { 201: Issue, 404: Problem } },
+          handler: () => ({ id: 1, title: "", createdAt: new Date() }),
+        },
+      }),
+    });
+    type Inline = InferRoutes<typeof inline>;
+    expectTypeOf<keyof Inline["/projects/:id/issues"]>().toEqualTypeOf<"GET" | "POST">();
+    expectTypeOf<Inline["/projects/:id/issues"]>().toEqualTypeOf<IR["/projects/:id/issues"]>();
+    expectTypeOf<(typeof inline)["~endpoints"]["routes"]["/projects/:id/issues"]>().toEqualTypeOf<
+      typeof issues
+    >();
+  });
+
+  it("keep the method and the method-less operation of a single-form endpoint", () => {
+    const inline = defineEndpoints({
+      "/search": defineEndpoint({
+        method: "QUERY",
+        validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
+        handler: () => [],
+      }),
+      "/ping": defineEndpoint({ handler: () => "pong" as const }),
+    });
+    type Inline = InferRoutes<typeof inline>;
+    expectTypeOf<keyof Inline["/search"]>().toEqualTypeOf<"QUERY">();
+    expectTypeOf<keyof Inline["/ping"]>().toEqualTypeOf<"*">();
+    expectTypeOf<Inline>().toEqualTypeOf<Pick<IR, "/search" | "/ping">>();
+    expectTypeOf<(typeof inline)["~endpoints"]["routes"]>().toEqualTypeOf<{
+      readonly "/search": typeof search;
+      readonly "/ping": typeof ping;
+    }>();
+  });
+
+  it("keep the methods of a multi-form endpoint embedding endpoints", () => {
+    const composed = defineEndpoint({ get: ping, post: upload, delete: { handler: () => null } });
+    const nestedPing = defineEndpoint({ get: ping });
+    const bound = defineEndpoints({ "/composed": composed, "/nested": nestedPing });
+    const inline = defineEndpoints({
+      "/composed": defineEndpoint({ get: ping, post: upload, delete: { handler: () => null } }),
+      "/nested": defineEndpoint({ get: defineEndpoint({ handler: () => "pong" as const }) }),
+    });
+    type Inline = InferRoutes<typeof inline>;
+    expectTypeOf<keyof Inline["/composed"]>().toEqualTypeOf<"GET" | "POST" | "DELETE">();
+    expectTypeOf<keyof Inline["/nested"]>().toEqualTypeOf<"GET">();
+    expectTypeOf<Inline>().toEqualTypeOf<InferRoutes<typeof bound>>();
+    expectTypeOf<(typeof inline)["~endpoints"]["routes"]>().toEqualTypeOf<
+      (typeof bound)["~endpoints"]["routes"]
+    >();
+  });
+
+  it("keep the methods of endpoints in nested records", () => {
+    const multi = defineEndpoint({ get: { handler: () => 1 }, post: { handler: () => 2 } });
+    const bound = defineEndpoints({ "/api": defineEndpoints({ "/multi": multi, "/ping": ping }) });
+    const inline = defineEndpoints({
+      "/api": defineEndpoints({
+        "/multi": defineEndpoint({ get: { handler: () => 1 }, post: { handler: () => 2 } }),
+        "/ping": defineEndpoint({ handler: () => "pong" as const }),
+      }),
+    });
+    type Inline = InferRoutes<typeof inline>;
+    expectTypeOf<keyof Inline["/api/multi"]>().toEqualTypeOf<"GET" | "POST">();
+    expectTypeOf<Inline>().toEqualTypeOf<InferRoutes<typeof bound>>();
+    expectTypeOf<(typeof inline)["~endpoints"]["routes"]>().toEqualTypeOf<
+      (typeof bound)["~endpoints"]["routes"]
+    >();
+  });
+
+  it("check params against the path", () => {
+    defineEndpoints({
+      // @ts-expect-error: 'id' is not a param of '/issues'
+      "/issues": defineEndpoint({
+        validate: { params: ProjectParams },
+        get: { handler: () => [] },
+      }),
+    });
+    defineEndpoints({
+      // @ts-expect-error: path segments are strings
+      "/n/:id": defineEndpoint({
+        validate: { params: z.object({ id: z.number() }) },
+        handler: () => null,
+      }),
+    });
+  });
+});

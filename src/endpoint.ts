@@ -649,9 +649,11 @@ type SingleOperations<V extends EndpointValidate, M, St extends EndpointStream, 
   readonly [K in OperationKey<M>]: OperationTypes<V, St, R>;
 };
 
+type SlotKey<M extends HTTPMethod, R> = [R] extends [Absent] ? never : M;
+
 type Slot<M extends HTTPMethod, V, St, R, P> = [R] extends [Absent]
   ? {}
-  : { readonly [K in M]: OperationTypes<WithParams<V, P>, St, R> };
+  : { readonly [K in SlotKey<M, R>]: OperationTypes<WithParams<V, P>, St, R> };
 
 type MultiOperations<
   P,
