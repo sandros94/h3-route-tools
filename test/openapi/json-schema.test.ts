@@ -1,60 +1,83 @@
-import { describe, it, expect } from "vitest";
-import { z } from "zod";
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
+import { type } from "arktype";
 import * as v from "valibot";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
-import {
-  hasJSONSchema,
-  getStandardJSONSchema,
-  readSchemaId,
-} from "../../src/openapi/json-schema.ts";
+import { convertSchema, hasJSONSchema } from "../../src/openapi/json-schema.ts";
 
 describe("hasJSONSchema", () => {
-  it("returns true for schemas that implement StandardJSONSchemaV1 (zod 4)", () => {
+  it("tells native Standard JSON Schema support apart", () => {
     expect(hasJSONSchema(z.object({ id: z.string() }))).toBe(true);
-  });
-
-  it("returns false for schemas that only implement StandardSchemaV1 (valibot)", () => {
+    expect(hasJSONSchema(type({ id: "string" }))).toBe(true);
     expect(hasJSONSchema(v.object({ id: v.string() }))).toBe(false);
   });
 });
 
-describe("getStandardJSONSchema", () => {
-  it("returns the JSON Schema for a zod schema (output direction by default)", () => {
-    const schema = z.object({ id: z.string(), name: z.string() });
-    const json = getStandardJSONSchema(schema);
-    expect(json).toMatchObject({
-      type: "object",
-      properties: { id: expect.anything(), name: expect.anything() },
+describe("convertSchema", () => {
+  const Issue = z.object({ id: z.string(), done: z.boolean().default(false) });
+
+  it("converts in the given direction, without the 2020-12 $schema", () => {
+    expect(convertSchema(Issue, { direction: "input" })).toEqual({
+      schema: {
+        type: "object",
+        properties: { id: { type: "string" }, done: { type: "boolean", default: false } },
+        required: ["id"],
+      },
+    });
+    expect(convertSchema(Issue, { direction: "output" })).toMatchObject({
+      schema: { required: ["id", "done"], additionalProperties: false },
     });
   });
 
-  it("supports input vs output direction", () => {
-    const schema = z.object({ id: z.string() });
-    const input = getStandardJSONSchema(schema, { direction: "input" });
-    const output = getStandardJSONSchema(schema, { direction: "output" });
-    expect(input).toBeDefined();
-    expect(output).toBeDefined();
+  it("keeps a $schema of another dialect", () => {
+    const draft07 = {
+      "~standard": {
+        version: 1,
+        vendor: "custom",
+        jsonSchema: {
+          input: () => ({ $schema: "http://json-schema.org/draft-07/schema#", type: "string" }),
+          output: () => ({}),
+        },
+      },
+    } as const;
+    expect(convertSchema(draft07, { direction: "input" })).toEqual({
+      schema: { $schema: "http://json-schema.org/draft-07/schema#", type: "string" },
+    });
   });
 
-  it("returns undefined for schemas without StandardJSONSchemaV1", () => {
-    expect(getStandardJSONSchema(v.object({ id: v.string() }))).toBeUndefined();
-  });
-});
-
-describe("readSchemaId", () => {
-  it("returns the $id when present and string-valued", () => {
-    expect(readSchemaId({ $id: "User", type: "object" })).toBe("User");
-  });
-
-  it("returns undefined when $id is missing", () => {
-    expect(readSchemaId({ type: "object" })).toBeUndefined();
-  });
-
-  it("returns undefined when $id is not a string", () => {
-    expect(readSchemaId({ $id: 42 })).toBeUndefined();
+  it("reports a schema without JSON Schema, unless the converter handles it", () => {
+    const schema = v.object({ id: v.string() });
+    expect(convertSchema(schema, { direction: "input" })).toEqual({ error: "unsupported" });
+    expect(
+      convertSchema(schema, {
+        direction: "input",
+        converter: (s) => toStandardJsonSchema(s as v.GenericSchema),
+      }),
+    ).toEqual({
+      schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    });
   });
 
-  it("returns undefined for undefined input", () => {
-    expect(readSchemaId(undefined)).toBeUndefined();
+  it("reports a conversion that throws, with its cause", () => {
+    const result = convertSchema(z.date(), { direction: "output" });
+    expect(result).toEqual({ error: "failed", cause: expect.any(Error) });
+  });
+
+  it("passes the library options of the schema vendor only", () => {
+    const converter = (s: unknown) => toStandardJsonSchema(s as v.GenericSchema);
+    expect(
+      convertSchema(v.date(), {
+        direction: "input",
+        converter,
+        libraryOptions: { valibot: { errorMode: "ignore" }, zod: { unrepresentable: "throw" } },
+      }),
+    ).toEqual({ schema: {} });
+    expect(
+      convertSchema(z.date(), {
+        direction: "input",
+        libraryOptions: { valibot: { errorMode: "ignore" } },
+      }),
+    ).toMatchObject({ error: "failed" });
   });
 });

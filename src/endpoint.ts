@@ -25,6 +25,7 @@ import type {
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
 import { endpointHandler } from "./internal/dispatch.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
+import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
 import type {
   ClientInput,
@@ -116,14 +117,14 @@ export interface EndpointStream {
 }
 
 /**
- * The `openapi` field: an object merged into the generated operation, or a function that receives
- * the generated operation and returns the final one.
+ * The `openapi` field: an object merged into the generated operation (`undefined` removes a field),
+ * or a function that receives the generated operation and returns the final one.
  *
  * @example
  * const openapi: OpenAPIOperationOverride = (generated) => ({ ...generated, deprecated: true });
  */
 export type OpenAPIOperationOverride =
-  | Partial<OperationObject>
+  | OperationPatch
   | ((generated: OperationObject) => OperationObject);
 
 /**

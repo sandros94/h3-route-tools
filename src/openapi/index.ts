@@ -1,11 +1,39 @@
-export { hasJSONSchema, getStandardJSONSchema, readSchemaId } from "./json-schema.ts";
-export type { JSONSchemaDocument, GetJSONSchemaOptions } from "./json-schema.ts";
-
-export { extractComponents } from "./extract-components.ts";
+export { generateOpenAPIDocument } from "./generate.ts";
 export type {
-  ComponentsRegistry,
-  ExtractComponentsOptions,
-  ExtractComponentsResult,
-} from "./extract-components.ts";
+  GeneratedOpenAPIDocument,
+  OpenAPIBaseDocument,
+  OpenAPIGeneratorConfig,
+  OpenAPIHooks,
+  OpenAPIRouteEntry,
+  OperationHookContext,
+  SchemaHookContext,
+  SchemaPart,
+} from "./generate.ts";
+
+export { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
+export type {
+  Diagnostic,
+  DiagnosticCode,
+  DiagnosticConfig,
+  DiagnosticSeverity,
+} from "./diagnostics.ts";
+
+export { OPERATION_MERGE_RULES, mergeObject, mergeOperation } from "./merge.ts";
+export type { MergeStrategy, OpenAPIPatch, OperationPatch } from "./merge.ts";
+
+export { ERROR_SCHEMAS } from "./error-schemas.ts";
+export type { ErrorSchemaName } from "./error-schemas.ts";
+
+export { toOpenAPIPath } from "./paths.ts";
+export type { OpenAPIPath, RouteTemplateLoss } from "./paths.ts";
+
+export { convertSchema, hasJSONSchema } from "./json-schema.ts";
+export type {
+  ConvertSchemaOptions,
+  JSONSchemaConverter,
+  JSONSchemaDocument,
+  SchemaConversion,
+  VendorLibraryOptions,
+} from "./json-schema.ts";
 
 export type * from "./types.ts";

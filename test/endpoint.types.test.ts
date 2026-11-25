@@ -12,7 +12,7 @@ import type {
   MultiEndpointDef,
   OpenAPIOperationOverride,
 } from "../src/index.ts";
-import type { OperationObject } from "../src/openapi/index.ts";
+import type { OperationObject, OperationPatch } from "../src/openapi/index.ts";
 
 declare module "h3" {
   interface H3EventContext {
@@ -603,7 +603,7 @@ describe("openapi", () => {
       get: { handler: () => 1 },
     });
     expectTypeOf<OpenAPIOperationOverride>().toEqualTypeOf<
-      Partial<OperationObject> | ((generated: OperationObject) => OperationObject)
+      OperationPatch | ((generated: OperationObject) => OperationObject)
     >();
   });
 

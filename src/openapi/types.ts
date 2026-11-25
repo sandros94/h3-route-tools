@@ -293,3 +293,138 @@ export interface OperationObject extends SpecificationExtensions {
   security?: SecurityRequirementObject[];
   servers?: ServerObject[];
 }
+
+/**
+ * Contact information of the exposed API.
+ *
+ * @example
+ * const contact: ContactObject = { name: "API team", email: "api@example.com" };
+ */
+export interface ContactObject extends SpecificationExtensions {
+  name?: string;
+  url?: string;
+  email?: string;
+}
+
+/**
+ * License information of the exposed API.
+ *
+ * @example
+ * const license: LicenseObject = { name: "MIT", identifier: "MIT" };
+ */
+export interface LicenseObject extends SpecificationExtensions {
+  name: string;
+  identifier?: string;
+  url?: string;
+}
+
+/**
+ * Metadata about the API.
+ *
+ * @example
+ * const info: InfoObject = { title: "Tracker", version: "1.0.0" };
+ */
+export interface InfoObject extends SpecificationExtensions {
+  title: string;
+  version: string;
+  summary?: string;
+  description?: string;
+  termsOfService?: string;
+  contact?: ContactObject;
+  license?: LicenseObject;
+}
+
+/**
+ * One OAuth flow of an `oauth2` security scheme.
+ *
+ * @example
+ * const flow: OAuthFlowObject = { tokenUrl: "https://example.com/token", scopes: { read: "Read" } };
+ */
+export interface OAuthFlowObject extends SpecificationExtensions {
+  authorizationUrl?: string;
+  deviceAuthorizationUrl?: string;
+  tokenUrl?: string;
+  refreshUrl?: string;
+  scopes: Record<string, string>;
+}
+
+/**
+ * The OAuth flows an `oauth2` security scheme supports.
+ *
+ * @example
+ * const flows: OAuthFlowsObject = { clientCredentials: { tokenUrl: "/token", scopes: {} } };
+ */
+export interface OAuthFlowsObject extends SpecificationExtensions {
+  implicit?: OAuthFlowObject;
+  password?: OAuthFlowObject;
+  clientCredentials?: OAuthFlowObject;
+  authorizationCode?: OAuthFlowObject;
+  deviceAuthorization?: OAuthFlowObject;
+}
+
+/**
+ * A security scheme operations can require.
+ *
+ * @example
+ * const bearer: SecuritySchemeObject = { type: "http", scheme: "bearer" };
+ */
+export interface SecuritySchemeObject extends SpecificationExtensions {
+  type: "apiKey" | "http" | "mutualTLS" | "oauth2" | "openIdConnect";
+  description?: string;
+  name?: string;
+  in?: "query" | "header" | "cookie";
+  scheme?: string;
+  bearerFormat?: string;
+  flows?: OAuthFlowsObject;
+  openIdConnectUrl?: string;
+  oauth2MetadataUrl?: string;
+  deprecated?: boolean;
+}
+
+/**
+ * Reusable objects, referenced from the rest of the document by `$ref`.
+ *
+ * @example
+ * const components: ComponentsObject = { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } };
+ */
+export interface ComponentsObject extends SpecificationExtensions {
+  schemas?: Record<string, SchemaObject>;
+  responses?: Record<string, ResponseObject | ReferenceObject>;
+  parameters?: Record<string, ParameterObject | ReferenceObject>;
+  examples?: Record<string, ExampleObject | ReferenceObject>;
+  requestBodies?: Record<string, RequestBodyObject | ReferenceObject>;
+  headers?: Record<string, HeaderObject | ReferenceObject>;
+  securitySchemes?: Record<string, SecuritySchemeObject | ReferenceObject>;
+  links?: Record<string, LinkObject | ReferenceObject>;
+  callbacks?: Record<string, CallbackObject | ReferenceObject>;
+  pathItems?: Record<string, PathItemObject>;
+  mediaTypes?: Record<string, MediaTypeObject | ReferenceObject>;
+}
+
+/**
+ * Path items keyed by path template.
+ *
+ * @example
+ * const paths: PathsObject = { "/issues/{id}": { get: { responses: {} } } };
+ */
+export type PathsObject = Record<string, PathItemObject>;
+
+/**
+ * An OpenAPI 3.2 document.
+ *
+ * @example
+ * const document: OpenAPIObject = { openapi: "3.2.0", info: { title: "Tracker", version: "1.0.0" } };
+ */
+export interface OpenAPIObject extends SpecificationExtensions {
+  openapi: `3.2.${number}`;
+  $self?: string;
+  info: InfoObject;
+  jsonSchemaDialect?: string;
+  servers?: ServerObject[];
+  paths?: PathsObject;
+  webhooks?: Record<string, PathItemObject>;
+  components?: ComponentsObject;
+  security?: SecurityRequirementObject[];
+  tags?: TagObject[];
+  externalDocs?: ExternalDocumentationObject;
+}

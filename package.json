@@ -59,7 +59,9 @@
     "rou3": "^1.0.0"
   },
   "devDependencies": {
+    "@hyperjump/json-schema": "^1.18.1",
     "@types/node": "^26",
+    "@valibot/to-json-schema": "^1.8.0",
     "@vitest/coverage-v8": "^5.1.1",
     "arktype": "^2.2.10",
     "fetchdts": "^0.2.0",
