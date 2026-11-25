@@ -54,6 +54,7 @@ function knownKeys<T>(keys: KeyList<T>): (key: string) => boolean {
 
 const isSingleKey = knownKeys<SingleEndpointDef>({
   method: true,
+  decodeParams: true,
   validate: true,
   stream: true,
   middleware: true,
@@ -61,6 +62,7 @@ const isSingleKey = knownKeys<SingleEndpointDef>({
   handler: true,
 });
 const isSharedKey = knownKeys<Omit<MultiEndpointDef, Lowercase<HTTPMethod>>>({
+  decodeParams: true,
   validate: true,
   middleware: true,
   openapi: true,
@@ -91,6 +93,7 @@ type Raw = { readonly [key: string]: unknown };
 
 interface Layers {
   readonly params: StandardSchemaV1 | undefined;
+  readonly decodeParams: boolean | undefined;
   readonly openapi: readonly OpenAPIOperationOverride[];
   readonly middleware: readonly Middleware[];
 }
@@ -104,8 +107,6 @@ interface KeyCheck extends At {
   readonly what: string;
   readonly hint?: (key: string) => string | undefined;
 }
-
-const NO_LAYERS: Layers = Object.freeze({ params: undefined, openapi: [], middleware: [] });
 
 /**
  * Reads the definition of an endpoint, or `undefined` for anything else (plain h3 handlers and
@@ -139,7 +140,13 @@ export function buildEndpointDefinition(def: object): EndpointDefinition {
 function singleDefinition(def: Raw): EndpointDefinition {
   checkKeys(def, { at: "", known: isSingleKey, what: "an endpoint key" });
   const method = def.method === undefined ? undefined : methodList(def.method, { at: "method." });
-  const operation = operationOf(def, { at: "", known: isValidateKey, layers: NO_LAYERS });
+  const layers: Layers = {
+    params: undefined,
+    decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
+    openapi: [],
+    middleware: [],
+  };
+  const operation = operationOf(def, { at: "", known: isValidateKey, layers });
   return Object.freeze({
     version: VERSION,
     form: "single",
@@ -162,6 +169,7 @@ function multiDefinition(def: Raw): EndpointDefinition {
   });
   const layers: Layers = {
     params: optionalSchema(validate.params, { at: "validate.params." }),
+    decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
     openapi: openapiOf(def.openapi, { at: "openapi." }),
     middleware: middlewareOf(def.middleware, { at: "middleware." }),
   };
@@ -210,6 +218,7 @@ function slotOperation(
     defined({
       ...inner,
       params: inner.params ?? layers.params,
+      decodeParams: inner.decodeParams ?? layers.decodeParams,
       openapi: Object.freeze([...layers.openapi, ...inner.openapi]),
       middleware: Object.freeze([...layers.middleware, ...inner.middleware]),
       embedded,
@@ -229,6 +238,7 @@ function operationOf(
   return Object.freeze(
     defined({
       params: optionalSchema(validate.params, { at: `${validateAt}params.` }) ?? layers.params,
+      decodeParams: layers.decodeParams,
       query: optionalSchema(validate.query, { at: `${validateAt}query.` }),
       headers: optionalSchema(validate.headers, { at: `${validateAt}headers.` }),
       body: schemasOf(validate.body, {
@@ -335,6 +345,11 @@ function schema(value: unknown, { at }: At): StandardSchemaV1 {
 
 function optionalSchema(value: unknown, options: At): StandardSchemaV1 | undefined {
   return value === undefined ? undefined : schema(value, options);
+}
+
+function optionalBoolean(value: unknown, { at }: At): boolean | undefined {
+  if (value === undefined || typeof value === "boolean") return value;
+  refuse({ at, reason: "is not a boolean" });
 }
 
 function optionalFunction(value: unknown, { at }: At): Function | undefined {

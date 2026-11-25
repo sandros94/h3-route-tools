@@ -253,6 +253,39 @@ describe("embedded endpoints", () => {
   });
 });
 
+describe("decodeParams", () => {
+  it("is kept on every operation only when set", () => {
+    const handler = () => 1;
+    expect(getEndpointDefinition(defineEndpoint({ handler })).operations["*"]).not.toHaveProperty(
+      "decodeParams",
+    );
+    const single = getEndpointDefinition(
+      defineEndpoint({ method: ["GET", "PUT"], decodeParams: false, handler }),
+    );
+    expect(single.operations.GET?.decodeParams).toBe(false);
+    expect(single.operations.PUT?.decodeParams).toBe(false);
+    const multi = getEndpointDefinition(
+      defineEndpoint({ decodeParams: false, get: { handler }, post: { handler } }),
+    );
+    expect(multi.operations.GET?.decodeParams).toBe(false);
+    expect(multi.operations.POST?.decodeParams).toBe(false);
+  });
+
+  it("takes an embedded endpoint's own value over the embedding one", () => {
+    const handler = () => 1;
+    const own = defineEndpoint({ decodeParams: true, handler });
+    const unset = defineEndpoint({ handler });
+    const { operations } = getEndpointDefinition(
+      defineEndpoint({ decodeParams: false, get: own, put: unset }),
+    );
+    expect(operations.GET?.decodeParams).toBe(true);
+    expect(operations.PUT?.decodeParams).toBe(false);
+    expect(getEndpointDefinition(defineEndpoint({ put: unset })).operations.PUT).not.toHaveProperty(
+      "decodeParams",
+    );
+  });
+});
+
 describe("refusals", () => {
   const handler = () => null;
   const multi = defineEndpoint({ get: { handler } });
@@ -270,6 +303,21 @@ describe("refusals", () => {
     ["a slot next to a handler", { handler, get: { handler } }, /'get' is not an endpoint key/],
     ["an unknown slot", { gett: { handler } }, /'gett' is not an endpoint key/],
     ["a multi form without methods", { validate: { params: Params } }, /declares no method/],
+    [
+      "a decodeParams that is no boolean",
+      { decodeParams: "yes", handler },
+      /decodeParams: is not a boolean/,
+    ],
+    [
+      "a multi-form decodeParams that is no boolean",
+      { decodeParams: 0, get: { handler } },
+      /decodeParams: is not a boolean/,
+    ],
+    [
+      "decodeParams inside a method",
+      { get: { decodeParams: false, handler } },
+      /get: 'decodeParams' is not an endpoint key/,
+    ],
     [
       "an unknown validate key",
       { validate: { qeury: Query }, handler },

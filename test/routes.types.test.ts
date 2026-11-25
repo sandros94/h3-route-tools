@@ -138,6 +138,14 @@ describe("defineEndpoints", () => {
     expectTypeOf(defineEndpoints).toBeCallableWith({ "/ping": ping }, { middleware: auth });
   });
 
+  it("takes a decodeParams default for every endpoint of the record", () => {
+    expectTypeOf(defineEndpoints({ "/ping": ping }, { decodeParams: false })).toEqualTypeOf<
+      EndpointsPlugin<{ readonly "/ping": typeof ping }>
+    >();
+    // @ts-expect-error: decodeParams is a boolean
+    expectTypeOf(defineEndpoints).toBeCallableWith({ "/ping": ping }, { decodeParams: "no" });
+  });
+
   it("accepts params schemas that match the path", () => {
     expectTypeOf<CheckRoutes<{ "/projects/:id/issues": typeof issues }>>().toEqualTypeOf<{
       "/projects/:id/issues": unknown;

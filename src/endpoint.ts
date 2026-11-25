@@ -266,6 +266,12 @@ export interface SingleEndpointDef<
   R = unknown,
 > {
   method?: M;
+  /**
+   * Whether `validate.params` receives the route params decoded once, as h3's
+   * `getRouterParams(event, { decode: true })` reads them (an encoded `/` or `\` stays encoded).
+   * Defaults to the `decodeParams` of the registering `defineEndpoints` record, else `true`.
+   */
+  decodeParams?: boolean;
   validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
   stream?: St & CheckStream<St>;
   middleware?: Middleware[];
@@ -343,13 +349,16 @@ export interface EndpointTypes<
 /**
  * One operation of an endpoint, normalized: a bare `body` is keyed by `application/json`, a bare
  * `response` by status 200, `openapi` and `middleware` are layered outermost first (top-level,
- * embedded endpoint, method), and `handler` is the operation's own handler, without validation.
+ * embedded endpoint, method), `decodeParams` is the embedded endpoint's own value, else the
+ * top-level one, unset when neither sets it, and `handler` is the operation's own handler,
+ * without validation.
  *
  * @example
  * const { body, response, openapi } = getEndpointDefinition(createIssue).operations.POST;
  */
 export interface OperationDefinition extends Readonly<
-  Pick<EndpointValidate, "params" | "query" | "headers" | "onError">
+  Pick<EndpointValidate, "params" | "query" | "headers" | "onError"> &
+    Pick<SingleEndpointDef, "decodeParams">
 > {
   readonly body?: MediaTypeSchemas;
   readonly response?: StatusSchemas;
@@ -597,6 +606,13 @@ export interface MultiEndpointDef<
   SQuery extends EndpointStream = EndpointStream,
   RQuery = unknown,
 > {
+  /**
+   * Whether the params schema of every method receives the route params decoded once, as h3's
+   * `getRouterParams(event, { decode: true })` reads them (an encoded `/` or `\` stays encoded).
+   * An embedded endpoint that sets its own `decodeParams` keeps it. Defaults to the
+   * `decodeParams` of the registering `defineEndpoints` record, else `true`.
+   */
+  decodeParams?: boolean;
   validate?: { params?: P } & {
     readonly [K in Exclude<keyof EndpointValidate, "params">]?: undefined;
   };

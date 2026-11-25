@@ -1,4 +1,10 @@
-import { H3, defineValidatedHandler, readBody } from "h3";
+import {
+  H3,
+  defineValidatedHandler,
+  getRouterParams,
+  getValidatedRouterParams,
+  readBody,
+} from "h3";
 import type { H3Event, HTTPError, Middleware } from "h3";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -286,7 +292,7 @@ describe("params, query and headers", () => {
       },
     });
     await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b?tag=x&tag=y");
-    expect(validated).toEqual({ params: { name: "a%20b" }, query: { tag: ["x", "y"] } });
+    expect(validated).toEqual({ params: { name: "a b" }, query: { tag: ["x", "y"] } });
   });
 
   it("refuses invalid parts with the same 400 as h3's validated handler", async () => {
@@ -587,6 +593,122 @@ describe("req.clone()", () => {
     });
     const res = await ep.fetch(request("/", json({ title: 1, due })));
     expect(res.status).toBe(400);
+  });
+});
+
+describe("path param decoding", () => {
+  const Name = z.object({ name: z.string() });
+
+  function capture(): { validated: () => unknown; handler: (event: H3Event) => null } {
+    let validated: unknown;
+    return {
+      validated: () => validated,
+      handler: (event) => {
+        validated = (event.context as { validated?: unknown }).validated;
+        return null;
+      },
+    };
+  }
+
+  it("decodes params once by default, as h3's getRouterParams with decode", async () => {
+    const { validated, handler } = capture();
+    let raw: unknown;
+    let h3: unknown;
+    const ep = defineEndpoint({
+      validate: { params: Name },
+      handler: (event) => {
+        raw = event.context.params;
+        h3 = getRouterParams(event, { decode: true });
+        return handler(event);
+      },
+    });
+    await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b%252e%C3%A9");
+    expect(validated()).toEqual({ params: { name: "a b%2eé" } });
+    expect(validated()).toEqual({ params: h3 });
+    expect(raw).toEqual({ name: "a%20b%252e%C3%A9" });
+  });
+
+  it("keeps encoded path separators encoded", async () => {
+    const { validated, handler } = capture();
+    const ep = defineEndpoint({ validate: { params: Name }, handler });
+    await fetchVia(new H3().get("/files/:name", ep), "/files/a%2Fb%5cc%20d");
+    expect(validated()).toEqual({ params: { name: "a%2Fb%5cc d" } });
+  });
+
+  it("refuses a malformed escape as h3 does", async () => {
+    const handler = vi.fn<() => null>(() => null);
+    const ep = defineEndpoint({ validate: { params: Name }, handler });
+    const strict = await fetchVia(new H3().get("/files/:name", ep), "/files/%E0");
+    expect(strict.status).toBe(400);
+    const ours = new H3({ allowMalformedURL: true, silent: true }).get("/files/:name", ep);
+    const theirs = new H3({ allowMalformedURL: true, silent: true }).get(
+      "/files/:name",
+      async (event) => {
+        await getValidatedRouterParams(event, Name, { decode: true });
+        return null;
+      },
+    );
+    const [a, b] = await Promise.all([
+      fetchVia(ours, "/files/%E0"),
+      fetchVia(theirs, "/files/%E0"),
+    ]);
+    expect(a.status).toBe(b.status);
+    expect(await a.json()).toEqual(await b.json());
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("validates the raw params with decodeParams: false", async () => {
+    const { validated, handler } = capture();
+    const ep = defineEndpoint({ decodeParams: false, validate: { params: Name }, handler });
+    await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b");
+    expect(validated()).toEqual({ params: { name: "a%20b" } });
+  });
+
+  it("applies the multi-form setting to every method", async () => {
+    const decoded = capture();
+    const raw = capture();
+    const app = new H3()
+      .all(
+        "/decoded/:name",
+        defineEndpoint({ validate: { params: Name }, get: { handler: decoded.handler } }),
+      )
+      .all(
+        "/raw/:name",
+        defineEndpoint({
+          decodeParams: false,
+          validate: { params: Name },
+          get: { handler: raw.handler },
+          delete: { handler: raw.handler },
+        }),
+      );
+    await fetchVia(app, "/decoded/a%20b");
+    expect(decoded.validated()).toEqual({ params: { name: "a b" } });
+    await fetchVia(app, "/raw/a%20b");
+    expect(raw.validated()).toEqual({ params: { name: "a%20b" } });
+    await fetchVia(app, "/raw/c%20d", { method: "DELETE" });
+    expect(raw.validated()).toEqual({ params: { name: "c%20d" } });
+  });
+
+  it("keeps an embedded endpoint's own setting, else takes the embedding one", async () => {
+    const own = capture();
+    const inherited = capture();
+    const reset = capture();
+    const app = new H3().all(
+      "/files/:name",
+      defineEndpoint({
+        decodeParams: false,
+        validate: { params: Name },
+        get: defineEndpoint({ decodeParams: true, handler: own.handler }),
+        put: defineEndpoint({ handler: inherited.handler }),
+        delete: { handler: reset.handler },
+      }),
+    );
+    await fetchVia(app, "/files/a%20b");
+    expect(own.validated()).toEqual({ params: { name: "a b" } });
+    await fetchVia(app, "/files/a%20b", { method: "PUT" });
+    expect(inherited.validated()).toEqual({ params: { name: "a%20b" } });
+    await fetchVia(app, "/files/a%20b", { method: "DELETE" });
+    expect(reset.validated()).toEqual({ params: { name: "a%20b" } });
   });
 });
 

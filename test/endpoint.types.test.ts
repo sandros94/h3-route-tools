@@ -619,6 +619,25 @@ describe("typos and form mixing", () => {
   });
 });
 
+describe("decodeParams", () => {
+  it("is a boolean on both forms, never inside a method", () => {
+    defineEndpoint({ decodeParams: false, handler: () => null });
+    defineEndpoint({ decodeParams: true, validate: { params: Params }, get: { handler: () => 1 } });
+    expect(() =>
+      // @ts-expect-error decodeParams is a boolean
+      defineEndpoint({ decodeParams: "no", handler: () => null }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error decodeParams is a boolean
+      defineEndpoint({ decodeParams: 0, get: { handler: () => null } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error decodeParams belongs to the top level
+      defineEndpoint({ get: { decodeParams: false, handler: () => null } }),
+    ).toThrow(TypeError);
+  });
+});
+
 describe("openapi", () => {
   it("accepts an operation object or a function of the generated one", () => {
     defineEndpoint({ openapi: { operationId: "listIssues", tags: ["issues"] }, handler: () => 1 });
