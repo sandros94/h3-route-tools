@@ -245,8 +245,9 @@ type Transport = (
  * Options of {@link createEndpointFetch}: ofetch defaults for every call, plus either the raw
  * `fetch` it sends requests with (`globalThis.fetch` by default) or the `$fetch` instance it builds
  * on. Over a `$fetch` instance, the client keeps its interceptors, defaults and transport, `.native`
- * is its transport, and each default given here replaces the instance's one of the same key, as
- * ofetch's `create` merges them.
+ * is its transport, and each default given here replaces the instance's one of the same key as a
+ * whole (`headers` and hooks included), as ofetch's `create` merges them. A call's own `headers`
+ * still merge key by key over the defaults.
  *
  * @example
  * const remote: EndpointFetchOptions = { baseURL: "https://api.example.com", retry: 0 };
