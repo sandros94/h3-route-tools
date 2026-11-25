@@ -8,7 +8,8 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "dev:prepare": "nuxt prepare",
-    "typecheck": "nuxt typecheck"
+    "typecheck": "nuxt typecheck",
+    "smoke:route-tools": "node ../route-tools-nuxt/scripts/smoke.ts --expect /api/me --expect \"/api/projects/{id}/issues/{number}\" --expect /api/search --ssr /me"
   },
   "dependencies": {
     "@nuxt/nitro-v3-server": "4.7.0",
@@ -16,11 +17,14 @@
     "h3-route-tools": "workspace:*",
     "nitro": "3.0.261103-rc",
     "nuxt": "4.7.0",
+    "route-tools-nuxt": "workspace:*",
     "tracker-store": "workspace:*",
     "vue": "^3.5.46",
-    "vue-router": "^5.5.1"
+    "vue-router": "^5.5.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "route-tools-nitro": "workspace:*",
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2",
     "vue-tsc": "^3.3.14"
   }

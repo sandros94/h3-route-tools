@@ -1,0 +1,243 @@
+/*
+ * Smoke-tests the route-tools Nuxt module in the Nuxt app of the current directory, through the
+ * Nuxt CLI. Run it from a playground: `node ../route-tools-nuxt/scripts/smoke.ts [options]`.
+ *
+ *   --expect <path>     an OpenAPI path every served document must hold (repeatable)
+ *   --tag <name>        a tag every served document must declare (repeatable)
+ *   --api <dir>         the server dir the smoke routes are written to, `server/api` by default
+ *   --ssr <page>        a page rendering `useEndpointFetch()("/api/me")` as `session` and `network`
+ *   --skip <checks>     checks to skip, comma-separated
+ *
+ * The app's Nuxt config reads ROUTE_TOOLS_OPENAPI_MODE and ROUTE_TOOLS_BROKEN (registering
+ * `conflictingHandlers` of `route-tools-nitro/fixtures` as nitro handlers).
+ */
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
+import { parseArgs } from "node:util";
+
+import {
+  DOC_ROUTE,
+  createChecks,
+  document,
+  expectPaths,
+  grepGenerator,
+  run as runIn,
+  serve as serveIn,
+  sleep,
+  until,
+} from "route-tools-nitro/smoke-harness";
+import type { Server } from "route-tools-nitro/smoke-harness";
+
+const { values } = parseArgs({
+  options: {
+    expect: { type: "string", multiple: true, default: [] },
+    tag: { type: "string", multiple: true, default: [] },
+    api: { type: "string", default: "server/api" },
+    ssr: { type: "string" },
+    skip: { type: "string", default: "" },
+  },
+});
+
+const root = process.cwd();
+const nuxi = join(root, "node_modules/.bin/nuxt");
+const ownTypes = join(root, ".nuxt/route-tools/routes.d.ts");
+const nuxtTypes = join(root, ".nuxt/server-routes.d.ts");
+const prefix = `/${relative(join(root, "server"), join(root, values.api))}`.replace(/\/$/, "");
+const smokeDir = join(root, values.api, "_smoke");
+const smokeRoute = {
+  file: join(smokeDir, "[id].get.ts"),
+  doc: `${prefix}/_smoke/{id}`,
+  ownKey: `"${prefix}/_smoke/:id"`,
+  nuxtKey: `"/_smoke"`,
+};
+const mismatchFile = join(smokeDir, "[slug]/mismatch.get.ts");
+const { check, finish } = createChecks({ skip: values.skip });
+const run = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
+  runIn(command, args, { cwd: root, env });
+const serve = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
+  serveIn(command, args, { cwd: root, env });
+
+const SMOKE_ENDPOINT = `export default defineEndpoint({ method: "GET", handler: () => ({ smoke: true }) });
+`;
+
+const MISMATCH_ENDPOINT = `const params = {
+  "~standard": {
+    version: 1 as const,
+    vendor: "smoke",
+    validate: (value: unknown) => ({ value: value as { id: string } }),
+    types: undefined as { readonly input: { id: string }; readonly output: { id: string } } | undefined,
+  },
+};
+
+export default defineEndpoint({ method: "GET", validate: { params }, handler: () => "mismatch" });
+`;
+
+const read = (file: string) => readFile(file, "utf8").catch(() => "");
+
+function expectDocument(doc: Awaited<ReturnType<typeof document>>): string {
+  const paths = expectPaths(doc, { expect: values.expect });
+  const tags = ((doc as { tags?: { name: string }[] } | undefined)?.tags ?? []).map(
+    ({ name }) => name,
+  );
+  const missing = values.tag.filter((tag) => !tags.includes(tag));
+  if (missing.length > 0)
+    throw new Error(`${DOC_ROUTE} lacks the tags ${missing.join(", ")}, has ${tags.join(", ")}`);
+  return values.tag.length > 0 ? `${paths}, tags ${tags.join(", ")}` : paths;
+}
+
+async function typecheck(): Promise<{ code: number | null; output: string }> {
+  return run("pnpm", ["run", "typecheck"]);
+}
+
+async function checkSSR(server: Server): Promise<string> {
+  if (!values.ssr) return "no SSR page";
+  const session = `smoke-${Date.now()}`;
+  const page = await fetch(`${server.url}${values.ssr}`, {
+    headers: { cookie: `session=${session}`, accept: "text/html" },
+  }).then((res) => res.text());
+  if (!page.includes(`id="session">${session}<`)) {
+    throw new Error(`the SSR page lacks the forwarded session:\n${page.slice(0, 2000)}`);
+  }
+  if (!page.includes(`id="network">false<`)) {
+    throw new Error(`the SSR call went over the network:\n${page.slice(0, 2000)}`);
+  }
+  const direct = (await fetch(`${server.url}/api/me`, {
+    headers: { cookie: `session=${session}` },
+  }).then((res) => res.json())) as { session: string | null; network: boolean };
+  if (direct.session !== session || !direct.network) {
+    throw new Error(`/api/me over the network answered ${JSON.stringify(direct)}`);
+  }
+  return "SSR forwards the cookie in-process, the network call sees it too";
+}
+
+async function startBuilt(): Promise<Server> {
+  return serve(process.execPath, [join(root, ".output/server/index.mjs")]);
+}
+
+try {
+  await check("types prepared and typechecked", async () => {
+    await rm(ownTypes, { force: true });
+    const prepared = await run(nuxi, ["prepare"]);
+    if (prepared.code !== 0 || !existsSync(ownTypes)) throw new Error(prepared.output);
+    const checked = await typecheck();
+    if (checked.code !== 0) throw new Error(checked.output);
+    return ".nuxt/route-tools/routes.d.ts written, typecheck passes";
+  });
+
+  await check("params check fails the typecheck on a mismatched params schema", async () => {
+    try {
+      await mkdir(dirname(mismatchFile), { recursive: true });
+      await writeFile(mismatchFile, MISMATCH_ENDPOINT);
+      await run(nuxi, ["prepare"]);
+      const checked = await typecheck();
+      const message = new RegExp(
+        `param 'slug' of '${prefix}/_smoke/:slug/mismatch' is missing from the params schema`,
+      );
+      if (checked.code === 0 || !message.test(checked.output)) {
+        throw new Error(`the typecheck did not report it:\n${checked.output}`);
+      }
+      return "the typecheck reports the missing param";
+    } finally {
+      await rm(smokeDir, { recursive: true, force: true });
+      await run(nuxi, ["prepare"]);
+    }
+  });
+
+  await check("dev doc and types follow route files", async () => {
+    const server = await serve(nuxi, ["dev"], {});
+    try {
+      await until(async () => (await document(server.url)) !== undefined, {
+        timeout: 60_000,
+        what: () => `${DOC_ROUTE}:\n${server.output()}`,
+      });
+      expectDocument(await document(server.url));
+      const ssr = await checkSSR(server);
+      const hasRoute = async () =>
+        Object.hasOwn((await document(server.url))?.paths ?? {}, smokeRoute.doc);
+      const settle = async (probe: () => Promise<boolean>, present: boolean) => {
+        const start = Date.now();
+        let settledAt: number | undefined;
+        while (Date.now() - start < 4_000) {
+          const matches = (await probe()) === present;
+          if (!matches) settledAt = undefined;
+          else settledAt ??= Date.now() - start;
+          await sleep(50);
+        }
+        return settledAt;
+      };
+      const follow = async (present: boolean) => {
+        const [doc, own, nuxt] = await Promise.all([
+          until(async () => (await hasRoute()) === present, {
+            timeout: 15_000,
+            what: () => `${smokeRoute.doc} to ${present ? "enter" : "leave"} the document`,
+          }),
+          settle(async () => (await read(ownTypes)).includes(smokeRoute.ownKey), present),
+          settle(async () => (await read(nuxtTypes)).includes(smokeRoute.nuxtKey), present),
+        ]);
+        return { doc, own, nuxt };
+      };
+      const ms = (value: number | undefined) => (value === undefined ? "stale" : `${value}ms`);
+      await mkdir(dirname(smokeRoute.file), { recursive: true });
+      await writeFile(smokeRoute.file, SMOKE_ENDPOINT);
+      const added = await follow(true);
+      await rm(smokeDir, { recursive: true, force: true });
+      const removed = await follow(false);
+      return [
+        `doc +${added.doc}ms -${removed.doc}ms`,
+        `route-tools types +${ms(added.own)} -${ms(removed.own)}`,
+        `nuxt server-routes +${ms(added.nuxt)} -${ms(removed.nuxt)}`,
+        ssr,
+      ].join(", ");
+    } finally {
+      await rm(smokeDir, { recursive: true, force: true });
+      await server.stop();
+      await run(nuxi, ["prepare"]);
+    }
+  });
+
+  await check("build writes a static document without the generator", async () => {
+    const build = await run(nuxi, ["build"]);
+    if (build.code !== 0) throw new Error(build.output);
+    if (!existsSync(join(root, ".output/public", DOC_ROUTE))) throw new Error("no static document");
+    const found = await grepGenerator(join(root, ".output/server"), { root });
+    if (found.length > 0) throw new Error(`generator in ${found.join(", ")}`);
+    const server = await startBuilt();
+    try {
+      const paths = expectDocument(await document(server.url));
+      return `${paths}, generator absent from .output/server, ${await checkSSR(server)}`;
+    } finally {
+      await server.stop();
+    }
+  });
+
+  await check("build with mode jit ships the generator", async () => {
+    const build = await run(nuxi, ["build"], { ROUTE_TOOLS_OPENAPI_MODE: "jit" });
+    if (build.code !== 0) throw new Error(build.output);
+    if (existsSync(join(root, ".output/public", DOC_ROUTE))) {
+      throw new Error("a static document was written");
+    }
+    const found = await grepGenerator(join(root, ".output/server"), { root });
+    if (found.length === 0) throw new Error("no generator in .output/server");
+    const server = await startBuilt();
+    try {
+      const paths = expectDocument(await document(server.url));
+      return `${paths}, generator in ${found.join(", ")}`;
+    } finally {
+      await server.stop();
+    }
+  });
+
+  await check("failOn error fails a build on an error diagnostic", async () => {
+    const build = await run(nuxi, ["build"], { ROUTE_TOOLS_BROKEN: "1" });
+    if (build.code === 0) throw new Error(`the build passed:\n${build.output}`);
+    if (!/error path-template-conflict/.test(build.output) || !/has errors/.test(build.output)) {
+      throw new Error(build.output);
+    }
+    return "build exits 1 with path-template-conflict";
+  });
+} finally {
+  await rm(smokeDir, { recursive: true, force: true });
+}
+
+finish();

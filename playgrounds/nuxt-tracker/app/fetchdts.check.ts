@@ -1,37 +1,33 @@
-import type { EndpointOperation } from "h3-route-tools";
-import type { ToFetchdts } from "h3-route-tools/fetchdts";
+import type { FetchdtsRoutes } from "route-tools-nuxt/types";
 
-interface Routes {
-  "/api/projects": {
-    GET: EndpointOperation<
-      typeof import("../server/api/projects/index.get.ts").default,
-      "/api/projects",
-      "GET"
-    >;
-  };
-  "/api/projects/:id": {
-    GET: EndpointOperation<
-      typeof import("../server/api/projects/[id].get.ts").default,
-      "/api/projects/:id",
-      "GET"
-    >;
-  };
-}
-
-const useApi = createUseFetch({ routes: {} as ToFetchdts<Routes> });
+const useApi = createUseFetch({ routes: {} as FetchdtsRoutes });
 
 export async function checkCreateUseFetch() {
-  const { data: projects } = await useApi("/api/projects");
-  const createdAt: string | undefined = projects.value?.[0]?.createdAt;
+  const { data: issue } = await useApi("/api/projects/web/issues/1", {
+    query: { expand: "comments" },
+  });
+  const author: string | undefined = issue.value?.comments[0]?.author;
 
-  const { data: project } = await useApi("/api/projects/web");
-  const labels: unknown[] | undefined = project.value?.labels;
+  const { data: patched } = await useApi("/api/projects/web/issues/1", {
+    method: "PATCH",
+    body: { status: "closed" },
+  });
+  const status: "open" | "in_progress" | "closed" | undefined = patched.value?.status;
 
-  // @ts-expect-error no route answers /api/nope
-  await useApi("/api/nope");
+  const { data: hits } = await useApi("/api/search", { query: { q: "web", limit: 5 } });
+  const name: string | undefined = hits.value?.[0]?.name;
 
-  // @ts-expect-error no DELETE route matches /api/projects/web
-  await useApi("/api/projects/web", { method: "DELETE" });
+  await useApi("/api/projects/web/issues/1", {
+    method: "PATCH",
+    // @ts-expect-error "done" is not a status
+    body: { status: "done" },
+  });
 
-  return { createdAt, labels };
+  // @ts-expect-error a plain handler is not in the endpoint routes
+  await useApi("/api/projects");
+
+  // @ts-expect-error no DELETE route matches /api/projects/web/issues/1
+  await useApi("/api/projects/web/issues/1", { method: "DELETE" });
+
+  return { author, status, name };
 }

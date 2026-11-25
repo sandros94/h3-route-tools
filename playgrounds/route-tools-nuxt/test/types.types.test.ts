@@ -1,0 +1,63 @@
+import type { Endpoint, TypedFetchRequestBody, TypedFetchResponseBody } from "fetchdts";
+import { describe, expectTypeOf, it } from "vitest";
+
+import type { RequestBodyOf, RequestQueryOf, ResponseBodyOf } from "../src/request-types.ts";
+import type { MethodlessRoutes, PreciseServerRoutes } from "../src/types.ts";
+import type { anyMethod, deleteOnly, multi, plain, search, upload } from "./fixtures.ts";
+
+describe("MethodlessRoutes", () => {
+  it("types each method of an endpoint on its own", () => {
+    type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof multi } }>;
+    expectTypeOf<keyof Routes["/items/:id"]>().toEqualTypeOf<"GET" | "PATCH">();
+  });
+
+  it("leaves the methods of method files on the same path to them", () => {
+    type Routes = MethodlessRoutes<{
+      "/items/:id": { "": typeof anyMethod; "DELETE": typeof deleteOnly };
+      "/items": { GET: typeof deleteOnly };
+    }>;
+    expectTypeOf<keyof Routes>().toEqualTypeOf<"/items/:id">();
+    expectTypeOf<
+      "DELETE" extends keyof Routes["/items/:id"] ? true : false
+    >().toEqualTypeOf<false>();
+    expectTypeOf<"PUT" extends keyof Routes["/items/:id"] ? true : false>().toEqualTypeOf<true>();
+  });
+
+  it("answers every method of a plain handler", () => {
+    type Routes = MethodlessRoutes<{ "/plain": { "": typeof plain } }>;
+    expectTypeOf<
+      "GET" | "DELETE" | "QUERY" extends keyof Routes["/plain"] ? true : false
+    >().toEqualTypeOf<true>();
+  });
+});
+
+describe("PreciseServerRoutes", () => {
+  type Tree = PreciseServerRoutes<{ "/items/:id": { "": typeof multi } }>;
+
+  it("resolves each method's response and body through fetchdts", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items/1", "GET">>().toEqualTypeOf<{
+      kind: "item";
+    }>();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items/1", "PATCH">>().toEqualTypeOf<{
+      kind: "patched";
+    }>();
+    expectTypeOf<TypedFetchRequestBody<Tree, "/items/1", "GET", never>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      keyof Tree["/items"][typeof import("fetchdts").DynamicParam][typeof Endpoint]
+    >().toEqualTypeOf<"GET" | "PATCH">();
+  });
+});
+
+describe("request types", () => {
+  it("reads an endpoint's query and body as its client sends them", () => {
+    expectTypeOf<{ limit: 10 }>().toExtend<RequestQueryOf<typeof search.default>>();
+    expectTypeOf<RequestBodyOf<typeof upload.default>>().not.toEqualTypeOf<never>();
+    expectTypeOf<{ file: string }>().not.toExtend<RequestBodyOf<typeof upload.default>>();
+    expectTypeOf<ResponseBodyOf<typeof upload.default>>().toEqualTypeOf<{ stored: true }>();
+  });
+
+  it("reads a plain handler as Nuxt does", () => {
+    expectTypeOf<RequestBodyOf<typeof plain.default>>().toEqualTypeOf<never>();
+    expectTypeOf<ResponseBodyOf<typeof plain.default>>().toEqualTypeOf<{ plain: true }>();
+  });
+});
