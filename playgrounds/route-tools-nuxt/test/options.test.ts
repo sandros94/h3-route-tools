@@ -45,7 +45,16 @@ describe("nitroOptions", () => {
       },
       types: { routes: false, fetchdts: false },
       checks: { params: "off" },
+      register: [],
     });
     expect(nitroOptions(resolveModuleOptions()).openapi).toBe(false);
+  });
+
+  it("passes the registered records on", () => {
+    const register = [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }];
+    expect(nitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
+    expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
+      "routeTools.register[0].handler: is required",
+    );
   });
 });

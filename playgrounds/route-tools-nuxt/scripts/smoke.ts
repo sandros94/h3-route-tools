@@ -7,6 +7,7 @@
  *   --info <key=value>  an `info` field every served document must hold (repeatable)
  *   --api <dir>         the server dir the smoke routes are written to, `server/api` by default
  *   --ssr <page>        a page rendering `useEndpointFetch()("/api/me")` as `session` and `network`
+ *   --probe <path>      a route every built server must answer with a 2xx (repeatable)
  *   --skip <checks>     checks to skip, comma-separated
  *
  * The app's Nuxt config reads ROUTE_TOOLS_OPENAPI_MODE and ROUTE_TOOLS_BROKEN (registering
@@ -37,6 +38,7 @@ const { values } = parseArgs({
     info: { type: "string", multiple: true, default: [] },
     api: { type: "string", default: "server/api" },
     ssr: { type: "string" },
+    probe: { type: "string", multiple: true, default: [] },
     skip: { type: "string", default: "" },
   },
 });
@@ -126,7 +128,15 @@ async function checkSSR(server: Server): Promise<string> {
 }
 
 async function startBuilt(): Promise<Server> {
-  return serve(process.execPath, [join(root, ".output/server/index.mjs")]);
+  const server = await serve(process.execPath, [join(root, ".output/server/index.mjs")]);
+  for (const path of values.probe) {
+    const res = await fetch(`${server.url}${path}`);
+    if (!res.ok) {
+      await server.stop();
+      throw new Error(`${path} answered ${res.status}`);
+    }
+  }
+  return server;
 }
 
 try {

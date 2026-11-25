@@ -30,7 +30,19 @@ export async function checkLayeredRoutes() {
   // @ts-expect-error no endpoint answers /api/carts
   await api("/api/carts");
 
-  return { sku, price, stock, id };
+  const reviews = await api("/api/catalog/:sku/reviews", { params: { sku: "mug" } });
+  const rating: number | undefined = reviews[0]?.rating;
+
+  const review = await api("/api/catalog/tee/reviews", {
+    method: "POST",
+    body: { rating: 4, text: "Soft" },
+  });
+  const text: string = review.text;
+
+  // @ts-expect-error a rating is a number
+  await api("/api/catalog/tee/reviews", { method: "POST", body: { rating: "4", text: "Soft" } });
+
+  return { sku, price, stock, id, rating, text };
 }
 
 export async function checkStockFetch() {

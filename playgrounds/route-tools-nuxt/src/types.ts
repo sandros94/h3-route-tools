@@ -6,6 +6,8 @@ export type {
   FetchdtsRoutes,
   NitroRoutes,
   ParamsIssues,
+  RecordIssues,
+  RegisteredRoutes,
   RouteFiles,
 } from "route-tools-nitro/types";
 

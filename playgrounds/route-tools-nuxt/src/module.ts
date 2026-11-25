@@ -13,34 +13,42 @@ import {
 import type {} from "@nuxt/nitro-v3-server/augments";
 import type { Nuxt } from "@nuxt/schema";
 import routeToolsNitro, {
-  renderDeclarations,
+  registeredRecords,
   renderChecks,
+  renderDeclarations,
   resolvable,
   typedRoutes,
 } from "route-tools-nitro";
-import type { ServedRoute } from "route-tools-nitro";
+import type { RegisteredRecord, ServedRoute } from "route-tools-nitro";
 
 import { nitroOptions, resolveModuleOptions } from "./options.ts";
 import type { ModuleOptions, ResolvedModuleOptions } from "./options.ts";
 import { setupPreciseFetch } from "./precise.ts";
 
 export type { ModuleOptions, NuxtOpenAPIMode, NuxtOpenAPIOptions } from "./options.ts";
+export type { RegisterEntry } from "route-tools-nitro";
 
 const TYPES_MODULE = "route-tools-nuxt/types";
 const DECLARATIONS = "route-tools/routes.d.ts";
-const PARAMS_CHECKS = "route-tools/params.check.ts";
+const CHECKS = "route-tools/routes.check.ts";
 const SERVER_IMPORTS = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
 
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key. It registers the
  * endpoint routes of every layer for `createEndpointFetch()` and `useEndpointFetch()`, checks
- * their params schemas, auto-imports the endpoint helpers in the server, and serves an OpenAPI
- * document with `routeTools.openapi`.
+ * their params schemas, auto-imports the endpoint helpers in the server, serves the
+ * `defineEndpoints` records of `routeTools.register` under their routes, and serves an OpenAPI
+ * document with `routeTools.openapi`. A `register` handler path resolves against the app's root
+ * dir as Nuxt resolves the paths of a layer's config, so a layer names its own files through its
+ * `#layers/<name>` alias.
  *
  * @example
  * export default defineNuxtConfig({
  *   modules: ["route-tools-nuxt"],
- *   routeTools: { openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } } },
+ *   routeTools: {
+ *     register: [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }],
+ *     openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } },
+ *   },
  * });
  */
 export default defineNuxtModule<ModuleOptions>({
@@ -56,7 +64,7 @@ export default defineNuxtModule<ModuleOptions>({
       throw new Error("routeTools.types.fetchdts needs the `fetchdts` package: install it");
     }
     const resolver = createResolver(import.meta.url);
-    if (options.openapi) {
+    if (options.openapi || options.register.length > 0) {
       nuxt.options.nitro.modules = [...(nuxt.options.nitro.modules ?? []), routeToolsNitro];
       nuxt.options.nitro.routeTools = nitroOptions(options);
     }
@@ -81,32 +89,43 @@ export default defineNuxtModule<ModuleOptions>({
 
 function setupTypes(
   nuxt: Nuxt,
-  { options: { types, checks }, from }: { options: ResolvedModuleOptions; from: string },
+  { options: { types, checks, register }, from }: { options: ResolvedModuleOptions; from: string },
 ): string[] {
   const generated: string[] = [];
-  if (types.routes || types.fetchdts) {
+  const declared = types.routes || types.fetchdts;
+  if (declared) {
     generated.push(DECLARATIONS);
     addTypeTemplate(
       {
         filename: DECLARATIONS,
         dependsOn: [],
         getContents: () =>
-          renderDeclarations(routes(), { from, types, typesModule: TYPES_MODULE })!,
+          renderDeclarations(routes(), {
+            from,
+            types,
+            records: records(),
+            typesModule: TYPES_MODULE,
+          })!,
       },
       { nuxt: true, nitro: true },
     );
   }
-  if (checks.params === "error") {
-    generated.push(PARAMS_CHECKS);
+  if (checks.params === "error" || (declared && register.length > 0)) {
+    generated.push(CHECKS);
     addTemplate({
-      filename: PARAMS_CHECKS,
+      filename: CHECKS,
       write: true,
       dependsOn: [],
       getContents: () =>
-        renderChecks(routes(), { from, params: checks.params, typesModule: TYPES_MODULE })!,
+        renderChecks(routes(), {
+          from,
+          params: checks.params,
+          records: declared ? records() : [],
+          typesModule: TYPES_MODULE,
+        })!,
     });
     nuxt.hook("prepare:types", ({ serverTsConfig }) => {
-      (serverTsConfig.include ??= []).push(`./${PARAMS_CHECKS}`);
+      (serverTsConfig.include ??= []).push(`./${CHECKS}`);
     });
   }
   return generated;
@@ -115,4 +134,9 @@ function setupTypes(
 function routes(): ServedRoute[] {
   const nitro = tryUseNitro();
   return nitro ? typedRoutes(nitro) : [];
+}
+
+function records(): RegisteredRecord[] {
+  const nitro = tryUseNitro();
+  return nitro ? registeredRecords(nitro) : [];
 }

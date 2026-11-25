@@ -84,13 +84,13 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
 }
 
 /**
- * The `routeTools` options of the nitro module the Nuxt module installs for the OpenAPI document,
- * its type generation left to the Nuxt module.
+ * The `routeTools` options of the nitro module the Nuxt module installs for the registered
+ * records and the OpenAPI document, its type generation left to the Nuxt module.
  *
  * @example
  * nuxt.options.nitro.routeTools = nitroOptions(resolveModuleOptions(options));
  */
-export function nitroOptions({ openapi }: ResolvedModuleOptions): RouteToolsOptions {
+export function nitroOptions({ openapi, register }: ResolvedModuleOptions): RouteToolsOptions {
   return {
     openapi: openapi && {
       route: openapi.route,
@@ -101,5 +101,6 @@ export function nitroOptions({ openapi }: ResolvedModuleOptions): RouteToolsOpti
     },
     types: { routes: false, fetchdts: false },
     checks: { params: "off" },
+    register: register.map(({ route, handler }) => ({ route, handler })),
   };
 }
