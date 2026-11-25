@@ -1,4 +1,4 @@
-import { H3, defineHandler } from "h3";
+import { defineHandler } from "h3";
 import { defineEndpoint, defineEndpoints } from "h3-route-tools";
 import { z } from "zod";
 
@@ -26,12 +26,19 @@ export const wrongParams = {
   }),
 };
 
-const subRoutes = defineEndpoints({
-  "/api": defineEndpoints({
-    "/items": defineEndpoint({ method: "GET", handler: () => ["sub item"] as const }),
-    "/items/:id": defineEndpoint({ method: "GET", handler: () => "sub item by id" as const }),
-  }),
-  "/outside": defineEndpoint({ method: "GET", handler: () => "unreachable" as const }),
+const items = defineEndpoint({
+  get: { handler: () => ["record item"] as const },
+  post: { handler: () => "record post" as const },
 });
-export const subApp = { endpoints: subRoutes, default: new H3().register(subRoutes) };
-export const erasedSubApp = { default: new H3().register(subRoutes) };
+export const record = {
+  default: defineEndpoints({
+    "/": defineEndpoint({ method: "GET", handler: () => "root" as const }),
+    "/items": items,
+    "/items/:id": defineEndpoint({ handler: () => "record item by id" as const }),
+    "/admin": defineEndpoints({
+      "/stats": defineEndpoint({ method: "GET", handler: () => "stats" as const }),
+    }),
+  }),
+};
+export const notRecord = { default: getOnly.default };
+export const noDefault = { endpoints: record.default };

@@ -44,10 +44,8 @@ const stats = defineEndpoint({
   handler: () => listProjects().map((p) => ({ project: p.id, issues: listIssues(p.id).length })),
 });
 
-export const routes = defineEndpoints({
-  "/api": defineEndpoints({
-    "/projects": projects,
-    "/projects/:projectId/issues": issues,
-    "/admin": defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] }),
-  }),
+export default defineEndpoints({
+  "/projects": projects,
+  "/projects/:projectId/issues": issues,
+  "/admin": defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] }),
 });

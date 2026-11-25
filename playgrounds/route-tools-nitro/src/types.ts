@@ -5,6 +5,8 @@ import type {
   EndpointRoute,
   EndpointsPlugin,
   InferRoutes,
+  PrefixRoutes,
+  RoutePath,
 } from "h3-route-tools";
 
 /**
@@ -21,12 +23,6 @@ type DefaultOf<Module> = Module extends { readonly default: infer Handler } ? Ha
 type IsEndpoint<Handler> = Handler extends { readonly "~endpoint": object } ? true : false;
 
 type Flat<T> = { [K in keyof T]: T[K] };
-
-type UnionToIntersection<U> = (U extends unknown ? (union: U) => void : never) extends (
-  intersection: infer I,
-) => void
-  ? I
-  : never;
 
 type Answered<Path extends string, Module, Method> = Method extends HTTPMethod
   ? IsEndpoint<DefaultOf<Module>> extends true
@@ -58,66 +54,74 @@ type FileRoutes<Files> = {
   ]: PathRoute<P, Files[P]>;
 };
 
-type SubAppOf<Module> = Module extends { readonly endpoints: infer Plugin extends EndpointsPlugin }
-  ? InferRoutes<Plugin>
-  : never;
+type Remaining<Files, Path, Methods> = Path extends keyof Files
+  ? "" extends keyof Files[Path]
+    ? {}
+    : Omit<Methods, keyof Files[Path]>
+  : Methods;
 
-type StaticPrefix<
-  Path extends string,
-  Prefix extends string = "",
-> = Path extends `/${infer Segment}`
-  ? Segment extends `${infer Head}/${infer Rest}`
-    ? Head extends `:${string}` | `**${string}`
-      ? Prefix
-      : StaticPrefix<`/${Rest}`, `${Prefix}/${Head}`>
-    : Segment extends `:${string}` | `**${string}`
-      ? Prefix
-      : `${Prefix}/${Segment}`
-  : Prefix;
+type Unshadowed<Files, Registered> = {
+  [
+    P in keyof Registered as [keyof Remaining<Files, P, Registered[P]>] extends [never] ? never : P
+  ]: Remaining<Files, P, Registered[P]>;
+};
 
-type Reachable<Key, Path extends string> = Path extends `${string}/**` | `${string}/**:${string}`
-  ? StaticPrefix<Path> extends infer Prefix extends string
-    ? Prefix extends ""
-      ? Key
-      : Key extends Prefix | `${Prefix}/${string}`
-        ? Key
-        : never
-    : never
-  : Key extends Path
-    ? Key
-    : never;
+type MergeRoutes<A, B> = {
+  [P in keyof A | keyof B]: Flat<(P extends keyof A ? A[P] : {}) & (P extends keyof B ? B[P] : {})>;
+};
 
-type SubAppRoutes<Path extends string, Methods> = "" extends keyof Methods
-  ? SubAppOf<Methods[""]> extends infer Routes
-    ? [Routes] extends [never]
-      ? {}
-      : { [K in keyof Routes as Reachable<K, Path>]: Routes[K] }
-    : {}
-  : {};
-
-type SubApps<Files> = UnionToIntersection<
-  { [P in keyof Files & string]: SubAppRoutes<P, Files[P]> }[keyof Files & string]
+/**
+ * The route map of an app's handler files and of the records it registers, as
+ * `createEndpointFetch` takes it. A method file contributes the operation its endpoint answers for
+ * that method, and nothing when the endpoint answers it with a `405`. A file without a method
+ * suffix contributes every operation of its endpoint, behind the method files of the same path.
+ * Plain handlers contribute nothing. A registered route keeps the methods no file of its path
+ * serves, none when a file without a method suffix serves the path.
+ *
+ * @example
+ * type Routes = NitroRoutes<
+ *   { "/notes": { GET: typeof import("./server/routes/notes/index.get.ts") } },
+ *   RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>
+ * >;
+ */
+export type NitroRoutes<Files extends RouteFiles, Registered = {}> = MergeRoutes<
+  FileRoutes<Files>,
+  Unshadowed<Files, Registered>
 >;
 
 /**
- * The route map of an app's handler files, as `createEndpointFetch` takes it. A method file
- * contributes the operation its endpoint answers for that method, and nothing when the endpoint
- * answers it with a `405`. A file without a method suffix contributes every operation of its
- * endpoint, behind the method files of the same path. Plain handlers contribute nothing. A file
- * without a method suffix whose module exports a `defineEndpoints` plugin as `endpoints`, as an
- * h3 sub-app registering it does, contributes the plugin routes it receives: those under the
- * static prefix of a catch-all path, or the path itself. A route of a file wins over a sub-app
- * route of the same path.
+ * The routes of a module registered with `routeTools.register`, mounted under `Route`: those of
+ * its default export when it is a `defineEndpoints` record, else none.
  *
  * @example
- * type Routes = NitroRoutes<{
- *   "/notes": { GET: typeof import("./server/routes/notes/index.get.ts") };
- *   "/api/**": { "": typeof import("./server/routes/api/[...].ts") };
- * }>;
+ * type Api = RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>;
  */
-export type NitroRoutes<Files extends RouteFiles> = Flat<
-  FileRoutes<Files> & Omit<SubApps<Files>, keyof FileRoutes<Files>>
->;
+export type RegisteredRoutes<Route extends RoutePath, Module> = [DefaultOf<Module>] extends [never]
+  ? {}
+  : DefaultOf<Module> extends EndpointsPlugin
+    ? PrefixRoutes<Route, InferRoutes<DefaultOf<Module>>>
+    : {};
+
+/**
+ * `unknown` when the default export of a module registered with `routeTools.register` is a
+ * `defineEndpoints` record, else an object whose key names the module.
+ *
+ * @example
+ * undefined as unknown satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import("./server/lib/api.ts")>;
+ */
+export type RecordIssues<Route extends string, Handler extends string, Module> = [
+  DefaultOf<Module>,
+] extends [never]
+  ? RecordIssue<Route, Handler>
+  : DefaultOf<Module> extends EndpointsPlugin
+    ? unknown
+    : RecordIssue<Route, Handler>;
+
+type RecordIssue<Route extends string, Handler extends string> = {
+  [
+    K in `routeTools.register '${Route}': the default export of '${Handler}' is not a defineEndpoints record`
+  ]: never;
+};
 
 /**
  * `unknown` when the `validate.params` schema of a handler module's endpoint matches the params

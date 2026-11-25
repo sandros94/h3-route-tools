@@ -1,14 +1,15 @@
 import { describe, expectTypeOf, it } from "vitest";
 
-import type { NitroRoutes, ParamsIssues } from "../src/types.ts";
+import type { NitroRoutes, ParamsIssues, RecordIssues, RegisteredRoutes } from "../src/types.ts";
 import type {
   anyMethod,
-  erasedSubApp,
   getOnly,
   multi,
+  noDefault,
+  notRecord,
   plain,
   postOnly,
-  subApp,
+  record,
   wrongParams,
 } from "./fixtures/modules.ts";
 
@@ -53,19 +54,45 @@ describe("NitroRoutes", () => {
     expectTypeOf<Routes>().toEqualTypeOf<{}>();
   });
 
-  it("types the reachable routes of a sub-app exporting its plugin as `endpoints`", () => {
-    type Routes = NitroRoutes<{ "/api/**": { "": typeof subApp } }>;
-    expectTypeOf<keyof Routes>().toEqualTypeOf<"/api/items" | "/api/items/:id">();
-    type Erased = NitroRoutes<{ "/api/**": { "": typeof erasedSubApp } }>;
-    expectTypeOf<Erased>().toEqualTypeOf<{}>();
+  it("adds the routes of registered records under their prefix", () => {
+    type Routes = NitroRoutes<{}, RegisteredRoutes<"/api", typeof record>>;
+    expectTypeOf<keyof Routes>().toEqualTypeOf<
+      "/api" | "/api/items" | "/api/items/:id" | "/api/admin/stats"
+    >();
+    expectTypeOf<Response<Routes["/api/admin/stats"]["GET"]>>().toEqualTypeOf<"stats">();
+    expectTypeOf<keyof NitroRoutes<{}, RegisteredRoutes<"/", typeof record>>>().toEqualTypeOf<
+      "/" | "/items" | "/items/:id" | "/admin/stats"
+    >();
   });
 
-  it("lets a file route win over a sub-app route of the same path", () => {
-    type Routes = NitroRoutes<{
-      "/api/**": { "": typeof subApp };
-      "/api/items": { GET: typeof getOnly };
-    }>;
+  it("lets the methods of file routes win over registered routes of the same path", () => {
+    type Routes = NitroRoutes<
+      { "/api/items": { GET: typeof getOnly }; "/api/items/:id": { "": typeof plain } },
+      RegisteredRoutes<"/api", typeof record>
+    >;
+    expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
     expectTypeOf<Response<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<Response<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
+    expectTypeOf<"/api/items/:id" extends keyof Routes ? true : false>().toEqualTypeOf<false>();
+  });
+
+  it("adds nothing for a module whose default export is not a defineEndpoints record", () => {
+    expectTypeOf<RegisteredRoutes<"/api", typeof notRecord>>().toEqualTypeOf<{}>();
+    expectTypeOf<RegisteredRoutes<"/api", typeof noDefault>>().toEqualTypeOf<{}>();
+  });
+});
+
+describe("RecordIssues", () => {
+  it("is unknown for a defineEndpoints record and names the module otherwise", () => {
+    expectTypeOf<RecordIssues<"/api", "./lib/api.ts", typeof record>>().toEqualTypeOf<unknown>();
+    type Message =
+      "routeTools.register '/api': the default export of './lib/api.ts' is not a defineEndpoints record";
+    expectTypeOf<
+      keyof RecordIssues<"/api", "./lib/api.ts", typeof notRecord>
+    >().toEqualTypeOf<Message>();
+    expectTypeOf<
+      keyof RecordIssues<"/api", "./lib/api.ts", typeof noDefault>
+    >().toEqualTypeOf<Message>();
   });
 });
 

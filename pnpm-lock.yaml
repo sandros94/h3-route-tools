@@ -633,9 +633,15 @@ importers:
 
   playgrounds/route-tools-nitro:
     dependencies:
+      exsolve:
+        specifier: ^1.2.0
+        version: 1.2.0
       h3-route-tools:
         specifier: workspace:*
         version: link:../..
+      pathe:
+        specifier: ^2.0.3
+        version: 2.0.3
       rou3:
         specifier: ^1.0.0
         version: 1.0.0

@@ -7,20 +7,24 @@ import type { Nitro, NitroModule } from "nitro/types";
 import { DOCUMENT_HANDLERS, setupOpenAPI } from "./openapi.ts";
 import { resolveOptions } from "./options.ts";
 import type { RouteToolsOptions } from "./options.ts";
+import { registeredRecords, setupRegister } from "./register.ts";
 import { servedRoutes } from "./routes.ts";
 import type { ServedRoute } from "./routes.ts";
 import { writeTypes } from "./typegen.ts";
 
 export { resolveOptions } from "./options.ts";
-export { renderDeclarations, renderParamsChecks, renderRouteFiles } from "./typegen.ts";
+export { registeredRecords } from "./register.ts";
+export { renderChecks, renderDeclarations, renderRouteFiles } from "./typegen.ts";
 
 export type {
   FailOn,
   OpenAPIMode,
+  RegisterEntry,
   ResolvedOptions,
   RouteToolsOpenAPIOptions,
   RouteToolsOptions,
 } from "./options.ts";
+export type { RegisteredRecord } from "./register.ts";
 export type { ServedRoute } from "./routes.ts";
 export type { RouteFiles } from "./types.ts";
 
@@ -42,8 +46,8 @@ export function typedRoutes(nitro: Nitro): ServedRoute[] {
 }
 
 /**
- * Writes the generated types of the routes nitro serves, as the `routeTools` options ask, to
- * `types/` in nitro's build dir. Resolves to the files it changed.
+ * Writes the generated types of the routes nitro serves and the records it registers, as the
+ * `routeTools` options ask, to `types/` in nitro's build dir. Resolves to the files it changed.
  *
  * @example
  * const nitro = await createNitro({ rootDir, dev: false });
@@ -52,24 +56,33 @@ export function typedRoutes(nitro: Nitro): ServedRoute[] {
  */
 export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
   const options = resolveOptions(nitro.options.routeTools);
-  return writeTypes(typedRoutes(nitro), { buildDir: nitro.options.buildDir, options });
+  return writeTypes(typedRoutes(nitro), {
+    buildDir: nitro.options.buildDir,
+    options,
+    records: registeredRecords(nitro),
+  });
 }
 
 /**
- * The nitro module of h3-route-tools, configured by the `routeTools` config key. It writes the
- * route types after every scan nitro reports through a build hook, and serves an OpenAPI document
- * with `routeTools.openapi`.
+ * The nitro module of h3-route-tools, configured by the `routeTools` config key. It serves the
+ * `defineEndpoints` records of `routeTools.register` under their routes, writes the route types
+ * after every scan nitro reports through a build hook, and serves an OpenAPI document with
+ * `routeTools.openapi`.
  *
  * @example
  * export default defineConfig({
  *   modules: [routeTools],
- *   routeTools: { openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } } },
+ *   routeTools: {
+ *     register: [{ route: "/api", handler: "./server/lib/api.ts" }],
+ *     openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } },
+ *   },
  * });
  */
 const routeTools: NitroModule = {
   name: "route-tools",
   setup(nitro) {
     const options = resolveOptions(nitro.options.routeTools);
+    setupRegister(nitro, registeredRecords(nitro));
     if (options.openapi) setupOpenAPI(nitro, options.openapi);
     if (nitro.options.preset === "nitro-prerender") return;
     if (options.types.fetchdts && !resolvable("fetchdts", { from: nitro.options.rootDir })) {

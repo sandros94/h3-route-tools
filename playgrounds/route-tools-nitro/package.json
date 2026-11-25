@@ -17,7 +17,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "exsolve": "^1.2.0",
     "h3-route-tools": "workspace:*",
+    "pathe": "^2.0.3",
     "rou3": "^1.0.0"
   },
   "devDependencies": {

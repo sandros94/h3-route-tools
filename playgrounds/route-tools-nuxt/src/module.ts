@@ -14,7 +14,7 @@ import type {} from "@nuxt/nitro-v3-server/augments";
 import type { Nuxt } from "@nuxt/schema";
 import routeToolsNitro, {
   renderDeclarations,
-  renderParamsChecks,
+  renderChecks,
   resolvable,
   typedRoutes,
 } from "route-tools-nitro";
@@ -103,7 +103,7 @@ function setupTypes(
       write: true,
       dependsOn: [],
       getContents: () =>
-        renderParamsChecks(routes(), { from, params: checks.params, typesModule: TYPES_MODULE })!,
+        renderChecks(routes(), { from, params: checks.params, typesModule: TYPES_MODULE })!,
     });
     nuxt.hook("prepare:types", ({ serverTsConfig }) => {
       (serverTsConfig.include ??= []).push(`./${PARAMS_CHECKS}`);

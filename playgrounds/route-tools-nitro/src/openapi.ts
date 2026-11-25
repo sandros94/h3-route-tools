@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Nitro, PrerenderRoute } from "nitro/types";
 
 import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
+import { registeredRecords, registerRoute } from "./register.ts";
 import { servedRoutes } from "./routes.ts";
 import type { ServedRoute } from "./routes.ts";
 import type { DocumentBuild, InlineConfig, PrerenderedDocument } from "./runtime/document.ts";
@@ -69,7 +70,14 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   }
   const configFiles = resolveConfigFiles(nitro, openapi);
   nitro.options.virtual[ROUTES_MODULE] = () =>
-    renderLoaders(servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) }));
+    renderLoaders([
+      ...servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) }),
+      ...registeredRecords(nitro).map((record) => ({
+        route: registerRoute(record),
+        method: "",
+        handler: record.module,
+      })),
+    ]);
   nitro.options.virtual[CONFIG_MODULE] = () => renderConfig(openapi, { configFiles });
   nitro.options.handlers.push({
     route: openapi.route,
@@ -152,7 +160,9 @@ function collectPrerendered(nitro: Nitro, openapi: ResolvedOpenAPIOptions): void
   });
 }
 
-function renderLoaders(routes: readonly ServedRoute[]): string {
+function renderLoaders(
+  routes: readonly { route: string; method: string; handler: string }[],
+): string {
   const loaders = routes.map(
     ({ route, method, handler }) =>
       `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, load: () => import(${JSON.stringify(handler)}) },`,
