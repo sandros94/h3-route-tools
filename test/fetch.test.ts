@@ -105,6 +105,7 @@ const endpoints = defineEndpoints({
   "/json": anyJson,
   "/text": text,
   "/all/**": echoParams,
+  "/optional/:id?": echoParams,
 });
 
 type Routes = InferRoutes<typeof endpoints>;
@@ -194,6 +195,19 @@ describe("createEndpointFetch", () => {
         body: "hi",
       }),
     ).toBe("hi");
+  });
+
+  it("leaves an undefined optional param out", async () => {
+    expect(await $fetch("/optional/:id?", { params: { id: undefined } })).toEqual({});
+    expect(await $fetch("/optional/:id?", { params: { id: "a" } })).toEqual({ id: "a" });
+  });
+
+  it.each([
+    ["a required", "/projects/:id/issues/:number", { id: null, number: 7 }],
+    ["an optional", "/optional/:id?", { id: null }],
+    ["a wildcard", "/echo/:id/**:path", { id: "x", path: null }],
+  ])("refuses a null value for %s param", async (_kind, path, params) => {
+    await expect(untyped(path, { params })).rejects.toThrow(/^Invalid param '\w+' for '.+': null/);
   });
 
   it.each([".", "..", ""])("refuses the param value %j", async (id) => {

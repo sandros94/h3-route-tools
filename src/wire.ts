@@ -11,7 +11,8 @@ import type { Serialize } from "./internal/serialize.ts";
  * - `form-data`: `FormData.append` per entry, read back by h3 `parseFormData`
  * - `urlencoded`: `new URLSearchParams(record)`, read back by h3 `parseURLEncodedBody`
  * - `headers`: `new Headers(record)`, read back as lowercase names
- * - `path`: `String()` of each param into one path segment
+ * - `path`: `String()` of each param into one path segment, `undefined` leaving an optional param
+ *   out and `null` refused
  *
  * @example
  * const channel: ClientChannel = "query";
@@ -36,7 +37,9 @@ export type ClientInput<I, Channel extends ClientChannel> = unknown extends I
         ? { [K in keyof I]: FormValue<I[K]> }
         : Channel extends "headers"
           ? { [K in keyof I]: K extends Lowercase<K & string> ? TextValue<I[K]> : never }
-          : { [K in keyof I]: TextValue<I[K]> };
+          : Channel extends "path"
+            ? { [K in keyof I]: PathValue<I[K]> }
+            : { [K in keyof I]: TextValue<I[K]> };
 
 /**
  * A `FormData` whose entries are described by `Entries`. A plain `FormData` is accepted too,
@@ -184,6 +187,10 @@ type TextScalar<S> =
   | readonly [Exclude<Stringified<S>, null>]
   | ("" extends S ? readonly [] : never)
   | (string extends S ? object : never);
+
+type PathValue<T> =
+  | Exclude<TextValue<T>, null | undefined>
+  | (undefined extends T ? undefined : never);
 
 type TextValue<T> = unknown extends T
   ? unknown

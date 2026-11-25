@@ -66,15 +66,20 @@ export function useRequestEndpointFetch(): EndpointFetch<EndpointRoutes> {
 
 const PARAMS = new WeakMap<object, ParamsSource | undefined>();
 
-function resolveParams(source: ParamsSource | undefined): Record<string, string> | undefined {
+function resolveParams(source: ParamsSource | undefined): EndpointPathParams | undefined {
   const params = toValue(source);
   if (!params) return undefined;
-  const resolved: Record<string, string> = {};
+  const resolved: Record<string, EndpointPathParams[string]> = {};
   for (const [name, value] of Object.entries(params)) {
     const unwrapped = toValue(value);
-    if (unwrapped !== undefined && unwrapped !== null) resolved[name] = String(unwrapped);
+    if (unwrapped !== undefined) resolved[name] = unwrapped;
   }
   return resolved;
+}
+
+function paramsKey(params: EndpointPathParams | undefined): Record<string, string> | null {
+  if (!params) return null;
+  return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)]));
 }
 
 function isLocal(request: string, baseURL: unknown): boolean {
@@ -95,7 +100,7 @@ function isLocal(request: string, baseURL: unknown): boolean {
  * const { data } = await useLazyEndpointFetch("/api/projects/:id", { params: { id } });
  */
 export const endpointClient = defineUseFetchAddon<EndpointClientOptions>({
-  key: (options) => resolveParams(PARAMS.get(options)) ?? null,
+  key: (options) => paramsKey(resolveParams(PARAMS.get(options))),
   setup(options) {
     const { params, $fetch: instance } = options;
     PARAMS.set(options, params);

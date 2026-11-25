@@ -90,6 +90,7 @@ type Routes = InferRoutes<{
   "/files/**:path": typeof files;
   "/assets/**": typeof files;
   "/health": typeof health;
+  "/optional/:id?": typeof files;
 }>;
 
 /** Type-checks `body` without running it, since its calls would reach the network. */
@@ -115,6 +116,23 @@ describe("createEndpointFetch", () => {
       await $fetch("/projects/:id/issues/:number");
       // @ts-expect-error 'number' is missing
       await $fetch("/projects/:id/issues/:number", { params: { id: "web" } });
+    }),
+  );
+
+  it(
+    "takes undefined only to leave an optional param out, null never",
+    typecheck(async () => {
+      await $fetch("/optional/:id?", { params: { id: undefined } });
+      // @ts-expect-error null is no param value
+      await $fetch("/optional/:id?", { params: { id: null } });
+      // @ts-expect-error null is no param value
+      await $fetch("/projects/:id/issues/:number", { params: { id: null, number: 7 } });
+      // @ts-expect-error a required param takes no undefined
+      await $fetch("/projects/:id/issues/:number", { params: { id: undefined, number: 7 } });
+      // @ts-expect-error null is no param value
+      await $fetch("/files/**:path", { params: { path: null } });
+      // @ts-expect-error null is no param value
+      await $fetch("/projects/:id/issues", { params: { id: null }, query: { limit: 1 } });
     }),
   );
 
@@ -395,11 +413,10 @@ describe("createEndpointFetch options", () => {
 });
 
 describe("EndpointPathParams", () => {
-  it("takes a stringable value, null or undefined by param name", () => {
+  it("takes a stringable value or undefined by param name, never null", () => {
     expectTypeOf<{ id: string; number: number; path: undefined }>().toExtend<EndpointPathParams>();
-    expectTypeOf<EndpointPathParams[string]>().toEqualTypeOf<
-      { toString(): string } | null | undefined
-    >();
+    expectTypeOf<EndpointPathParams[string]>().toEqualTypeOf<{ toString(): string } | undefined>();
+    expectTypeOf<{ id: null }>().not.toExtend<EndpointPathParams>();
   });
 });
 

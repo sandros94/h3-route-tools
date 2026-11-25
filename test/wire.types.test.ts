@@ -113,6 +113,14 @@ describe("ClientInput", () => {
     expectTypeOf<ClientInput<{ id: string[] }, "path">>().toEqualTypeOf<{ id: never }>();
   });
 
+  it("path: refuses null, and undefined except for an optional param", () => {
+    type In = ClientInput<{ id: string; slug: string | undefined }, "path">;
+    expectTypeOf({ id: "a", slug: undefined }).toExtend<In>();
+    expectTypeOf({ id: null, slug: "a" }).not.toExtend<In>();
+    expectTypeOf({ id: undefined, slug: "a" }).not.toExtend<In>();
+    expectTypeOf({ id: "a", slug: null }).not.toExtend<In>();
+  });
+
   it("is unknown for an unknown input on every channel", () => {
     expectTypeOf<ClientInput<unknown, "json">>().toBeUnknown();
     expectTypeOf<ClientInput<unknown, "query">>().toBeUnknown();

@@ -291,7 +291,7 @@ interface Stringable {
  * @example
  * const params: EndpointPathParams = { id: "web", number: 7, path: undefined };
  */
-export type EndpointPathParams = Readonly<Record<string, Stringable | null | undefined>>;
+export type EndpointPathParams = Readonly<Record<string, Stringable | undefined>>;
 
 type CallInit = FetchOptions & { params?: EndpointPathParams };
 
@@ -302,6 +302,11 @@ const SEPARATOR = /[/\\]/;
 function fillParams(pattern: string, { params }: { params: EndpointPathParams }): string {
   return pattern.replace(PARAM, (_match, slash: string, wildcard, name: string, modifier) => {
     const value = params[name];
+    if (value === null) {
+      throw new TypeError(
+        `Invalid param '${name}' for '${pattern}': null is not a param value, leave an optional param out with undefined`,
+      );
+    }
     if (value === undefined) {
       if (modifier === "?" || modifier === "*") return "";
       throw new TypeError(`Missing param '${name}' for '${pattern}'`);
@@ -362,8 +367,8 @@ function toFetchOptions(
  * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch. A JSON
  * value body (a string included) is sent as JSON with every method, unless the call sets a
  * non-JSON `content-type`. Each `params` segment is percent-encoded, and a call throws a
- * `TypeError` for a segment that is empty, `.` or `..`, or holds a `/` or `\` (a wildcard param
- * splits its value on `/` into segments). It throws a `TypeError` when given both `fetch` and
+ * `TypeError` for a `null` param, a missing required one, or a segment that is empty, `.` or `..`,
+ * or holds a `/` or `\` (a wildcard param splits its value on `/` into segments). It throws a `TypeError` when given both `fetch` and
  * `$fetch`.
  *
  * @example
