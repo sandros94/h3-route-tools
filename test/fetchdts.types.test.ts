@@ -117,6 +117,13 @@ describe("ToFetchdts", () => {
     >();
   });
 
+  it("leaves HEAD to fetchdts, which answers it by GET with the GET request parts", () => {
+    expectTypeOf({ limit: 10 }).toExtend<
+      TypedFetchRequestQuery<Tree, "/projects/web/issues", "HEAD", never>
+    >();
+    expectTypeOf<TypedFetchRequestBody<Tree, "/projects/web/issues", "HEAD", never>>().toBeNever();
+  });
+
   it("drops QUERY, which fetchdts has no method for", () => {
     expectTypeOf<keyof Tree["/search"][typeof Endpoint]>().toBeNever();
   });
@@ -163,6 +170,10 @@ describe("ToFetchdts router precedence", () => {
     expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "GET">>().toBeNever();
     expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "POST">>().toEqualTypeOf<"created">();
     expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "GET">>().toEqualTypeOf<"sku">();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "HEAD">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/x", "HEAD">>().toEqualTypeOf<"sku">();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "HEAD">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "HEAD">>().toEqualTypeOf<"sku">();
   });
 
   it("adds no method no other route answers", () => {

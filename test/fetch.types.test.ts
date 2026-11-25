@@ -284,7 +284,73 @@ describe("createEndpointFetch", () => {
   );
 });
 
+describe("createEndpointFetch HEAD", () => {
+  it(
+    "types HEAD with the GET input and no response body",
+    typecheck(async () => {
+      expectTypeOf(
+        await $fetch("/projects/web/issues/7", { method: "HEAD" }),
+      ).toEqualTypeOf<undefined>();
+      expectTypeOf(
+        await $fetch("/projects/:id/issues/:number", {
+          method: "head",
+          params: { id: "web", number: 7 },
+        }),
+      ).toEqualTypeOf<undefined>();
+      expectTypeOf(
+        await $fetch("/projects/web/issues", { method: "HEAD", query: { limit: 10 } }),
+      ).toEqualTypeOf<undefined>();
+      expectTypeOf(
+        await $fetch("/projects/web/issues/new", { method: "HEAD" }),
+      ).toEqualTypeOf<undefined>();
+      // @ts-expect-error the GET query is required
+      await $fetch("/projects/web/issues", { method: "HEAD" });
+      // @ts-expect-error HEAD sends no body
+      await $fetch("/projects/web/issues/7", { method: "HEAD", body: { a: 1 } });
+      expectTypeOf(
+        await $fetch("/events", { method: "HEAD", responseType: "stream" }),
+      ).toEqualTypeOf<undefined>();
+      expectTypeOf(await $fetch("/health", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      expectTypeOf(await $fetch("/files/a/b.txt", { method: "HEAD" })).toEqualTypeOf<undefined>();
+    }),
+  );
+
+  it(
+    "types raw HEAD responses per status with an empty body",
+    typecheck(async () => {
+      expectTypeOf(await $fetch.raw("/projects/web/issues/7", { method: "HEAD" })).toEqualTypeOf<
+        EndpointFetchResponse<200, undefined>
+      >();
+      expectTypeOf(
+        await $fetch.raw("/events", { method: "HEAD", ignoreResponseError: true }),
+      ).toEqualTypeOf<
+        EndpointFetchResponse<200, undefined> | EndpointFetchResponse<404, undefined>
+      >();
+    }),
+  );
+
+  it(
+    "refuses HEAD where no route answers GET",
+    typecheck(async () => {
+      // @ts-expect-error `/uploads` answers POST only
+      await $fetch("/uploads", { method: "HEAD" });
+      // @ts-expect-error `/search` answers QUERY only
+      await $fetch("/search", { method: "HEAD" });
+    }),
+  );
+});
+
 const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
+const probe = defineEndpoint({
+  get: {
+    validate: { query: z.object({ full: z.literal("1") }) },
+    handler: () => "full" as const,
+  },
+  head: {
+    validate: { headers: z.object({ "x-probe": z.string() }) },
+    handler: () => null,
+  },
+});
 const postOnly = (name: string) => defineEndpoint({ method: "POST", handler: () => ({ name }) });
 const getOnly = <const T extends string>(value: T) =>
   defineEndpoint({ method: "GET", handler: () => value });
@@ -298,6 +364,7 @@ type Precedence = InferRoutes<{
   "/d/:a/s/:c/t": ReturnType<typeof getOnly<"deep">>;
   "/w/:one": ReturnType<typeof postOnly>;
   "/w/**:rest": ReturnType<typeof getOnly<"wildcard">>;
+  "/probe": typeof probe;
 }>;
 
 interface MethodRoutes {
@@ -312,6 +379,14 @@ interface MethodRoutes {
     "~registered": "GET";
   };
   "/m/**:rest": EndpointRoute<ReturnType<typeof getOnly<"rest">>, "/m/**:rest">;
+  "/h/:x": {
+    "HEAD": EndpointOperation<typeof probe, "/h/:x", "HEAD">;
+    "~registered": "HEAD";
+  };
+  "/h/s": {
+    "GET": EndpointOperation<ReturnType<typeof getOnly<"s">>, "/h/s", "GET">;
+    "~registered": "GET";
+  };
 }
 
 describe("createEndpointFetch router precedence", () => {
@@ -373,6 +448,59 @@ describe("createEndpointFetch router precedence", () => {
       // @ts-expect-error `/m/:a/q` answers GET only, `/m/**:rest` answers POST with a 405
       await m("/m/x/q", { method: "POST" });
       expectTypeOf(await m("/m/x/y")).toEqualTypeOf<"rest">();
+    }),
+  );
+
+  it(
+    "types HEAD where a key answering GET is reached, and refuses it where a shadowing key does not",
+    typecheck(async () => {
+      expectTypeOf(await p("/c/x", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      // @ts-expect-error `/c/search` is registered for every method and answers HEAD with a 405
+      await p("/c/search", { method: "HEAD" });
+      expectTypeOf(await p("/d/x/s", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      // @ts-expect-error `/d/s/:b` shadows `/d/:a/:b` and answers HEAD with a 405
+      await p("/d/s/y", { method: "HEAD" });
+      // @ts-expect-error `/w/:one` shadows `/w/**:rest` and answers HEAD with a 405
+      await p("/w/a", { method: "HEAD" });
+      expectTypeOf(await p("/w/a/b", { method: "HEAD" })).toEqualTypeOf<undefined>();
+    }),
+  );
+
+  it(
+    "types HEAD by an operation declaring it over the GET one",
+    typecheck(async () => {
+      expectTypeOf(
+        await p("/probe", { method: "HEAD", headers: { "x-probe": "1" } }),
+      ).toEqualTypeOf<undefined>();
+      // @ts-expect-error the HEAD operation requires `x-probe`
+      await p("/probe", { method: "HEAD" });
+      expectTypeOf(await p("/probe", { query: { full: "1" } })).toEqualTypeOf<"full">();
+    }),
+  );
+
+  it(
+    "types HEAD by the first key registered for HEAD or every method, else as GET",
+    typecheck(async () => {
+      expectTypeOf(await m("/m/search", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      expectTypeOf(await m("/m/x/y", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      expectTypeOf(await m("/h/s")).toEqualTypeOf<"s">();
+      expectTypeOf(
+        await m("/h/s", { method: "HEAD", headers: { "x-probe": "1" } }),
+      ).toEqualTypeOf<undefined>();
+      // @ts-expect-error `/h/:x` is reached for HEAD before `/h/s`, and requires `x-probe`
+      await m("/h/s", { method: "HEAD" });
+    }),
+  );
+
+  it(
+    "refuses HEAD where a key registered for every method is reached before a GET key",
+    typecheck(async () => {
+      // @ts-expect-error h3 serves HEAD by `/m/**:rest`, nitro by `/m/:a/q`
+      await m("/m/x/q", { method: "HEAD" });
+      // @ts-expect-error h3 serves HEAD by `/m/:sku`, nitro by `/m/old`
+      await m("/m/old", { method: "HEAD" });
+      // @ts-expect-error h3 serves HEAD by `/m/**:rest`, nitro by `/m/:a/q`
+      await m("/m/:a/q", { method: "HEAD", params: { a: "x" } });
     }),
   );
 });
@@ -457,6 +585,8 @@ describe("createEndpointFetch over a generated route module", () => {
       await api("/api/projects/web", { method: "PUT" });
       // @ts-expect-error `/api/files/**:path` answers GET only
       await api("/api/files/a", { method: "POST" });
+      expectTypeOf(await api("/api/projects/web", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      expectTypeOf(await api("/api/files/a/b", { method: "HEAD" })).toEqualTypeOf<undefined>();
     }),
   );
 });

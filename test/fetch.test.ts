@@ -273,6 +273,55 @@ describe("createEndpointFetch", () => {
   });
 });
 
+describe("createEndpointFetch HEAD", () => {
+  it("resolves HEAD to undefined, sending the GET input", async () => {
+    expect(await $fetch("/projects/web/issues/7", { method: "HEAD" })).toBeUndefined();
+    expect(
+      await $fetch("/projects/web/issues", { method: "HEAD", query: { limit: 10 } }),
+    ).toBeUndefined();
+    const error = await untyped("/projects/web/issues", { method: "HEAD" }).catch(
+      (error: unknown) => error,
+    );
+    expect((error as FetchError).status).toBe(400);
+  });
+
+  it("resolves a raw HEAD response with its status and headers but no body", async () => {
+    const res = await $fetch.raw("/projects/:id/issues/:number", {
+      method: "HEAD",
+      params: { id: "web", number: 7 },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(res._data).toBeUndefined();
+  });
+
+  it("is answered with a 405 by an endpoint answering no GET", async () => {
+    const error = await untyped("/uploads", { method: "HEAD" }).catch((error: unknown) => error);
+    expect((error as FetchError).status).toBe(405);
+  });
+
+  it("reaches the first route registered for HEAD or every method before a GET route", async () => {
+    const named = (name: string) =>
+      defineEndpoint({
+        method: "GET",
+        handler: (event) => {
+          event.res.headers.set("x-route", name);
+          return name;
+        },
+      });
+    const shadowed = new H3()
+      .get("/p/:a/q", named("get"))
+      .register(defineEndpoints({ "/p/**:rest": named("all") }));
+    const head = await shadowed.request("/p/x/q", { method: "HEAD" });
+    expect(head.headers.get("x-route")).toBe("all");
+    expect((await shadowed.request("/p/x/q")).headers.get("x-route")).toBe("get");
+    const fallback = new H3().get("/p/:a/q", named("get"));
+    expect((await fallback.request("/p/x/q", { method: "HEAD" })).headers.get("x-route")).toBe(
+      "get",
+    );
+  });
+});
+
 const urlOf = (input: Request | URL | string) =>
   typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 

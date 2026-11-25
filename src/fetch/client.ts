@@ -37,44 +37,66 @@ type Reaching<Routes, Paths, Method> =
       : Named
     : never;
 
+/**
+ * The operation a route answers `Method` with: its own, the GET one for a HEAD it declares no
+ * operation for, else its method-less one.
+ */
+type OperationOf<Methods, Method> = Method extends keyof Methods
+  ? Methods[Method]
+  : Method extends "HEAD"
+    ? OperationOf<Methods, "GET">
+    : "*" extends keyof Methods
+      ? Methods["*" & keyof Methods]
+      : never;
+
 type Answering<Routes, Paths, Method> = Paths extends keyof Routes
-  ? Method extends keyof Routes[Paths]
-    ? Paths
-    : "*" extends keyof Routes[Paths]
-      ? Paths
-      : never
+  ? [OperationOf<Routes[Paths], Method>] extends [never]
+    ? never
+    : Paths
   : never;
 
+type Unless<Get, Reached> = [Get] extends [never] ? Reached : never;
+
 /**
- * The route a request reaches in the matching list: the first node registered for `Method` stops
- * it, `never` when that node declares no operation for it (a `405`).
+ * The routes of the first node in the matching list registered for `Method`. A HEAD request
+ * reaches the node h3 and nitro both serve it by: the first node registered for HEAD, else the
+ * node a GET request reaches. It reaches `never` when the first node it reaches is registered for
+ * every method while a GET request reaches another node, as h3 stops there and nitro serves the
+ * GET node.
  */
-type FirstReaching<Routes, List, Method> = List extends [infer Head, ...infer Rest]
+type FirstReaching<Routes, List, Method, Get = never> = List extends [infer Head, ...infer Rest]
   ? Reaching<Routes, Head, Method> extends infer Reached
     ? [Reached] extends [never]
-      ? FirstReaching<Routes, Rest, Method>
-      : Answering<Routes, Reached, Method>
+      ? FirstReaching<
+          Routes,
+          Rest,
+          Method,
+          Method extends "HEAD" ? ([Get] extends [never] ? Named<Routes, Head, "GET"> : Get) : never
+        >
+      : Method extends "HEAD"
+        ? [Named<Routes, Reached, "HEAD">] extends [never]
+          ? Unless<Get | Named<Routes, Head, "GET">, Reached>
+          : Reached
+        : Reached
     : never
-  : never;
+  : Get;
 
 type PathMatches<Routes, Path extends string> = Matches<Tree<Routes>, Segments<Path>, ClientKeys>;
 
-/** The route path a call reaches: the path itself when it is a route declaring `Method`. */
-type RouteOf<Routes, Path extends string, Method> = [Answering<Routes, Path, Method>] extends [
-  never,
-]
-  ? FirstReaching<Routes, PathMatches<Routes, Path>, Method>
+/**
+ * The route path a call reaches: the path itself when it is a route answering `Method` (and
+ * registered for HEAD itself for a HEAD call), else the route the matching list leads to, `never`
+ * when the node reached declares no operation for `Method` (a `405`).
+ */
+type RouteOf<Routes, Path extends string, Method> = [
+  Answering<Routes, [Method] extends ["HEAD"] ? Reaching<Routes, Path, Method> : Path, Method>,
+] extends [never]
+  ? Answering<Routes, FirstReaching<Routes, PathMatches<Routes, Path>, Method>, Method>
   : Path;
 
 type MethodsAt<Routes, Path extends string> = {
   [M in HTTPMethod]: [RouteOf<Routes, Path, M>] extends [never] ? never : M;
 }[HTTPMethod];
-
-type OperationOf<Methods, Method> = Method extends keyof Methods
-  ? Methods[Method]
-  : "*" extends keyof Methods
-    ? Methods["*" & keyof Methods]
-    : never;
 
 type Upper<M> = Uppercase<M & string>;
 
@@ -206,7 +228,8 @@ type Reached<Routes, Path extends string, M> = Operation<
  * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `params` or as a
  * concrete path, then ofetch options whose `method`, `params`, `query`, `headers` and `body` are
  * typed by the route. It resolves to the 2xx response body and throws a `FetchError` otherwise,
- * unless `ignoreResponseError` is set.
+ * unless `ignoreResponseError` is set. A HEAD call is typed by the operation the route answers
+ * HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
  *
  * @example
  * const issue = await $fetch("/projects/:id/issues", { method: "POST", params: { id: "web" }, body });
