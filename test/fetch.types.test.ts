@@ -12,7 +12,12 @@ import type {
   TypedSearchParams,
 } from "../src/index.ts";
 import { createEndpointFetch } from "../src/fetch/index.ts";
-import type { EndpointFetch, EndpointFetchResponse, EndpointRoutes } from "../src/fetch/index.ts";
+import type {
+  EndpointFetch,
+  EndpointFetchResponse,
+  EndpointPathParams,
+  EndpointRoutes,
+} from "../src/fetch/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 import { useRequestFetch } from "./fixtures/nuxt-typed-fetch.ts";
 
@@ -387,6 +392,15 @@ describe("createEndpointFetch options", () => {
       createEndpointFetch<Routes>({ fetch: app.request, $fetch: useRequestFetch() });
     }),
   );
+});
+
+describe("EndpointPathParams", () => {
+  it("takes a stringable value, null or undefined by param name", () => {
+    expectTypeOf<{ id: string; number: number; path: undefined }>().toExtend<EndpointPathParams>();
+    expectTypeOf<EndpointPathParams[string]>().toEqualTypeOf<
+      { toString(): string } | null | undefined
+    >();
+  });
 });
 
 describe("createEndpointFetch without a type argument", () => {

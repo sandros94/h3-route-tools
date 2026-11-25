@@ -284,15 +284,22 @@ interface Stringable {
   toString(): string;
 }
 
-type PathParams = Readonly<Record<string, Stringable | null | undefined>>;
+/**
+ * The `params` a call fills a route pattern with, by param name: each value is stringified into
+ * its segment, and an `undefined` one leaves an optional param out.
+ *
+ * @example
+ * const params: EndpointPathParams = { id: "web", number: 7, path: undefined };
+ */
+export type EndpointPathParams = Readonly<Record<string, Stringable | null | undefined>>;
 
-type CallInit = FetchOptions & { params?: PathParams };
+type CallInit = FetchOptions & { params?: EndpointPathParams };
 
 const PARAM = /(\/?)(\*\*)?:(\w+)(?:\([^)]*\))?([?*+])?/g;
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 const SEPARATOR = /[/\\]/;
 
-function fillParams(pattern: string, { params }: { params: PathParams }): string {
+function fillParams(pattern: string, { params }: { params: EndpointPathParams }): string {
   return pattern.replace(PARAM, (_match, slash: string, wildcard, name: string, modifier) => {
     const value = params[name];
     if (value === undefined) {
