@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { renderServerRoutes } from "../src/precise.ts";
+import { renderServerRoutes } from "../src/nuxt-fetch.ts";
 
 describe("renderServerRoutes", () => {
   it("augments ServerRoutes with the paths of files without a method suffix and their method files", () => {

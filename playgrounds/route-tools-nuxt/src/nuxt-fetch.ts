@@ -10,12 +10,13 @@ const REQUEST_TYPES = "route-tools-nuxt/request-types";
  * Types Nuxt's `$fetch` and `useFetch` from the endpoint definitions: the handler files Nuxt
  * types are read through the extractors of `route-tools-nuxt/request-types`, and the files
  * without a method suffix are taken out of Nuxt's route list and typed per method by a
- * `ServerRoutes` augmentation instead. Returns the templates to regenerate after a rescan.
+ * `ServerRoutes` augmentation instead. Returns the templates of its own to regenerate after a
+ * rescan.
  *
  * @example
- * const templates = setupPreciseFetch(nuxt, { routes: () => typedRoutes(useNitro()), from });
+ * const templates = setupNuxtFetch(nuxt, { routes: () => typedRoutes(useNitro()), from });
  */
-export function setupPreciseFetch(
+export function setupNuxtFetch(
   nuxt: Nuxt,
   { routes, from }: { routes: () => ServedRoute[]; from: string },
 ): string[] {
@@ -48,7 +49,7 @@ export function setupPreciseFetch(
       entries.splice(0, entries.length, ...kept);
     });
   });
-  return [SERVER_ROUTES, "server-routes.d.ts"];
+  return [SERVER_ROUTES];
 }
 
 /**

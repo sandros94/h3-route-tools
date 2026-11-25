@@ -37,16 +37,17 @@ export interface NuxtOpenAPIOptions extends Omit<RouteToolsOpenAPIOptions, "mode
  *   routeTools: { openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } } },
  * });
  */
-export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
+export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "types"> {
   /** Serves an OpenAPI document of the endpoints. Defaults to `false`. */
   openapi?: false | NuxtOpenAPIOptions;
-  fetch?: {
+  types?: RouteToolsOptions["types"] & {
     /**
      * Types Nuxt's `$fetch` and `useFetch` from the endpoint definitions: each method of a file
      * without a method suffix on its own, and the query and body as the endpoint accepts them.
-     * Defaults to `false`.
+     * `nuxt dev` refreshes these types after a route file changes, Nuxt's own route types only
+     * when Nuxt regenerates them. Defaults to `false`.
      */
-    precise?: boolean;
+    nuxtFetch?: boolean;
   };
 }
 
@@ -54,10 +55,10 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
  * The `routeTools` options with every default applied.
  *
  * @example
- * const { openapi, types, fetch } = resolveModuleOptions(nuxt.options.routeTools);
+ * const { openapi, types } = resolveModuleOptions(nuxt.options.routeTools);
  */
-export interface ResolvedModuleOptions extends ResolvedOptions {
-  readonly fetch: { readonly precise: boolean };
+export interface ResolvedModuleOptions extends Omit<ResolvedOptions, "types"> {
+  readonly types: ResolvedOptions["types"] & { readonly nuxtFetch: boolean };
 }
 
 const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
@@ -66,21 +67,19 @@ const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`.
  *
  * @example
- * const options = resolveModuleOptions({ openapi: { mode: "jit" }, fetch: { precise: true } });
+ * const options = resolveModuleOptions({ openapi: { mode: "jit" }, types: { nuxtFetch: true } });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
-  const { fetch = {}, openapi = false, ...rest } = options;
+  const { openapi = false, types: { nuxtFetch = false, ...types } = {}, ...rest } = options;
   const mode = openapi ? (openapi.mode ?? "build") : "build";
   if (!MODES.includes(mode)) {
     throw new TypeError(`routeTools.openapi.mode: '${mode}' is not one of ${MODES.join(", ")}`);
   }
-  if (fetch.precise !== undefined && typeof fetch.precise !== "boolean") {
-    throw new TypeError(`routeTools.fetch.precise: '${String(fetch.precise)}' is not a boolean`);
+  if (typeof nuxtFetch !== "boolean") {
+    throw new TypeError(`routeTools.types.nuxtFetch: '${String(nuxtFetch)}' is not a boolean`);
   }
-  return {
-    ...resolveOptions({ ...rest, openapi: openapi && { ...openapi, mode } }),
-    fetch: { precise: fetch.precise ?? false },
-  };
+  const resolved = resolveOptions({ ...rest, types, openapi: openapi && { ...openapi, mode } });
+  return { ...resolved, types: { ...resolved.types, nuxtFetch } };
 }
 
 /**

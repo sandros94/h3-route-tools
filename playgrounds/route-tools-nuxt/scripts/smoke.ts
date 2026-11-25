@@ -207,10 +207,13 @@ try {
       const added = await follow(true);
       await rm(smokeDir, { recursive: true, force: true });
       const removed = await follow(false);
+      if (added.own === undefined || removed.own === undefined) {
+        throw new Error(`${ownTypes} did not follow ${smokeRoute.file}`);
+      }
       return [
         `doc +${added.doc}ms -${removed.doc}ms`,
         `route-tools types +${ms(added.own)} -${ms(removed.own)}`,
-        `nuxt server-routes +${ms(added.nuxt)} -${ms(removed.nuxt)}`,
+        `nuxt server-routes, left to Nuxt, +${ms(added.nuxt)} -${ms(removed.nuxt)}`,
         ssr,
       ].join(", ");
     } finally {

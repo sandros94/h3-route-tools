@@ -13,8 +13,7 @@ export default defineNuxtConfig({
     handlers: process.env.ROUTE_TOOLS_BROKEN ? conflictingHandlers : [],
   },
   routeTools: {
-    fetch: { precise: true },
-    types: { fetchdts: true },
+    types: { fetchdts: true, nuxtFetch: true },
     openapi: {
       mode: process.env.ROUTE_TOOLS_OPENAPI_MODE as NuxtOpenAPIMode | undefined,
       document: { info: { title: "Nuxt Tracker", version: "1.0.0" } },

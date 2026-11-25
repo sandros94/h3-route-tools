@@ -23,7 +23,7 @@ import type { RegisteredRecord, ServedRoute } from "route-tools-nitro";
 
 import { nitroOptions, resolveModuleOptions } from "./options.ts";
 import type { ModuleOptions, ResolvedModuleOptions } from "./options.ts";
-import { setupPreciseFetch } from "./precise.ts";
+import { setupNuxtFetch } from "./nuxt-fetch.ts";
 
 export type { ModuleOptions, NuxtOpenAPIMode, NuxtOpenAPIOptions } from "./options.ts";
 export type { RegisterEntry } from "route-tools-nitro";
@@ -75,8 +75,8 @@ export default defineNuxtModule<ModuleOptions>({
     });
     const from = join(nuxt.options.buildDir, "route-tools");
     const generated = new Set(setupTypes(nuxt, { options, from }));
-    if (options.fetch.precise) {
-      for (const filename of setupPreciseFetch(nuxt, { routes, from })) generated.add(filename);
+    if (options.types.nuxtFetch) {
+      for (const filename of setupNuxtFetch(nuxt, { routes, from })) generated.add(filename);
     }
     if (generated.size === 0 || !nuxt.options.dev) return;
     nuxt.hook("nitro:init", (nitro) => {

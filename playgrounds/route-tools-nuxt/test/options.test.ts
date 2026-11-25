@@ -6,9 +6,8 @@ describe("resolveModuleOptions", () => {
   it("applies the defaults, building the document with `nuxt build`", () => {
     const options = resolveModuleOptions();
     expect(options.openapi).toBe(false);
-    expect(options.types).toEqual({ routes: true, fetchdts: false });
+    expect(options.types).toEqual({ routes: true, fetchdts: false, nuxtFetch: false });
     expect(options.checks).toEqual({ params: "error" });
-    expect(options.fetch).toEqual({ precise: false });
     expect(resolveModuleOptions({ openapi: {} }).openapi).toMatchObject({
       route: "/_openapi.json",
       mode: "build",
@@ -20,9 +19,9 @@ describe("resolveModuleOptions", () => {
     expect(() => resolveModuleOptions({ openapi: { mode: "auto" as "jit" } })).toThrow(
       "routeTools.openapi.mode: 'auto' is not one of build, jit",
     );
-    expect(() => resolveModuleOptions({ fetch: { precise: "yes" as unknown as boolean } })).toThrow(
-      "routeTools.fetch.precise: 'yes' is not a boolean",
-    );
+    expect(() =>
+      resolveModuleOptions({ types: { nuxtFetch: "yes" as unknown as boolean } }),
+    ).toThrow("routeTools.types.nuxtFetch: 'yes' is not a boolean");
     expect(() => resolveModuleOptions({ checks: { params: "warn" as "off" } })).toThrow(
       "routeTools.checks.params: 'warn' is not one of error, off",
     );
