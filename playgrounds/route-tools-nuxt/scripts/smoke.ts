@@ -4,6 +4,7 @@
  *
  *   --expect <path>     an OpenAPI path every served document must hold (repeatable)
  *   --tag <name>        a tag every served document must declare (repeatable)
+ *   --info <key=value>  an `info` field every served document must hold (repeatable)
  *   --api <dir>         the server dir the smoke routes are written to, `server/api` by default
  *   --ssr <page>        a page rendering `useEndpointFetch()("/api/me")` as `session` and `network`
  *   --skip <checks>     checks to skip, comma-separated
@@ -33,6 +34,7 @@ const { values } = parseArgs({
   options: {
     expect: { type: "string", multiple: true, default: [] },
     tag: { type: "string", multiple: true, default: [] },
+    info: { type: "string", multiple: true, default: [] },
     api: { type: "string", default: "server/api" },
     ssr: { type: "string" },
     skip: { type: "string", default: "" },
@@ -77,13 +79,25 @@ const read = (file: string) => readFile(file, "utf8").catch(() => "");
 
 function expectDocument(doc: Awaited<ReturnType<typeof document>>): string {
   const paths = expectPaths(doc, { expect: values.expect });
-  const tags = ((doc as { tags?: { name: string }[] } | undefined)?.tags ?? []).map(
-    ({ name }) => name,
-  );
+  const { tags: declared = [], info = {} } = (doc ?? {}) as {
+    tags?: { name: string }[];
+    info?: Record<string, unknown>;
+  };
+  const tags = declared.map(({ name }) => name);
   const missing = values.tag.filter((tag) => !tags.includes(tag));
   if (missing.length > 0)
     throw new Error(`${DOC_ROUTE} lacks the tags ${missing.join(", ")}, has ${tags.join(", ")}`);
-  return values.tag.length > 0 ? `${paths}, tags ${tags.join(", ")}` : paths;
+  const wrong = values.info.filter((field) => {
+    const [key, ...value] = field.split("=");
+    return info[key!] !== value.join("=");
+  });
+  if (wrong.length > 0)
+    throw new Error(`${DOC_ROUTE} lacks the info ${wrong.join(", ")}, has ${JSON.stringify(info)}`);
+  return [
+    paths,
+    ...(values.tag.length > 0 ? [`tags ${tags.join(", ")}`] : []),
+    ...(values.info.length > 0 ? [`info ${JSON.stringify(info)}`] : []),
+  ].join(", ");
 }
 
 async function typecheck(): Promise<{ code: number | null; output: string }> {

@@ -1,4 +1,4 @@
-import type { OpenAPIBaseDocument } from "h3-route-tools/openapi";
+import type { OpenAPIDocumentPatch } from "./config.ts";
 
 /**
  * Which diagnostics fail a `nitro build` that writes a static document: `error` fails on
@@ -36,10 +36,11 @@ export interface RouteToolsOpenAPIOptions {
   /** Defaults to `auto`. */
   mode?: OpenAPIMode;
   /**
-   * The JSON base document the generated paths are added to. Defaults to the info of nitro's own
-   * OpenAPI document. A `document` of the config file merges over it.
+   * The JSON base document the generated paths are added to, partial like the `document` of a
+   * config file, which merges over it. An `info.title` or `info.version` that no source sets is
+   * the one of nitro's own OpenAPI document.
    */
-  document?: OpenAPIBaseDocument;
+  document?: OpenAPIDocumentPatch;
   /**
    * The config file exporting `defineOpenAPIConfig(...)`, relative to the root dir. Defaults to
    * every `openapi.config` that exists in the scan dirs, the server dir first, each merged over
@@ -108,15 +109,11 @@ export interface ResolvedOptions {
 export interface ResolvedOpenAPIOptions {
   readonly route: string;
   readonly mode: OpenAPIMode;
-  readonly document: OpenAPIBaseDocument;
+  readonly document: OpenAPIDocumentPatch;
   readonly config: string | undefined;
   readonly undocumented: boolean;
   readonly failOn: FailOn;
 }
-
-const DEFAULT_DOCUMENT: OpenAPIBaseDocument = {
-  info: { title: "Nitro Server Routes", version: "1.0.0" },
-};
 
 const MODES: readonly OpenAPIMode[] = ["auto", "build", "jit"];
 const FAIL_ON: readonly FailOn[] = ["error", "warn", "never"];
@@ -143,7 +140,7 @@ function resolveOpenAPI(openapi: RouteToolsOpenAPIOptions): ResolvedOpenAPIOptio
   return {
     route,
     mode: oneOf(openapi.mode ?? "auto", { of: MODES, at: "openapi.mode" }),
-    document: openapi.document ?? DEFAULT_DOCUMENT,
+    document: openapi.document ?? {},
     config: openapi.config,
     undocumented: openapi.diagnostics?.undocumented ?? false,
     failOn: oneOf(openapi.diagnostics?.failOn ?? "error", {

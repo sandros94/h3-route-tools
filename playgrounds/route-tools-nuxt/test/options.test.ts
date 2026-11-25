@@ -39,7 +39,7 @@ describe("nitroOptions", () => {
       openapi: {
         route: "/docs.json",
         mode: "jit",
-        document: { info: { title: "Nitro Server Routes", version: "1.0.0" } },
+        document: {},
         config: undefined,
         diagnostics: { undocumented: false, failOn: "warn" },
       },

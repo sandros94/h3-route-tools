@@ -15,7 +15,7 @@ import type {
 } from "h3-route-tools/openapi";
 import { addRoute, createRouter, findRoute } from "rou3";
 
-import type { OpenAPIConfig } from "../config.ts";
+import type { OpenAPIConfig, OpenAPIDocumentPatch } from "../config.ts";
 
 /**
  * A route nitro serves and the import of its handler module.
@@ -36,9 +36,19 @@ export interface RouteLoader {
  * const inline: InlineConfig = { document: { info: { title: "Notes", version: "1.0.0" } }, diagnostics: {} };
  */
 export interface InlineConfig {
-  readonly document: OpenAPIBaseDocument;
+  readonly document: OpenAPIDocumentPatch;
   readonly diagnostics: DiagnosticConfig;
 }
+
+/**
+ * The base document every merged document starts from: the info of nitro's own OpenAPI document.
+ *
+ * @example
+ * const { title, version } = DEFAULT_DOCUMENT.info;
+ */
+export const DEFAULT_DOCUMENT: OpenAPIBaseDocument = {
+  info: { title: "Nitro Server Routes", version: "1.0.0" },
+};
 
 /**
  * A handler module that failed to import.
@@ -76,8 +86,8 @@ export interface PrerenderedDocument extends DocumentBuild {
 
 /**
  * Merges the config files over the inline options, each file over the ones after it (`files` is
- * highest priority first): `document` through `mergeObject`, `diagnostics` key by key, the other
- * options replaced as a whole.
+ * highest priority first): `document` through `mergeObject`, then over {@link DEFAULT_DOCUMENT}
+ * for what no source sets, `diagnostics` key by key, the other options replaced as a whole.
  *
  * @example
  * const config = resolveConfig(inline, { files: [appConfig, layerConfig] });
@@ -86,15 +96,16 @@ export function resolveConfig(
   inline: InlineConfig,
   { files }: { files: readonly OpenAPIConfig[] },
 ): OpenAPIGeneratorConfig {
-  return files.reduceRight<OpenAPIGeneratorConfig>(
+  const { document, ...merged } = files.reduceRight<OpenAPIConfig>(
     (merged, file) => ({
       ...merged,
       ...file,
-      document: file.document ? mergeObject(merged.document, file.document) : merged.document,
+      document: file.document ? mergeObject(merged.document ?? {}, file.document) : merged.document,
       diagnostics: { ...merged.diagnostics, ...file.diagnostics },
     }),
     { document: inline.document, diagnostics: inline.diagnostics },
   );
+  return { ...merged, document: mergeObject(DEFAULT_DOCUMENT, document ?? {}) };
 }
 
 /**

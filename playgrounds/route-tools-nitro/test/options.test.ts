@@ -12,7 +12,7 @@ describe("resolveOptions", () => {
     expect(resolveOptions({ openapi: {} }).openapi).toEqual({
       route: "/_openapi.json",
       mode: "auto",
-      document: { info: { title: "Nitro Server Routes", version: "1.0.0" } },
+      document: {},
       config: undefined,
       undocumented: false,
       failOn: "error",

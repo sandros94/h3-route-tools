@@ -79,6 +79,28 @@ describe("resolveConfig", () => {
     });
   });
 
+  it("merges partial documents, defaulting the info title and version no source sets", () => {
+    const config = resolveConfig(
+      { document: { tags: [{ name: "inline" }] }, diagnostics: {} },
+      {
+        files: [
+          { document: { info: { description: "The app" } } },
+          { document: { info: { version: "0.2.0" }, tags: [{ name: "layer" }] } },
+        ],
+      },
+    );
+    expect(config.document).toEqual({
+      info: { title: "Nitro Server Routes", version: "0.2.0", description: "The app" },
+      tags: [{ name: "inline" }, { name: "layer" }],
+    });
+    expect(
+      resolveConfig(
+        { document: { info: { title: "Inline", version: "1.0.0" } }, diagnostics: {} },
+        { files: [{ document: { info: { title: undefined } } }] },
+      ).document,
+    ).toEqual({ info: { title: "Nitro Server Routes", version: "1.0.0" } });
+  });
+
   it("merges each config file over the ones after it", () => {
     const layerSchema = () => undefined;
     const appSchema = () => undefined;
