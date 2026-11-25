@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { defineEndpoint } from "../src/index.ts";
 import type { InferRoutes, PrefixRoutes } from "../src/index.ts";
-import type { ToFetchdts } from "../src/fetch/index.ts";
+import type { ToFetchdts } from "../src/fetchdts/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });

@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "obuild";
@@ -86,7 +86,7 @@ describe("package exports", () => {
         ),
       ),
     );
-    expect(Object.keys(pkg.exports)).toEqual([".", "./fetch", "./openapi"]);
+    expect(Object.keys(pkg.exports)).toEqual([".", "./fetch", "./fetchdts", "./openapi"]);
     expect(emitted).not.toContain(undefined);
   });
 });
@@ -111,6 +111,36 @@ describe("fetch/index.mjs", () => {
   it("bundles only modules from src/fetch", () => {
     const modules = closure("fetch/index.mjs").flatMap((chunk) => chunk.moduleIds);
     expect(modules.filter((id) => id.startsWith(srcDir) && !id.startsWith(fetchSrc))).toEqual([]);
+  });
+});
+
+/** Every declaration file statically imported from `entry` within the build, including itself. */
+async function declarationClosure(entry: string): Promise<Map<string, string>> {
+  const seen = new Map<string, string>();
+  const visit = async (file: string) => {
+    if (seen.has(file)) return;
+    const source = await readFile(join(outDir, file), "utf8");
+    seen.set(file, source);
+    for (const [, specifier] of source.matchAll(/from "(\.{1,2}\/[^"]+)"/g)) {
+      await visit(join(dirname(file), specifier!.replace(/\.mjs$/, ".d.mts")));
+    }
+  };
+  await visit(entry);
+  return seen;
+}
+
+describe("fetch/index.d.mts", () => {
+  it("never refers to the optional fetchdts peer", async () => {
+    const declarations = await declarationClosure("fetch/index.d.mts");
+    for (const [file, source] of declarations) expect(source, file).not.toMatch(/["']fetchdts["']/);
+  });
+});
+
+describe("fetchdts/index.d.mts", () => {
+  it("declares ToFetchdts from fetchdts", async () => {
+    const source = await readFile(join(outDir, "fetchdts/index.d.mts"), "utf8");
+    expect(source).toMatch(/from "fetchdts"/);
+    expect(source).toMatch(/export (type )?\{[^}]*\bToFetchdts\b/);
   });
 });
 

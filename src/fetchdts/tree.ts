@@ -1,7 +1,7 @@
 import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts";
 
 import type { UnionToIntersection } from "../internal/types.ts";
-import type { IsSuccess, PathTree } from "./paths.ts";
+import type { IsSuccess, PathTree } from "../fetch/paths.ts";
 
 type Bodies<R, Success extends boolean> = {
   [S in keyof R]: IsSuccess<S> extends Success ? R[S] : never;

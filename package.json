@@ -36,6 +36,10 @@
       "types": "./dist/fetch/index.d.mts",
       "import": "./dist/fetch/index.mjs"
     },
+    "./fetchdts": {
+      "types": "./dist/fetchdts/index.d.mts",
+      "import": "./dist/fetchdts/index.mjs"
+    },
     "./openapi": {
       "types": "./dist/openapi/index.d.mts",
       "import": "./dist/openapi/index.mjs"

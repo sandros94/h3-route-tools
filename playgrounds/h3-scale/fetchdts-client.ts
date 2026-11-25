@@ -6,7 +6,7 @@ import type {
   ValidFetchInput,
 } from "fetchdts";
 
-import type { ToFetchdts } from "h3-route-tools/fetch";
+import type { ToFetchdts } from "h3-route-tools/fetchdts";
 
 import type { Routes } from "./generated/app.ts";
 

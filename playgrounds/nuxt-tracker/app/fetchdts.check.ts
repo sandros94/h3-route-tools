@@ -1,5 +1,5 @@
 import type { EndpointOperation } from "h3-route-tools";
-import type { ToFetchdts } from "h3-route-tools/fetch";
+import type { ToFetchdts } from "h3-route-tools/fetchdts";
 
 interface Routes {
   "/api/projects": {
