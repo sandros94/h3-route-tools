@@ -246,6 +246,7 @@ type CallInit = FetchOptions & { params?: PathParams };
 
 const PARAM = /(\/?)(\*\*)?:(\w+)(?:\([^)]*\))?([?*+])?/g;
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
+const SEPARATOR = /[/\\]/;
 
 function fillParams(pattern: string, { params }: { params: PathParams }): string {
   return pattern.replace(PARAM, (_match, slash: string, wildcard, name: string, modifier) => {
@@ -260,6 +261,12 @@ function fillParams(pattern: string, { params }: { params: PathParams }): string
     if (unsafe !== undefined) {
       throw new TypeError(
         `Invalid param '${name}' for '${pattern}': ${JSON.stringify(unsafe)} is an empty or dot segment`,
+      );
+    }
+    const split = segments.find((segment) => SEPARATOR.test(segment));
+    if (split !== undefined) {
+      throw new TypeError(
+        `Invalid param '${name}' for '${pattern}': ${JSON.stringify(split)} holds a path separator, which a segment cannot carry`,
       );
     }
     return slash + segments.map(encodeURIComponent).join("/");
@@ -302,7 +309,9 @@ function toFetchOptions(
 /**
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
  * it. Requests go through ofetch. A JSON value body (a string included) is sent as JSON with every
- * method, unless the call sets a non-JSON `content-type`.
+ * method, unless the call sets a non-JSON `content-type`. Each `params` segment is percent-encoded,
+ * and a call throws a `TypeError` for a segment that is empty, `.` or `..`, or holds a `/` or `\`
+ * (a wildcard param splits its value on `/` into segments).
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });

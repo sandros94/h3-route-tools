@@ -111,9 +111,9 @@ const untyped = $fetch as unknown as (path: string, options?: object) => Promise
 
 describe("createEndpointFetch", () => {
   it("substitutes and encodes params, keeping slashes of a wildcard", async () => {
-    expect(
-      await $fetch("/echo/:id/**:path", { params: { id: "a b/c", path: "x y/z.txt" } }),
-    ).toEqual({ id: "a%20b%2Fc", path: "x%20y/z.txt" });
+    expect(await $fetch("/echo/:id/**:path", { params: { id: "a b", path: "x y/z.txt" } })).toEqual(
+      { id: "a%20b", path: "x%20y/z.txt" },
+    );
     expect(
       await $fetch("/projects/:id/issues/:number", { params: { id: "web", number: 7 } }),
     ).toEqual({ id: "web", number: 7 });
@@ -197,11 +197,24 @@ describe("createEndpointFetch", () => {
     ).rejects.toThrow(TypeError);
   });
 
-  it.each(["a/../b", "./a", "a/.", "a//b", ""])("refuses the wildcard value %j", async (path) => {
-    await expect($fetch("/echo/:id/**:path", { params: { id: "x", path } })).rejects.toThrow(
-      TypeError,
-    );
+  it.each(["a/b", "a\\b", "/", "\\"])("refuses the single-segment value %j", async (id) => {
+    await expect(
+      $fetch("/projects/:id/issues/:number", { params: { id, number: 7 } }),
+    ).rejects.toThrow(/Invalid param 'id' for '\/projects\/:id\/issues\/:number': .* separator/);
   });
+
+  it("sends a concrete path as is, encoded separators included", async () => {
+    expect(await $fetch("/echo/a%2Fb/c")).toEqual({ id: "a%2Fb", path: "c" });
+  });
+
+  it.each(["a/../b", "./a", "a/.", "a//b", "", "a\\b"])(
+    "refuses the wildcard value %j",
+    async (path) => {
+      await expect($fetch("/echo/:id/**:path", { params: { id: "x", path } })).rejects.toThrow(
+        TypeError,
+      );
+    },
+  );
 
   it("refuses an unnamed wildcard in the path", async () => {
     await expect(untyped("/all/**")).rejects.toThrow(TypeError);
