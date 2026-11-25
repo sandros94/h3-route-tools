@@ -371,8 +371,8 @@ describe("multi form", () => {
       }),
     ).toThrow(TypeError);
     expect(() =>
-      // @ts-expect-error only params are shared
       defineEndpoint({
+        // @ts-expect-error only params are shared
         validate: { query: Query },
         get: { handler: () => null },
       }),

@@ -250,7 +250,7 @@ export interface SingleEndpointDef<
   R = unknown,
 > {
   method?: M;
-  validate?: V & CheckValidate<V, EndpointValidate> & EndpointValidate;
+  validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
   stream?: St & CheckStream<St>;
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
@@ -271,7 +271,7 @@ export interface MethodEndpointDef<
   R = unknown,
   P extends Schema | undefined = Schema | undefined,
 > {
-  validate?: V & CheckValidate<V, MethodValidate> & MethodValidate;
+  validate?: V & CheckValidate<V, MethodValidate> & Pick<MethodValidate, "onError">;
   stream?: St & CheckStream<St>;
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;

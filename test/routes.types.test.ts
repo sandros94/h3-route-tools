@@ -1,0 +1,243 @@
+import { type } from "arktype";
+import { H3, defineHandler } from "h3";
+import type { H3Plugin } from "h3";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { z } from "zod";
+
+import { defineEndpoint, defineEndpoints } from "../src/index.ts";
+import type {
+  CheckRoutes,
+  EndpointOperation,
+  EndpointRoute,
+  InferRoutes,
+  PrefixRoutes,
+  RouteMap,
+  RouteMethods,
+  RouteParams,
+  TypedFormData,
+} from "../src/index.ts";
+import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
+import files from "./fixtures/nitro/server/api/files/[...path].ts";
+import project from "./fixtures/nitro/server/api/projects/[id].get.ts";
+import projects from "./fixtures/nitro/server/api/projects/index.ts";
+
+const ProjectParams = z.object({ id: z.string().min(1) });
+const NewIssue = type({ "title": "string > 0", "priority?": "'low' | 'high'" });
+const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
+const Problem = z.object({ message: z.string() });
+
+const issues = defineEndpoint({
+  validate: { params: ProjectParams },
+  get: { validate: { query: z.object({ limit: z.coerce.number() }) }, handler: () => [] },
+  post: {
+    validate: { body: NewIssue, response: { 201: Issue, 404: Problem } },
+    handler: () => ({ id: 1, title: "", createdAt: new Date() }),
+  },
+});
+const search = defineEndpoint({
+  method: "QUERY",
+  validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
+  handler: () => [],
+});
+const ping = defineEndpoint({ handler: () => "pong" as const });
+const upload = defineEndpoint({
+  method: "POST",
+  validate: {
+    body: {
+      "application/json": z.object({ name: z.string() }),
+      "multipart/form-data": z.object({ file: z.file() }),
+    },
+  },
+  handler: () => null,
+});
+
+const plugin = defineEndpoints({
+  "/projects/:id/issues": issues,
+  "/search": search,
+  "/ping": ping,
+  "/files/**:path": files,
+  "/uploads": upload,
+});
+type IR = InferRoutes<typeof plugin>;
+
+describe("InferRoutes", () => {
+  it("keys every path to the methods its endpoint answers", () => {
+    expectTypeOf<keyof IR>().toEqualTypeOf<
+      "/projects/:id/issues" | "/search" | "/ping" | "/files/**:path" | "/uploads"
+    >();
+    expectTypeOf<keyof IR["/projects/:id/issues"]>().toEqualTypeOf<"GET" | "POST">();
+    expectTypeOf<keyof IR["/search"]>().toEqualTypeOf<"QUERY">();
+    expectTypeOf<keyof IR["/ping"]>().toEqualTypeOf<"*">();
+  });
+
+  it("is a route map", () => {
+    expectTypeOf<IR>().toExtend<RouteMap>();
+    expectTypeOf<InferRoutes<{ "/ping": typeof ping }>>().toEqualTypeOf<{
+      "/ping": EndpointRoute<typeof ping, "/ping">;
+    }>();
+  });
+
+  it("carries the wire of each operation", () => {
+    type Post = IR["/projects/:id/issues"]["POST"];
+    expectTypeOf({ title: "Bug" }).toExtend<Post["body"]>();
+    expectTypeOf({ title: "Bug", priority: "mid" }).not.toExtend<Post["body"]>();
+    expectTypeOf<Post["response"]>().toEqualTypeOf<{
+      201: { id: number; title: string; createdAt: string };
+      404: { message: string };
+    }>();
+    expectTypeOf({ limit: 10 }).toExtend<IR["/projects/:id/issues"]["GET"]["query"]>();
+    expectTypeOf<IR["/ping"]["*"]["response"]>().toEqualTypeOf<{ default: "pong" }>();
+  });
+
+  it("keeps content-type-aware bodies", () => {
+    type Body = IR["/uploads"]["POST"]["body"];
+    expectTypeOf<TypedFormData<{ file: Blob }>>().toExtend<Body>();
+    expectTypeOf({ name: "a.txt" }).toExtend<Body>();
+  });
+
+  it("types params from the params schema", () => {
+    expectTypeOf({ id: "web" }).toExtend<IR["/projects/:id/issues"]["GET"]["params"]>();
+    expectTypeOf({}).not.toExtend<IR["/projects/:id/issues"]["GET"]["params"]>();
+  });
+
+  it("names params from the path without a params schema", () => {
+    expectTypeOf<keyof IR["/files/**:path"]["GET"]["params"]>().toEqualTypeOf<"path">();
+    expectTypeOf<IR["/ping"]["*"]["params"]>().toEqualTypeOf<{}>();
+    expectTypeOf<keyof EndpointRoute<typeof ping, "/a/:x/b/:y">["*"]["params"]>().toEqualTypeOf<
+      "x" | "y"
+    >();
+  });
+});
+
+describe("RouteParams", () => {
+  it("lists the named params of a path", () => {
+    expectTypeOf<RouteParams<"/projects/:id/issues/:number">>().toEqualTypeOf<{
+      id: string;
+      number: string;
+    }>();
+    expectTypeOf<RouteParams<"/files/**:path">>().toEqualTypeOf<{ path: string }>();
+    expectTypeOf<RouteParams<"/files/**">>().toEqualTypeOf<{}>();
+    expectTypeOf<RouteParams<"/static">>().toEqualTypeOf<{}>();
+  });
+});
+
+describe("defineEndpoints", () => {
+  it("returns an h3 plugin that throws until registration is implemented", () => {
+    expectTypeOf(plugin).toExtend<H3Plugin>();
+    expect(() => new H3().register(plugin)).toThrow("defineEndpoints() is not implemented");
+  });
+
+  it("accepts params schemas that match the path", () => {
+    expectTypeOf<CheckRoutes<{ "/projects/:id/issues": typeof issues }>>().toEqualTypeOf<{
+      "/projects/:id/issues": unknown;
+    }>();
+    expectTypeOf<CheckRoutes<{ "/a/:x": typeof ping }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
+    const open = defineEndpoint({ validate: { params: z.object({}) }, handler: () => null });
+    expectTypeOf<CheckRoutes<{ "/a/:x": typeof open }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
+  });
+
+  it("flags params missing from the params schema", () => {
+    defineEndpoints({
+      // @ts-expect-error: 'number' is missing from the params schema
+      "/projects/:id/issues/:number": issues,
+    });
+    expectTypeOf<CheckRoutes<{ "/projects/:id/issues/:number": typeof issues }>>().toEqualTypeOf<{
+      "/projects/:id/issues/:number": {
+        "param 'number' of '/projects/:id/issues/:number' is missing from the params schema": never;
+      };
+    }>();
+  });
+
+  it("flags params schema keys the path does not have", () => {
+    defineEndpoints({
+      // @ts-expect-error: 'id' is not a param of '/issues'
+      "/issues": issues,
+    });
+    expectTypeOf<CheckRoutes<{ "/issues": typeof issues }>>().toEqualTypeOf<{
+      "/issues": { "params schema key 'id' is not a param of '/issues'": never };
+    }>();
+  });
+
+  it("flags params schema keys that accept no string", () => {
+    const numeric = defineEndpoint({
+      validate: { params: z.object({ id: z.number() }) },
+      handler: () => null,
+    });
+    defineEndpoints({
+      // @ts-expect-error: path segments are strings
+      "/n/:id": numeric,
+    });
+    expectTypeOf<CheckRoutes<{ "/n/:id": typeof numeric }>>().toEqualTypeOf<{
+      "/n/:id": { "params schema key 'id' accepts no string (path segments are strings)": never };
+    }>();
+  });
+
+  it("accepts plain records composed by spread", () => {
+    const issueRoutes = { "/projects/:id/issues": issues };
+    const misc = { "/ping": ping };
+    const composed = defineEndpoints({ ...issueRoutes, ...misc });
+    expectTypeOf<keyof InferRoutes<typeof composed>>().toEqualTypeOf<
+      "/projects/:id/issues" | "/ping"
+    >();
+    expectTypeOf<InferRoutes<typeof composed>["/ping"]>().toEqualTypeOf<
+      InferRoutes<typeof misc>["/ping"]
+    >();
+  });
+});
+
+describe("PrefixRoutes", () => {
+  type Mounted = PrefixRoutes<"/api", InferRoutes<{ "/ping": typeof ping; "/": typeof ping }>>;
+
+  it("prefixes every path as h3 mounts a sub-app", () => {
+    expectTypeOf<keyof Mounted>().toEqualTypeOf<"/api/ping" | "/api">();
+    expectTypeOf<Mounted["/api/ping"]>().toEqualTypeOf<EndpointRoute<typeof ping, "/ping">>();
+    expectTypeOf<keyof PrefixRoutes<"/api/", Mounted>>().toEqualTypeOf<
+      "/api/api/ping" | "/api/api"
+    >();
+    expectTypeOf<PrefixRoutes<"/", Mounted>>().toEqualTypeOf<Mounted>();
+  });
+});
+
+describe("generated route modules", () => {
+  type Scanned = InferRoutes<{
+    "/api/projects": typeof projects;
+    "/api/projects/:id": typeof project;
+    "/api/files/**:path": typeof files;
+  }>;
+
+  it("target the same route map as a record", () => {
+    expectTypeOf<NitroRoutes[keyof NitroRoutes]>().toExtend<RouteMethods>();
+    expectTypeOf<NitroRoutes["/api/projects"]>().toEqualTypeOf<Scanned["/api/projects"]>();
+    expectTypeOf<NitroRoutes["/api/files/**:path"]>().toEqualTypeOf<
+      Scanned["/api/files/**:path"]
+    >();
+  });
+
+  it("type a method file from its method-less endpoint", () => {
+    expectTypeOf<keyof NitroRoutes["/api/projects/:id"]>().toEqualTypeOf<"GET" | "DELETE">();
+    expectTypeOf<NitroRoutes["/api/projects/:id"]["GET"]>().toEqualTypeOf<
+      Scanned["/api/projects/:id"]["*"]
+    >();
+    expectTypeOf<NitroRoutes["/api/projects/:id"]["DELETE"]["response"]>().toEqualTypeOf<{
+      204: null;
+    }>();
+  });
+
+  it("type plain h3 handlers from their return", () => {
+    const health = defineHandler(() => ({ ok: true, at: new Date() }));
+    expectTypeOf<EndpointOperation<typeof health, "/health", "GET">>().toEqualTypeOf<{
+      params: {};
+      query: unknown;
+      headers: unknown;
+      body: unknown;
+      response: { default: { ok: boolean; at: string } };
+    }>();
+    expectTypeOf<NitroRoutes["/api/health"]["*"]["response"]>().toEqualTypeOf<{
+      default: { ok: boolean };
+    }>();
+  });
+
+  it("type a method the endpoint does not answer as never", () => {
+    expectTypeOf<EndpointOperation<typeof search, "/search", "GET">>().toBeNever();
+  });
+});

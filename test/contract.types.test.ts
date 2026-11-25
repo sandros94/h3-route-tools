@@ -5,7 +5,13 @@ import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint, getEndpointDefinition } from "../src/index.ts";
-import type { AnyEndpoint, EndpointDefinition, OperationDefinition } from "../src/index.ts";
+import type {
+  AnyEndpoint,
+  CheckRoutes,
+  EndpointDefinition,
+  EndpointRoute,
+  OperationDefinition,
+} from "../src/index.ts";
 
 type Wire<E extends AnyEndpoint> = NonNullable<E["~endpoint"]["~types"]>["wire"];
 
@@ -21,25 +27,6 @@ type CallResult<W> = W extends { response: infer R }
 type ClientCall<E extends AnyEndpoint, M extends keyof Wire<E>> = {
   input: CallInput<Wire<E>[M]>;
   result: CallResult<Wire<E>[M]>;
-};
-
-type PathParam<R> = R extends `${string}:${infer P}/${infer Rest}`
-  ? P | PathParam<Rest>
-  : R extends `${string}:${infer P}`
-    ? P
-    : never;
-
-type RouteParams<R extends string, P> = unknown extends P
-  ? { [K in PathParam<R>]: string }
-  : [PathParam<R>] extends [keyof P]
-    ? P
-    : { [K in Exclude<PathParam<R>, keyof P>]: `'${K}' is not a declared param` };
-
-/** A route-model entry: the path params and the wire of every method the endpoint answers. */
-type RouteEntry<R extends string, E extends AnyEndpoint> = {
-  [M in keyof Wire<E>]: Omit<Wire<E>[M], "params"> & {
-    params: RouteParams<R, Wire<E>[M] extends { params: infer P } ? P : unknown>;
-  };
 };
 
 const ProjectParams = z.object({ id: z.string().min(1) });
@@ -97,9 +84,9 @@ describe("typed client call", () => {
 });
 
 describe("route-model entry", () => {
-  type Entry = RouteEntry<"/projects/:id/issues", typeof issues>;
+  type Entry = EndpointRoute<typeof issues, "/projects/:id/issues">;
 
-  it("maps every method to its wire, path params checked against the declared ones", () => {
+  it("maps every method to its wire, params from the params schema", () => {
     expectTypeOf<keyof Entry>().toEqualTypeOf<"GET" | "POST">();
     expectTypeOf({ id: "web" }).toExtend<Entry["GET"]["params"]>();
     expectTypeOf({ limit: 10 }).toExtend<Entry["GET"]["query"]>();
@@ -108,15 +95,17 @@ describe("route-model entry", () => {
   });
 
   it("derives the params from the path without a params schema", () => {
-    expectTypeOf<RouteEntry<"/ping/:a/:b", typeof ping>["*"]["params"]>().toEqualTypeOf<{
-      a: string;
-      b: string;
-    }>();
+    expectTypeOf<keyof EndpointRoute<typeof ping, "/ping/:a/:b">["*"]["params"]>().toEqualTypeOf<
+      "a" | "b"
+    >();
   });
 
   it("flags path params the endpoint does not declare", () => {
-    type Params = RouteEntry<"/projects/:id/issues/:number", typeof issues>["GET"]["params"];
-    expectTypeOf<Params>().toEqualTypeOf<{ number: "'number' is not a declared param" }>();
+    expectTypeOf<
+      CheckRoutes<{ "/projects/:id/issues/:number": typeof issues }>["/projects/:id/issues/:number"]
+    >().toEqualTypeOf<{
+      "param 'number' of '/projects/:id/issues/:number' is missing from the params schema": never;
+    }>();
   });
 });
 

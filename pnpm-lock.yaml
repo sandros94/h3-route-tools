@@ -200,6 +200,9 @@ importers:
       '@standard-schema/spec':
         specifier: ^1.1.0
         version: 1.1.0
+      rou3:
+        specifier: ^1.0.0
+        version: 1.0.0
     devDependencies:
       '@types/node':
         specifier: ^26
@@ -210,6 +213,9 @@ importers:
       arktype:
         specifier: ^2.2.10
         version: 2.2.10
+      fetchdts:
+        specifier: ^0.2.0
+        version: 0.2.0
       h3:
         specifier: ^2.0.8
         version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
@@ -249,6 +255,28 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  playgrounds/h3-scale:
+    dependencies:
+      fetchdts:
+        specifier: ^0.2.0
+        version: 0.2.0
+      h3:
+        specifier: ^2.0.8
+        version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
+      h3-route-tools:
+        specifier: workspace:*
+        version: link:../..
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26
+        version: 26.6.6
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
 
   playgrounds/h3-tracker:
     dependencies:

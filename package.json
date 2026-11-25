@@ -55,12 +55,14 @@
     "typecheck:playgrounds": "pnpm -r --filter \"./playgrounds/*\" typecheck"
   },
   "dependencies": {
-    "@standard-schema/spec": "^1.1.0"
+    "@standard-schema/spec": "^1.1.0",
+    "rou3": "^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26",
     "@vitest/coverage-v8": "^5.1.1",
     "arktype": "^2.2.10",
+    "fetchdts": "^0.2.0",
     "h3": "^2.0.8",
     "miniflare": "^4.20260730.0",
     "obuild": "^0.4.45",
@@ -76,10 +78,14 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
+    "fetchdts": "^0.2.0",
     "h3": "^2.0.8",
     "ofetch": "^1.5.1"
   },
   "peerDependenciesMeta": {
+    "fetchdts": {
+      "optional": true
+    },
     "ofetch": {
       "optional": true
     }

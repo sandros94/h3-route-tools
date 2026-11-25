@@ -1,0 +1,145 @@
+import type {
+  DynamicParam,
+  Endpoint,
+  TypedFetchErrorBody,
+  TypedFetchInput,
+  TypedFetchMethods,
+  TypedFetchRequestBody,
+  TypedFetchRequestHeaders,
+  TypedFetchRequestQuery,
+  TypedFetchResponseBody,
+  ValidFetchInput,
+  WildcardParam,
+} from "fetchdts";
+import { describe, expectTypeOf, it } from "vitest";
+import { z } from "zod";
+
+import { defineEndpoint } from "../src/index.ts";
+import type { InferRoutes, PrefixRoutes } from "../src/index.ts";
+import type { ToFetchdts } from "../src/fetch/index.ts";
+import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
+
+const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
+const Problem = z.object({ message: z.string() });
+
+const issues = defineEndpoint({
+  validate: { params: z.object({ id: z.string() }) },
+  get: {
+    validate: { query: z.object({ limit: z.coerce.number() }), response: z.array(Issue) },
+    handler: () => [],
+  },
+  post: {
+    validate: {
+      headers: z.object({ "x-tenant": z.string() }),
+      body: z.object({ title: z.string() }),
+      response: {
+        201: Issue,
+        202: z.object({ queued: z.literal(true) }),
+        404: Problem,
+        409: z.null(),
+      },
+    },
+    handler: () => ({ queued: true as const }),
+  },
+});
+const issue = defineEndpoint({
+  method: "GET",
+  validate: { params: z.object({ id: z.string(), number: z.coerce.number() }), response: Issue },
+  handler: () => ({ id: 1, title: "", createdAt: new Date() }),
+});
+const search = defineEndpoint({
+  method: "QUERY",
+  validate: { body: z.object({ q: z.string() }) },
+  handler: () => [],
+});
+const fallback = defineEndpoint({ handler: () => "any" as const });
+const remove = defineEndpoint({ method: "DELETE", handler: () => "deleted" as const });
+const file = defineEndpoint({ method: "GET", handler: () => "content" as const });
+const root = defineEndpoint({ method: "GET", handler: () => "root" as const });
+
+type IR = InferRoutes<{
+  "/": typeof root;
+  "/projects/:id/issues": typeof issues;
+  "/projects/:id/issues/:number": typeof issue;
+  "/search": typeof search;
+  "/any": typeof fallback;
+  "/files/**:path": typeof file;
+}> &
+  InferRoutes<{ "/any": typeof remove }>;
+type Tree = ToFetchdts<IR>;
+
+describe("ToFetchdts", () => {
+  it("nests static segments, anonymous params and wildcards", () => {
+    expectTypeOf<keyof Tree>().toEqualTypeOf<
+      typeof Endpoint | "/projects" | "/search" | "/any" | "/files"
+    >();
+    expectTypeOf<keyof Tree["/projects"]>().toEqualTypeOf<typeof DynamicParam>();
+    expectTypeOf<keyof Tree["/projects"][typeof DynamicParam]["/issues"]>().toEqualTypeOf<
+      typeof Endpoint | typeof DynamicParam
+    >();
+    expectTypeOf<keyof Tree["/files"]>().toEqualTypeOf<typeof WildcardParam>();
+  });
+
+  it("splits per-status responses into success and error bodies", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/projects/web/issues", "POST">>().toEqualTypeOf<
+      { id: number; title: string; createdAt: string } | { queued: true }
+    >();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues", "POST">>().toEqualTypeOf<{
+      message: string;
+    } | null>();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/projects/web/issues/7", "GET">>().toEqualTypeOf<{
+      id: number;
+      title: string;
+      createdAt: string;
+    }>();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues/7", "GET">>().toBeUnknown();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/", "GET">>().toEqualTypeOf<"root">();
+  });
+
+  it("carries the declared request parts", () => {
+    expectTypeOf({ limit: 10 }).toExtend<
+      TypedFetchRequestQuery<Tree, "/projects/web/issues", "GET", never>
+    >();
+    expectTypeOf({ title: "Bug" }).toExtend<
+      TypedFetchRequestBody<Tree, "/projects/web/issues", "POST", never>
+    >();
+    expectTypeOf({ "x-tenant": "acme" }).toExtend<
+      TypedFetchRequestHeaders<Tree, "/projects/web/issues", "POST", never>
+    >();
+    expectTypeOf<TypedFetchRequestBody<Tree, "/projects/web/issues", "GET", never>>().toBeNever();
+  });
+
+  it("expands a method-less endpoint to the methods not declared otherwise", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/any", "PATCH">>().toEqualTypeOf<"any">();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/any", "DELETE">>().toEqualTypeOf<"deleted">();
+    expectTypeOf<TypedFetchMethods<Tree, "/projects/web/issues">>().toEqualTypeOf<
+      "GET" | "POST" | "HEAD" | "get" | "post" | "head"
+    >();
+  });
+
+  it("drops QUERY, which fetchdts has no method for", () => {
+    expectTypeOf<keyof Tree["/search"][typeof Endpoint]>().toBeNever();
+  });
+
+  it("matches wildcards and rejects unknown paths", () => {
+    expectTypeOf<
+      TypedFetchResponseBody<Tree, "/files/a/b.txt", "GET">
+    >().toEqualTypeOf<"content">();
+    expectTypeOf<ValidFetchInput<Tree, "/projects/web/issues">>().toBeUnknown();
+    expectTypeOf<ValidFetchInput<Tree, "/nope">>().not.toBeUnknown();
+    expectTypeOf<"/projects/web/issues/7">().toExtend<TypedFetchInput<Tree, "GET">>();
+  });
+
+  it("projects generated route modules and mounted maps alike", () => {
+    type Nitro = ToFetchdts<NitroRoutes>;
+    expectTypeOf<
+      TypedFetchResponseBody<Nitro, "/api/projects/web", "DELETE">
+    >().toEqualTypeOf<null>();
+    expectTypeOf<TypedFetchErrorBody<Nitro, "/api/projects/web", "GET">>().toEqualTypeOf<{
+      message: string;
+    }>();
+    type Mounted = ToFetchdts<PrefixRoutes<"/api", IR>>;
+    expectTypeOf<TypedFetchResponseBody<Mounted, "/api/any", "PUT">>().toEqualTypeOf<"any">();
+    expectTypeOf<TypedFetchResponseBody<Mounted, "/api", "GET">>().toEqualTypeOf<"root">();
+  });
+});

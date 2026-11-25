@@ -33,6 +33,22 @@ export type {
   ValidatedInput,
   ValidationErrorHook,
 } from "./endpoint.ts";
+export { defineEndpoints } from "./routes.ts";
+export type {
+  CheckRoutes,
+  EndpointOperation,
+  EndpointRecord,
+  EndpointRoute,
+  EndpointsPlugin,
+  InferRoutes,
+  PrefixRoutes,
+  RouteMap,
+  RouteMethods,
+  RouteOperation,
+  RouteParams,
+  RoutePath,
+  RouteResponses,
+} from "./routes.ts";
 export type {
   ClientChannel,
   ClientInput,
