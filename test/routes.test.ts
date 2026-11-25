@@ -82,7 +82,7 @@ describe("defineEndpoints", () => {
     expect(Object.isFrozen(plugin["~endpoints"].middleware)).toBe(true);
   });
 
-  it("normalizes prefixes as h3 mounts", async () => {
+  it("normalizes the prefixes of nested records", async () => {
     const inner = defineEndpoints({ "/health": health });
     const app = new H3().register(defineEndpoints({ "/": inner, "/api/": inner }));
     expect(app["~routes"].map((route) => route.route)).toEqual(["/health", "/api/health"]);

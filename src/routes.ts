@@ -212,7 +212,7 @@ type FlatRoutes<R, Base extends string> = Leaves<R, Base> & NestedRoutes<R, Base
 
 /**
  * The route map of a `defineEndpoints` plugin or record, nested records keyed by their full path.
- * Maps of several plugins or sub-apps mounted with h3 compose with `&`.
+ * Maps of several plugins compose with `&`.
  *
  * @example
  * type Routes = InferRoutes<typeof endpoints>; // { "/issues": ...; "/admin/stats": ... }
@@ -221,10 +221,11 @@ type FlatRoutes<R, Base extends string> = Leaves<R, Base> & NestedRoutes<R, Base
 export type InferRoutes<T> = FlatRoutes<RecordOf<T>, "">;
 
 /**
- * A route map mounted under `Prefix`, as h3 `app.mount(prefix, subApp)` registers it.
+ * A route map under `Prefix`, as a `defineEndpoints` record nests a plugin under its path: a
+ * trailing `/` of the prefix is dropped and the nested `/` path becomes the prefix itself.
  *
  * @example
- * type Routes = PrefixRoutes<"/api", InferRoutes<typeof api>>; // { "/api/issues": ... }
+ * type Routes = PrefixRoutes<"/api", InferRoutes<typeof api>>; // { "/api/issues": ...; "/api": ... }
  */
 export type PrefixRoutes<Prefix extends RoutePath | "", Map> = {
   [P in Mounted<MountBase<Prefix>, keyof Map>]: Map[Unmounted<MountBase<Prefix>, P> & keyof Map];

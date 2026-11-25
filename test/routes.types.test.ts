@@ -225,13 +225,13 @@ describe("nested records", () => {
     >();
   });
 
-  it("match a sub-app mounted with h3", () => {
+  it("match nested records under a prefix", () => {
     expectTypeOf<Pick<App, "/api/v1/ping" | "/api/v1">>().toEqualTypeOf<
       PrefixRoutes<"/api/v1", InferRoutes<typeof v1>>
     >();
   });
 
-  it("normalize prefixes as h3 mounts", () => {
+  it("normalize the prefixes of nested records", () => {
     expectTypeOf<keyof InferRoutes<{ "/": typeof v1; "/x/": typeof v1 }>>().toEqualTypeOf<
       "/ping" | "/" | "/x/ping" | "/x"
     >();
@@ -245,7 +245,7 @@ describe("nested records", () => {
 describe("PrefixRoutes", () => {
   type Mounted = PrefixRoutes<"/api", InferRoutes<{ "/ping": typeof ping; "/": typeof ping }>>;
 
-  it("prefixes every path as h3 mounts a sub-app", () => {
+  it("prefixes every path as a nested record does", () => {
     expectTypeOf<keyof Mounted>().toEqualTypeOf<"/api/ping" | "/api">();
     expectTypeOf<Mounted["/api/ping"]>().toEqualTypeOf<EndpointRoute<typeof ping, "/ping">>();
     expectTypeOf<keyof PrefixRoutes<"/api/", Mounted>>().toEqualTypeOf<
