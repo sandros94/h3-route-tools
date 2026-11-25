@@ -89,6 +89,15 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "type
    * names from `h3-route-tools`. Defaults to `true`.
    */
   autoImports?: boolean | AutoImportName[];
+  experimental?: {
+    /**
+     * Types the auto-imported `useEndpointFetch` by the endpoint client instead of Nuxt: a route
+     * pattern requires its `params` and refuses unknown ones, `QUERY` is accepted, and
+     * `error.value.data` is typed by the route's non-2xx responses. A variant built with
+     * `createUseFetch` and `endpointClient` keeps Nuxt's typing. Defaults to `false`.
+     */
+    strictEndpointFetch?: boolean;
+  };
 }
 
 /**
@@ -103,6 +112,7 @@ export interface ResolvedModuleOptions extends Omit<ResolvedOptions, "types"> {
     readonly app: readonly AppImportName[];
     readonly server: readonly ServerImportName[];
   };
+  readonly experimental: { readonly strictEndpointFetch: boolean };
 }
 
 const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
@@ -118,6 +128,7 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
     openapi = false,
     types: { nuxtFetch = false, ...types } = {},
     autoImports = true,
+    experimental: { strictEndpointFetch = false } = {},
     ...rest
   } = options;
   const mode = openapi ? (openapi.mode ?? "build") : "build";
@@ -127,11 +138,23 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
   if (typeof nuxtFetch !== "boolean") {
     throw new TypeError(`routeTools.types.nuxtFetch: '${String(nuxtFetch)}' is not a boolean`);
   }
+  if (typeof strictEndpointFetch !== "boolean") {
+    throw new TypeError(
+      `routeTools.experimental.strictEndpointFetch: '${String(strictEndpointFetch)}' is not a boolean`,
+    );
+  }
+  const imports = resolveAutoImports(autoImports);
+  if (strictEndpointFetch && !imports.app.includes("useEndpointFetch")) {
+    throw new TypeError(
+      "routeTools.experimental.strictEndpointFetch: types the auto-imported useEndpointFetch, which routeTools.autoImports leaves out",
+    );
+  }
   const resolved = resolveOptions({ ...rest, types, openapi: openapi && { ...openapi, mode } });
   return {
     ...resolved,
     types: { ...resolved.types, nuxtFetch },
-    autoImports: resolveAutoImports(autoImports),
+    autoImports: imports,
+    experimental: { strictEndpointFetch },
   };
 }
 
