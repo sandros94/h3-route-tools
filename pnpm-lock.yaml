@@ -433,6 +433,34 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
 
+  playgrounds/nitro-edge:
+    dependencies:
+      h3-route-tools:
+        specifier: workspace:*
+        version: link:../..
+      nitro:
+        specifier: 3.0.261103-rc
+        version: 3.0.261103-rc
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26
+        version: 26.6.6
+      fetchdts:
+        specifier: ^0.2.0
+        version: 0.2.0
+      miniflare:
+        specifier: ^4.20260730.0
+        version: 4.20260730.0
+      route-tools-nitro:
+        specifier: workspace:*
+        version: link:../route-tools-nitro
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
   playgrounds/nitro-streaming:
     dependencies:
       '@valibot/to-json-schema':

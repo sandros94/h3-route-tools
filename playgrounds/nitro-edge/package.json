@@ -1,0 +1,24 @@
+{
+  "name": "playground-nitro-edge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nitro dev",
+    "build": "nitro build",
+    "typecheck": "route-tools-nitro prepare && tsc --noEmit",
+    "smoke:route-tools": "node ../route-tools-nitro/scripts/smoke.ts --runtime workerd --probe /hello --expect /hello --expect \"/items/{id}\"",
+    "postinstall": "route-tools-nitro prepare"
+  },
+  "dependencies": {
+    "h3-route-tools": "workspace:*",
+    "nitro": "3.0.261103-rc",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "fetchdts": "^0.2.0",
+    "miniflare": "^4.20260730.0",
+    "route-tools-nitro": "workspace:*",
+    "typescript": "~7.0.2"
+  }
+}
