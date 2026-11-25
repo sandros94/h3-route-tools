@@ -1,6 +1,6 @@
 import type { HTTPMethod } from "h3";
 import { ofetch } from "ofetch";
-import type { FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
+import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
 
 import type { MethodName } from "../endpoint.ts";
 import type { IsSuccess, PathTree, Segments } from "./paths.ts";
@@ -224,17 +224,26 @@ export interface EndpointFetch<Routes> {
   native: typeof fetch;
 }
 
+type Transport = (
+  input: Request | URL | string,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
 /**
- * Options of {@link createEndpointFetch}: ofetch defaults for every call, plus the `fetch` it
- * sends requests with (`globalThis.fetch` by default, or an h3 app's `request`).
+ * Options of {@link createEndpointFetch}: ofetch defaults for every call, plus either the raw
+ * `fetch` it sends requests with (`globalThis.fetch` by default) or the `$fetch` instance it builds
+ * on. Over a `$fetch` instance, the client keeps its interceptors, defaults and transport, `.native`
+ * is its transport, and each default given here replaces the instance's one of the same key, as
+ * ofetch's `create` merges them.
  *
  * @example
- * const options: EndpointFetchOptions = { baseURL: "https://api.example.com", retry: 0 };
- * const local: EndpointFetchOptions = { fetch: app.request };
+ * const remote: EndpointFetchOptions = { baseURL: "https://api.example.com", retry: 0 };
+ * const h3: EndpointFetchOptions = { fetch: app.request };
+ * const nitro: EndpointFetchOptions = { fetch }; // `import { fetch } from "nitro"`
+ * const nuxt: EndpointFetchOptions = { $fetch: useRequestFetch() };
  */
-export interface EndpointFetchOptions extends Omit<FetchOptions, "method" | "params" | "body"> {
-  fetch?: (input: Request | URL | string, init?: RequestInit) => Response | Promise<Response>;
-}
+export type EndpointFetchOptions = Omit<FetchOptions, "method" | "params" | "body"> &
+  ({ fetch?: Transport; $fetch?: never } | { $fetch?: $Fetch; fetch?: never });
 
 interface Stringable {
   toString(): string;
@@ -311,7 +320,8 @@ function toFetchOptions(
  * it. Requests go through ofetch. A JSON value body (a string included) is sent as JSON with every
  * method, unless the call sets a non-JSON `content-type`. Each `params` segment is percent-encoded,
  * and a call throws a `TypeError` for a segment that is empty, `.` or `..`, or holds a `/` or `\`
- * (a wildcard param splits its value on `/` into segments).
+ * (a wildcard param splits its value on `/` into segments). It throws a `TypeError` when given both
+ * `fetch` and `$fetch`.
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });
@@ -320,10 +330,16 @@ function toFetchOptions(
 export function createEndpointFetch<Routes>(
   options: EndpointFetchOptions = {},
 ): EndpointFetch<Routes> {
-  const { fetch: transport, ...defaults } = options;
-  const base = transport
-    ? ofetch.create(defaults, { fetch: async (input, init) => transport(input, init) })
-    : ofetch.create(defaults);
+  const { fetch: transport, $fetch: instance, ...defaults } = options;
+  if (transport !== undefined && instance !== undefined) {
+    throw new TypeError("createEndpointFetch takes either `fetch` or `$fetch`, not both");
+  }
+  const base = instance
+    ? instance.create(defaults)
+    : ofetch.create(
+        defaults,
+        transport && { fetch: async (input, init) => transport(input, init) },
+      );
   const resolve = (path: string, { params, ...init }: CallInit = {}) => {
     checkPath(path);
     return [

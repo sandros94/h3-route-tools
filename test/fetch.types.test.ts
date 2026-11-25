@@ -1,4 +1,5 @@
-import { defineHandler } from "h3";
+import { H3, defineHandler } from "h3";
+import { ofetch } from "ofetch";
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
@@ -250,6 +251,25 @@ describe("createEndpointFetch", () => {
         ReadableStream<Uint8Array> | Blob | string
       >();
       expectTypeOf(await $fetch("/health", { responseType: "text" })).toEqualTypeOf<string>();
+    }),
+  );
+});
+
+describe("createEndpointFetch options", () => {
+  it(
+    "takes a raw fetch or a $fetch instance, never both",
+    typecheck(async () => {
+      const app = new H3();
+      createEndpointFetch<Routes>({ fetch: app.request, retry: 0 });
+      const instance = ofetch.create(
+        {},
+        { fetch: async (input, init) => app.request(input, init) },
+      );
+      createEndpointFetch<Routes>({ $fetch: instance, retry: 0 });
+      // @ts-expect-error fetch and $fetch are exclusive
+      createEndpointFetch<Routes>({ fetch: app.request, $fetch: ofetch });
+      // @ts-expect-error $fetch is an ofetch instance
+      createEndpointFetch<Routes>({ $fetch: app.request });
     }),
   );
 });

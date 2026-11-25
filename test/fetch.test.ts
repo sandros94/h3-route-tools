@@ -1,5 +1,5 @@
 import { H3, HTTPError, getQuery, getRouterParams } from "h3";
-import { FetchError } from "ofetch";
+import { FetchError, ofetch } from "ofetch";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -86,6 +86,10 @@ const text = defineEndpoint({
   handler: (event) => event.req.text(),
 });
 
+const echoHeaders = defineEndpoint({
+  handler: (event) => Object.fromEntries(event.req.headers),
+});
+
 const anyMethod = defineEndpoint({
   handler: (event) => ({ method: event.req.method, query: getQuery(event) }),
 });
@@ -97,6 +101,7 @@ const endpoints = defineEndpoints({
   "/uploads": upload,
   "/search": search,
   "/any": anyMethod,
+  "/headers": echoHeaders,
   "/json": anyJson,
   "/text": text,
   "/all/**": echoParams,
@@ -251,5 +256,128 @@ describe("createEndpointFetch", () => {
       ignoreResponseError: true,
     });
     expect(res.status).toBe(404);
+  });
+});
+
+const urlOf = (input: Request | URL | string) =>
+  typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+describe("createEndpointFetch on a provided $fetch", () => {
+  const sent: { url: string; headers: Headers }[] = [];
+  const intercepted: string[] = [];
+  const instance = ofetch.create(
+    {
+      baseURL: "http://instance.test",
+      headers: { "x-instance": "default" },
+      retry: 0,
+      onRequest: ({ request, options }) => {
+        intercepted.push(urlOf(request));
+        options.headers.set("x-intercepted", "yes");
+      },
+    },
+    {
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("cookie", "session=abc");
+        sent.push({ url: urlOf(input), headers });
+        return app.request(urlOf(input), { ...init, headers });
+      },
+    },
+  );
+  const client = createEndpointFetch<Routes>({ $fetch: instance });
+  const untypedClient = client as unknown as (path: string, options?: object) => Promise<unknown>;
+  const last = () => sent.at(-1)!;
+
+  it("sends a call through the instance's interceptors, baseURL, headers and transport", async () => {
+    expect(await client("/headers")).toMatchObject({
+      "x-instance": "default",
+      "x-intercepted": "yes",
+      "cookie": "session=abc",
+    });
+    expect(intercepted.at(-1)).toBe("/headers");
+    expect(last().url).toBe("http://instance.test/headers");
+  });
+
+  it("resolves .raw through the instance, status, headers and body included", async () => {
+    const res = await client.raw("/projects/:id/issues/:number", {
+      params: { id: "web", number: 7 },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(res._data).toEqual({ id: "web", number: 7 });
+    expect(last().url).toBe("http://instance.test/projects/web/issues/7");
+    expect(last().headers.get("x-intercepted")).toBe("yes");
+  });
+
+  it("uses the instance's transport as .native, without its defaults or interceptors", async () => {
+    const count = intercepted.length;
+    const res = await client.native("http://instance.test/headers");
+    expect(await res.json()).toEqual(expect.objectContaining({ cookie: "session=abc" }));
+    expect(last().url).toBe("http://instance.test/headers");
+    expect(last().headers.has("x-instance")).toBe(false);
+    expect(intercepted).toHaveLength(count);
+  });
+
+  it("fills and refuses params on top of the instance", async () => {
+    expect(await client("/echo/:id/**:path", { params: { id: "a b", path: "x y/z.txt" } })).toEqual(
+      { id: "a%20b", path: "x%20y/z.txt" },
+    );
+    expect(last().url).toBe("http://instance.test/echo/a%20b/x%20y/z.txt");
+    const count = sent.length;
+    await expect(
+      client("/projects/:id/issues/:number", { params: { id: "a/b", number: 7 } }),
+    ).rejects.toThrow(TypeError);
+    await expect(client("/echo/:id/**:path", { params: { id: "x", path: ".." } })).rejects.toThrow(
+      TypeError,
+    );
+    expect(sent).toHaveLength(count);
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE", "QUERY"] as const)(
+    "sends every JSON value as JSON with %s on top of the instance",
+    async (method) => {
+      for (const body of ["hi", "", 0, false, null, [], {}, { a: [1, "x"] }]) {
+        expect(await untypedClient("/json", { method, body })).toEqual({
+          type: "application/json",
+          body,
+        });
+        expect(last().headers.get("x-intercepted")).toBe("yes");
+      }
+    },
+  );
+
+  it("sends a QUERY body on top of the instance", async () => {
+    expect(await client("/search", { method: "QUERY", body: { q: "bug" } })).toEqual({
+      method: "QUERY",
+      body: { q: "bug" },
+    });
+    expect(last().url).toBe("http://instance.test/search");
+  });
+
+  it("merges its own defaults over the instance's, key by key as ofetch create does", async () => {
+    const ours = createEndpointFetch<Routes>({
+      $fetch: instance,
+      baseURL: "http://ours.test",
+      query: { from: "ours" },
+    });
+    expect(await ours("/any", { query: { a: 1 } })).toEqual({
+      method: "GET",
+      query: { from: "ours", a: "1" },
+    });
+    expect(last().url).toBe("http://ours.test/any?from=ours&a=1");
+    expect(last().headers.get("x-instance")).toBe("default");
+    expect(last().headers.get("x-intercepted")).toBe("yes");
+
+    const replaced = createEndpointFetch<Routes>({ $fetch: instance, headers: { "x-ours": "1" } });
+    expect(await replaced("/headers")).toMatchObject({ "x-ours": "1", "x-intercepted": "yes" });
+    expect(last().headers.has("x-instance")).toBe(false);
+  });
+
+  it("refuses both fetch and $fetch", () => {
+    expect(() =>
+      createEndpointFetch({ fetch: app.request, $fetch: instance } as unknown as Parameters<
+        typeof createEndpointFetch
+      >[0]),
+    ).toThrow(TypeError);
   });
 });
