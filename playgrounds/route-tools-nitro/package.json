@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
     "./types": "./src/types.ts",
-    "./fixtures": "./fixtures/index.ts"
+    "./fixtures": "./fixtures/index.ts",
+    "./smoke-harness": "./scripts/harness.ts"
   },
   "scripts": {
     "test": "vitest run",

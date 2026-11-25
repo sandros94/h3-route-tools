@@ -14,11 +14,14 @@ describe("toRoutePath", () => {
 describe("servedRoutes", () => {
   const nitro = (routes: { route: string; method: string; data: object | object[] }[]) =>
     ({
-      options: { virtual: { "#virtual/handler": "" } },
+      options: {
+        virtual: { "#virtual/handler": "" },
+        renderer: { handler: "/nitro/renderer.mjs" },
+      },
       routing: { routes: { routes } },
     }) as unknown as Nitro;
 
-  it("reads the synced route table, leaving out internals, virtual and prerender-only handlers", () => {
+  it("reads the synced route table, leaving out internals, the renderer, virtual and prerender-only handlers", () => {
     const routes = servedRoutes(
       nitro([
         { route: "/notes", method: "get", data: { handler: "/app/notes.get.ts" } },
@@ -27,6 +30,7 @@ describe("servedRoutes", () => {
         { route: "/virtual", method: "", data: { handler: "#virtual/handler" } },
         { route: "/seed", method: "", data: { handler: "/app/seed.ts", env: "prerender" } },
         { route: "/doc", method: "get", data: { handler: "/module/doc.ts" } },
+        { route: "/**", method: "", data: { handler: "/nitro/renderer.mjs" } },
         { route: "/**", method: "", data: [{ handler: "/app/a.ts" }, { handler: "/app/b.ts" }] },
       ]),
       { exclude: ["/module/doc.ts"] },

@@ -42,7 +42,8 @@ export interface RouteToolsOpenAPIOptions {
   document?: OpenAPIBaseDocument;
   /**
    * The config file exporting `defineOpenAPIConfig(...)`, relative to the root dir. Defaults to
-   * `openapi.config` in the server dir, used when it exists.
+   * every `openapi.config` that exists in the scan dirs, the server dir first, each merged over
+   * the ones of later scan dirs.
    */
   config?: string;
   diagnostics?: {

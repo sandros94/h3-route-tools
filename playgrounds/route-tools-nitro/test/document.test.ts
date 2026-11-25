@@ -63,17 +63,49 @@ describe("resolveConfig", () => {
         diagnostics: { "undocumented-route": "warning" },
       },
       {
-        file: {
-          document: { info: { title: "File", version: "2.0.0" }, tags: [{ name: "b" }] },
-          diagnostics: { "missing-response": "off" },
-          jsonSchema,
-        },
+        files: [
+          {
+            document: { info: { title: "File", version: "2.0.0" }, tags: [{ name: "b" }] },
+            diagnostics: { "missing-response": "off" },
+            jsonSchema,
+          },
+        ],
       },
     );
     expect(config).toEqual({
       document: { info: { title: "File", version: "2.0.0" }, tags: [{ name: "a" }, { name: "b" }] },
       diagnostics: { "undocumented-route": "warning", "missing-response": "off" },
       jsonSchema,
+    });
+  });
+
+  it("merges each config file over the ones after it", () => {
+    const layerSchema = () => undefined;
+    const appSchema = () => undefined;
+    const libraryOptions = { zod: { unrepresentable: "any" } } as const;
+    const config = resolveConfig(
+      { document: { info: { title: "Inline", version: "1.0.0" } }, diagnostics: {} },
+      {
+        files: [
+          {
+            document: { info: { title: "App", version: "1.0.0" } },
+            diagnostics: { "missing-response": "warning" },
+            jsonSchema: appSchema,
+          },
+          {
+            document: { info: { title: "Layer", version: "0.1.0" }, tags: [{ name: "layer" }] },
+            diagnostics: { "missing-response": "off", "undocumented-route": "warning" },
+            jsonSchema: layerSchema,
+            libraryOptions,
+          },
+        ],
+      },
+    );
+    expect(config).toEqual({
+      document: { info: { title: "App", version: "1.0.0" }, tags: [{ name: "layer" }] },
+      diagnostics: { "missing-response": "warning", "undocumented-route": "warning" },
+      jsonSchema: appSchema,
+      libraryOptions,
     });
   });
 });

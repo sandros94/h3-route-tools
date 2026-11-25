@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro/h3";
 import type { OpenAPIRouteEntry } from "h3-route-tools/openapi";
-import { file, inline } from "#route-tools/openapi-config";
+import { files, inline } from "#route-tools/openapi-config";
 import routes from "#route-tools/openapi-routes";
 
 import { buildDocument, formatReport, loadEntries, resolveConfig } from "./document.ts";
@@ -10,7 +10,7 @@ interface Build {
   readonly body: Promise<string>;
 }
 
-const config = resolveConfig(inline, { file });
+const config = resolveConfig(inline, { files });
 let current: Build | undefined;
 
 function start(

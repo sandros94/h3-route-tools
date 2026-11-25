@@ -17,8 +17,8 @@ export interface ServedRoute {
 
 /**
  * The routes nitro serves for its environment, in the order it registers them, as its synced
- * route table holds them after a scan. Nitro internals under `/_nitro`, handlers served only
- * while prerendering and the handler files listed in `exclude` are left out.
+ * route table holds them after a scan. Nitro internals under `/_nitro`, the renderer, handlers
+ * served only while prerendering and the handler files listed in `exclude` are left out.
  *
  * @example
  * const routes = servedRoutes(nitro, { exclude: [documentHandler] });
@@ -27,7 +27,8 @@ export function servedRoutes(
   nitro: Nitro,
   { exclude = [] }: { exclude?: readonly string[] } = {},
 ): ServedRoute[] {
-  const excluded = new Set(exclude.map(normalizePath));
+  const renderer = nitro.options.renderer?.handler;
+  const excluded = new Set([...exclude, ...(renderer ? [renderer] : [])].map(normalizePath));
   return nitro.routing.routes.routes.flatMap(({ route, method, data }) =>
     (Array.isArray(data) ? data : [data]).flatMap((entry): ServedRoute[] => {
       const handler = normalizePath(entry.handler);

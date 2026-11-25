@@ -1,7 +1,11 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Nitro } from "nitro/types";
 import { describe, expect, it } from "vitest";
 
-import { documentTarget, fails } from "../src/openapi.ts";
+import { documentTarget, fails, resolveConfigFiles } from "../src/openapi.ts";
 
 const nitro = (options: { dev?: boolean; builder?: string | false; preset?: string }) =>
   ({ options: { dev: false, builder: "rolldown", preset: "node-server", ...options } }) as Nitro;
@@ -44,5 +48,40 @@ describe("fails", () => {
     expect(fails({ diagnostics: [], failures: [failure] }, { failOn: "error" })).toBe(true);
     expect(fails({ diagnostics: [warning], failures: [] }, { failOn: "warn" })).toBe(true);
     expect(fails({ diagnostics: [error], failures: [failure] }, { failOn: "never" })).toBe(false);
+  });
+});
+
+describe("resolveConfigFiles", () => {
+  const root = mkdtempSync(join(tmpdir(), "route-tools-config-"));
+  for (const [dir, file] of [
+    ["app/server", "openapi.config.ts"],
+    ["layer/server", "openapi.config.mjs"],
+    ["custom", "docs.config.ts"],
+  ] as const) {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, file), "export default {};\n");
+  }
+  mkdirSync(join(root, "empty/server"), { recursive: true });
+  const at = (scanDirs: string[]) =>
+    ({
+      options: { rootDir: join(root, "app"), scanDirs: scanDirs.map((dir) => join(root, dir)) },
+    }) as Nitro;
+
+  it("finds the config file of every scan dir, in their order", () => {
+    expect(
+      resolveConfigFiles(at(["app/server", "empty/server", "layer/server"]), { config: undefined }),
+    ).toEqual([
+      join(root, "app/server/openapi.config.ts"),
+      join(root, "layer/server/openapi.config.mjs"),
+    ]);
+  });
+
+  it("takes an explicit config file alone, refusing one that does not exist", () => {
+    expect(resolveConfigFiles(at(["app/server"]), { config: "../custom/docs.config" })).toEqual([
+      join(root, "custom/docs.config.ts"),
+    ]);
+    expect(() => resolveConfigFiles(at(["app/server"]), { config: "./nope.ts" })).toThrow(
+      "routeTools.openapi.config: ./nope.ts does not exist",
+    );
   });
 });

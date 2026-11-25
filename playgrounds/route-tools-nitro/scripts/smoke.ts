@@ -11,12 +11,22 @@
  * The app's nitro config reads ROUTE_TOOLS_OPENAPI_MODE, ROUTE_TOOLS_FAIL_ON and
  * ROUTE_TOOLS_BROKEN (registering `conflictingHandlers` of `route-tools-nitro/fixtures`).
  */
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+
+import {
+  DOC_ROUTE,
+  createChecks,
+  document,
+  expectPaths,
+  grepGenerator,
+  run as runIn,
+  serve as serveIn,
+  until,
+} from "./harness.ts";
+import type { Server } from "./harness.ts";
 
 const { values } = parseArgs({
   options: {
@@ -30,7 +40,6 @@ const { values } = parseArgs({
 
 const root = process.cwd();
 const bin = (name: string) => join(root, "node_modules/.bin", name);
-const docRoute = "/_openapi.json";
 const typesFile = join(root, "node_modules/.nitro/types/route-tools.d.ts");
 const smokeDir = join(root, "server/routes/_smoke");
 const smokeRoute = {
@@ -39,9 +48,11 @@ const smokeRoute = {
   key: '"/_smoke/:id"',
 };
 const mismatchFile = join(smokeDir, "[slug]/mismatch.get.ts");
-const generatorMarkers =
-  /generateOpenAPIDocument|path-template-conflict|is registered for every method/;
-const skipped = new Set(values.skip.split(",").filter(Boolean));
+const { check, finish } = createChecks({ skip: values.skip });
+const run = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
+  runIn(command, args, { cwd: root, env });
+const serve = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
+  serveIn(command, args, { cwd: root, env });
 
 const SMOKE_ENDPOINT = `import { defineEndpoint } from "h3-route-tools";
 
@@ -62,160 +73,8 @@ const params = {
 export default defineEndpoint({ method: "GET", validate: { params }, handler: () => "mismatch" });
 `;
 
-interface Result {
-  readonly name: string;
-  readonly ok: boolean;
-  readonly detail: string;
-}
-
-const results: Result[] = [];
-
-async function check(name: string, run: () => Promise<string>): Promise<void> {
-  if (skipped.has(name.split(/[ -]/)[0]!)) return;
-  const start = Date.now();
-  try {
-    const detail = await run();
-    results.push({ name, ok: true, detail: `${detail} (${Date.now() - start}ms)` });
-    console.log(`ok    ${name}: ${detail}`);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    results.push({ name, ok: false, detail });
-    console.log(`FAIL  ${name}: ${detail.split("\n").join("\n      ")}`);
-  }
-}
-
-interface Run {
-  readonly code: number | null;
-  readonly output: string;
-}
-
-function run(command: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<Run> {
-  return new Promise((done) => {
-    const child = spawn(command, args, { cwd: root, env: { ...process.env, ...env } });
-    let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
-    child.on("close", (code) => done({ code, output }));
-  });
-}
-
-interface Server {
-  readonly url: string;
-  readonly output: () => string;
-  stop(): Promise<void>;
-}
-
-function start(
-  command: string,
-  args: string[],
-  env: NodeJS.ProcessEnv = {},
-): Omit<Server, "url"> & { port: Promise<number> } {
-  const portPromise = freePort();
-  let output = "";
-  let child: ReturnType<typeof spawn> | undefined;
-  const ready = portPromise.then((port) => {
-    child = spawn(command, [...args, "--port", String(port)], {
-      cwd: root,
-      env: { ...process.env, PORT: String(port), ...env },
-      detached: true,
-    });
-    child.stdout!.on("data", (chunk) => (output += chunk));
-    child.stderr!.on("data", (chunk) => (output += chunk));
-    return port;
-  });
-  return {
-    port: ready,
-    output: () => output,
-    async stop() {
-      await ready;
-      if (!child || child.exitCode !== null) return;
-      const closed = new Promise((done) => child!.on("close", done));
-      try {
-        process.kill(-child.pid!, "SIGTERM");
-      } catch {}
-      await Promise.race([closed, sleep(3000)]);
-      try {
-        process.kill(-child.pid!, "SIGKILL");
-      } catch {}
-    },
-  };
-}
-
-async function serve(
-  command: string,
-  args: string[],
-  env: NodeJS.ProcessEnv = {},
-): Promise<Server> {
-  const server = start(command, args, env);
-  const port = await server.port;
-  const url = `http://localhost:${port}`;
-  await until(async () => (await fetch(url).catch(() => undefined)) !== undefined, {
-    timeout: 30_000,
-    what: () => `${command} ${args.join(" ")} to listen:\n${server.output()}`,
-  });
-  return { url, output: server.output, stop: server.stop };
-}
-
-function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const server = createServer();
-    server.listen(0, () => {
-      const address = server.address();
-      server.close(() => (typeof address === "object" && address ? done(address.port) : fail()));
-    });
-  });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((done) => setTimeout(done, ms));
-}
-
-async function until(
-  condition: () => Promise<boolean> | boolean,
-  { timeout, what }: { timeout: number; what: () => string },
-): Promise<number> {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeout) {
-    if (await condition()) return Date.now() - startedAt;
-    await sleep(50);
-  }
-  throw new Error(`timed out after ${timeout}ms waiting for ${what()}`);
-}
-
-async function document(url: string): Promise<{ paths: Record<string, unknown> } | undefined> {
-  const res = await fetch(`${url}${docRoute}`).catch(() => undefined);
-  if (!res?.ok) return undefined;
-  return (await res.json()) as { paths: Record<string, unknown> };
-}
-
-function expectPaths(doc: { paths: Record<string, unknown> } | undefined): string {
-  if (!doc) throw new Error(`${docRoute} is not served`);
-  const missing = values.expect.filter((path) => !Object.hasOwn(doc.paths, path));
-  if (missing.length > 0) {
-    throw new Error(
-      `${docRoute} lacks ${missing.join(", ")}, has ${Object.keys(doc.paths).join(", ")}`,
-    );
-  }
-  return `${Object.keys(doc.paths).length} paths`;
-}
-
 async function types(): Promise<string> {
   return readFile(typesFile, "utf8").catch(() => "");
-}
-
-async function grepServer(): Promise<string[]> {
-  const found: string[] = [];
-  const walk = async (dir: string) => {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      else if (/\.m?js$/.test(entry.name) && generatorMarkers.test(await readFile(path, "utf8"))) {
-        found.push(path.slice(root.length + 1));
-      }
-    }
-  };
-  await walk(join(root, ".output/server"));
-  return found;
 }
 
 async function startBuilt(): Promise<Server> {
@@ -263,9 +122,9 @@ async function devCheck(mode: string): Promise<void> {
     try {
       await until(async () => (await document(server.url)) !== undefined, {
         timeout: 20_000,
-        what: () => `${docRoute}:\n${server.output()}`,
+        what: () => `${DOC_ROUTE}:\n${server.output()}`,
       });
-      expectPaths(await document(server.url));
+      expectPaths(await document(server.url), { expect: values.expect });
       const initialTypes = (await types()) !== "";
       const hasRoute = async () =>
         Object.hasOwn((await document(server.url))?.paths ?? {}, smokeRoute.doc);
@@ -330,7 +189,7 @@ try {
   await check("serve (no build) generates the document on request", async () => {
     const server = await serve(bin("nitro"), ["serve"]);
     try {
-      return expectPaths(await document(server.url));
+      return expectPaths(await document(server.url), { expect: values.expect });
     } finally {
       await server.stop();
     }
@@ -339,12 +198,12 @@ try {
   await check("build writes a static document without the generator", async () => {
     const build = await run(bin("nitro"), ["build"]);
     if (build.code !== 0) throw new Error(build.output);
-    if (!existsSync(join(root, ".output/public", docRoute))) throw new Error("no static document");
-    const found = await grepServer();
+    if (!existsSync(join(root, ".output/public", DOC_ROUTE))) throw new Error("no static document");
+    const found = await grepGenerator(join(root, ".output/server"), { root });
     if (found.length > 0) throw new Error(`generator in ${found.join(", ")}`);
     const server = await startBuilt();
     try {
-      return `${expectPaths(await document(server.url))}, generator absent from .output/server`;
+      return `${expectPaths(await document(server.url), { expect: values.expect })}, generator absent from .output/server`;
     } finally {
       await server.stop();
     }
@@ -353,13 +212,13 @@ try {
   await check("build with mode jit ships the generator", async () => {
     const build = await run(bin("nitro"), ["build"], { ROUTE_TOOLS_OPENAPI_MODE: "jit" });
     if (build.code !== 0) throw new Error(build.output);
-    if (existsSync(join(root, ".output/public", docRoute)))
+    if (existsSync(join(root, ".output/public", DOC_ROUTE)))
       throw new Error("a static document was written");
-    const found = await grepServer();
+    const found = await grepGenerator(join(root, ".output/server"), { root });
     if (found.length === 0) throw new Error("no generator in .output/server");
     const server = await startBuilt();
     try {
-      return `${expectPaths(await document(server.url))}, generator in ${found.join(", ")}`;
+      return `${expectPaths(await document(server.url), { expect: values.expect })}, generator in ${found.join(", ")}`;
     } finally {
       await server.stop();
     }
@@ -377,6 +236,4 @@ try {
   await rm(smokeDir, { recursive: true, force: true });
 }
 
-const failed = results.filter(({ ok }) => !ok).length;
-console.log(`${results.length - failed}/${results.length} passed`);
-process.exitCode = failed > 0 ? 1 : 0;
+finish();

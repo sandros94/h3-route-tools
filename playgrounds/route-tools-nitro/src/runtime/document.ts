@@ -75,21 +75,26 @@ export interface PrerenderedDocument extends DocumentBuild {
 }
 
 /**
- * Merges the config file over the inline options: `document` through `mergeObject`,
- * `diagnostics` key by key, the other options as they are.
+ * Merges the config files over the inline options, each file over the ones after it (`files` is
+ * highest priority first): `document` through `mergeObject`, `diagnostics` key by key, the other
+ * options replaced as a whole.
  *
  * @example
- * const config = resolveConfig(inline, { file });
+ * const config = resolveConfig(inline, { files: [appConfig, layerConfig] });
  */
 export function resolveConfig(
   inline: InlineConfig,
-  { file = {} }: { file?: OpenAPIConfig },
+  { files }: { files: readonly OpenAPIConfig[] },
 ): OpenAPIGeneratorConfig {
-  return {
-    ...file,
-    document: file.document ? mergeObject(inline.document, file.document) : inline.document,
-    diagnostics: { ...inline.diagnostics, ...file.diagnostics },
-  };
+  return files.reduceRight<OpenAPIGeneratorConfig>(
+    (merged, file) => ({
+      ...merged,
+      ...file,
+      document: file.document ? mergeObject(merged.document, file.document) : merged.document,
+      diagnostics: { ...merged.diagnostics, ...file.diagnostics },
+    }),
+    { document: inline.document, diagnostics: inline.diagnostics },
+  );
 }
 
 /**

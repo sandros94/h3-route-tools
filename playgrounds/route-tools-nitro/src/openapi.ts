@@ -67,10 +67,10 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
     collectPrerendered(nitro, openapi);
     return;
   }
-  const configFile = resolveConfigFile(nitro, openapi);
+  const configFiles = resolveConfigFiles(nitro, openapi);
   nitro.options.virtual[ROUTES_MODULE] = () =>
     renderLoaders(servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) }));
-  nitro.options.virtual[CONFIG_MODULE] = () => renderConfig(openapi, { configFile });
+  nitro.options.virtual[CONFIG_MODULE] = () => renderConfig(openapi, { configFiles });
   nitro.options.handlers.push({
     route: openapi.route,
     method: "GET",
@@ -80,29 +80,36 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
 }
 
 /**
- * The config file of the OpenAPI options: `openapi.config` relative to the root dir, or else
- * `openapi.config` in the server dir (the root dir without one) when it exists. Throws when an
- * explicit `openapi.config` does not exist.
+ * The config files of the OpenAPI options, highest priority first: `openapi.config` relative to
+ * the root dir, or else each `openapi.config` that exists in the scan dirs, in their order (the
+ * server dir first, the root dir without scan dirs). Throws when an explicit `openapi.config` does
+ * not exist.
  *
  * @example
- * const file = resolveConfigFile(nitro, { config: "./openapi.config.ts" });
+ * const files = resolveConfigFiles(nitro, { config: "./openapi.config.ts" });
  */
-export function resolveConfigFile(
+export function resolveConfigFiles(
   nitro: Nitro,
   { config }: { config: string | undefined },
-): string | undefined {
-  const base = config
-    ? resolve(nitro.options.rootDir, config)
-    : join(nitro.options.serverDir || nitro.options.rootDir, "openapi.config");
-  const found = [...(config ? [base] : []), ...CONFIG_EXTENSIONS.map((ext) => base + ext)].find(
-    (file) => existsSync(file),
-  );
-  if (config && !found) {
-    throw new Error(
-      `routeTools.openapi.config: ${config} does not exist in ${nitro.options.rootDir}`,
+): string[] {
+  if (config) {
+    const base = resolve(nitro.options.rootDir, config);
+    const found = [base, ...CONFIG_EXTENSIONS.map((ext) => base + ext)].find((file) =>
+      existsSync(file),
     );
+    if (!found) {
+      throw new Error(
+        `routeTools.openapi.config: ${config} does not exist in ${nitro.options.rootDir}`,
+      );
+    }
+    return [found];
   }
-  return found;
+  const dirs = nitro.options.scanDirs.length > 0 ? nitro.options.scanDirs : [nitro.options.rootDir];
+  return dirs.flatMap((dir) => {
+    const base = join(dir, "openapi.config");
+    const found = CONFIG_EXTENSIONS.map((ext) => base + ext).find((file) => existsSync(file));
+    return found ? [found] : [];
+  });
 }
 
 /**
@@ -155,14 +162,13 @@ function renderLoaders(routes: readonly ServedRoute[]): string {
 
 function renderConfig(
   { document, undocumented }: ResolvedOpenAPIOptions,
-  { configFile }: { configFile: string | undefined },
+  { configFiles }: { configFiles: readonly string[] },
 ): string {
   const inline: InlineConfig = {
     document,
     diagnostics: undocumented ? { "undocumented-route": "warning" } : {},
   };
-  const file = configFile
-    ? `export { default as file } from ${JSON.stringify(configFile)};`
-    : "export const file = undefined;";
-  return `export const inline = ${JSON.stringify(inline)};\n${file}\n`;
+  const imports = configFiles.map((file, i) => `import file${i} from ${JSON.stringify(file)};\n`);
+  const files = configFiles.map((_, i) => `file${i}`).join(", ");
+  return `${imports.join("")}export const inline = ${JSON.stringify(inline)};\nexport const files = [${files}];\n`;
 }

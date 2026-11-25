@@ -38,6 +38,20 @@ declare module "route-tools-nitro/types" {
 `);
   });
 
+  it("imports the route types from the given types module", () => {
+    const source = renderDeclarations(routes, {
+      from,
+      types: { routes: false, fetchdts: true },
+      typesModule: "route-tools-nuxt/types",
+    });
+    expect(source).toContain(`import type { NitroRoutes } from "route-tools-nuxt/types";`);
+    expect(source).toContain(`declare module "route-tools-nuxt/types" {`);
+    expect(source).not.toContain("route-tools-nitro/types");
+    expect(
+      renderParamsChecks(routes, { from, params: "error", typesModule: "route-tools-nuxt/types" }),
+    ).toContain(`import type { ParamsIssues } from "route-tools-nuxt/types";`);
+  });
+
   it("renders nothing when both outputs are off", () => {
     expect(renderDeclarations(routes, { from, types: { routes: false, fetchdts: false } })).toBe(
       undefined,

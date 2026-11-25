@@ -8,7 +8,11 @@ import { DOCUMENT_HANDLERS, setupOpenAPI } from "./openapi.ts";
 import { resolveOptions } from "./options.ts";
 import type { RouteToolsOptions } from "./options.ts";
 import { servedRoutes } from "./routes.ts";
+import type { ServedRoute } from "./routes.ts";
 import { writeTypes } from "./typegen.ts";
+
+export { resolveOptions } from "./options.ts";
+export { renderDeclarations, renderParamsChecks, renderRouteFiles } from "./typegen.ts";
 
 export type {
   FailOn,
@@ -18,11 +22,23 @@ export type {
   RouteToolsOptions,
 } from "./options.ts";
 export type { ServedRoute } from "./routes.ts";
+export type { RouteFiles } from "./types.ts";
 
 declare module "nitro/types" {
   interface NitroOptions {
     routeTools?: RouteToolsOptions;
   }
+}
+
+/**
+ * The routes nitro serves that the generated types cover, the OpenAPI document handlers left
+ * out.
+ *
+ * @example
+ * const source = renderDeclarations(typedRoutes(nitro), { from, types });
+ */
+export function typedRoutes(nitro: Nitro): ServedRoute[] {
+  return servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) });
 }
 
 /**
@@ -36,8 +52,7 @@ declare module "nitro/types" {
  */
 export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
   const options = resolveOptions(nitro.options.routeTools);
-  const routes = servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) });
-  return writeTypes(routes, { buildDir: nitro.options.buildDir, options });
+  return writeTypes(typedRoutes(nitro), { buildDir: nitro.options.buildDir, options });
 }
 
 /**
@@ -71,7 +86,13 @@ const routeTools: NitroModule = {
 
 export default routeTools;
 
-function resolvable(name: string, { from }: { from: string }): boolean {
+/**
+ * Whether the package `name` resolves from the directory `from`.
+ *
+ * @example
+ * if (!resolvable("fetchdts", { from: nitro.options.rootDir })) throw new Error("install fetchdts");
+ */
+export function resolvable(name: string, { from }: { from: string }): boolean {
   try {
     return findPackageJSON(name, pathToFileURL(join(from, "package.json"))) !== undefined;
   } catch {
