@@ -1,7 +1,8 @@
 /**
- * Parse a `Content-Type` header value down to its lowercase media type, without parameters.
+ * Parses a `Content-Type` header value down to its lowercase media type, without parameters.
  *
- * @example parseMediaType("application/json; charset=utf-8") // "application/json"
+ * @example
+ * parseMediaType("application/json; charset=utf-8"); // "application/json"
  */
 export function parseMediaType(contentType: string | null | undefined): string | undefined {
   if (!contentType) return undefined;
@@ -11,35 +12,51 @@ export function parseMediaType(contentType: string | null | undefined): string |
 }
 
 /**
- * Match an incoming `Content-Type` against a list of declared media types.
- * Returns the matched declared key (preserving its original casing) or `undefined`.
- * Supports exact match and `type/*` wildcards on the declared side.
+ * Picks the declared media type (or range) that applies to an incoming `Content-Type`: an exact
+ * key first, then a `type/*` range, then the match-all range. Returns the key as declared, or
+ * `undefined`.
+ *
+ * @example
+ * matchMediaType(["application/*", "application/json"], { against: "application/json" }); // "application/json"
  */
 export function matchMediaType(
   declared: readonly string[],
-  options: { against: string | null | undefined },
+  { against }: { against: string | null | undefined },
 ): string | undefined {
-  const parsed = parseMediaType(options.against);
-  if (!parsed) return undefined;
-
+  const type = parseMediaType(against);
+  if (!type) return undefined;
+  let best: { key: string; rank: number } | undefined;
   for (const key of declared) {
-    const normalized = key.trim().toLowerCase();
-    if (normalized === parsed) return key;
-    if (normalized.endsWith("/*")) {
-      const prefix = normalized.slice(0, -1); // keep trailing slash
-      if (parsed.startsWith(prefix)) return key;
-    }
+    const rank = specificity(key.trim().toLowerCase(), { type });
+    if (rank > (best?.rank ?? 0)) best = { key, rank };
   }
-  return undefined;
+  return best?.key;
 }
 
-/** Names of the standard `Request` body-parser methods. */
-export type ParserName = "json" | "formData" | "text" | "arrayBuffer";
+function specificity(range: string, { type }: { type: string }): number {
+  if (range === type) return 3;
+  if (range === "*/*") return 1;
+  return range.endsWith("/*") && type.startsWith(range.slice(0, -1)) ? 2 : 0;
+}
 
-/** The `Request` body parser for each known media type. Unlisted media types use `arrayBuffer`. */
-export const PARSER_BY_MEDIA_TYPE: Record<string, ParserName> = {
-  "application/json": "json",
-  "multipart/form-data": "formData",
-  "application/x-www-form-urlencoded": "formData",
-  "text/plain": "text",
-};
+/**
+ * How a body of some media type is read for validation.
+ *
+ * @example
+ * const kind: BodyKind = "form-data";
+ */
+export type BodyKind = "json" | "urlencoded" | "form-data" | "text";
+
+/**
+ * The {@link BodyKind} of a parsed media type: JSON for `application/json` and `+json` types, the
+ * form kinds for the two form media types, text otherwise.
+ *
+ * @example
+ * bodyKind("application/merge-patch+json"); // "json"
+ */
+export function bodyKind(type: string): BodyKind {
+  if (type === "application/json" || type.endsWith("+json")) return "json";
+  if (type === "multipart/form-data") return "form-data";
+  if (type === "application/x-www-form-urlencoded") return "urlencoded";
+  return "text";
+}

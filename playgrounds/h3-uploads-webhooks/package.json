@@ -1,0 +1,21 @@
+{
+  "name": "playground-h3-uploads-webhooks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server.ts",
+    "start": "node server.ts",
+    "smoke": "node smoke.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "h3": "^2.0.8",
+    "h3-route-tools": "workspace:*",
+    "srvx": "^1.0.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "typescript": "~7.0.2"
+  }
+}

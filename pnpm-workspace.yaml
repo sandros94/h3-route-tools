@@ -6,6 +6,7 @@ allowBuilds:
   '@parcel/watcher': false
   esbuild: false
   simple-git-hooks: true
+  workerd: false
 
 ignoreWorkspaceRootCheck: true
 

@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { H3, defineHandler, getQuery, getRouterParam, setCookie } from "h3";
+import { H3, defineHandler, getQuery, getRouterParam, readBody, setCookie } from "h3";
 import type { H3Event, HTTPMethod, Middleware } from "h3";
 import * as v from "valibot";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -76,6 +76,33 @@ describe("single form", () => {
       handler: async (event) => {
         expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
         return null;
+      },
+    });
+  });
+
+  it("types h3's readBody as unknown, since it returns the untransformed body", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+      handler: async (event) => {
+        expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+        expectTypeOf(await readBody(event)).toBeUnknown();
+        expectTypeOf(await readBody<z.input<typeof Body>>(event)).toEqualTypeOf<
+          { title: string; due: string } | undefined
+        >();
+        return null;
+      },
+    });
+  });
+
+  it("keeps the event an H3Event with an optional body", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: { body: Body.optional() },
+      handler: async (event) => {
+        const base: H3Event = event;
+        expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+        return base.url.pathname;
       },
     });
   });

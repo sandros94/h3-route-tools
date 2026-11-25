@@ -1,5 +1,5 @@
-import { H3, HTTPError, defineHandler, getQuery, getRouterParam, readBody } from "h3";
-import type { H3Event } from "h3";
+import { H3, HTTPError } from "h3";
+import { defineEndpoint } from "h3-route-tools";
 import {
   createComment,
   createIssue,
@@ -11,86 +11,128 @@ import {
   listProjects,
   updateIssue,
 } from "tracker-store";
-import type { IssuePatch, IssueStatus, NewComment, NewIssue } from "tracker-store";
+import type { Issue, Project } from "tracker-store";
+import { z } from "zod";
 
-const STATUSES: readonly IssueStatus[] = ["open", "in_progress", "closed"];
+const ProjectParams = z.object({ projectId: z.string().min(1) });
+const IssueParams = ProjectParams.extend({ number: z.coerce.number().int().positive() });
 
-function requireProject(event: H3Event) {
-  const project = getProject(getRouterParam(event, "projectId") ?? "");
+const IssueStatus = z.enum(["open", "in_progress", "closed"]);
+const IssuePriority = z.enum(["low", "medium", "high", "urgent"]);
+
+function requireProject(projectId: string): Project {
+  const project = getProject(projectId);
   if (!project) throw HTTPError.status(404, "Not Found", { message: "Project not found" });
   return project;
 }
 
-function requireIssue(event: H3Event) {
-  const project = requireProject(event);
-  const issue = getIssue(project.id, Number(getRouterParam(event, "number")));
+function requireIssue(params: { projectId: string; number: number }): Issue {
+  const issue = getIssue(requireProject(params.projectId).id, params.number);
   if (!issue) throw HTTPError.status(404, "Not Found", { message: "Issue not found" });
   return issue;
 }
 
-async function requireBody<T>(event: H3Event, required: readonly (keyof T & string)[]): Promise<T> {
-  const body = await readBody<Record<string, unknown>>(event);
-  const missing = required.filter((key) => typeof body?.[key] !== "string");
-  if (!body || missing.length > 0) {
-    throw HTTPError.status(400, "Bad Request", { message: `Missing ${missing.join(", ")}` });
-  }
-  return body as T;
-}
+const projects = defineEndpoint({
+  method: "GET",
+  handler: () => listProjects(),
+});
+
+const project = defineEndpoint({
+  method: "GET",
+  validate: { params: ProjectParams },
+  handler: (event) => {
+    const found = requireProject(event.context.validated.params.projectId);
+    return { ...found, labels: listLabels(found.id) };
+  },
+});
+
+const issues = defineEndpoint({
+  method: "GET",
+  validate: {
+    params: ProjectParams,
+    query: z.object({ status: IssueStatus.optional(), label: z.string().optional() }),
+  },
+  handler: (event) => {
+    const { params, query } = event.context.validated;
+    return listIssues(requireProject(params.projectId).id, {
+      status: query.status,
+      labelId: query.label,
+    });
+  },
+});
+
+const newIssue = defineEndpoint({
+  method: "POST",
+  validate: {
+    params: ProjectParams,
+    body: z.object({
+      title: z.string().min(1),
+      body: z.string().optional(),
+      priority: IssuePriority.optional(),
+      labelIds: z.array(z.string()).optional(),
+      assignee: z.string().nullable().optional(),
+    }),
+  },
+  handler: async (event) => {
+    const project = requireProject(event.context.validated.params.projectId);
+    const input = await event.req.json();
+    event.res.status = 201;
+    return createIssue(project.id, input);
+  },
+});
+
+const issue = defineEndpoint({
+  method: "GET",
+  validate: { params: IssueParams },
+  handler: (event) => requireIssue(event.context.validated.params),
+});
+
+const editIssue = defineEndpoint({
+  method: "PATCH",
+  validate: {
+    params: IssueParams,
+    body: {
+      "application/json": z.object({
+        title: z.string().min(1).optional(),
+        body: z.string().optional(),
+        status: IssueStatus.optional(),
+        priority: IssuePriority.optional(),
+        assignee: z.string().nullable().optional(),
+      }),
+      "application/merge-patch+json": z.object({ status: IssueStatus }),
+    },
+  },
+  handler: async (event) => {
+    const found = requireIssue(event.context.validated.params);
+    return updateIssue(found, await event.req.json());
+  },
+});
+
+const comments = defineEndpoint({
+  method: "GET",
+  validate: { params: IssueParams },
+  handler: (event) => listComments(requireIssue(event.context.validated.params).id),
+});
+
+const newComment = defineEndpoint({
+  method: "POST",
+  validate: {
+    params: IssueParams,
+    body: z.object({ author: z.string().min(1), body: z.string().min(1) }),
+  },
+  handler: async (event) => {
+    const found = requireIssue(event.context.validated.params);
+    event.res.status = 201;
+    return createComment(found.id, await event.req.json());
+  },
+});
 
 export const app = new H3()
-  .get(
-    "/projects",
-    defineHandler(() => listProjects()),
-  )
-  .get(
-    "/projects/:projectId",
-    defineHandler((event) => {
-      const project = requireProject(event);
-      return { ...project, labels: listLabels(project.id) };
-    }),
-  )
-  .get(
-    "/projects/:projectId/issues",
-    defineHandler((event) => {
-      const project = requireProject(event);
-      const { status, label } = getQuery<{ status?: string; label?: string }>(event);
-      return listIssues(project.id, {
-        status: STATUSES.find((s) => s === status),
-        labelId: label,
-      });
-    }),
-  )
-  .post(
-    "/projects/:projectId/issues",
-    defineHandler(async (event) => {
-      const project = requireProject(event);
-      const input = await requireBody<NewIssue>(event, ["title"]);
-      event.res.status = 201;
-      return createIssue(project.id, input);
-    }),
-  )
-  .get(
-    "/projects/:projectId/issues/:number",
-    defineHandler((event) => requireIssue(event)),
-  )
-  .patch(
-    "/projects/:projectId/issues/:number",
-    defineHandler(async (event) => {
-      const issue = requireIssue(event);
-      const patch = await requireBody<IssuePatch>(event, []);
-      return updateIssue(issue, patch);
-    }),
-  )
-  .get(
-    "/projects/:projectId/issues/:number/comments",
-    defineHandler((event) => listComments(requireIssue(event).id)),
-  )
-  .post(
-    "/projects/:projectId/issues/:number/comments",
-    defineHandler(async (event) => {
-      const issue = requireIssue(event);
-      const input = await requireBody<NewComment>(event, ["author", "body"]);
-      event.res.status = 201;
-      return createComment(issue.id, input);
-    }),
-  );
+  .all("/projects", projects)
+  .get("/projects/:projectId", project)
+  .get("/projects/:projectId/issues", issues)
+  .post("/projects/:projectId/issues", newIssue)
+  .get("/projects/:projectId/issues/:number", issue)
+  .patch("/projects/:projectId/issues/:number", editIssue)
+  .get("/projects/:projectId/issues/:number/comments", comments)
+  .post("/projects/:projectId/issues/:number/comments", newComment);

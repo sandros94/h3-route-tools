@@ -1,12 +1,14 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { defineHandler } from "h3";
+import { defineHandler, getQuery, getRouterParams } from "h3";
 import type {
+  EventHandler,
   EventHandlerRequest,
   EventHandlerWithFetch,
   H3Event,
   H3EventContext,
   HTTPMethod,
   Middleware,
+  TypedServerRequest,
   defineValidatedHandler,
   getRequestHeaders,
 } from "h3";
@@ -21,6 +23,7 @@ import type {
   Writable,
 } from "./internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
+import { operationHandler } from "./internal/operation.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationObject } from "./openapi/types.ts";
 import type {
@@ -149,16 +152,18 @@ type JsonBodySchema<B> = ValuesOf<
 
 type OrUnknown<T> = [T] extends [never] ? unknown : T;
 
-type BodyOutput<B> = OrUnknown<OutputOf<JsonBodySchema<B>>>;
+type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> : never;
 
 /**
- * The request type of a handler event: the body read by `req.json()` is the body schema OUTPUT.
+ * The request of a handler event: an h3 request whose `json()` resolves to the validated JSON body
+ * OUTPUT. `text()` and `formData()` resolve to the original body once it is valid, while
+ * `arrayBuffer()`, `bytes()`, `blob()` and the `body` stream are raw and never validated.
  *
  * @example
- * type Req = EndpointRequest<{ title: string }>;
+ * const title = async (req: EndpointRequest<{ title: string }>) => (await req.json()).title;
  */
-export interface EndpointRequest<Body> extends EventHandlerRequest {
-  body: Body;
+export interface EndpointRequest<Json = unknown> extends Omit<TypedServerRequest, "json"> {
+  json(): Promise<Json>;
 }
 
 /**
@@ -173,6 +178,10 @@ export type ValidatedInput<V> = {
   >;
 };
 
+type WithJsonBody<V> = [JsonOutput<V>] extends [never]
+  ? H3Event
+  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<NonNullable<JsonOutput<V>>> };
+
 /**
  * The event a handler receives: an h3 `H3Event` with the validated parts on
  * `context.validated` and the body OUTPUT behind `req.json()`.
@@ -180,9 +189,7 @@ export type ValidatedInput<V> = {
  * @example
  * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
  */
-export type EndpointEvent<V extends EndpointValidate = {}> = H3Event<
-  V extends { body: infer B } ? EndpointRequest<BodyOutput<B>> : EventHandlerRequest
-> & {
+export type EndpointEvent<V extends EndpointValidate = {}> = WithJsonBody<V> & {
   readonly context: { readonly validated: ValidatedInput<V> };
 };
 
@@ -785,9 +792,15 @@ export function defineEndpoint<
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
 export function defineEndpoint(def: object): AnyEndpoint {
   const definition = buildEndpointDefinition(def);
-  const handler = defineHandler(() => {
-    throw new Error("defineEndpoint() handlers are not implemented");
-  });
+  const handler =
+    definition.form === "single"
+      ? operationHandler(Object.values(definition.operations)[0]!, {
+          method: definition.method,
+          handler: (def as { handler: EventHandler }).handler,
+        })
+      : defineHandler(() => {
+          throw new Error("defineEndpoint() multi-form handlers are not implemented");
+        });
   return Object.defineProperty(handler, ENDPOINT_KEY, {
     value: definition,
     enumerable: true,
@@ -832,6 +845,15 @@ export interface EndpointInput<E extends H3Event = H3Event> {
  *   },
  * });
  */
-export function getEndpointInput<E extends H3Event>(_event: E): EndpointInput<E> {
-  throw new Error("getEndpointInput() is not implemented");
+export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> {
+  const validated: Partial<Record<keyof ValidatedInput<EndpointValidate>, unknown>> =
+    (event.context as { validated?: object }).validated ?? {};
+  return {
+    params: Object.hasOwn(validated, "params") ? validated.params : getRouterParams(event),
+    query: Object.hasOwn(validated, "query") ? validated.query : getQuery(event),
+    headers: Object.hasOwn(validated, "headers")
+      ? validated.headers
+      : Object.fromEntries(event.req.headers),
+    req: event.req,
+  } as EndpointInput<E>;
 }

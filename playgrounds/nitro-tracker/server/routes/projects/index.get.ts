@@ -1,4 +1,7 @@
-import { defineHandler } from "nitro/h3";
+import { defineEndpoint } from "h3-route-tools";
 import { listProjects } from "tracker-store";
 
-export default defineHandler(() => listProjects());
+export default defineEndpoint({
+  method: "GET",
+  handler: () => listProjects(),
+});

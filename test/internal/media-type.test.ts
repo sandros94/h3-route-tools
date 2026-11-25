@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  matchMediaType,
-  parseMediaType,
-  PARSER_BY_MEDIA_TYPE,
-} from "../../src/internal/media-type.ts";
+import { bodyKind, matchMediaType, parseMediaType } from "../../src/internal/media-type.ts";
 
 describe("parseMediaType", () => {
   it("returns lowercased media type without parameters", () => {
@@ -55,21 +51,34 @@ describe("matchMediaType", () => {
     expect(matchMediaType([], { against: "application/json" })).toBeUndefined();
   });
 
-  it("prefers the first declared match on order", () => {
+  it("matches */* against anything", () => {
+    expect(matchMediaType(["*/*"], { against: "image/png" })).toBe("*/*");
+  });
+
+  it("prefers the most specific declared key, whatever the order", () => {
     expect(
-      matchMediaType(["application/*", "application/json"], { against: "application/json" }),
-    ).toBe("application/*");
-    expect(
-      matchMediaType(["application/json", "application/*"], { against: "application/json" }),
+      matchMediaType(["*/*", "application/*", "application/json"], { against: "application/json" }),
     ).toBe("application/json");
+    expect(matchMediaType(["*/*", "application/*"], { against: "application/xml" })).toBe(
+      "application/*",
+    );
+    expect(matchMediaType(["text/*", "*/*"], { against: "application/xml" })).toBe("*/*");
   });
 });
 
-describe("PARSER_BY_MEDIA_TYPE", () => {
-  it("maps known media types to the right parser", () => {
-    expect(PARSER_BY_MEDIA_TYPE["application/json"]).toBe("json");
-    expect(PARSER_BY_MEDIA_TYPE["multipart/form-data"]).toBe("formData");
-    expect(PARSER_BY_MEDIA_TYPE["application/x-www-form-urlencoded"]).toBe("formData");
-    expect(PARSER_BY_MEDIA_TYPE["text/plain"]).toBe("text");
+describe("bodyKind", () => {
+  it("reads JSON media types, +json suffixes included, as json", () => {
+    expect(bodyKind("application/json")).toBe("json");
+    expect(bodyKind("application/merge-patch+json")).toBe("json");
+  });
+
+  it("reads form media types as their form kind", () => {
+    expect(bodyKind("multipart/form-data")).toBe("form-data");
+    expect(bodyKind("application/x-www-form-urlencoded")).toBe("urlencoded");
+  });
+
+  it("reads every other media type as text", () => {
+    expect(bodyKind("text/plain")).toBe("text");
+    expect(bodyKind("application/xml")).toBe("text");
   });
 });

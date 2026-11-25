@@ -1,14 +1,24 @@
-import { HTTPError, defineHandler, getRouterParam, readBody } from "nitro/h3";
-import { createIssue, getProject } from "tracker-store";
-import type { NewIssue } from "tracker-store";
+import { defineEndpoint } from "h3-route-tools";
+import { createIssue } from "tracker-store";
+import * as v from "valibot";
 
-export default defineHandler(async (event) => {
-  const project = getProject(getRouterParam(event, "id") ?? "");
-  if (!project) throw HTTPError.status(404, "Not Found", { message: "Project not found" });
-  const input = await readBody<Partial<NewIssue>>(event);
-  if (typeof input?.title !== "string") {
-    throw HTTPError.status(400, "Bad Request", { message: "Missing title" });
-  }
-  event.res.status = 201;
-  return createIssue(project.id, { ...input, title: input.title });
+import { IssuePriority, ProjectParams, requireProject } from "../../../schemas.ts";
+
+export default defineEndpoint({
+  method: "POST",
+  validate: {
+    params: ProjectParams,
+    body: v.object({
+      title: v.pipe(v.string(), v.minLength(1)),
+      body: v.optional(v.string()),
+      priority: v.optional(IssuePriority),
+      labelIds: v.optional(v.array(v.string())),
+      assignee: v.optional(v.nullable(v.string())),
+    }),
+  },
+  handler: async (event) => {
+    const project = requireProject(event.context.validated.params.id);
+    event.res.status = 201;
+    return createIssue(project.id, await event.req.json());
+  },
 });

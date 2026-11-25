@@ -1,12 +1,17 @@
-import { HTTPError, defineHandler, getQuery, getRouterParam } from "nitro/h3";
-import { getProject, listIssues } from "tracker-store";
-import type { IssueStatus } from "tracker-store";
+import { defineEndpoint } from "h3-route-tools";
+import { listIssues } from "tracker-store";
+import * as v from "valibot";
 
-const STATUSES: readonly IssueStatus[] = ["open", "in_progress", "closed"];
+import { IssueStatus, ProjectParams, requireProject } from "../../../schemas.ts";
 
-export default defineHandler((event) => {
-  const project = getProject(getRouterParam(event, "id") ?? "");
-  if (!project) throw HTTPError.status(404, "Not Found", { message: "Project not found" });
-  const { status, label } = getQuery<{ status?: string; label?: string }>(event);
-  return listIssues(project.id, { status: STATUSES.find((s) => s === status), labelId: label });
+export default defineEndpoint({
+  method: "GET",
+  validate: {
+    params: ProjectParams,
+    query: v.object({ status: v.optional(IssueStatus), label: v.optional(v.string()) }),
+  },
+  handler: (event) => {
+    const { params, query } = event.context.validated;
+    return listIssues(requireProject(params.id).id, { status: query.status, labelId: query.label });
+  },
 });
