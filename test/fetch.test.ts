@@ -3,7 +3,7 @@ import { FetchError } from "ofetch";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { defineEndpoint } from "../src/index.ts";
+import { defineEndpoint, defineEndpoints } from "../src/index.ts";
 import type { InferRoutes, TypedFormData, TypedSearchParams } from "../src/index.ts";
 import { createEndpointFetch } from "../src/fetch/index.ts";
 
@@ -75,19 +75,18 @@ const anyMethod = defineEndpoint({
   handler: (event) => ({ method: event.req.method, query: getQuery(event) }),
 });
 
-const record = {
+const endpoints = defineEndpoints({
   "/echo/:id/**:path": echoParams,
   "/projects/:id/issues": issues,
   "/projects/:id/issues/:number": issue,
   "/uploads": upload,
   "/search": search,
   "/any": anyMethod,
-};
+});
 
-type Routes = InferRoutes<typeof record>;
+type Routes = InferRoutes<typeof endpoints>;
 
-const app = new H3();
-for (const [path, endpoint] of Object.entries(record)) app.all(path, endpoint);
+const app = new H3().register(endpoints);
 
 const $fetch = createEndpointFetch<Routes>({ fetch: app.request, retry: 0 });
 

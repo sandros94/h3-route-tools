@@ -1,16 +1,8 @@
-import type { InferRoutes } from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import { FetchError } from "ofetch";
 
-import { app, comments, issue, issues, project, projects } from "./endpoints.check.ts";
-
-type Routes = InferRoutes<{
-  "/projects": typeof projects;
-  "/projects/:projectId": typeof project;
-  "/projects/:projectId/issues": typeof issues;
-  "/projects/:projectId/issues/:number": typeof issue;
-  "/projects/:projectId/issues/:number/comments": typeof comments;
-}>;
+import { app } from "./app.ts";
+import type { Routes } from "./app.ts";
 
 const $fetch = createEndpointFetch<Routes>({ fetch: app.request, retry: 0 });
 

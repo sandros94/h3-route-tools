@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { H3, defineHandler } from "h3";
-import type { H3Plugin } from "h3";
-import { describe, expect, expectTypeOf, it } from "vitest";
+import type { H3Plugin, Middleware } from "h3";
+import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint, defineEndpoints } from "../src/index.ts";
@@ -9,6 +9,7 @@ import type {
   CheckRoutes,
   EndpointOperation,
   EndpointRoute,
+  EndpointsPlugin,
   InferRoutes,
   PrefixRoutes,
   RouteMap,
@@ -122,9 +123,19 @@ describe("RouteParams", () => {
 });
 
 describe("defineEndpoints", () => {
-  it("returns an h3 plugin that throws until registration is implemented", () => {
+  it("returns an h3 plugin", () => {
     expectTypeOf(plugin).toExtend<H3Plugin>();
-    expect(() => new H3().register(plugin)).toThrow("defineEndpoints() is not implemented");
+    expectTypeOf(new H3().register(plugin)).toEqualTypeOf<H3>();
+  });
+
+  it("takes middleware for every endpoint of the record", () => {
+    const auth: Middleware = () => undefined;
+    expectTypeOf(defineEndpoints({ "/ping": ping }, { middleware: [auth] })).toEqualTypeOf<
+      EndpointsPlugin<{ readonly "/ping": typeof ping }>
+    >();
+    expectTypeOf(defineEndpoints).toBeCallableWith({ "/ping": ping }, {});
+    // @ts-expect-error: middleware is a list
+    expectTypeOf(defineEndpoints).toBeCallableWith({ "/ping": ping }, { middleware: auth });
   });
 
   it("accepts params schemas that match the path", () => {
@@ -182,6 +193,44 @@ describe("defineEndpoints", () => {
     expectTypeOf<InferRoutes<typeof composed>["/ping"]>().toEqualTypeOf<
       InferRoutes<typeof misc>["/ping"]
     >();
+  });
+});
+
+describe("nested records", () => {
+  const v1 = defineEndpoints({ "/ping": ping, "/": ping });
+  const api = defineEndpoints({ "/projects/:id/issues": issues, "/v1": v1 });
+  const files = defineEndpoints({ "/**:path": ping });
+  const app = defineEndpoints({ "/api": api, "/files/:bucket": files, "/search": search });
+  type App = InferRoutes<typeof app>;
+
+  it("key each endpoint by its full path", () => {
+    expectTypeOf<keyof App>().toEqualTypeOf<
+      "/api/projects/:id/issues" | "/api/v1/ping" | "/api/v1" | "/files/:bucket/**:path" | "/search"
+    >();
+    expectTypeOf<App["/api/projects/:id/issues"]>().toEqualTypeOf<IR["/projects/:id/issues"]>();
+    expectTypeOf<App>().toExtend<RouteMap>();
+  });
+
+  it("name params from the full path", () => {
+    expectTypeOf<keyof App["/files/:bucket/**:path"]["*"]["params"]>().toEqualTypeOf<
+      "bucket" | "path"
+    >();
+  });
+
+  it("match a sub-app mounted with h3", () => {
+    expectTypeOf<Pick<App, "/api/v1/ping" | "/api/v1">>().toEqualTypeOf<
+      PrefixRoutes<"/api/v1", InferRoutes<typeof v1>>
+    >();
+  });
+
+  it("normalize prefixes as h3 mounts", () => {
+    expectTypeOf<keyof InferRoutes<{ "/": typeof v1; "/x/": typeof v1 }>>().toEqualTypeOf<
+      "/ping" | "/" | "/x/ping" | "/x"
+    >();
+  });
+
+  it("check params of nested records at their own definition", () => {
+    expectTypeOf<CheckRoutes<{ "/api": typeof api }>>().toEqualTypeOf<{ "/api": unknown }>();
   });
 });
 

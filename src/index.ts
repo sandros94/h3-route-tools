@@ -39,6 +39,8 @@ export type {
   EndpointOperation,
   EndpointRecord,
   EndpointRoute,
+  EndpointsDefinition,
+  EndpointsOptions,
   EndpointsPlugin,
   InferRoutes,
   PrefixRoutes,

@@ -1,4 +1,5 @@
-import type { H3Plugin, HTTPMethod } from "h3";
+import { normalizeRoute } from "h3";
+import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
 import type { AnyEndpoint } from "./endpoint.ts";
@@ -118,34 +119,45 @@ export type EndpointOperation<E, Path extends string, Method extends HTTPMethod>
     : never;
 
 /**
- * A `{ "/path": endpoint }` record as `defineEndpoints` takes it.
+ * A `{ "/path": endpoint }` record as `defineEndpoints` takes it. A `defineEndpoints` plugin as
+ * value registers its own record under the path as prefix.
  *
  * @example
- * const record = { "/issues": listIssues } satisfies EndpointRecord;
+ * const record = { "/issues": listIssues, "/admin": adminEndpoints } satisfies EndpointRecord;
  */
-export type EndpointRecord = { readonly [path: RoutePath]: AnyEndpoint };
+export type EndpointRecord = { readonly [path: RoutePath]: AnyEndpoint | EndpointsPlugin };
 
 /**
- * The h3 plugin returned by `defineEndpoints`, carrying its record type.
+ * The options of `defineEndpoints`.
+ *
+ * @example
+ * const options: EndpointsOptions = { middleware: [requireAdmin] };
+ */
+export interface EndpointsOptions {
+  /** Runs before every endpoint of the record, nested records included, outermost first. */
+  middleware?: Middleware[];
+}
+
+/**
+ * What a `defineEndpoints` plugin exposes under its `~endpoints` key, as frozen plain data.
+ *
+ * @example
+ * const { routes, middleware } = adminEndpoints["~endpoints"];
+ */
+export interface EndpointsDefinition<R extends EndpointRecord = EndpointRecord> {
+  readonly routes: R;
+  readonly middleware: readonly Middleware[];
+}
+
+/**
+ * The h3 plugin returned by `defineEndpoints`, carrying its record.
  *
  * @example
  * type Routes = InferRoutes<EndpointsPlugin<{ "/issues": typeof listIssues }>>;
  */
-export type EndpointsPlugin<R extends EndpointRecord = EndpointRecord> = H3Plugin & {
-  readonly "~routes"?: R;
-};
-
-type RecordOf<T> = T extends { readonly "~routes"?: infer R } ? NonNullable<R> : T;
-
-/**
- * The route map of a `defineEndpoints` plugin or record. Maps of several plugins or mounted
- * sub-apps compose with `&`.
- *
- * @example
- * type Routes = InferRoutes<typeof endpoints> & PrefixRoutes<"/admin", InferRoutes<typeof admin>>;
- */
-export type InferRoutes<T> =
-  RecordOf<T> extends infer R ? { [K in keyof R & string]: EndpointRoute<R[K], K> } : never;
+export interface EndpointsPlugin<R extends EndpointRecord = EndpointRecord> extends H3Plugin {
+  readonly "~endpoints": EndpointsDefinition<R>;
+}
 
 type MountBase<Prefix extends string> = Prefix extends "" | "/"
   ? ""
@@ -159,6 +171,52 @@ type Mounted<Base extends string, Path> = Path extends "/"
     : Base
   : `${Base}${Path & string}`;
 
+type Unmounted<Base extends string, Path> = Path extends Base
+  ? "/"
+  : Path extends `${Base}${infer Rest}`
+    ? Rest
+    : never;
+
+type NestedOf<V> = V extends { readonly "~endpoints": EndpointsDefinition<infer Nested> }
+  ? Nested
+  : never;
+
+type RecordOf<T> = [NestedOf<T>] extends [never] ? T : NestedOf<T>;
+
+type Intersect<U> = (U extends unknown ? (union: U) => void : never) extends (
+  intersection: infer I,
+) => void
+  ? I
+  : never;
+
+type NestedRoutes<R, Base extends string> = Intersect<
+  {
+    [K in keyof R & string]: [NestedOf<R[K]>] extends [never]
+      ? never
+      : FlatRoutes<NestedOf<R[K]>, MountBase<Mounted<Base, K>>>;
+  }[keyof R & string]
+>;
+
+type LeafKeys<R> = {
+  [K in keyof R & string]: [NestedOf<R[K]>] extends [never] ? K : never;
+}[keyof R & string];
+
+type Leaves<R, Base extends string> = {
+  [P in Mounted<Base, LeafKeys<R>>]: EndpointRoute<R[Unmounted<Base, P> & keyof R], P>;
+};
+
+type FlatRoutes<R, Base extends string> = Leaves<R, Base> & NestedRoutes<R, Base>;
+
+/**
+ * The route map of a `defineEndpoints` plugin or record, nested records keyed by their full path.
+ * Maps of several plugins or sub-apps mounted with h3 compose with `&`.
+ *
+ * @example
+ * type Routes = InferRoutes<typeof endpoints>; // { "/issues": ...; "/admin/stats": ... }
+ * type Mounted = InferRoutes<typeof endpoints> & PrefixRoutes<"/v2", InferRoutes<typeof v2>>;
+ */
+export type InferRoutes<T> = FlatRoutes<RecordOf<T>, "">;
+
 /**
  * A route map mounted under `Prefix`, as h3 `app.mount(prefix, subApp)` registers it.
  *
@@ -166,7 +224,7 @@ type Mounted<Base extends string, Path> = Path extends "/"
  * type Routes = PrefixRoutes<"/api", InferRoutes<typeof api>>; // { "/api/issues": ... }
  */
 export type PrefixRoutes<Prefix extends RoutePath | "", Map> = {
-  [K in keyof Map as Mounted<MountBase<Prefix>, K>]: Map[K];
+  [P in Mounted<MountBase<Prefix>, keyof Map>]: Map[Unmounted<MountBase<Prefix>, P> & keyof Map];
 };
 
 type ParamsIssue<Path extends string, P> = unknown extends P
@@ -199,26 +257,70 @@ type ParamsCheck<Path extends string, E> = [RouteIssue<Path, E>] extends [never]
 
 /**
  * `unknown` for each path whose endpoint's params schema matches its `:name` params, else an object
- * whose required keys name each mismatch.
+ * whose required keys name each mismatch. Nested `defineEndpoints` plugins are checked where they
+ * are defined.
  *
  * @example
  * type Check = CheckRoutes<{ "/issues/:id": typeof getIssue }>; // { "/issues/:id": unknown }
  */
-export type CheckRoutes<R> = { [K in keyof R]: K extends string ? ParamsCheck<K, R[K]> : unknown };
+export type CheckRoutes<R> = {
+  [K in keyof R]: K extends string
+    ? R[K] extends EndpointsPlugin
+      ? unknown
+      : ParamsCheck<K, R[K]>
+    : unknown;
+};
 
 /**
  * Registers a `{ "/path": endpoint }` record on an h3 app, each path checked against its
- * endpoint's params schema.
+ * endpoint's params schema. Every method of a path reaches its endpoint, which answers undeclared
+ * methods with `405`. A nested `defineEndpoints` plugin registers under its path as prefix.
  *
  * @example
+ * const admin = defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] });
  * const app = new H3().register(
- *   defineEndpoints({ "/projects/:id/issues": issues, "/projects/:id": project }),
+ *   defineEndpoints({ "/projects/:id/issues": issues, "/projects/:id": project, "/admin": admin }),
  * );
  */
 export function defineEndpoints<const R extends EndpointRecord>(
-  _routes: R & CheckRoutes<R>,
+  routes: R & CheckRoutes<R>,
+  { middleware = [] }: EndpointsOptions = {},
 ): EndpointsPlugin<R> {
-  return () => {
-    throw new Error("defineEndpoints() is not implemented");
+  const definition: EndpointsDefinition<R> = Object.freeze({
+    routes: Object.freeze({ ...routes }),
+    middleware: Object.freeze([...middleware]),
+  });
+  const plugin = (app: H3) => {
+    for (const route of flatRoutes(definition, { base: "", middleware: [] })) {
+      app.all(route.path, route.endpoint, { middleware: route.middleware });
+    }
   };
+  return Object.defineProperty(plugin, ENDPOINTS_KEY, {
+    value: definition,
+    enumerable: true,
+  }) as EndpointsPlugin<R>;
+}
+
+const ENDPOINTS_KEY = "~endpoints";
+
+interface FlatRoute {
+  readonly path: string;
+  readonly endpoint: AnyEndpoint;
+  readonly middleware: Middleware[];
+}
+
+function flatRoutes(
+  definition: EndpointsDefinition,
+  { base, middleware }: { base: string; middleware: readonly Middleware[] },
+): FlatRoute[] {
+  const layers = [...middleware, ...definition.middleware];
+  return Object.entries(definition.routes).flatMap(([key, value]) => {
+    const path = key === "/" ? base || "/" : base + key;
+    return Object.hasOwn(value, ENDPOINTS_KEY)
+      ? flatRoutes((value as EndpointsPlugin)[ENDPOINTS_KEY], {
+          base: path === "/" ? "" : normalizeRoute(path).replace(/\/$/, ""),
+          middleware: layers,
+        })
+      : [{ path, endpoint: value as AnyEndpoint, middleware: layers }];
+  });
 }
