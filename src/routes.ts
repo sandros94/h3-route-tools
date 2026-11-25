@@ -43,12 +43,19 @@ export interface RouteOperation {
 
 /**
  * The operations of one route keyed by method, or by `"*"` for an endpoint answering every method.
- * A method key wins over `"*"` for that method.
+ * A method key wins over `"*"` for that method. `"~registered"` lists the methods the route is
+ * registered for, every method without it (as `defineEndpoints` registers its paths). A request
+ * with a registered method stops at the route, which answers the methods it declares no operation
+ * for with a `405`, while a request with another method falls through to the next route matching
+ * its path.
  *
  * @example
  * type Project = Routes["/projects/:id"]; // { GET: RouteOperation; DELETE: RouteOperation }
+ * type Search = { QUERY: RouteOperation; "~registered": "QUERY" } satisfies RouteMethods;
  */
-export type RouteMethods = { readonly [M in HTTPMethod | "*"]?: RouteOperation };
+export type RouteMethods = { readonly [M in HTTPMethod | "*"]?: RouteOperation } & {
+  readonly "~registered"?: HTTPMethod;
+};
 
 /**
  * Every route of an app keyed by its path in rou3 syntax, the model both `defineEndpoints` records

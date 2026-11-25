@@ -271,7 +271,9 @@ describe("generated route modules", () => {
   });
 
   it("type a method file from its method-less endpoint", () => {
-    expectTypeOf<keyof NitroRoutes["/api/projects/:id"]>().toEqualTypeOf<"GET" | "DELETE">();
+    expectTypeOf<keyof NitroRoutes["/api/projects/:id"]>().toEqualTypeOf<
+      "GET" | "DELETE" | "~registered"
+    >();
     expectTypeOf<NitroRoutes["/api/projects/:id"]["GET"]>().toEqualTypeOf<
       Scanned["/api/projects/:id"]["*"]
     >();

@@ -3,7 +3,7 @@ import { ofetch } from "ofetch";
 import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
 
 import type { MethodName } from "../endpoint.ts";
-import type { IsSuccess, PathTree, Segments } from "./paths.ts";
+import type { IsSuccess, Matches, PathTree, Registered, Segments } from "./paths.ts";
 
 interface ClientKeys {
   readonly leaf: "";
@@ -14,51 +14,61 @@ interface ClientKeys {
 
 type Tree<Routes> = PathTree<keyof Routes & string, ClientKeys>;
 
-type LeafOf<Node> = "" extends keyof Node ? Node[""] : never;
-
-/** Every route path matching the segments, static before dynamic before wildcard. */
-type Matches<Node, Segs> = Segs extends [infer Head extends string, ...infer Rest]
-  ? [
-      ...(`/${Head}` extends keyof Node ? Matches<Node[`/${Head}`], Rest> : []),
-      ...(":" extends keyof Node ? Matches<Node[":"], Rest> : []),
-      ...("**:" extends keyof Node ? [LeafOf<Node["**:"]>] : []),
-      ...("**" extends keyof Node ? [LeafOf<Node["**"]>] : []),
-    ]
-  : [
-      ...("" extends keyof Node ? [Node[""]] : []),
-      ...("**" extends keyof Node ? [LeafOf<Node["**"]>] : []),
-    ];
-
-type Answering<Routes, Path, Method> = Path extends keyof Routes
-  ? Method extends keyof Routes[Path]
-    ? Path
-    : "*" extends keyof Routes[Path]
-      ? Path
-      : never
-  : never;
-
-type FirstAnswering<Routes, List, Method> = List extends [infer Head, ...infer Rest]
-  ? Answering<Routes, Head, Method> extends infer Path
-    ? [Path] extends [never]
-      ? FirstAnswering<Routes, Rest, Method>
-      : Path
+type Named<Routes, Paths, Method> = Paths extends keyof Routes
+  ? Method extends Registered<Routes[Paths]>
+    ? Paths
     : never
   : never;
 
-type PathMatches<Routes, Path extends string> = Matches<Tree<Routes>, Segments<Path>>;
+type CatchAll<Routes, Paths> = Paths extends keyof Routes
+  ? "*" extends Registered<Routes[Paths]>
+    ? Paths
+    : never
+  : never;
 
-/** The route path a call reaches: the path itself when it is a route answering `Method`. */
+/**
+ * The routes of one rou3 node a request reaches: those registered for `Method`, else those
+ * registered for every method.
+ */
+type Reaching<Routes, Paths, Method> =
+  Named<Routes, Paths, Method> extends infer Named
+    ? [Named] extends [never]
+      ? CatchAll<Routes, Paths>
+      : Named
+    : never;
+
+type Answering<Routes, Paths, Method> = Paths extends keyof Routes
+  ? Method extends keyof Routes[Paths]
+    ? Paths
+    : "*" extends keyof Routes[Paths]
+      ? Paths
+      : never
+  : never;
+
+/**
+ * The route a request reaches in the matching list: the first node registered for `Method` stops
+ * it, `never` when that node declares no operation for it (a `405`).
+ */
+type FirstReaching<Routes, List, Method> = List extends [infer Head, ...infer Rest]
+  ? Reaching<Routes, Head, Method> extends infer Reached
+    ? [Reached] extends [never]
+      ? FirstReaching<Routes, Rest, Method>
+      : Answering<Routes, Reached, Method>
+    : never
+  : never;
+
+type PathMatches<Routes, Path extends string> = Matches<Tree<Routes>, Segments<Path>, ClientKeys>;
+
+/** The route path a call reaches: the path itself when it is a route declaring `Method`. */
 type RouteOf<Routes, Path extends string, Method> = [Answering<Routes, Path, Method>] extends [
   never,
 ]
-  ? FirstAnswering<Routes, PathMatches<Routes, Path>, Method>
+  ? FirstReaching<Routes, PathMatches<Routes, Path>, Method>
   : Path;
 
-type MethodsOf<Methods> =
-  | Exclude<keyof Methods, "*">
-  | ("*" extends keyof Methods ? HTTPMethod : never);
-
-type MethodsAt<Routes, Paths> = Paths extends keyof Routes ? MethodsOf<Routes[Paths]> : never;
+type MethodsAt<Routes, Path extends string> = {
+  [M in HTTPMethod]: [RouteOf<Routes, Path, M>] extends [never] ? never : M;
+}[HTTPMethod];
 
 type OperationOf<Methods, Method> = Method extends keyof Methods
   ? Methods[Method]
@@ -116,7 +126,7 @@ type UnmatchedOptions<Routes, Path extends string> =
   PathMatches<Routes, Path> extends infer List extends unknown[]
     ? List extends []
       ? Pick<FetchOptions, "method" | "query" | "headers" | "body">
-      : MethodsAt<Routes, List[number]> extends infer A extends string
+      : MethodsAt<Routes, Path> extends infer A extends string
         ? { method: A | Lowercase<A> }
         : never
     : never;

@@ -15,7 +15,7 @@ import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint } from "../src/index.ts";
-import type { InferRoutes, PrefixRoutes } from "../src/index.ts";
+import type { EndpointOperation, EndpointRoute, InferRoutes, PrefixRoutes } from "../src/index.ts";
 import type { ToFetchdts } from "../src/fetchdts/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 
@@ -141,5 +141,45 @@ describe("ToFetchdts", () => {
     type Mounted = ToFetchdts<PrefixRoutes<"/api", IR>>;
     expectTypeOf<TypedFetchResponseBody<Mounted, "/api/any", "PUT">>().toEqualTypeOf<"any">();
     expectTypeOf<TypedFetchResponseBody<Mounted, "/api", "GET">>().toEqualTypeOf<"root">();
+  });
+});
+
+const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
+const create = defineEndpoint({ method: "POST", handler: () => "created" as const });
+
+describe("ToFetchdts router precedence", () => {
+  type Shadow = ToFetchdts<
+    InferRoutes<{
+      "/c/search": typeof search;
+      "/c/:sku": typeof sku;
+      "/w/:one": typeof create;
+      "/w/**:rest": typeof sku;
+    }>
+  >;
+
+  it("types a method a less specific route answers as never on the route shadowing it", () => {
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "GET">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/x", "GET">>().toEqualTypeOf<"sku">();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "GET">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "POST">>().toEqualTypeOf<"created">();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "GET">>().toEqualTypeOf<"sku">();
+  });
+
+  it("adds no method no other route answers", () => {
+    expectTypeOf<keyof Shadow["/c"]["/search"][typeof Endpoint]>().toEqualTypeOf<"GET">();
+    expectTypeOf<TypedFetchMethods<Shadow, "/w/a">>().toEqualTypeOf<
+      "GET" | "POST" | "HEAD" | "get" | "post" | "head"
+    >();
+  });
+
+  it("falls through a route not registered for the method", () => {
+    type Methods = ToFetchdts<{
+      "/m/search": {
+        "QUERY": EndpointOperation<typeof search, "/m/search", "QUERY">;
+        "~registered": "QUERY";
+      };
+      "/m/:sku": EndpointRoute<typeof sku, "/m/:sku">;
+    }>;
+    expectTypeOf<TypedFetchResponseBody<Methods, "/m/search", "GET">>().toEqualTypeOf<"sku">();
   });
 });

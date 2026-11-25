@@ -4,7 +4,13 @@ import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint } from "../src/index.ts";
-import type { InferRoutes, TypedFormData, TypedSearchParams } from "../src/index.ts";
+import type {
+  EndpointOperation,
+  EndpointRoute,
+  InferRoutes,
+  TypedFormData,
+  TypedSearchParams,
+} from "../src/index.ts";
 import { createEndpointFetch } from "../src/fetch/index.ts";
 import type { EndpointFetch, EndpointFetchResponse, EndpointRoutes } from "../src/fetch/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
@@ -112,9 +118,8 @@ describe("createEndpointFetch", () => {
     typecheck(async () => {
       expectTypeOf(await $fetch("/projects/web/issues/7")).toEqualTypeOf<IssueWire>();
       expectTypeOf(await $fetch("/projects/web/issues/new")).toEqualTypeOf<{ template: string }>();
-      expectTypeOf(
-        await $fetch("/projects/web/issues/new", { method: "DELETE" }),
-      ).toEqualTypeOf<undefined>();
+      // @ts-expect-error `/projects/:id/issues/new` answers DELETE with a 405
+      await $fetch("/projects/web/issues/new", { method: "DELETE" });
       expectTypeOf(await $fetch("/files/a/b.txt")).toEqualTypeOf<"file">();
       const number = 7 as number;
       expectTypeOf(await $fetch(`/projects/web/issues/${number}`)).toEqualTypeOf<IssueWire>();
@@ -252,6 +257,99 @@ describe("createEndpointFetch", () => {
         ReadableStream<Uint8Array> | Blob | string
       >();
       expectTypeOf(await $fetch("/health", { responseType: "text" })).toEqualTypeOf<string>();
+    }),
+  );
+});
+
+const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
+const postOnly = (name: string) => defineEndpoint({ method: "POST", handler: () => ({ name }) });
+const getOnly = <const T extends string>(value: T) =>
+  defineEndpoint({ method: "GET", handler: () => value });
+
+type Precedence = InferRoutes<{
+  "/c/search": typeof search;
+  "/c/:sku": typeof sku;
+  "/d/:a/:b": ReturnType<typeof getOnly<"param-param">>;
+  "/d/s/:b": ReturnType<typeof postOnly>;
+  "/d/:a/s": ReturnType<typeof getOnly<"param-static">>;
+  "/d/:a/s/:c/t": ReturnType<typeof getOnly<"deep">>;
+  "/w/:one": ReturnType<typeof postOnly>;
+  "/w/**:rest": ReturnType<typeof getOnly<"wildcard">>;
+}>;
+
+interface MethodRoutes {
+  "/m/search": {
+    "QUERY": EndpointOperation<typeof search, "/m/search", "QUERY">;
+    "~registered": "QUERY";
+  };
+  "/m/old": { "~registered": "GET" };
+  "/m/:sku": EndpointRoute<typeof sku, "/m/:sku">;
+  "/m/:a/q": {
+    "GET": EndpointOperation<ReturnType<typeof getOnly<"q">>, "/m/:a/q", "GET">;
+    "~registered": "GET";
+  };
+  "/m/**:rest": EndpointRoute<ReturnType<typeof getOnly<"rest">>, "/m/**:rest">;
+}
+
+describe("createEndpointFetch router precedence", () => {
+  const p = createEndpointFetch<Precedence>();
+  const m = createEndpointFetch<MethodRoutes>();
+
+  it(
+    "stops at a static record key, which answers its undeclared methods with a 405",
+    typecheck(async () => {
+      expectTypeOf(await p("/c/search", { method: "QUERY", body: { q: "bug" } })).toEqualTypeOf<
+        IssueWire[]
+      >();
+      // @ts-expect-error `/c/search` is registered for every method and answers GET with a 405
+      await p("/c/search");
+      // @ts-expect-error `/c/search` answers QUERY only
+      await p("/c/search", { method: "GET" });
+      expectTypeOf(await p("/c/x")).toEqualTypeOf<"sku">();
+      expectTypeOf(await p("/c/:sku", { params: { sku: "search" } })).toEqualTypeOf<"sku">();
+    }),
+  );
+
+  it(
+    "prefers static segments over params at every depth",
+    typecheck(async () => {
+      expectTypeOf(await p("/d/x/y")).toEqualTypeOf<"param-param">();
+      expectTypeOf(await p("/d/x/s")).toEqualTypeOf<"param-static">();
+      expectTypeOf(await p("/d/s/y", { method: "POST" })).toEqualTypeOf<{ name: string }>();
+      // @ts-expect-error `/d/s/:b` shadows `/d/:a/:b` and answers GET with a 405
+      await p("/d/s/y");
+      // @ts-expect-error `/d/s/:b` shadows `/d/:a/s` too
+      await p("/d/s/s");
+      expectTypeOf(await p("/d/x/s/y/t")).toEqualTypeOf<"deep">();
+      expectTypeOf(await p("/d/s/s/y/t")).toEqualTypeOf<"deep">();
+    }),
+  );
+
+  it(
+    "prefers params over wildcards",
+    typecheck(async () => {
+      expectTypeOf(await p("/w/a", { method: "POST" })).toEqualTypeOf<{ name: string }>();
+      // @ts-expect-error `/w/:one` shadows `/w/**:rest` and answers GET with a 405
+      await p("/w/a");
+      expectTypeOf(await p("/w/a/b")).toEqualTypeOf<"wildcard">();
+    }),
+  );
+
+  it(
+    "falls through a method-specific route that does not answer the method",
+    typecheck(async () => {
+      expectTypeOf(await m("/m/search", { method: "QUERY", body: { q: "bug" } })).toEqualTypeOf<
+        IssueWire[]
+      >();
+      expectTypeOf(await m("/m/search")).toEqualTypeOf<"sku">();
+      // @ts-expect-error `/m/:sku` is reached for POST and answers it with a 405
+      await m("/m/search", { method: "POST" });
+      // @ts-expect-error `/m/old` is registered for GET without an operation
+      await m("/m/old");
+      expectTypeOf(await m("/m/x/q")).toEqualTypeOf<"q">();
+      // @ts-expect-error `/m/:a/q` answers GET only, `/m/**:rest` answers POST with a 405
+      await m("/m/x/q", { method: "POST" });
+      expectTypeOf(await m("/m/x/y")).toEqualTypeOf<"rest">();
     }),
   );
 });

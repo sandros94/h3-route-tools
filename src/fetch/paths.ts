@@ -63,6 +63,44 @@ export type PathTree<
       }
     : never;
 
+type LeafOf<Node, Keys extends PathTreeKeys> = Keys["leaf"] extends keyof Node
+  ? Node[Keys["leaf"]]
+  : never;
+
+/**
+ * The route paths of a {@link PathTree} matching concrete segments, one entry per tree node in
+ * the order rou3 tries them: static before dynamic before wildcard, segment by segment, deeper
+ * nodes of a branch before the next branch.
+ *
+ * @example
+ * type M = Matches<PathTree<"/a/b" | "/a/:id", Keys>, ["a", "b"], Keys>; // ["/a/b", "/a/:id"]
+ */
+export type Matches<Node, Segs, Keys extends PathTreeKeys> = Segs extends [
+  infer Head extends string,
+  ...infer Rest,
+]
+  ? [
+      ...(`/${Head}` extends keyof Node ? Matches<Node[`/${Head}`], Rest, Keys> : []),
+      ...(Keys["dynamic"] extends keyof Node ? Matches<Node[Keys["dynamic"]], Rest, Keys> : []),
+      ...(Keys["namedWildcard"] extends keyof Node
+        ? [LeafOf<Node[Keys["namedWildcard"]], Keys>]
+        : []),
+      ...(Keys["wildcard"] extends keyof Node ? [LeafOf<Node[Keys["wildcard"]], Keys>] : []),
+    ]
+  : [
+      ...(Keys["leaf"] extends keyof Node ? [Node[Keys["leaf"]]] : []),
+      ...(Keys["wildcard"] extends keyof Node ? [LeafOf<Node[Keys["wildcard"]], Keys>] : []),
+    ];
+
+/**
+ * The methods a route of a route map is registered for: its `"~registered"` methods, else `"*"`
+ * for every method.
+ *
+ * @example
+ * type R = Registered<{ GET: RouteOperation; "~registered": "GET" | "PUT" }>; // "GET" | "PUT"
+ */
+export type Registered<Methods> = Methods extends { readonly "~registered": infer R } ? R : "*";
+
 /**
  * `true` for a 2xx status or `default`.
  *
