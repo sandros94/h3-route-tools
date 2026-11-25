@@ -1,5 +1,6 @@
-import { H3, HTTPError, getRouterParam, setCookie } from "h3";
-import { defineEndpoint, getEndpointInput } from "h3-route-tools";
+import { H3, HTTPError, defineHandler, getRouterParam, setCookie } from "h3";
+import { defineEndpoint, getEndpointDefinition, getEndpointInput } from "h3-route-tools";
+import type { EndpointDefinition, OperationDefinition } from "h3-route-tools";
 import {
   createComment,
   createIssue,
@@ -179,4 +180,30 @@ export function checkEndpoints() {
     validate: { params: ProjectParams, qeury: z.object({}) },
     handler: () => null,
   });
+}
+
+export function checkDefinitions() {
+  const single = getEndpointDefinition(projects);
+  const singleForm: "single" = single.form;
+  const singleMethod: readonly "GET"[] = single.method;
+  const list: OperationDefinition = single.operations.GET;
+  // @ts-expect-error `projects` answers GET only, so it has no "*" operation
+  void single.operations["*"];
+
+  const multi = getEndpointDefinition(issues);
+  const multiForm: "multi" = multi.form;
+  const multiMethod: readonly ("GET" | "POST")[] = multi.method;
+  const create: OperationDefinition = multi.operations.POST;
+  // @ts-expect-error `issues` answers GET and POST only
+  void multi.operations.DELETE;
+
+  const embedded: EndpointDefinition | undefined =
+    getEndpointDefinition(comments).operations.GET.embedded;
+  const methodLess: undefined = getEndpointDefinition(listIssueComments).method;
+
+  const plain = getEndpointDefinition(defineHandler(() => "ok"));
+  // @ts-expect-error a plain h3 handler carries no definition
+  void plain.form;
+
+  return { singleForm, singleMethod, list, multiForm, multiMethod, create, embedded, methodLess };
 }

@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { H3, defineHandler, getQuery, getRouterParam, setCookie } from "h3";
 import type { H3Event, HTTPMethod, Middleware } from "h3";
 import * as v from "valibot";
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint, getEndpointInput } from "../src/index.ts";
@@ -93,12 +93,18 @@ describe("single form", () => {
   it("accepts every h3 method and nothing else", () => {
     const query = defineEndpoint({ method: "QUERY", handler: () => 1 });
     expectTypeOf<keyof Operations<typeof query>>().toEqualTypeOf<"QUERY">();
-    // @ts-expect-error not an HTTP method
-    defineEndpoint({ method: "GETT", handler: () => 1 });
-    // @ts-expect-error methods are uppercase or lowercase, like h3's app.on()
-    defineEndpoint({ method: "Get", handler: () => 1 });
-    // @ts-expect-error an empty method list answers nothing
-    defineEndpoint({ method: [], handler: () => 1 });
+    expect(() =>
+      // @ts-expect-error not an HTTP method
+      defineEndpoint({ method: "GETT", handler: () => 1 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error methods are uppercase or lowercase, like h3's app.on()
+      defineEndpoint({ method: "Get", handler: () => 1 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error an empty method list answers nothing
+      defineEndpoint({ method: [], handler: () => 1 }),
+    ).toThrow(TypeError);
   });
 
   it("types validate.onError from h3's validation error hook", () => {
@@ -153,12 +159,14 @@ describe("validate.body media-type map", () => {
   });
 
   it("rejects keys that are not media types", () => {
-    defineEndpoint({
-      method: "POST",
-      // @ts-expect-error `json` is not a media type
-      validate: { body: { json: Body } },
-      handler: () => null,
-    });
+    expect(() =>
+      defineEndpoint({
+        method: "POST",
+        // @ts-expect-error `json` is not a media type
+        validate: { body: { json: Body } },
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
   });
 });
 
@@ -251,11 +259,13 @@ describe("stream slot", () => {
   });
 
   it("rejects stream entries that are not media types", () => {
-    defineEndpoint({
-      // @ts-expect-error `sse` is not a media type
-      stream: { response: { 200: { sse: true } } },
-      handler: () => null,
-    });
+    expect(() =>
+      defineEndpoint({
+        // @ts-expect-error `sse` is not a media type
+        stream: { response: { 200: { sse: true } } },
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
   });
 });
 
@@ -324,18 +334,22 @@ describe("multi form", () => {
   });
 
   it("keeps params at the top level only", () => {
-    defineEndpoint({
-      get: {
-        // @ts-expect-error params are shared by every method
-        validate: { params: Params },
-        handler: () => null,
-      },
-    });
-    // @ts-expect-error only params are shared
-    defineEndpoint({
-      validate: { query: Query },
-      get: { handler: () => null },
-    });
+    expect(() =>
+      defineEndpoint({
+        get: {
+          // @ts-expect-error params are shared by every method
+          validate: { params: Params },
+          handler: () => null,
+        },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error only params are shared
+      defineEndpoint({
+        validate: { query: Query },
+        get: { handler: () => null },
+      }),
+    ).toThrow(TypeError);
   });
 });
 
@@ -372,13 +386,17 @@ describe("embedded endpoints", () => {
 
   it("rejects multi-form endpoints as method values", () => {
     const multi = defineEndpoint({ get: { handler: () => 1 }, post: { handler: () => 2 } });
-    // @ts-expect-error only single-form endpoints can be embedded
-    defineEndpoint({ get: multi });
+    expect(() =>
+      // @ts-expect-error only single-form endpoints can be embedded
+      defineEndpoint({ get: multi }),
+    ).toThrow(TypeError);
   });
 
   it("rejects an endpoint bound to another method", () => {
-    // @ts-expect-error `create` answers POST only
-    defineEndpoint({ get: create });
+    expect(() =>
+      // @ts-expect-error `create` answers POST only
+      defineEndpoint({ get: create }),
+    ).toThrow(TypeError);
   });
 
   it("keeps the embedded params when none are shared", () => {
@@ -388,14 +406,18 @@ describe("embedded endpoints", () => {
   });
 
   it("rejects params declared both outside and inside", () => {
-    // @ts-expect-error `read` declares its own params
-    defineEndpoint({ validate: { params: Params }, get: read });
+    expect(() =>
+      // @ts-expect-error `read` declares its own params
+      defineEndpoint({ validate: { params: Params }, get: read }),
+    ).toThrow(TypeError);
     defineEndpoint({ validate: { params: Params }, get: list });
   });
 
   it("rejects plain h3 handlers", () => {
-    // @ts-expect-error not a defineEndpoint result
-    defineEndpoint({ get: defineHandler(() => 1) });
+    expect(() =>
+      // @ts-expect-error not a defineEndpoint result
+      defineEndpoint({ get: defineHandler(() => 1) }),
+    ).toThrow(TypeError);
   });
 });
 
@@ -475,31 +497,53 @@ describe("getEndpointInput", () => {
 
 describe("typos and form mixing", () => {
   it("rejects misspelled keys", () => {
-    // @ts-expect-error valdiate
-    defineEndpoint({ valdiate: { query: Query }, handler: () => null });
-    // @ts-expect-error hander
-    defineEndpoint({ validate: { query: Query }, hander: () => null });
-    // @ts-expect-error gett
-    defineEndpoint({ gett: { handler: () => null } });
-    // @ts-expect-error qeury
-    defineEndpoint({ validate: { qeury: Query }, handler: () => null });
-    // @ts-expect-error qeury next to a valid key
-    defineEndpoint({ validate: { params: Params, qeury: Query }, handler: () => null });
-    // @ts-expect-error qeury inside a method
-    defineEndpoint({ get: { validate: { qeury: Query }, handler: () => null } });
-    // @ts-expect-error hander inside a method
-    defineEndpoint({ get: { hander: () => null } });
-    // @ts-expect-error parmas
-    defineEndpoint({ validate: { parmas: Params }, get: { handler: () => null } });
+    expect(() =>
+      // @ts-expect-error valdiate
+      defineEndpoint({ valdiate: { query: Query }, handler: () => null }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error hander
+      defineEndpoint({ validate: { query: Query }, hander: () => null }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error gett
+      defineEndpoint({ gett: { handler: () => null } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error qeury
+      defineEndpoint({ validate: { qeury: Query }, handler: () => null }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error qeury next to a valid key
+      defineEndpoint({ validate: { params: Params, qeury: Query }, handler: () => null }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error qeury inside a method
+      defineEndpoint({ get: { validate: { qeury: Query }, handler: () => null } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error hander inside a method
+      defineEndpoint({ get: { hander: () => null } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error parmas
+      defineEndpoint({ validate: { parmas: Params }, get: { handler: () => null } }),
+    ).toThrow(TypeError);
   });
 
   it("rejects mixing the single and multi forms", () => {
-    // @ts-expect-error handler next to a method slot
-    defineEndpoint({ handler: () => null, get: { handler: () => null } });
-    // @ts-expect-error method next to a method slot
-    defineEndpoint({ method: "GET", get: { handler: () => null } });
-    // @ts-expect-error stream belongs to a method
-    defineEndpoint({ stream: {}, get: { handler: () => null } });
+    expect(() =>
+      // @ts-expect-error handler next to a method slot
+      defineEndpoint({ handler: () => null, get: { handler: () => null } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error method next to a method slot
+      defineEndpoint({ method: "GET", get: { handler: () => null } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error stream belongs to a method
+      defineEndpoint({ stream: {}, get: { handler: () => null } }),
+    ).toThrow(TypeError);
   });
 });
 

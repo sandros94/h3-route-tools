@@ -1,5 +1,6 @@
-import { HTTPError, getRouterParam, setResponseHeader } from "nitro/h3";
-import { defineEndpoint, getEndpointInput } from "h3-route-tools";
+import { HTTPError, defineHandler, getRouterParam, setResponseHeader } from "nitro/h3";
+import { defineEndpoint, getEndpointDefinition, getEndpointInput } from "h3-route-tools";
+import type { EndpointDefinition } from "h3-route-tools";
 import { createIssue, getProject, listIssues, listLabels, listProjects } from "tracker-store";
 import type { Project } from "tracker-store";
 import * as v from "valibot";
@@ -113,4 +114,24 @@ export function checkEndpoints() {
     // @ts-expect-error `createIssueRoute` declares its own params and answers POST only
     get: createIssueRoute,
   });
+}
+
+export function checkDefinitions() {
+  const create = getEndpointDefinition(createIssueRoute);
+  const method: readonly "POST"[] = create.method;
+  const status201 = create.operations.POST.response?.[201];
+  // @ts-expect-error `createIssueRoute` answers POST only
+  void create.operations.GET;
+
+  const project = getEndpointDefinition(projectRoute);
+  const methods: readonly ("GET" | "DELETE")[] = project.method;
+  // @ts-expect-error a multi-form endpoint lists its methods
+  const everyMethod: undefined = project.method;
+
+  const loaded: unknown = createIssueRoute;
+  const general: EndpointDefinition | undefined = getEndpointDefinition(loaded);
+  // @ts-expect-error a plain nitro handler carries no definition
+  void getEndpointDefinition(defineHandler(() => "ok")).form;
+
+  return { method, status201, methods, everyMethod, general };
 }

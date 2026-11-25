@@ -1,3 +1,4 @@
+export { getEndpointDefinition } from "./definition.ts";
 export { defineEndpoint, getEndpointInput } from "./endpoint.ts";
 export type {
   AnyEndpoint,
@@ -22,6 +23,7 @@ export type {
   MethodValidate,
   MultiEndpointDef,
   OpenAPIOperationOverride,
+  OperationDefinition,
   OperationMap,
   OperationTypes,
   OperationWire,

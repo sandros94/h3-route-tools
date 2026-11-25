@@ -1,4 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+import { defineHandler } from "h3";
 import type {
   EventHandlerRequest,
   EventHandlerWithFetch,
@@ -19,6 +20,7 @@ import type {
   ValuesOf,
   Writable,
 } from "./internal/types.ts";
+import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationObject } from "./openapi/types.ts";
 import type {
@@ -316,15 +318,47 @@ export interface EndpointTypes<
 }
 
 /**
- * What an endpoint exposes under its `~endpoint` key.
+ * One operation of an endpoint, normalized: a bare `body` is keyed by `application/json`, a bare
+ * `response` by status 200, and `openapi` and `middleware` are layered outermost first (top-level,
+ * embedded endpoint, method).
  *
  * @example
- * type Def = (typeof endpoint)["~endpoint"];
+ * const { body, response, openapi } = getEndpointDefinition(createIssue).operations.POST;
+ */
+export interface OperationDefinition extends Readonly<
+  Pick<EndpointValidate, "params" | "query" | "headers" | "onError">
+> {
+  readonly body?: MediaTypeSchemas;
+  readonly response?: StatusSchemas;
+  readonly stream?: Readonly<EndpointStream>;
+  readonly openapi: readonly OpenAPIOperationOverride[];
+  readonly middleware: readonly Middleware[];
+  readonly embedded?: EndpointDefinition;
+}
+
+type DefinitionMethod<Ops> = "*" extends keyof Ops
+  ? keyof Ops extends "*"
+    ? undefined
+    : readonly HTTPMethod[] | undefined
+  : readonly Extract<keyof Ops, HTTPMethod>[];
+
+/**
+ * What an endpoint exposes under its `~endpoint` key, as frozen plain data. `method` lists the
+ * answered methods (`undefined` for every method), and `operations` is keyed by method, or by
+ * `"*"` for every method.
+ *
+ * @example
+ * const { form, method, operations } = getEndpointDefinition(issues);
  */
 export interface EndpointDefinition<
   Ops extends OperationMap = OperationMap,
   Form extends EndpointForm = EndpointForm,
+  Method extends readonly HTTPMethod[] | undefined = DefinitionMethod<Ops>,
 > {
+  readonly "version": 1;
+  readonly "form": Form;
+  readonly "method": Method;
+  readonly "operations": { readonly [M in keyof Ops]: OperationDefinition };
   readonly "~types"?: EndpointTypes<Ops, Form>;
 }
 
@@ -749,12 +783,15 @@ export function defineEndpoint<
       "multi"
     >
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
-export function defineEndpoint(_def: object): AnyEndpoint {
-  return notImplemented as unknown as AnyEndpoint;
-}
-
-function notImplemented(): never {
-  throw new Error("defineEndpoint() handlers are not implemented");
+export function defineEndpoint(def: object): AnyEndpoint {
+  const definition = buildEndpointDefinition(def);
+  const handler = defineHandler(() => {
+    throw new Error("defineEndpoint() handlers are not implemented");
+  });
+  return Object.defineProperty(handler, ENDPOINT_KEY, {
+    value: definition,
+    enumerable: true,
+  }) as unknown as AnyEndpoint;
 }
 
 type RawParams = NonNullable<H3EventContext["params"]>;

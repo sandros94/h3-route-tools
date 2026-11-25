@@ -2,7 +2,7 @@ import { type } from "arktype";
 import { H3, defineHandler } from "h3";
 import type { EventHandlerRequest, EventHandlerWithFetch, H3Event } from "h3";
 import * as v from "valibot";
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint } from "../src/index.ts";
@@ -451,16 +451,20 @@ describe("method casing", () => {
     const many = defineEndpoint({ method: ["post", "PUT"], handler: () => 1 });
     expectTypeOf<keyof Types<typeof get>["operations"]>().toEqualTypeOf<"GET">();
     expectTypeOf<keyof Types<typeof many>["operations"]>().toEqualTypeOf<"POST" | "PUT">();
-    // @ts-expect-error methods are either uppercase or lowercase
-    defineEndpoint({ method: "Get", handler: () => 1 });
+    expect(() =>
+      // @ts-expect-error methods are either uppercase or lowercase
+      defineEndpoint({ method: "Get", handler: () => 1 }),
+    ).toThrow(TypeError);
   });
 
   it("embeds a lowercase-method endpoint in its slot", () => {
     const get = defineEndpoint({ method: "get", handler: () => 1 });
     const ep = defineEndpoint({ get });
     expectTypeOf<keyof Types<typeof ep>["operations"]>().toEqualTypeOf<"GET">();
-    // @ts-expect-error `get` answers GET only
-    defineEndpoint({ post: get });
+    expect(() =>
+      // @ts-expect-error `get` answers GET only
+      defineEndpoint({ post: get }),
+    ).toThrow(TypeError);
   });
 });
 
