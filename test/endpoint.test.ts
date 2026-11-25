@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   H3,
   defineValidatedHandler,
@@ -6,6 +7,7 @@ import {
   readBody,
 } from "h3";
 import type { H3Event, HTTPError, Middleware } from "h3";
+import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -1054,5 +1056,95 @@ describe("response validation", () => {
       name: "a",
       role: "x",
     });
+  });
+});
+
+describe.each<[string, (key: string) => StandardSchemaV1]>([
+  [
+    "zod",
+    (key) => z.object({ [key]: z.string() }).refine(async (value) => value[key] !== "bad", key),
+  ],
+  [
+    "valibot",
+    (key) =>
+      v.objectAsync({
+        [key]: v.pipeAsync(
+          v.string(),
+          v.checkAsync(async (value) => value !== "bad", key),
+        ),
+      }),
+  ],
+])("async %s schemas", (_, schema) => {
+  const app = new H3({ silent: true }).all(
+    "/items/:id",
+    defineEndpoint({
+      validate: {
+        params: schema("id"),
+        query: schema("q"),
+        headers: schema("x-tag"),
+        body: schema("title"),
+        response: schema("title"),
+      },
+      handler: async (event) => {
+        const { title } = (await event.req.json()) as { title: string };
+        return { title: title === "sent" ? "bad" : title };
+      },
+    }),
+  );
+  const call = (
+    path: string,
+    { tag = "ok", title = "ok" }: { tag?: string; title?: string } = {},
+  ) =>
+    fetchVia(
+      app,
+      path,
+      json({ title }, { headers: { "content-type": "application/json", "x-tag": tag } }),
+    );
+
+  it("passes every part that resolves valid", async () => {
+    const res = await call("/items/ok?q=ok");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ title: "ok" });
+  });
+
+  it.each([
+    ["params", "/items/bad?q=ok", {}],
+    ["query", "/items/ok?q=bad", {}],
+    ["headers", "/items/ok?q=ok", { tag: "bad" }],
+    ["body", "/items/ok?q=ok", { title: "bad" }],
+  ] as const)("refuses %s that resolve invalid with a 400", async (_part, path, init) => {
+    const res = await call(path, init);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ data: { message: "Validation failed" } });
+  });
+
+  it("answers an invalid response with the opaque 500", async () => {
+    const res = await call("/items/ok?q=ok", { title: "sent" });
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty("data");
+  });
+
+  it("dispatches multi-form methods validated by async schemas", async () => {
+    const multi = new H3().all(
+      "/items/:id",
+      defineEndpoint({
+        validate: { params: schema("id") },
+        get: {
+          validate: { query: schema("q") },
+          handler: (event) => event.context.validated,
+        },
+        post: {
+          validate: { body: schema("title") },
+          handler: async (event) => event.req.json(),
+        },
+      }),
+    );
+    const get = await fetchVia(multi, "/items/ok?q=ok");
+    expect(await get.json()).toEqual({ params: { id: "ok" }, query: { q: "ok" } });
+    expect((await fetchVia(multi, "/items/ok?q=bad")).status).toBe(400);
+    expect((await fetchVia(multi, "/items/bad?q=ok")).status).toBe(400);
+    const post = await fetchVia(multi, "/items/ok", json({ title: "ok" }));
+    expect(await post.json()).toEqual({ title: "ok" });
+    expect((await fetchVia(multi, "/items/ok", json({ title: "bad" }))).status).toBe(400);
   });
 });
