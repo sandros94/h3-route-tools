@@ -9,7 +9,7 @@
     "postinstall": "nuxt prepare",
     "dev:prepare": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "smoke:route-tools": "node ../route-tools-nuxt/scripts/smoke.ts --expect /api/me --expect \"/api/projects/{id}/issues/{number}\" --expect /api/search --ssr /me"
+    "smoke:route-tools": "node ../route-tools-nuxt/scripts/smoke.ts --expect /api/me --expect \"/api/projects/{id}/issues/{number}\" --expect /api/search --ssr /me --params /endpoint-fetch --values 1,2"
   },
   "dependencies": {
     "@nuxt/nitro-v3-server": "4.7.0",

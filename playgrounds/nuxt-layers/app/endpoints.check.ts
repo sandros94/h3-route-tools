@@ -55,8 +55,17 @@ export async function checkStockFetch() {
     body: { sku: "tee", quantity: "1" },
   });
 
-  const me = await useEndpointFetch()("/api/me");
+  const me = await useRequestEndpointFetch()("/api/me");
   const session: string | null = me.session;
 
-  return { quantity, session };
+  const product = await $endpointFetch("/api/catalog/:sku", { params: { sku: "mug" } });
+  const price: number = product.price;
+
+  // @ts-expect-error the sku param is required
+  await $endpointFetch("/api/catalog/:sku", { params: {} });
+
+  // @ts-expect-error no endpoint answers /api/carts
+  await useRequestEndpointFetch()("/api/carts");
+
+  return { quantity, session, price };
 }

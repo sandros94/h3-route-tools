@@ -32,11 +32,14 @@ const TYPES_MODULE = "route-tools-nuxt/types";
 const DECLARATIONS = "route-tools/routes.d.ts";
 const CHECKS = "route-tools/routes.check.ts";
 const SERVER_IMPORTS = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
+const CLIENT_IMPORTS = ["$endpointFetch", "useRequestEndpointFetch", "endpointClient"] as const;
 
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key. It registers the
- * endpoint routes of every layer for `createEndpointFetch()` and `useEndpointFetch()`, checks
- * their params schemas, auto-imports the endpoint helpers in the server, serves the
+ * endpoint routes of every layer for `createEndpointFetch()`, checks their params schemas,
+ * auto-imports the endpoint clients in the app (`$endpointFetch`, `useRequestEndpointFetch`,
+ * `useEndpointFetch` and the `endpointClient` add-on of `createUseFetch`) and the endpoint
+ * helpers in the server, serves the
  * `defineEndpoints` records of `routeTools.register` under their routes, and serves an OpenAPI
  * document with `routeTools.openapi`. A `register` handler path resolves against the app's root
  * dir as Nuxt resolves the paths of a layer's config, so a layer names its own files through its
@@ -69,9 +72,14 @@ export default defineNuxtModule<ModuleOptions>({
       nuxt.options.nitro.routeTools = nitroOptions(options);
     }
     addServerImports(SERVER_IMPORTS.map((name) => ({ name, from: "h3-route-tools" })));
-    addImports({
+    const client = resolver.resolve("./runtime/app/client");
+    addImports(CLIENT_IMPORTS.map((name) => ({ name, from: client })));
+    const composable = resolver.resolve("./runtime/app/use-endpoint-fetch");
+    addImports({ name: "useEndpointFetch", from: composable });
+    nuxt.options.optimization.keyedComposables.push({
       name: "useEndpointFetch",
-      from: resolver.resolve("./runtime/app/endpoint-fetch"),
+      source: composable,
+      argumentLength: 3,
     });
     const from = join(nuxt.options.buildDir, "route-tools");
     const generated = new Set(setupTypes(nuxt, { options, from }));

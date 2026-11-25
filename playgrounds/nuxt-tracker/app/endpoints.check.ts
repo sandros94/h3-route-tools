@@ -62,12 +62,39 @@ export async function checkEndpointClient() {
 }
 
 export async function checkRequestClient() {
-  const api = useEndpointFetch();
+  const api = useRequestEndpointFetch();
   const me = await api("/api/me");
   const session: string | null = me.session;
+
+  const issue = await api("/api/projects/:id/issues/:number", { params: { id: "web", number: 1 } });
+  const title: string = issue.title;
+
+  // @ts-expect-error a pattern path needs its params
+  await api("/api/projects/:id/issues/:number");
 
   // @ts-expect-error no endpoint answers /api/you
   await api("/api/you");
 
-  return { session };
+  return { session, title };
+}
+
+export async function checkGlobalClient() {
+  const me = await $endpointFetch("/api/me");
+  const session: string | null = me.session;
+
+  const patched = await $endpointFetch("/api/projects/web/issues/1", {
+    method: "PATCH",
+    body: { status: "closed" },
+  });
+  const status: "open" | "in_progress" | "closed" = patched.status;
+
+  await $endpointFetch("/api/projects/:id/issues/:number", {
+    // @ts-expect-error slug is not a param of the route
+    params: { id: "web", slug: 1 },
+  });
+
+  // @ts-expect-error a plain handler registers no endpoint route
+  await $endpointFetch("/api/projects");
+
+  return { session, status };
 }

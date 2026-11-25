@@ -1,6 +1,5 @@
 <script setup lang="ts">
-const api = useEndpointFetch();
-const { data: products } = await useAsyncData("catalog", () => api("/api/catalog"));
+const { data: products } = await useEndpointFetch("/api/catalog");
 </script>
 
 <template>

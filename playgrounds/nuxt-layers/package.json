@@ -9,7 +9,7 @@
     "postinstall": "nuxt prepare",
     "dev:prepare": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "smoke:route-tools": "node ../route-tools-nuxt/scripts/smoke.ts --expect /api/catalog --expect \"/api/catalog/{sku}\" --expect /api/orders --expect /api/me --expect \"/api/catalog/{sku}/reviews\" --probe /api/catalog/mug/reviews --probe /api/catalog/mug --tag catalog --tag orders --info \"title=Layered Shop\" --info version=2.0.0 --info \"description=An app extending a layer\" --ssr /me"
+    "smoke:route-tools": "node ../route-tools-nuxt/scripts/smoke.ts --expect /api/catalog --expect \"/api/catalog/{sku}\" --expect /api/orders --expect /api/me --expect \"/api/catalog/{sku}/reviews\" --probe /api/catalog/mug/reviews --probe /api/catalog/mug --tag catalog --tag orders --info \"title=Layered Shop\" --info version=2.0.0 --info \"description=An app extending a layer\" --ssr /me --params /endpoint-fetch --values mug,tee"
   },
   "dependencies": {
     "@nuxt/nitro-v3-server": "4.7.0",

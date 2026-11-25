@@ -6,15 +6,24 @@
  *   --tag <name>        a tag every served document must declare (repeatable)
  *   --info <key=value>  an `info` field every served document must hold (repeatable)
  *   --api <dir>         the server dir the smoke routes are written to, `server/api` by default
- *   --ssr <page>        a page rendering `useEndpointFetch()("/api/me")` as `session` and `network`
+ *   --ssr <page>        a page rendering `/api/me` as `<via>-session` and `<via>-network`, through
+ *                       `useEndpointFetch` (`composable`), `useRequestEndpointFetch` (`request`) and
+ *                       `$endpointFetch` (`global`)
+ *   --params <page>     a page of `app/pages` taking the `value` query as the param of two
+ *                       `useEndpointFetch` call sites, rendering their data as `value` and `twin`, the
+ *                       `$f` keys of the payload as `keys`, its client requests as `requests` and
+ *                       `hydrated` once mounted, and setting the param to the `next` query after
+ *                       mounting
+ *   --values <a,b>      two param values the params page answers
  *   --probe <path>      a route every built server must answer with a 2xx (repeatable)
  *   --skip <checks>     checks to skip, comma-separated
  *
  * The app's Nuxt config reads ROUTE_TOOLS_OPENAPI_MODE and ROUTE_TOOLS_BROKEN (registering
- * `conflictingHandlers` of `route-tools-nitro/fixtures` as nitro handlers).
+ * `conflictingHandlers` of `route-tools-nitro/fixtures` as nitro handlers). CHROMIUM names a
+ * Chromium binary hydrating the params page, the hydration is not checked without it.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -38,6 +47,8 @@ const { values } = parseArgs({
     info: { type: "string", multiple: true, default: [] },
     api: { type: "string", default: "server/api" },
     ssr: { type: "string" },
+    params: { type: "string" },
+    values: { type: "string", default: "" },
     probe: { type: "string", multiple: true, default: [] },
     skip: { type: "string", default: "" },
   },
@@ -56,6 +67,8 @@ const smokeRoute = {
   nuxtKey: `"/_smoke"`,
 };
 const mismatchFile = join(smokeDir, "[slug]/mismatch.get.ts");
+const composableFile = join(import.meta.dirname, "../src/runtime/app/use-endpoint-fetch.ts");
+const chromium = process.env.CHROMIUM;
 const { check, finish } = createChecks({ skip: values.skip });
 const run = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
   runIn(command, args, { cwd: root, env });
@@ -102,21 +115,43 @@ function expectDocument(doc: Awaited<ReturnType<typeof document>>): string {
   ].join(", ");
 }
 
-async function typecheck(): Promise<{ code: number | null; output: string }> {
-  return run("pnpm", ["run", "typecheck"]);
+async function typecheck(
+  env: NodeJS.ProcessEnv = {},
+): Promise<{ code: number | null; output: string }> {
+  await rm(join(root, ".nuxt/cache/typecheck"), { recursive: true, force: true });
+  return run("pnpm", ["run", "typecheck"], env);
+}
+
+type Rendered = Record<string, string | undefined>;
+
+function rendered(html: string): Rendered {
+  return Object.fromEntries(
+    [...html.matchAll(/<p id="([\w-]+)">([^<]*)<\/p>/g)].map(([, id, text]) => [id, text]),
+  );
+}
+
+async function render(
+  server: Server,
+  path: string,
+  headers: Record<string, string> = {},
+): Promise<Rendered> {
+  const res = await fetch(`${server.url}${path}`, { headers: { accept: "text/html", ...headers } });
+  return rendered(await res.text());
 }
 
 async function checkSSR(server: Server): Promise<string> {
   if (!values.ssr) return "no SSR page";
   const session = `smoke-${Date.now()}`;
-  const page = await fetch(`${server.url}${values.ssr}`, {
-    headers: { cookie: `session=${session}`, accept: "text/html" },
-  }).then((res) => res.text());
-  if (!page.includes(`id="session">${session}<`)) {
-    throw new Error(`the SSR page lacks the forwarded session:\n${page.slice(0, 2000)}`);
+  const page = await render(server, values.ssr, { cookie: `session=${session}` });
+  for (const via of ["composable", "request"]) {
+    if (page[`${via}-session`] !== session || page[`${via}-network`] !== "false") {
+      throw new Error(`${via} did not forward the cookie in-process: ${JSON.stringify(page)}`);
+    }
   }
-  if (!page.includes(`id="network">false<`)) {
-    throw new Error(`the SSR call went over the network:\n${page.slice(0, 2000)}`);
+  if (page["global-session"] !== "anonymous" || page["global-network"] !== "false") {
+    throw new Error(
+      `$endpointFetch did not call in-process without the cookie: ${JSON.stringify(page)}`,
+    );
   }
   const direct = (await fetch(`${server.url}/api/me`, {
     headers: { cookie: `session=${session}` },
@@ -124,7 +159,93 @@ async function checkSSR(server: Server): Promise<string> {
   if (direct.session !== session || !direct.network) {
     throw new Error(`/api/me over the network answered ${JSON.stringify(direct)}`);
   }
-  return "SSR forwards the cookie in-process, the network call sees it too";
+  return "SSR: useEndpointFetch and useRequestEndpointFetch forward the cookie in-process, $endpointFetch calls in-process without it, the network call sees it";
+}
+
+const keysOf = (page: Rendered) => (page.keys ?? "").split(",").filter(Boolean);
+
+function paramsPage(query: Record<string, string>): string {
+  return `${values.params}?${new URLSearchParams(query)}`;
+}
+
+function paramValues(): [string, string] {
+  const [a, b] = values.values.split(",");
+  if (!a || !b) throw new Error("--params needs --values <a,b>");
+  return [a, b];
+}
+
+async function checkKeys(server: Server): Promise<string> {
+  if (!values.params) return "no params page";
+  const [a, b] = paramValues();
+  const first = await render(server, paramsPage({ value: a }));
+  const again = await render(server, paramsPage({ value: a }));
+  const other = await render(server, paramsPage({ value: b }));
+  if (first.value !== a || first.twin !== a || other.value !== b || other.twin !== b) {
+    throw new Error(`the params page answered ${JSON.stringify({ first, other })}`);
+  }
+  const keys = keysOf(first);
+  if (keys.length < 2 || new Set(keys).size !== keys.length) {
+    throw new Error(`the call sites share a key: ${keys.join(", ")}`);
+  }
+  if (keysOf(again).join() !== keys.join()) {
+    throw new Error(`the keys of ${a} changed between requests: ${keysOf(again).join(", ")}`);
+  }
+  if (keysOf(other).some((key) => keys.includes(key))) {
+    throw new Error(`the keys hold no param value: ${keysOf(other).join(", ")} for ${b}`);
+  }
+  return `keys ${keys.join(", ")} for ${a}, ${keysOf(other).join(", ")} for ${b}`;
+}
+
+async function checkTransform(server: Server): Promise<string> {
+  if (!values.params) return "no params page";
+  const source = (file: string) =>
+    fetch(`${server.url}/_nuxt/@fs${file}`).then((res) => res.text());
+  if (!/createUseFetch\.__nuxt_factory\(/.test(await source(composableFile))) {
+    throw new Error(`createUseFetch is not rewritten in ${composableFile}`);
+  }
+  const page = await source(join(root, "app/pages", `${values.params}.vue`));
+  const injected = [...page.matchAll(/'(\$[\w-]+)' \/\* nuxt-injected \*\//g)].map(
+    ([, key]) => key,
+  );
+  if (injected.length < 2 || new Set(injected).size !== injected.length) {
+    throw new Error(`the call sites lack distinct injected keys: ${injected.join(", ")}`);
+  }
+  return `createUseFetch rewritten to __nuxt_factory, keys ${injected.join(", ")} injected`;
+}
+
+async function checkHydration(server: Server): Promise<string> {
+  if (!values.params) return "no params page";
+  if (!chromium) return "hydration unchecked, CHROMIUM unset";
+  const [a, b] = paramValues();
+  const browse = async (query: Record<string, string>) => {
+    const args = ["--headless", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=5000"];
+    const dumped = await runIn(chromium, [...args, "--dump-dom", server.url + paramsPage(query)], {
+      cwd: root,
+    });
+    return rendered(dumped.output);
+  };
+  const served = await render(server, paramsPage({ value: a }));
+  const hydrated = await browse({ value: a });
+  if (hydrated.hydrated !== "true" || hydrated.requests !== "0") {
+    throw new Error(`the hydration refetched: ${JSON.stringify(hydrated)}`);
+  }
+  if (keysOf(hydrated).join() !== keysOf(served).join()) {
+    throw new Error(`the hydration keys ${hydrated.keys} differ from the SSR keys ${served.keys}`);
+  }
+  const changed = await browse({ value: a, next: b });
+  if (changed.value !== b || changed.twin !== b || changed.requests !== "2") {
+    throw new Error(`the params change did not refetch: ${JSON.stringify(changed)}`);
+  }
+  return `hydrates with the SSR keys and 0 requests, refetches both call sites for ${b}`;
+}
+
+async function grepFactory(dir: string): Promise<string> {
+  const files = (await readdir(dir)).filter((file) => file.endsWith(".js"));
+  for (const file of files) {
+    const code = await readFile(join(dir, file), "utf8");
+    if (/\.__nuxt_factory\(\{addons:\[/.test(code)) return `createUseFetch rewritten in ${file}`;
+  }
+  throw new Error(`no rewritten createUseFetch in ${dir}`);
 }
 
 async function startBuilt(): Promise<Server> {
@@ -176,7 +297,7 @@ try {
         what: () => `${DOC_ROUTE}:\n${server.output()}`,
       });
       expectDocument(await document(server.url));
-      const ssr = await checkSSR(server);
+      const ssr = [await checkSSR(server), await checkKeys(server), await checkTransform(server)];
       const hasRoute = async () =>
         Object.hasOwn((await document(server.url))?.paths ?? {}, smokeRoute.doc);
       const settle = async (probe: () => Promise<boolean>, present: boolean) => {
@@ -214,7 +335,7 @@ try {
         `doc +${added.doc}ms -${removed.doc}ms`,
         `route-tools types +${ms(added.own)} -${ms(removed.own)}`,
         `nuxt server-routes, left to Nuxt, +${ms(added.nuxt)} -${ms(removed.nuxt)}`,
-        ssr,
+        ...ssr,
       ].join(", ");
     } finally {
       await rm(smokeDir, { recursive: true, force: true });
@@ -232,7 +353,13 @@ try {
     const server = await startBuilt();
     try {
       const paths = expectDocument(await document(server.url));
-      return `${paths}, generator absent from .output/server, ${await checkSSR(server)}`;
+      return [
+        `${paths}, generator absent from .output/server`,
+        await checkSSR(server),
+        await checkKeys(server),
+        values.params ? await grepFactory(join(root, ".output/public/_nuxt")) : "no params page",
+        await checkHydration(server),
+      ].join(", ");
     } finally {
       await server.stop();
     }
