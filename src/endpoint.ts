@@ -24,6 +24,7 @@ import type {
 } from "./internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
 import { endpointHandler } from "./internal/dispatch.ts";
+import { boundDecodeParams, paramsDecoding } from "./internal/route-meta.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
@@ -859,7 +860,13 @@ export interface EndpointInput<E extends H3Event = H3Event> {
 }
 
 /**
- * Reads the input of an endpoint's handler event in one call.
+ * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and
+ * `headers`, h3's values for parts without a schema, and the request. Params without a schema are
+ * decoded once, as `getRouterParams(event, { decode: true })` reads them, by the same rule as a
+ * params schema receives them: the endpoint's `decodeParams`, else the `decodeParams` of its
+ * registering `defineEndpoints` record, else `true`. Endpoint `middleware` runs before validation,
+ * so there every part is read this way, unvalidated. For one raw read, call
+ * `getRouterParams(event)` in a middleware or the handler.
  *
  * @example
  * defineEndpoint({
@@ -874,7 +881,11 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
   const validated: Partial<Record<keyof ValidatedInput<EndpointValidate>, unknown>> =
     (event.context as { validated?: object }).validated ?? {};
   return {
-    params: Object.hasOwn(validated, "params") ? validated.params : getRouterParams(event),
+    params: Object.hasOwn(validated, "params")
+      ? validated.params
+      : getRouterParams(event, {
+          decode: paramsDecoding(event, { decodeParams: boundDecodeParams(event) }),
+        }),
     query: Object.hasOwn(validated, "query") ? validated.query : getQuery(event),
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers

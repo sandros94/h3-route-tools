@@ -6,16 +6,16 @@ import { bodyKind, bodylessMediaType, matchMediaType } from "./media-type.ts";
 import { validatedRequest } from "./request.ts";
 import type { BodyGate } from "./request.ts";
 import { validatedResponse } from "./response.ts";
-import { recordDecodeParams } from "./route-meta.ts";
+import { bindDecodeParams, paramsDecoding } from "./route-meta.ts";
 import { missingContentType, unsupportedMediaType, validate } from "./validate.ts";
 
 /**
- * Builds the h3 handler of one operation. Per request it runs `middleware`, then gates `method`
- * (`405`, HEAD served by GET, every method when `undefined`) and the body media type (`415`),
- * validates `params` (decoded unless `decodeParams` or the registering record says otherwise),
- * `query` and `headers` onto `event.context.validated`, wraps `event.req` to
- * validate the body when read, calls the operation's `handler` and validates its return against
- * `validate.response`.
+ * Builds the h3 handler of one operation. Per request it binds the event to the operation's
+ * `decodeParams` (see `getEndpointInput`) and runs `middleware`, then gates `method` (`405`, HEAD
+ * served by GET, every method when `undefined`) and the body media type (`415`), validates
+ * `params` (decoded unless `decodeParams` or the registering record says otherwise), `query` and
+ * `headers` onto `event.context.validated`, wraps `event.req` to validate the body when read,
+ * calls the operation's `handler` and validates its return against `validate.response`.
  *
  * @example
  * const handler = operationHandler(operation, { method: ["GET"], middleware: operation.middleware });
@@ -33,7 +33,7 @@ export function operationHandler(
     ...Object.keys(operation.stream?.body ?? {}),
   ];
   return defineHandler({
-    middleware: [...middleware],
+    middleware: [(event) => bindDecodeParams(event, operation), ...middleware],
     handler: async (event) => {
       if (method) assertMethod(event, [...method], allowHead);
       const gate = declared.length > 0 ? bodyGate(event, { operation, declared }) : undefined;
@@ -69,12 +69,12 @@ function announcesBody(headers: Headers): boolean {
 
 async function validatedParts(
   event: H3Event,
-  { params, decodeParams, query, headers, onError }: OperationDefinition,
+  operation: OperationDefinition,
 ): Promise<Record<string, unknown>> {
+  const { params, query, headers, onError } = operation;
   const parts: Record<string, unknown> = {};
   if (params) {
-    const decode = decodeParams ?? recordDecodeParams(event) ?? true;
-    const data = { ...getRouterParams(event, { decode }) };
+    const data = { ...getRouterParams(event, { decode: paramsDecoding(event, operation) }) };
     parts.params = await validate(params, { data, source: "params", onError });
   }
   if (query) {
