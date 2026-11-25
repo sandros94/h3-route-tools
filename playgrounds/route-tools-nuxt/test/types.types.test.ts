@@ -9,7 +9,7 @@ import type { anyMethod, deleteOnly, multi, plain, search, upload } from "./fixt
 describe("MethodlessRoutes", () => {
   it("types each method of an endpoint on its own", () => {
     type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof multi } }>;
-    expectTypeOf<keyof Routes["/items/:id"]>().toEqualTypeOf<"GET" | "PATCH">();
+    expectTypeOf<keyof Routes["/items/:id"]>().toEqualTypeOf<"GET" | "PATCH" | "~registered">();
   });
 
   it("leaves the methods of method files on the same path to them", () => {
@@ -46,6 +46,27 @@ describe("PreciseServerRoutes", () => {
     expectTypeOf<
       keyof Tree["/items"][typeof import("fetchdts").DynamicParam][typeof Endpoint]
     >().toEqualTypeOf<"GET" | "PATCH">();
+  });
+});
+
+describe("PreciseServerRoutes router precedence", () => {
+  type Tree = PreciseServerRoutes<{
+    "/items/search": { "": typeof search; "DELETE": typeof deleteOnly };
+    "/items/:id": { "": typeof anyMethod };
+  }>;
+
+  it("types a method a file without a method suffix answers with a 405 as never", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items/search", "GET">>().not.toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items/search", "PATCH">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items/1", "PATCH">>().toEqualTypeOf<{
+      any: true;
+    }>();
+  });
+
+  it("leaves the methods of method files on the same path to them", () => {
+    expectTypeOf<keyof Tree["/items"]["/search"][typeof Endpoint]>().toEqualTypeOf<
+      "GET" | "POST" | "PUT" | "PATCH" | "OPTIONS" | "CONNECT" | "TRACE"
+    >();
   });
 });
 

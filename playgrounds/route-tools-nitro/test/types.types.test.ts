@@ -1,3 +1,4 @@
+import { createEndpointFetch } from "h3-route-tools/fetch";
 import { describe, expectTypeOf, it } from "vitest";
 
 import type { NitroRoutes, ParamsIssues, RecordIssues, RegisteredRoutes } from "../src/types.ts";
@@ -9,6 +10,7 @@ import type {
   notRecord,
   plain,
   postOnly,
+  queryOnly,
   record,
   wrongParams,
 } from "./fixtures/modules.ts";
@@ -26,16 +28,31 @@ describe("NitroRoutes", () => {
       "/get": { GET: typeof getOnly };
       "/multi/:id": { GET: typeof multi };
     }>;
-    expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<"GET">();
+    expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<"GET" | "~registered">();
     expectTypeOf<Response<Routes["/any"]["GET"]>>().toEqualTypeOf<{ any: true }>();
-    expectTypeOf<keyof Routes["/get"]>().toEqualTypeOf<"GET">();
-    expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"GET">();
+    expectTypeOf<keyof Routes["/get"]>().toEqualTypeOf<"GET" | "~registered">();
+    expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"GET" | "~registered">();
     expectTypeOf<Response<Routes["/multi/:id"]["GET"]>>().toEqualTypeOf<"multi get">();
   });
 
-  it("drops a method file whose endpoint answers the method with a 405", () => {
+  it("registers a method file whose endpoint answers the method with a 405 without an operation", () => {
     type Routes = NitroRoutes<{ "/post": { GET: typeof postOnly } }>;
-    expectTypeOf<keyof Routes>().toEqualTypeOf<never>();
+    expectTypeOf<Routes["/post"]>().toEqualTypeOf<{ "~registered": "GET" }>();
+  });
+
+  it("registers method files for their methods and a file without a method suffix for every method", () => {
+    type Routes = NitroRoutes<{
+      "/get": { GET: typeof getOnly; PUT: typeof postOnly };
+      "/multi/:id": { "": typeof multi };
+      "/mixed": { "": typeof anyMethod; "POST": typeof postOnly };
+    }>;
+    expectTypeOf<Routes["/get"]["~registered"]>().toEqualTypeOf<"GET" | "PUT">();
+    expectTypeOf<
+      "~registered" extends keyof Routes["/multi/:id"] ? true : false
+    >().toEqualTypeOf<false>();
+    expectTypeOf<
+      "~registered" extends keyof Routes["/mixed"] ? true : false
+    >().toEqualTypeOf<false>();
   });
 
   it("puts method files before the file without a method suffix on the same path", () => {
@@ -76,10 +93,51 @@ describe("NitroRoutes", () => {
     expectTypeOf<"/api/items/:id" extends keyof Routes ? true : false>().toEqualTypeOf<false>();
   });
 
+  it("keeps a registered route whose methods files serve, registered for every method", () => {
+    type Routes = NitroRoutes<
+      { "/api/items": { GET: typeof getOnly; POST: typeof postOnly } },
+      RegisteredRoutes<"/api", typeof record>
+    >;
+    expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
+  });
+
   it("adds nothing for a module whose default export is not a defineEndpoints record", () => {
     expectTypeOf<RegisteredRoutes<"/api", typeof notRecord>>().toEqualTypeOf<{}>();
     expectTypeOf<RegisteredRoutes<"/api", typeof noDefault>>().toEqualTypeOf<{}>();
   });
+});
+
+/** Type-checks `body` without running it, since its calls would reach the network. */
+function typecheck(body: () => Promise<void>): () => void {
+  return () => expectTypeOf(body).toBeFunction();
+}
+
+describe("NitroRoutes router precedence", () => {
+  const $fetch = createEndpointFetch<
+    NitroRoutes<{
+      "/c/search": { QUERY: typeof queryOnly };
+      "/c/:id": { "": typeof multi };
+      "/d/search": { "": typeof getOnly };
+      "/d/:id": { "": typeof multi };
+      "/e/old": { GET: typeof postOnly };
+      "/e/:id": { GET: typeof multi };
+    }>
+  >();
+
+  it(
+    "falls through a method file and stops at a file without a method suffix",
+    typecheck(async () => {
+      expectTypeOf(await $fetch("/c/search", { method: "QUERY" })).toEqualTypeOf<"query">();
+      expectTypeOf(await $fetch("/c/search")).toEqualTypeOf<"multi get">();
+      expectTypeOf(await $fetch("/d/search")).toEqualTypeOf<"get">();
+      expectTypeOf(await $fetch("/d/x", { method: "DELETE" })).toEqualTypeOf<"multi delete">();
+      // @ts-expect-error `/d/search` is registered for every method and answers DELETE with a 405
+      await $fetch("/d/search", { method: "DELETE" });
+      // @ts-expect-error `/e/old` is registered for GET and answers it with a 405
+      await $fetch("/e/old");
+      expectTypeOf(await $fetch("/e/x")).toEqualTypeOf<"multi get">();
+    }),
+  );
 });
 
 describe("RecordIssues", () => {

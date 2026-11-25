@@ -17,6 +17,9 @@ export const multi = {
     delete: { handler: () => "multi delete" as const },
   }),
 };
+export const queryOnly = {
+  default: defineEndpoint({ method: "QUERY", handler: () => "query" as const }),
+};
 export const plain = { default: defineHandler(() => "plain" as const) };
 export const wrongParams = {
   default: defineEndpoint({

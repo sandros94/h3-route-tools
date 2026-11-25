@@ -44,39 +44,75 @@ type AllMethodsFile<Path extends string, Methods> = "" extends keyof Methods
     : {}
   : {};
 
+type Registration<Methods> = "" extends keyof Methods
+  ? IsEndpoint<DefaultOf<Methods[""]>> extends true
+    ? "*"
+    : MethodRegistration<Methods>
+  : MethodRegistration<Methods>;
+
+type MethodRegistration<Methods> = {
+  [M in keyof Methods]: M extends HTTPMethod
+    ? IsEndpoint<DefaultOf<Methods[M]>> extends true
+      ? M
+      : never
+    : never;
+}[keyof Methods];
+
+type Marker<Registration> = "*" extends Registration ? {} : { "~registered": Registration };
+
 type PathRoute<Path extends string, Methods> = Flat<
-  MethodFiles<Path, Methods> & Omit<AllMethodsFile<Path, Methods>, keyof MethodFiles<Path, Methods>>
+  MethodFiles<Path, Methods> &
+    Omit<AllMethodsFile<Path, Methods>, keyof MethodFiles<Path, Methods>> &
+    Marker<Registration<Methods>>
 >;
 
 type FileRoutes<Files> = {
-  [
-    P in keyof Files & string as [keyof PathRoute<P, Files[P]>] extends [never] ? never : P
-  ]: PathRoute<P, Files[P]>;
+  [P in keyof Files & string as [Registration<Files[P]>] extends [never] ? never : P]: PathRoute<
+    P,
+    Files[P]
+  >;
 };
 
-type Remaining<Files, Path, Methods> = Path extends keyof Files
+type ServedWhole<Files, Path> = Path extends keyof Files
   ? "" extends keyof Files[Path]
-    ? {}
-    : Omit<Methods, keyof Files[Path]>
+    ? true
+    : false
+  : false;
+
+type Remaining<Files, Path, Methods> = Path extends keyof Files
+  ? Omit<Methods, keyof Files[Path]>
   : Methods;
 
 type Unshadowed<Files, Registered> = {
-  [
-    P in keyof Registered as [keyof Remaining<Files, P, Registered[P]>] extends [never] ? never : P
-  ]: Remaining<Files, P, Registered[P]>;
+  [P in keyof Registered as ServedWhole<Files, P> extends true ? never : P]: Remaining<
+    Files,
+    P,
+    Registered[P]
+  >;
 };
 
+type RegistrationOf<Map, Path> = Path extends keyof Map
+  ? Map[Path] extends { readonly "~registered": infer R }
+    ? R
+    : "*"
+  : never;
+
 type MergeRoutes<A, B> = {
-  [P in keyof A | keyof B]: Flat<(P extends keyof A ? A[P] : {}) & (P extends keyof B ? B[P] : {})>;
+  [P in keyof A | keyof B]: Flat<
+    Omit<P extends keyof A ? A[P] : {}, "~registered"> &
+      Omit<P extends keyof B ? B[P] : {}, "~registered"> &
+      Marker<RegistrationOf<A, P> | RegistrationOf<B, P>>
+  >;
 };
 
 /**
  * The route map of an app's handler files and of the records it registers, as
  * `createEndpointFetch` takes it. A method file contributes the operation its endpoint answers for
- * that method, and nothing when the endpoint answers it with a `405`. A file without a method
- * suffix contributes every operation of its endpoint, behind the method files of the same path.
- * Plain handlers contribute nothing. A registered route keeps the methods no file of its path
- * serves, none when a file without a method suffix serves the path.
+ * that method, and registers the path for that method even when the endpoint answers it with a
+ * `405`. A file without a method suffix contributes every operation of its endpoint, behind the
+ * method files of the same path, and registers the path for every method. Plain handlers
+ * contribute nothing. A registered route keeps its registration and the methods no file of its
+ * path serves, nothing when a file without a method suffix serves the path.
  *
  * @example
  * type Routes = NitroRoutes<
