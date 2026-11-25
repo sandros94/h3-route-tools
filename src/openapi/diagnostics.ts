@@ -21,6 +21,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `schema-conversion-failed`: a schema whose conversion threw, documented as `{}`
  * - `schema-ref-unresolved`: a parameter schema with a recursive reference, documented as `{}`
  * - `missing-response`: an operation declaring no response
+ * - `component-conflict`: a component name given to different schemas, documented as the first
+ * - `component-name-invalid`: a component name OpenAPI rejects, its schema inlined
  *
  * @example
  * DIAGNOSTIC_SEVERITY["missing-response"]; // "info"
@@ -37,6 +39,8 @@ export const DIAGNOSTIC_SEVERITY = {
   "schema-conversion-failed": "error",
   "schema-ref-unresolved": "warning",
   "missing-response": "info",
+  "component-conflict": "error",
+  "component-name-invalid": "error",
 } as const satisfies Record<string, DiagnosticSeverity | "off">;
 
 /**

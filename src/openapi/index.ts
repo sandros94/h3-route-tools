@@ -10,6 +10,8 @@ export type {
   SchemaPart,
 } from "./generate.ts";
 
+export { OPENAPI_REF_KEY } from "./components.ts";
+
 export { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
 export type {
   Diagnostic,

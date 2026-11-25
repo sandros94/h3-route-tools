@@ -805,6 +805,8 @@ describe("diagnostics", () => {
       "schema-conversion-failed": "error",
       "schema-ref-unresolved": "warning",
       "missing-response": "info",
+      "component-conflict": "error",
+      "component-name-invalid": "error",
     });
   });
 });

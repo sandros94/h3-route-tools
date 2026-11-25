@@ -2,6 +2,13 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, StreamMediaTypes } from "../endpoint.ts";
+import {
+  COMPONENT_NAME,
+  OPENAPI_REF_KEY,
+  extractComponents,
+  resolveComponents,
+} from "./components.ts";
+import type { ComponentCollection, ExtractedSchema, SchemaDirection } from "./components.ts";
 import { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
 import type { Diagnostic, DiagnosticCode, DiagnosticConfig } from "./diagnostics.ts";
 import { ERROR_SCHEMAS } from "./error-schemas.ts";
@@ -12,10 +19,10 @@ import type {
   JSONSchemaDocument,
   VendorLibraryOptions,
 } from "./json-schema.ts";
-import { define, isPlainObject, mergeObject, mergeOperation } from "./merge.ts";
+import { define, equal, isPlainObject, mergeObject, mergeOperation } from "./merge.ts";
 import { toOpenAPIPath } from "./paths.ts";
 import type { OpenAPIPath, RouteTemplateLoss } from "./paths.ts";
-import { inlineReferences, rebaseReferences, resolvePointer, toPointer } from "./references.ts";
+import { resolvePointer, toPointer } from "./pointer.ts";
 import type {
   ContentObject,
   OpenAPIObject,
@@ -80,7 +87,8 @@ export interface OperationHookContext {
 
 /**
  * Project-wide hooks, run on every generated schema and operation before the endpoint `openapi`
- * layers. Each returns a replacement, or nothing to keep the value it may have mutated.
+ * layers. Each returns a replacement, or nothing to keep the value it may have mutated. The
+ * `schema` hook runs before components are extracted, so it can set {@link OPENAPI_REF_KEY}.
  *
  * @example
  * const hooks: OpenAPIHooks = { operation: (op, { method }) => ({ ...op, tags: [method.toLowerCase()] }) };
@@ -157,6 +165,7 @@ const LOSSES: Record<RouteTemplateLoss["kind"], string> = {
 
 interface Generator {
   readonly config: OpenAPIGeneratorConfig;
+  readonly components: ComponentCollection<Origin>;
   report(code: DiagnosticCode, diagnostic: Omit<Diagnostic, "code" | "severity">): void;
 }
 
@@ -177,14 +186,22 @@ interface Pending {
 
 interface Built {
   readonly operation: OperationObject;
-  readonly pending: readonly Pending[];
+  readonly pending: Pending[];
+}
+
+/** Where a component claim or reference was found. */
+interface Origin {
+  readonly site: Site;
+  readonly within: readonly string[];
+  readonly pending: Pending[];
 }
 
 /**
  * Generates an OpenAPI 3.2 document from route registrations. Endpoints are documented from their
  * definition, plain handlers are skipped. Each operation is built in layers, later wins: the
  * generated operation, the `schema` and `operation` hooks, then the endpoint `openapi` layers
- * outermost first (objects merged by {@link mergeOperation}, functions in full control). A
+ * outermost first (objects merged by {@link mergeOperation}, functions in full control). Schemas
+ * marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`. A
  * diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
@@ -200,15 +217,37 @@ export function generateOpenAPIDocument(
   const diagnostics: Diagnostic[] = [];
   const generator: Generator = {
     config,
+    components: { claims: [], references: [] },
     report(code, diagnostic) {
       const severity = config.diagnostics?.[code] ?? DIAGNOSTIC_SEVERITY[code];
       if (severity !== "off") diagnostics.push(defined({ code, severity, ...diagnostic }));
     },
   };
-  const paths = new Map<string, Map<string, OperationObject>>();
-  const reported = new Set<OpenAPIRouteEntry>();
+  const operations: {
+    entry: OpenAPIRouteEntry;
+    site: Site;
+    operation: OperationDefinition;
+    built: Built;
+  }[] = [];
   for (const { entry, path, method, operation } of resolveClaims(entries, generator)) {
     if (!operation) continue;
+    const site: Site = { route: entry.route, path, method, at: operationAt(path.path, method) };
+    operations.push({ entry, site, operation, built: build(operation, { site, generator }) });
+  }
+  const { schemas, conflicts } = resolveComponents(generator.components, {
+    manual: Object.keys(config.document.components?.schemas ?? {}),
+  });
+  for (const { name, origin, first } of conflicts) {
+    origin.pending.push({
+      code: "component-conflict",
+      within: origin.within,
+      message: `the schema of component '${name}' differs from the one ${first.site.method} ${first.site.route} documents first, which it refers to`,
+    });
+  }
+  const paths = new Map<string, Map<string, OperationObject>>();
+  const reported = new Set<OpenAPIRouteEntry>();
+  for (const { entry, site, operation, built } of operations) {
+    const { path, method } = site;
     if (path.losses.length > 0 && !reported.has(entry)) {
       reported.add(entry);
       generator.report("route-template", {
@@ -218,15 +257,11 @@ export function generateOpenAPIDocument(
           .join(", ")}`,
       });
     }
-    const site: Site = { route: entry.route, path, method, at: operationAt(path.path, method) };
     const item = paths.get(path.path) ?? new Map<string, OperationObject>();
     paths.set(path.path, item);
-    item.set(
-      method,
-      customize(build(operation, { site, generator }), { site, operation, generator }),
-    );
+    item.set(method, customize(built, { site, operation, generator }));
   }
-  return { document: assemble(paths, config.document), diagnostics };
+  return { document: assemble(paths, { base: config.document, schemas }), diagnostics };
 }
 
 interface Claim {
@@ -368,7 +403,7 @@ function convert(
   { generator, part, mediaType, status }: Pick<Parts, "generator"> & Omit<SchemaSite, "within">,
 ): Converted {
   const { config } = generator;
-  const direction = part === "response" ? "output" : "input";
+  const direction = directionOf(part);
   const vendor = schema["~standard"].vendor;
   const result = convertSchema(schema, {
     direction,
@@ -435,11 +470,39 @@ function hookSchema(
   return hook(copy, context) ?? copy;
 }
 
-function placed(
+/**
+ * Places a documented schema at `within`, its marked subschemas referring to their components.
+ * With `root`, the schema is a subschema of `root` whose local references are inlined.
+ */
+function extract(
   schema: SchemaObject,
-  { site, within }: { site: Site; within: readonly string[] },
-): SchemaObject {
-  return rebaseReferences(schema, { at: toPointer([...site.at, ...within]) });
+  {
+    site,
+    generator,
+    pending,
+    part,
+    within,
+    root,
+  }: Parts & { part: SchemaPart; within: readonly string[]; root?: SchemaObject },
+): ExtractedSchema {
+  const result = extractComponents(schema, {
+    collection: generator.components,
+    direction: directionOf(part),
+    origin: { site, within, pending },
+    ...(root ? { root } : { at: toPointer([...site.at, ...within]) }),
+  });
+  for (const name of result.invalid) {
+    pending.push({
+      code: "component-name-invalid",
+      within,
+      message: `'${name}' is not a component name, which matches ${COMPONENT_NAME.source}: its schema is inlined`,
+    });
+  }
+  return result;
+}
+
+function directionOf(part: SchemaPart): SchemaDirection {
+  return part === "response" ? "output" : "input";
 }
 
 function pathParameters(operation: OperationDefinition, parts: Parts): ParameterObject[] {
@@ -461,6 +524,7 @@ function pathParameters(operation: OperationDefinition, parts: Parts): Parameter
     const property = properties && Object.hasOwn(properties, name) ? properties[name] : undefined;
     return parameter(property ?? { type: "string" }, {
       ...parts,
+      part: "params",
       root: root ?? {},
       name,
       location: "path",
@@ -474,11 +538,12 @@ function objectParameters(
   { part, location, ...parts }: Parts & { part: "query" | "headers"; location: "query" | "header" },
 ): ParameterObject[] {
   if (!schema) return [];
-  const root = documentSchema(schema, { ...parts, part, within: ["parameters"] });
+  const within = ["parameters"];
+  const root = documentSchema(schema, { ...parts, part, within });
   const properties = propertiesOf(root);
   if (!properties) {
     if (location !== "query") return [];
-    const { schema: whole, unresolved } = inlineReferences(root, { root });
+    const { schema: whole, unresolved } = extract(root, { ...parts, part, within, root });
     if (unresolved) reportUnresolved(parts, { name: "query" });
     return [
       {
@@ -490,26 +555,40 @@ function objectParameters(
   }
   const required = isPlainObject(root) && Array.isArray(root.required) ? root.required : [];
   return Object.entries(properties).map(([name, property]) =>
-    parameter(property, { ...parts, root, name, location, required: required.includes(name) }),
+    parameter(property, {
+      ...parts,
+      part,
+      root,
+      name,
+      location,
+      required: required.includes(name),
+    }),
   );
 }
 
 function parameter(
   property: SchemaObject,
   {
+    part,
     root,
     name,
     location,
     required,
     ...parts
   }: Parts & {
+    part: SchemaPart;
     root: SchemaObject;
     name: string;
     location: ParameterObject["in"];
     required: boolean;
   },
 ): ParameterObject {
-  const { schema, unresolved } = inlineReferences(property, { root });
+  const { schema, unresolved } = extract(property, {
+    ...parts,
+    part,
+    within: ["parameters"],
+    root,
+  });
   if (unresolved) reportUnresolved(parts, { name });
   const base = { name, in: location, ...(required && { required }) };
   if (!isPlainObject(schema)) return { ...base, schema };
@@ -538,7 +617,9 @@ function requestContent(operation: OperationDefinition, parts: Parts): ContentOb
   for (const [mediaType, schema] of Object.entries(operation.body ?? {})) {
     const within = ["requestBody", "content", mediaType, "schema"];
     const documented = documentSchema(schema, { ...parts, part: "body", within, mediaType });
-    define(content, mediaType, { schema: placed(documented, { site: parts.site, within }) });
+    define(content, mediaType, {
+      schema: extract(documented, { ...parts, part: "body", within }).schema,
+    });
   }
   streamContent(content, operation.stream?.body, {
     ...parts,
@@ -567,10 +648,10 @@ function streamContent(
       within: at,
       mediaType,
       status,
-      direction: part === "response" ? "output" : "input",
+      direction: directionOf(part),
       vendor: undefined,
     });
-    define(content, mediaType, { [field]: placed(schema, { site: parts.site, within: at }) });
+    define(content, mediaType, { [field]: extract(schema, { ...parts, part, within: at }).schema });
   }
 }
 
@@ -588,7 +669,9 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
       status,
     });
     define(documented, status, {
-      content: { [mediaType]: { schema: placed(json, { site: parts.site, within }) } },
+      content: {
+        [mediaType]: { schema: extract(json, { ...parts, part: "response", within }).schema },
+      },
     });
   }
   for (const [status, media] of Object.entries(operation.stream?.response ?? {})) {
@@ -604,9 +687,12 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
   }
   const { params, query, headers, body, stream, onError } = operation;
   if ((params || query || headers || body) && !onError)
-    errorResponse(documented, "400", "ValidationError");
-  if (body || stream?.body) errorResponse(documented, "415", "HTTPError");
-  if (operation.response) errorResponse(documented, "500", "InternalServerError");
+    errorResponse(documented, { ...parts, status: "400", name: "ValidationError" });
+  if (body || stream?.body)
+    errorResponse(documented, { ...parts, status: "415", name: "HTTPError" });
+  if (operation.response) {
+    errorResponse(documented, { ...parts, status: "500", name: "InternalServerError" });
+  }
   if (!operation.response && !stream?.response) {
     documented.default = {};
     parts.pending.push({
@@ -620,12 +706,17 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
 
 function errorResponse(
   responses: Record<string, ResponseObject>,
-  status: string,
-  name: ErrorSchemaName,
+  { status, name, ...parts }: Parts & { status: string; name: ErrorSchemaName },
 ): void {
   if (Object.hasOwn(responses, status)) return;
+  const within = ["responses", status, "content", "application/json", "schema"];
+  const schema = { ...ERROR_SCHEMAS[name], [OPENAPI_REF_KEY]: name };
   responses[status] = {
-    content: { "application/json": { schema: { $ref: `#/components/schemas/${name}` } } },
+    content: {
+      "application/json": {
+        schema: extract(schema, { ...parts, part: "response", within }).schema,
+      },
+    },
   };
 }
 
@@ -659,8 +750,9 @@ function customize(
 
 function assemble(
   generated: Map<string, Map<string, OperationObject>>,
-  { paths: basePaths, components: baseComponents, ...base }: OpenAPIBaseDocument,
+  { base, schemas }: { base: OpenAPIBaseDocument; schemas: ReadonlyMap<string, SchemaObject> },
 ): OpenAPIObject {
+  const { paths: basePaths, components: baseComponents, ...rest } = base;
   const paths: PathsObject = {};
   for (const path of [...new Set([...generated.keys(), ...Object.keys(basePaths ?? {})])].sort()) {
     const item: PathItemObject = {};
@@ -673,8 +765,8 @@ function assemble(
     const manual = basePaths && Object.hasOwn(basePaths, path) ? basePaths[path] : undefined;
     define(paths, path, sortPathItem(manual ? mergeObject(item, manual) : item));
   }
-  const components = componentsOf(paths, baseComponents);
-  return { openapi: "3.2.0", ...base, paths, ...(components && { components }) };
+  const components = componentsOf({ paths, base: baseComponents, schemas });
+  return { openapi: "3.2.0", ...rest, paths, ...(components && { components }) };
 }
 
 function sortPathItem(item: PathItemObject): PathItemObject {
@@ -701,47 +793,45 @@ function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
   return sorted;
 }
 
-function componentsOf(
-  paths: PathsObject,
-  base: OpenAPIBaseDocument["components"],
-): OpenAPIBaseDocument["components"] {
-  const referenced = new Set<string>();
+/**
+ * The base components, with the generated schemas the document refers to, from its paths, the
+ * base components or the generated schemas it already includes.
+ */
+function componentsOf({
+  paths,
+  base,
+  schemas,
+}: {
+  paths: PathsObject;
+  base: OpenAPIBaseDocument["components"];
+  schemas: ReadonlyMap<string, SchemaObject>;
+}): OpenAPIBaseDocument["components"] {
+  const baseSchemas = base?.schemas ?? {};
+  const added = new Map<string, SchemaObject>();
   const collect = (node: unknown): void => {
     if (Array.isArray(node)) node.forEach(collect);
     else if (isPlainObject(node)) {
       const name =
         typeof node.$ref === "string"
-          ? /^#\/components\/schemas\/(.+)$/.exec(node.$ref)?.[1]
+          ? /^#\/components\/schemas\/([^/]+)/.exec(node.$ref)?.[1]
           : undefined;
-      if (name) referenced.add(name);
+      const schema = name === undefined ? undefined : schemas.get(name);
+      if (name !== undefined && schema !== undefined && !added.has(name)) {
+        added.set(name, schema);
+        collect(schema);
+      }
       Object.values(node).forEach(collect);
     }
   };
   collect(paths);
-  const baseSchemas = base?.schemas ?? {};
-  const missing = (Object.keys(ERROR_SCHEMAS) as ErrorSchemaName[]).filter(
-    (name) => referenced.has(name) && !Object.hasOwn(baseSchemas, name),
-  );
-  if (missing.length === 0) return base;
-  const schemas: Record<string, SchemaObject> = { ...baseSchemas };
-  for (const name of missing) schemas[name] = structuredClone(ERROR_SCHEMAS[name]) as SchemaObject;
+  collect(base);
+  if (added.size === 0) return base;
+  const merged: Record<string, SchemaObject> = { ...baseSchemas };
+  for (const [name, schema] of added) define(merged, name, schema);
   return {
     ...base,
-    schemas: Object.fromEntries(Object.entries(schemas).sort(([a], [b]) => a.localeCompare(b))),
+    schemas: Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))),
   };
-}
-
-function equal(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((item, i) => equal(item, b[i]));
-  }
-  if (!isPlainObject(a) || !isPlainObject(b)) return false;
-  const keys = Object.keys(a);
-  return (
-    keys.length === Object.keys(b).length &&
-    keys.every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]))
-  );
 }
 
 function messageOf(cause: unknown): string {
