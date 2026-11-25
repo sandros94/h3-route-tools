@@ -1,0 +1,168 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { Nitro, PrerenderRoute } from "nitro/types";
+
+import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
+import { servedRoutes } from "./routes.ts";
+import type { ServedRoute } from "./routes.ts";
+import type { DocumentBuild, InlineConfig, PrerenderedDocument } from "./runtime/document.ts";
+
+const ROUTES_MODULE = "#route-tools/openapi-routes";
+const CONFIG_MODULE = "#route-tools/openapi-config";
+const CONFIG_EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
+
+/**
+ * The handler files serving the document: `jit` generates it on request, `prerender` answers the
+ * prerenderer with the document and its diagnostics.
+ *
+ * @example
+ * const exclude = Object.values(DOCUMENT_HANDLERS);
+ */
+export const DOCUMENT_HANDLERS = {
+  jit: fileURLToPath(new URL("./runtime/jit.ts", import.meta.url)),
+  prerender: fileURLToPath(new URL("./runtime/prerender.ts", import.meta.url)),
+} as const;
+
+/**
+ * How this nitro instance serves the document: `jit` registers the generating handler, `static`
+ * prerenders the file during the build, and `prerender` is the prerenderer of such a build. Throws
+ * when `mode` is `build` and nitro runs without a build.
+ *
+ * @example
+ * documentTarget(nitro, { mode: "auto" }); // "static" in `nitro build`, "jit" in `nitro serve`
+ */
+export function documentTarget(
+  nitro: Nitro,
+  { mode }: { mode: OpenAPIMode },
+): "jit" | "static" | "prerender" {
+  if (nitro.options.preset === "nitro-prerender") return "prerender";
+  if (nitro.options.dev || mode === "jit") return "jit";
+  const unbuilt = nitro.options.builder === false;
+  if (unbuilt && mode === "build") {
+    throw new Error(
+      "routeTools.openapi.mode is `build`, which prerenders the document during `nitro build`, but nitro runs the sources without a build: use `nitro build`, or the mode `auto` or `jit`",
+    );
+  }
+  return unbuilt ? "jit" : "static";
+}
+
+/**
+ * Serves the OpenAPI document of the endpoints on `openapi.route` from this nitro instance, as
+ * {@link documentTarget} decides. A static build fails when `openapi.failOn` says so.
+ *
+ * @example
+ * setupOpenAPI(nitro, resolveOptions(nitro.options.routeTools).openapi);
+ */
+export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): void {
+  if (nitro.options.experimental.openAPI) {
+    throw new Error(
+      `routeTools.openapi and nitro's experimental.openAPI both serve an OpenAPI document: disable one of them`,
+    );
+  }
+  const target = documentTarget(nitro, openapi);
+  if (target === "static") {
+    (nitro.options.prerender.routes ??= []).push(openapi.route);
+    collectPrerendered(nitro, openapi);
+    return;
+  }
+  const configFile = resolveConfigFile(nitro, openapi);
+  nitro.options.virtual[ROUTES_MODULE] = () =>
+    renderLoaders(servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) }));
+  nitro.options.virtual[CONFIG_MODULE] = () => renderConfig(openapi, { configFile });
+  nitro.options.handlers.push({
+    route: openapi.route,
+    method: "GET",
+    handler: DOCUMENT_HANDLERS[target],
+    lazy: true,
+  });
+}
+
+/**
+ * The config file of the OpenAPI options: `openapi.config` relative to the root dir, or else
+ * `openapi.config` in the server dir (the root dir without one) when it exists. Throws when an
+ * explicit `openapi.config` does not exist.
+ *
+ * @example
+ * const file = resolveConfigFile(nitro, { config: "./openapi.config.ts" });
+ */
+export function resolveConfigFile(
+  nitro: Nitro,
+  { config }: { config: string | undefined },
+): string | undefined {
+  const base = config
+    ? resolve(nitro.options.rootDir, config)
+    : join(nitro.options.serverDir || nitro.options.rootDir, "openapi.config");
+  const found = [...(config ? [base] : []), ...CONFIG_EXTENSIONS.map((ext) => base + ext)].find(
+    (file) => existsSync(file),
+  );
+  if (config && !found) {
+    throw new Error(
+      `routeTools.openapi.config: ${config} does not exist in ${nitro.options.rootDir}`,
+    );
+  }
+  return found;
+}
+
+/**
+ * Whether a build fails under `failOn`: load failures and error diagnostics fail `error` and
+ * `warn`, warnings fail `warn`.
+ *
+ * @example
+ * if (fails(build, { failOn: "error" })) throw new Error("OpenAPI document has errors");
+ */
+export function fails(
+  { diagnostics, failures }: Pick<DocumentBuild, "diagnostics" | "failures">,
+  { failOn }: { failOn: FailOn },
+): boolean {
+  if (failOn === "never") return false;
+  const levels = failOn === "warn" ? ["error", "warning"] : ["error"];
+  return failures.length > 0 || diagnostics.some(({ severity }) => levels.includes(severity));
+}
+
+function collectPrerendered(nitro: Nitro, openapi: ResolvedOpenAPIOptions): void {
+  let build: PrerenderedDocument | undefined;
+  nitro.hooks.hook("prerender:generate", (route: PrerenderRoute) => {
+    if (route.route !== openapi.route || route.error || route.contents === undefined) return;
+    build = JSON.parse(route.contents) as PrerenderedDocument;
+    route.contents = JSON.stringify(build.document);
+  });
+  nitro.hooks.hook("prerender:done", ({ failedRoutes }) => {
+    const failed = failedRoutes.find(({ route }) => route === openapi.route);
+    if (failed) {
+      throw new Error(
+        `[route-tools] prerendering ${openapi.route} failed: ${failed.error?.message}`,
+      );
+    }
+    if (!build) throw new Error(`[route-tools] ${openapi.route} was not prerendered`);
+    if (build.report) nitro.logger.warn(`[route-tools] ${openapi.route}:\n${build.report}`);
+    if (fails(build, openapi)) {
+      throw new Error(
+        `[route-tools] the OpenAPI document ${openapi.route} has ${openapi.failOn === "warn" ? "warnings or errors" : "errors"} (routeTools.openapi.diagnostics.failOn: ${openapi.failOn})`,
+      );
+    }
+  });
+}
+
+function renderLoaders(routes: readonly ServedRoute[]): string {
+  const loaders = routes.map(
+    ({ route, method, handler }) =>
+      `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, load: () => import(${JSON.stringify(handler)}) },`,
+  );
+  return `export default [\n${loaders.join("\n")}\n];\n`;
+}
+
+function renderConfig(
+  { document, undocumented }: ResolvedOpenAPIOptions,
+  { configFile }: { configFile: string | undefined },
+): string {
+  const inline: InlineConfig = {
+    document,
+    diagnostics: undocumented ? { "undocumented-route": "warning" } : {},
+  };
+  const file = configFile
+    ? `export { default as file } from ${JSON.stringify(configFile)};`
+    : "export const file = undefined;";
+  return `export const inline = ${JSON.stringify(inline)};\n${file}\n`;
+}

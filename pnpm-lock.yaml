@@ -407,6 +407,9 @@ importers:
 
   playgrounds/nitro-auth:
     dependencies:
+      '@valibot/to-json-schema':
+        specifier: ^1.8.0
+        version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       h3:
         specifier: ^2.0.8
         version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
@@ -423,12 +426,18 @@ importers:
       '@types/node':
         specifier: ^26
         version: 26.6.6
+      route-tools-nitro:
+        specifier: workspace:*
+        version: link:../route-tools-nitro
       typescript:
         specifier: ~7.0.2
         version: 7.0.2
 
   playgrounds/nitro-streaming:
     dependencies:
+      '@valibot/to-json-schema':
+        specifier: ^1.8.0
+        version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       h3:
         specifier: ^2.0.8
         version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
@@ -445,12 +454,18 @@ importers:
       '@types/node':
         specifier: ^26
         version: 26.6.6
+      route-tools-nitro:
+        specifier: workspace:*
+        version: link:../route-tools-nitro
       typescript:
         specifier: ~7.0.2
         version: 7.0.2
 
   playgrounds/nitro-subapps:
     dependencies:
+      '@valibot/to-json-schema':
+        specifier: ^1.8.0
+        version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       h3-route-tools:
         specifier: workspace:*
         version: link:../..
@@ -470,12 +485,18 @@ importers:
       '@types/node':
         specifier: ^26
         version: 26.6.6
+      route-tools-nitro:
+        specifier: workspace:*
+        version: link:../route-tools-nitro
       typescript:
         specifier: ~7.0.2
         version: 7.0.2
 
   playgrounds/nitro-tracker:
     dependencies:
+      '@valibot/to-json-schema':
+        specifier: ^1.8.0
+        version: 1.8.0(valibot@1.5.0(typescript@7.0.2))
       h3-route-tools:
         specifier: workspace:*
         version: link:../..
@@ -492,9 +513,15 @@ importers:
       '@types/node':
         specifier: ^26
         version: 26.6.6
+      route-tools-nitro:
+        specifier: workspace:*
+        version: link:../route-tools-nitro
       typescript:
         specifier: ~7.0.2
         version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.0)
 
   playgrounds/nuxt-tracker:
     dependencies:
@@ -529,6 +556,40 @@ importers:
       vue-tsc:
         specifier: ^3.3.14
         version: 3.3.14(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)
+
+  playgrounds/route-tools-nitro:
+    dependencies:
+      h3-route-tools:
+        specifier: workspace:*
+        version: link:../..
+      rou3:
+        specifier: ^1.0.0
+        version: 1.0.0
+    devDependencies:
+      '@types/node':
+        specifier: ^26
+        version: 26.6.6
+      fetchdts:
+        specifier: ^0.2.0
+        version: 0.2.0
+      h3:
+        specifier: ^2.0.8
+        version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
+      miniflare:
+        specifier: ^4.20260730.0
+        version: 4.20260730.0
+      nitro:
+        specifier: 3.0.261103-rc
+        version: 3.0.261103-rc
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/node@26.6.6)(@vitest/coverage-v8@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.0))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   playgrounds/tracker-store:
     devDependencies:
