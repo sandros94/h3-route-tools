@@ -28,6 +28,40 @@ export interface NuxtOpenAPIOptions extends Omit<RouteToolsOpenAPIOptions, "mode
   mode?: NuxtOpenAPIMode;
 }
 
+const APP_IMPORTS = [
+  "$endpointFetch",
+  "useRequestEndpointFetch",
+  "useEndpointFetch",
+  "endpointClient",
+] as const;
+const SERVER_IMPORTS = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
+const AUTO_IMPORTS: readonly AutoImportName[] = [...APP_IMPORTS, ...SERVER_IMPORTS];
+
+/**
+ * A name the module auto-imports in the app.
+ *
+ * @example
+ * const name: AppImportName = "useEndpointFetch";
+ */
+export type AppImportName = (typeof APP_IMPORTS)[number];
+
+/**
+ * A name the module auto-imports in the server.
+ *
+ * @example
+ * const name: ServerImportName = "defineEndpoint";
+ */
+export type ServerImportName = (typeof SERVER_IMPORTS)[number];
+
+/**
+ * A name the module auto-imports: an endpoint client of the app or an endpoint helper of the
+ * server.
+ *
+ * @example
+ * const names: AutoImportName[] = ["$endpointFetch", "defineEndpoint"];
+ */
+export type AutoImportName = AppImportName | ServerImportName;
+
 /**
  * The options of the `routeTools` config key.
  *
@@ -49,6 +83,12 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "type
      */
     nuxtFetch?: boolean;
   };
+  /**
+   * The names to auto-import, `true` for all of them and `false` for none. The app names left out
+   * stay importable from `route-tools-nuxt/runtime`, `useEndpointFetch` aside, and the server
+   * names from `h3-route-tools`. Defaults to `true`.
+   */
+  autoImports?: boolean | AutoImportName[];
 }
 
 /**
@@ -59,6 +99,10 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "type
  */
 export interface ResolvedModuleOptions extends Omit<ResolvedOptions, "types"> {
   readonly types: ResolvedOptions["types"] & { readonly nuxtFetch: boolean };
+  readonly autoImports: {
+    readonly app: readonly AppImportName[];
+    readonly server: readonly ServerImportName[];
+  };
 }
 
 const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
@@ -70,7 +114,12 @@ const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
  * const options = resolveModuleOptions({ openapi: { mode: "jit" }, types: { nuxtFetch: true } });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
-  const { openapi = false, types: { nuxtFetch = false, ...types } = {}, ...rest } = options;
+  const {
+    openapi = false,
+    types: { nuxtFetch = false, ...types } = {},
+    autoImports = true,
+    ...rest
+  } = options;
   const mode = openapi ? (openapi.mode ?? "build") : "build";
   if (!MODES.includes(mode)) {
     throw new TypeError(`routeTools.openapi.mode: '${mode}' is not one of ${MODES.join(", ")}`);
@@ -79,7 +128,31 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
     throw new TypeError(`routeTools.types.nuxtFetch: '${String(nuxtFetch)}' is not a boolean`);
   }
   const resolved = resolveOptions({ ...rest, types, openapi: openapi && { ...openapi, mode } });
-  return { ...resolved, types: { ...resolved.types, nuxtFetch } };
+  return {
+    ...resolved,
+    types: { ...resolved.types, nuxtFetch },
+    autoImports: resolveAutoImports(autoImports),
+  };
+}
+
+function resolveAutoImports(autoImports: unknown): ResolvedModuleOptions["autoImports"] {
+  if (typeof autoImports !== "boolean" && !Array.isArray(autoImports)) {
+    throw new TypeError(
+      `routeTools.autoImports: '${String(autoImports)}' is neither a boolean nor a list of names`,
+    );
+  }
+  const names: readonly unknown[] = autoImports === true ? AUTO_IMPORTS : autoImports || [];
+  names.forEach((name, i) => {
+    if (!(AUTO_IMPORTS as readonly unknown[]).includes(name)) {
+      throw new TypeError(
+        `routeTools.autoImports[${i}]: '${String(name)}' is not one of ${AUTO_IMPORTS.join(", ")}`,
+      );
+    }
+  });
+  return {
+    app: APP_IMPORTS.filter((name) => names.includes(name)),
+    server: SERVER_IMPORTS.filter((name) => names.includes(name)),
+  };
 }
 
 /**

@@ -22,24 +22,27 @@ import routeToolsNitro, {
 import type { RegisteredRecord, ServedRoute } from "route-tools-nitro";
 
 import { nitroOptions, resolveModuleOptions } from "./options.ts";
-import type { ModuleOptions, ResolvedModuleOptions } from "./options.ts";
+import type { AppImportName, ModuleOptions, ResolvedModuleOptions } from "./options.ts";
 import { setupNuxtFetch } from "./nuxt-fetch.ts";
 
-export type { ModuleOptions, NuxtOpenAPIMode, NuxtOpenAPIOptions } from "./options.ts";
+export type {
+  AutoImportName,
+  ModuleOptions,
+  NuxtOpenAPIMode,
+  NuxtOpenAPIOptions,
+} from "./options.ts";
 export type { RegisterEntry } from "route-tools-nitro";
 
 const TYPES_MODULE = "route-tools-nuxt/types";
 const DECLARATIONS = "route-tools/routes.d.ts";
 const CHECKS = "route-tools/routes.check.ts";
-const SERVER_IMPORTS = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
-const CLIENT_IMPORTS = ["$endpointFetch", "useRequestEndpointFetch", "endpointClient"] as const;
 
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key. It registers the
  * endpoint routes of every layer for `createEndpointFetch()`, checks their params schemas,
  * auto-imports the endpoint clients in the app (`$endpointFetch`, `useRequestEndpointFetch`,
  * `useEndpointFetch` and the `endpointClient` add-on of `createUseFetch`) and the endpoint
- * helpers in the server, serves the
+ * helpers in the server, as `routeTools.autoImports` lists them, serves the
  * `defineEndpoints` records of `routeTools.register` under their routes, and serves an OpenAPI
  * document with `routeTools.openapi`. A `register` handler path resolves against the app's root
  * dir as Nuxt resolves the paths of a layer's config, so a layer names its own files through its
@@ -53,6 +56,11 @@ const CLIENT_IMPORTS = ["$endpointFetch", "useRequestEndpointFetch", "endpointCl
  *     openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } },
  *   },
  * });
+ *
+ * @example
+ * // app/composables/useLazyEndpointFetch.ts, with `routeTools.autoImports: ["$endpointFetch"]`
+ * import { endpointClient } from "route-tools-nuxt/runtime";
+ * export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
  */
 export default defineNuxtModule<ModuleOptions>({
   meta: { name: "route-tools", configKey: "routeTools" },
@@ -71,16 +79,7 @@ export default defineNuxtModule<ModuleOptions>({
       nuxt.options.nitro.modules = [...(nuxt.options.nitro.modules ?? []), routeToolsNitro];
       nuxt.options.nitro.routeTools = nitroOptions(options);
     }
-    addServerImports(SERVER_IMPORTS.map((name) => ({ name, from: "h3-route-tools" })));
-    const client = resolver.resolve("./runtime/app/client");
-    addImports(CLIENT_IMPORTS.map((name) => ({ name, from: client })));
-    const composable = resolver.resolve("./runtime/app/use-endpoint-fetch");
-    addImports({ name: "useEndpointFetch", from: composable });
-    nuxt.options.optimization.keyedComposables.push({
-      name: "useEndpointFetch",
-      source: composable,
-      argumentLength: 3,
-    });
+    setupImports(nuxt, { options, resolver });
     const from = join(nuxt.options.buildDir, "route-tools");
     const generated = new Set(setupTypes(nuxt, { options, from }));
     if (options.types.nuxtFetch) {
@@ -94,6 +93,32 @@ export default defineNuxtModule<ModuleOptions>({
     });
   },
 });
+
+function setupImports(
+  nuxt: Nuxt,
+  {
+    options: { autoImports },
+    resolver,
+  }: { options: ResolvedModuleOptions; resolver: ReturnType<typeof createResolver> },
+): void {
+  const client = resolver.resolve("./runtime/app/client");
+  const composable = resolver.resolve("./runtime/app/use-endpoint-fetch");
+  const sources: Record<AppImportName, string> = {
+    $endpointFetch: client,
+    useRequestEndpointFetch: client,
+    useEndpointFetch: composable,
+    endpointClient: client,
+  };
+  addImports(autoImports.app.map((name) => ({ name, from: sources[name] })));
+  addServerImports(autoImports.server.map((name) => ({ name, from: "h3-route-tools" })));
+  if (autoImports.app.includes("useEndpointFetch")) {
+    nuxt.options.optimization.keyedComposables.push({
+      name: "useEndpointFetch",
+      source: composable,
+      argumentLength: 3,
+    });
+  }
+}
 
 function setupTypes(
   nuxt: Nuxt,

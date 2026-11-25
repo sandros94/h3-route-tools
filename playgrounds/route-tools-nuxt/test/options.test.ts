@@ -8,6 +8,10 @@ describe("resolveModuleOptions", () => {
     expect(options.openapi).toBe(false);
     expect(options.types).toEqual({ routes: true, fetchdts: false, nuxtFetch: false });
     expect(options.checks).toEqual({ params: "error" });
+    expect(options.autoImports).toEqual({
+      app: ["$endpointFetch", "useRequestEndpointFetch", "useEndpointFetch", "endpointClient"],
+      server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
+    });
     expect(resolveModuleOptions({ openapi: {} }).openapi).toMatchObject({
       route: "/_openapi.json",
       mode: "build",
@@ -24,6 +28,29 @@ describe("resolveModuleOptions", () => {
     ).toThrow("routeTools.types.nuxtFetch: 'yes' is not a boolean");
     expect(() => resolveModuleOptions({ checks: { params: "warn" as "off" } })).toThrow(
       "routeTools.checks.params: 'warn' is not one of error, off",
+    );
+  });
+});
+
+describe("autoImports", () => {
+  it("keeps the listed names, none for `false`", () => {
+    expect(
+      resolveModuleOptions({ autoImports: ["endpointClient", "defineEndpoint"] }).autoImports,
+    ).toEqual({ app: ["endpointClient"], server: ["defineEndpoint"] });
+    expect(resolveModuleOptions({ autoImports: false }).autoImports).toEqual({
+      app: [],
+      server: [],
+    });
+  });
+
+  it("refuses unknown names and other values", () => {
+    expect(() =>
+      resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
+    ).toThrow(
+      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, defineEndpoint, defineEndpoints, getEndpointInput",
+    );
+    expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
+      "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
     );
   });
 });

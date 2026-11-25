@@ -1,6 +1,7 @@
 import type { Endpoint, TypedFetchRequestBody, TypedFetchResponseBody } from "fetchdts";
 import { describe, expectTypeOf, it } from "vitest";
 
+import type { AutoImportName, ModuleOptions } from "../src/options.ts";
 import type { RequestBodyOf, RequestQueryOf, ResponseBodyOf } from "../src/request-types.ts";
 import type { MethodlessRoutes, PreciseServerRoutes } from "../src/types.ts";
 import type { anyMethod, deleteOnly, multi, plain, search, upload } from "./fixtures.ts";
@@ -59,5 +60,27 @@ describe("request types", () => {
   it("reads a plain handler as Nuxt does", () => {
     expectTypeOf<RequestBodyOf<typeof plain.default>>().toEqualTypeOf<never>();
     expectTypeOf<ResponseBodyOf<typeof plain.default>>().toEqualTypeOf<{ plain: true }>();
+  });
+});
+
+describe("AutoImportName", () => {
+  it("lists every auto-imported name as a literal", () => {
+    expectTypeOf<AutoImportName>().toEqualTypeOf<
+      | "$endpointFetch"
+      | "useRequestEndpointFetch"
+      | "useEndpointFetch"
+      | "endpointClient"
+      | "defineEndpoint"
+      | "defineEndpoints"
+      | "getEndpointInput"
+    >();
+  });
+
+  it("types `autoImports` as a boolean or a list of the names", () => {
+    type AutoImports = NonNullable<ModuleOptions["autoImports"]>;
+    expectTypeOf<AutoImports>().toEqualTypeOf<boolean | AutoImportName[]>();
+    expectTypeOf<["useEndpointFetch", "defineEndpoint"]>().toExtend<AutoImports>();
+    expectTypeOf<["useFetch"]>().not.toExtend<AutoImports>();
+    expectTypeOf<string[]>().not.toExtend<AutoImports>();
   });
 });

@@ -18,8 +18,9 @@
  *   --probe <path>      a route every built server must answer with a 2xx (repeatable)
  *   --skip <checks>     checks to skip, comma-separated
  *
- * The app's Nuxt config reads ROUTE_TOOLS_OPENAPI_MODE and ROUTE_TOOLS_BROKEN (registering
- * `conflictingHandlers` of `route-tools-nitro/fixtures` as nitro handlers). CHROMIUM names a
+ * The app's Nuxt config reads ROUTE_TOOLS_OPENAPI_MODE, ROUTE_TOOLS_BROKEN (registering
+ * `conflictingHandlers` of `route-tools-nitro/fixtures` as nitro handlers) and
+ * ROUTE_TOOLS_AUTO_IMPORTS (the comma-separated `autoImports`). CHROMIUM names a
  * Chromium binary hydrating the params page, the hydration is not checked without it.
  */
 import { existsSync } from "node:fs";
@@ -39,6 +40,8 @@ import {
   until,
 } from "route-tools-nitro/smoke-harness";
 import type { Server } from "route-tools-nitro/smoke-harness";
+
+import { resolveModuleOptions } from "../src/options.ts";
 
 const { values } = parseArgs({
   options: {
@@ -90,6 +93,20 @@ const MISMATCH_ENDPOINT = `const params = {
 export default defineEndpoint({ method: "GET", validate: { params }, handler: () => "mismatch" });
 `;
 
+const importsFile = join(root, "app/_smoke-imports.check.ts");
+const KEPT_IMPORT = "$endpointFetch";
+const IMPORTS_CHECK = `import { endpointClient } from "route-tools-nuxt/runtime";
+
+const useSmokeFetch = createUseFetch({ addons: [endpointClient] });
+
+export async function smokeImports() {
+  const me = await ${KEPT_IMPORT}("/api/me");
+  await useSmokeFetch("/api/me");
+  await useEndpointFetch("/api/me");
+  return me.session;
+}
+`;
+
 const read = (file: string) => readFile(file, "utf8").catch(() => "");
 
 function expectDocument(doc: Awaited<ReturnType<typeof document>>): string {
@@ -118,8 +135,13 @@ function expectDocument(doc: Awaited<ReturnType<typeof document>>): string {
 async function typecheck(
   env: NodeJS.ProcessEnv = {},
 ): Promise<{ code: number | null; output: string }> {
-  await rm(join(root, ".nuxt/cache/typecheck"), { recursive: true, force: true });
-  return run("pnpm", ["run", "typecheck"], env);
+  const cache = join(root, ".nuxt/cache/typecheck");
+  await rm(cache, { recursive: true, force: true });
+  try {
+    return await run("pnpm", ["run", "typecheck"], env);
+  } finally {
+    await rm(cache, { recursive: true, force: true });
+  }
 }
 
 type Rendered = Record<string, string | undefined>;
@@ -285,6 +307,35 @@ try {
       return "the typecheck reports the missing param";
     } finally {
       await rm(smokeDir, { recursive: true, force: true });
+      await run(nuxi, ["prepare"]);
+    }
+  });
+
+  await check("autoImports keeps only the listed names", async () => {
+    const { app, server } = resolveModuleOptions().autoImports;
+    const declared = async (file: string, names: readonly string[]) => {
+      const source = await read(join(root, ".nuxt/types", file));
+      return names.filter((name) => source.includes(`  const ${name}: typeof import(`));
+    };
+    try {
+      await writeFile(importsFile, IMPORTS_CHECK);
+      const checked = await typecheck({ ROUTE_TOOLS_AUTO_IMPORTS: KEPT_IMPORT });
+      const globals = [
+        ...(await declared("imports.d.ts", app)),
+        ...(await declared("server-imports.d.ts", server)),
+      ];
+      if (globals.join() !== KEPT_IMPORT) {
+        throw new Error(`the app and server declare ${globals.join(", ")}`);
+      }
+      const own = [...checked.output.matchAll(/^(\S+?)\(\d+,\d+\): error TS\d+: (.+)$/gm)]
+        .filter(([, file]) => importsFile.endsWith(file!))
+        .map(([, , message]) => message);
+      if (own.length !== 1 || !own[0]!.startsWith("Cannot find name 'useEndpointFetch'.")) {
+        throw new Error(`the smoke file reports ${JSON.stringify(own)}:\n${checked.output}`);
+      }
+      return `only ${KEPT_IMPORT} declared, useEndpointFetch unknown, endpointClient composes from route-tools-nuxt/runtime`;
+    } finally {
+      await rm(importsFile, { force: true });
       await run(nuxi, ["prepare"]);
     }
   });
