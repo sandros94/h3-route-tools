@@ -11,15 +11,16 @@ const sizes = positionals.length > 0 ? positionals.map(Number) : [200, 1000, 200
 const root = import.meta.dirname;
 const perfDir = join(root, ".perf");
 
-/** Each scenario adds files on top of the previous ones, so its cost includes theirs. */
+/** Each scenario typechecks its files and the modules they import, so its cost includes theirs. */
 const scenarios: Record<string, string[]> = {
   "schemas": ["generated/schemas.ts"],
   "endpoints": ["generated/modules/*.ts"],
-  "record": ["generated/app.ts"],
+  "routes": ["generated/app.ts"],
   "ir": ["generated/app.ts", "generated/ir.check.ts"],
   "projection": ["generated/projection.check.ts"],
   "client": ["generated/client.check.ts"],
   "client paths": ["generated/client-paths.check.ts"],
+  "registry": ["generated/registry.check.ts"],
   "fetchdts client": ["generated/fetchdts.check.ts"],
   "all": ["generated/**/*.ts", "*.ts"],
 };

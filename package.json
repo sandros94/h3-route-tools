@@ -46,6 +46,7 @@
     }
   },
   "scripts": {
+    "bench:types": "node bench/types/bench.ts",
     "build": "obuild",
     "stub": "obuild --stub",
     "dev:prepare": "obuild --stub && pnpm simple-git-hooks && pnpm -r --filter \"./playgrounds/*\" --if-present run dev:prepare",

@@ -220,6 +220,15 @@ export async function paths() {${range(0, resources).map(paths).join("")}
 );
 
 await writeFile(
+  join(outDir, "registry.check.ts"),
+  `${header}import { $fetch } from "../registry.ts";
+
+export async function calls() {${range(0, resources).map(calls).join("")}
+}
+`,
+);
+
+await writeFile(
   join(outDir, "fetchdts.check.ts"),
   `${header}import { $fetch } from "../fetchdts-client.ts";
 
