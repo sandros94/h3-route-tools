@@ -1,17 +1,18 @@
 import { createEndpointFetch } from "h3-route-tools/fetch";
-import type { EndpointFetch, EndpointRoutes, FetchInstance } from "h3-route-tools/fetch";
+import type {
+  EndpointFetch,
+  EndpointPathParams,
+  EndpointRoutes,
+  FetchInstance,
+} from "h3-route-tools/fetch";
 import { $fetch } from "#build/fetch";
 import { defineUseFetchAddon, useRequestFetch } from "nuxt/app";
 import { toValue } from "vue";
 import type { MaybeRefOrGetter } from "vue";
 
-interface Stringable {
-  toString(): string;
-}
-
-type ParamsSource = MaybeRefOrGetter<
-  Readonly<Record<string, MaybeRefOrGetter<Stringable | null | undefined>>>
->;
+type ParamsSource = MaybeRefOrGetter<{
+  readonly [N in keyof EndpointPathParams]: MaybeRefOrGetter<EndpointPathParams[N]>;
+}>;
 
 /**
  * The options {@link endpointClient} adds to a `createUseFetch` composable.
