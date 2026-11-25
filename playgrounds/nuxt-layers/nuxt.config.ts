@@ -1,0 +1,20 @@
+import type { NuxtOpenAPIMode } from "route-tools-nuxt";
+import { conflictingHandlers } from "route-tools-nitro/fixtures";
+
+export default defineNuxtConfig({
+  compatibilityDate: "2026-11-01",
+  devtools: { enabled: false },
+  experimental: {
+    routeTypedFetch: true,
+    strictRouteTypes: true,
+  },
+  nitro: {
+    handlers: process.env.ROUTE_TOOLS_BROKEN ? conflictingHandlers : [],
+  },
+  routeTools: {
+    openapi: {
+      mode: process.env.ROUTE_TOOLS_OPENAPI_MODE as NuxtOpenAPIMode | undefined,
+      document: { info: { title: "Layered Shop", version: "2.0.0" } },
+    },
+  },
+});
