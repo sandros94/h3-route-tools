@@ -256,7 +256,19 @@ type Transport = (
  * const nuxt: EndpointFetchOptions = { $fetch: useRequestFetch() };
  */
 export type EndpointFetchOptions = Omit<FetchOptions, "method" | "params" | "body"> &
-  ({ fetch?: Transport; $fetch?: never } | { $fetch?: $Fetch; fetch?: never });
+  ({ fetch?: Transport; $fetch?: never } | { $fetch?: FetchInstance; fetch?: never });
+
+/**
+ * A `$fetch` instance {@link createEndpointFetch} builds on: ofetch's `$fetch`, or an instance
+ * typed by its app such as Nuxt's `useRequestFetch()`, whose `create` makes another one. The
+ * client sends its requests through the ofetch instance `create` makes.
+ *
+ * @example
+ * const instance: FetchInstance = ofetch.create({ baseURL: "/api" });
+ */
+export interface FetchInstance {
+  create(defaults: FetchOptions): FetchInstance;
+}
 
 interface Stringable {
   toString(): string;
@@ -350,7 +362,7 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
     throw new TypeError("createEndpointFetch takes either `fetch` or `$fetch`, not both");
   }
   const base = instance
-    ? instance.create(defaults)
+    ? (instance.create(defaults) as $Fetch)
     : ofetch.create(
         defaults,
         transport && { fetch: async (input, init) => transport(input, init) },

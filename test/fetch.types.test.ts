@@ -8,6 +8,7 @@ import type { InferRoutes, TypedFormData, TypedSearchParams } from "../src/index
 import { createEndpointFetch } from "../src/fetch/index.ts";
 import type { EndpointFetch, EndpointFetchResponse, EndpointRoutes } from "../src/fetch/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
+import { useRequestFetch } from "./fixtures/nuxt-typed-fetch.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
 const Problem = z.object({ message: z.string() });
@@ -270,6 +271,22 @@ describe("createEndpointFetch options", () => {
       createEndpointFetch<Routes>({ fetch: app.request, $fetch: ofetch });
       // @ts-expect-error $fetch is an ofetch instance
       createEndpointFetch<Routes>({ $fetch: app.request });
+    }),
+  );
+
+  it(
+    "takes a $fetch instance typed by its app, which declares no `native`",
+    typecheck(async () => {
+      const app = new H3();
+      const nuxt = createEndpointFetch<Routes>({ $fetch: useRequestFetch(), retry: 0 });
+      expectTypeOf(nuxt).toEqualTypeOf<EndpointFetch<Routes>>();
+      expectTypeOf(nuxt.native).toEqualTypeOf<typeof fetch>();
+      // @ts-expect-error $fetch is an ofetch instance
+      createEndpointFetch<Routes>({ $fetch: {} });
+      // @ts-expect-error its `create` makes an ofetch instance
+      createEndpointFetch<Routes>({ $fetch: { create: () => ({}) } });
+      // @ts-expect-error fetch and $fetch are exclusive
+      createEndpointFetch<Routes>({ fetch: app.request, $fetch: useRequestFetch() });
     }),
   );
 });
