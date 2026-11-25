@@ -1,0 +1,305 @@
+import type { HTTPMethod } from "h3";
+import { ofetch } from "ofetch";
+import type { FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
+
+import type { MethodName } from "../endpoint.ts";
+import type { IsSuccess, PathTree, Segments } from "./paths.ts";
+
+interface ClientKeys {
+  readonly leaf: "";
+  readonly dynamic: ":";
+  readonly wildcard: "**";
+  readonly namedWildcard: "**:";
+}
+
+type Tree<Routes> = PathTree<keyof Routes & string, ClientKeys>;
+
+type LeafOf<Node> = "" extends keyof Node ? Node[""] : never;
+
+/** Every route path matching the segments, static before dynamic before wildcard. */
+type Matches<Node, Segs> = Segs extends [infer Head extends string, ...infer Rest]
+  ? [
+      ...(`/${Head}` extends keyof Node ? Matches<Node[`/${Head}`], Rest> : []),
+      ...(":" extends keyof Node ? Matches<Node[":"], Rest> : []),
+      ...("**:" extends keyof Node ? [LeafOf<Node["**:"]>] : []),
+      ...("**" extends keyof Node ? [LeafOf<Node["**"]>] : []),
+    ]
+  : [
+      ...("" extends keyof Node ? [Node[""]] : []),
+      ...("**" extends keyof Node ? [LeafOf<Node["**"]>] : []),
+    ];
+
+type Answering<Routes, Path, Method> = Path extends keyof Routes
+  ? Method extends keyof Routes[Path]
+    ? Path
+    : "*" extends keyof Routes[Path]
+      ? Path
+      : never
+  : never;
+
+type FirstAnswering<Routes, List, Method> = List extends [infer Head, ...infer Rest]
+  ? Answering<Routes, Head, Method> extends infer Path
+    ? [Path] extends [never]
+      ? FirstAnswering<Routes, Rest, Method>
+      : Path
+    : never
+  : never;
+
+type PathMatches<Routes, Path extends string> = Matches<Tree<Routes>, Segments<Path>>;
+
+/** The route path a call reaches: the path itself when it is a route answering `Method`. */
+type RouteOf<Routes, Path extends string, Method> = [Answering<Routes, Path, Method>] extends [
+  never,
+]
+  ? FirstAnswering<Routes, PathMatches<Routes, Path>, Method>
+  : Path;
+
+type MethodsOf<Methods> =
+  | Exclude<keyof Methods, "*">
+  | ("*" extends keyof Methods ? HTTPMethod : never);
+
+type MethodsAt<Routes, Paths> = Paths extends keyof Routes ? MethodsOf<Routes[Paths]> : never;
+
+type OperationOf<Methods, Method> = Method extends keyof Methods
+  ? Methods[Method]
+  : "*" extends keyof Methods
+    ? Methods["*" & keyof Methods]
+    : never;
+
+type Upper<M> = Uppercase<M & string>;
+
+type Operation<Routes, Route, M> = Route extends keyof Routes
+  ? OperationOf<Routes[Route], Upper<M>>
+  : never;
+
+type Part<Op, K extends string> = Op extends { readonly [P in K]: infer V } ? V : unknown;
+
+type Channel<K extends string, V, Loose> = unknown extends V
+  ? { [P in K]?: Loose }
+  : {} extends V
+    ? { [P in K]?: V }
+    : { [P in K]: V };
+
+type ParamsOption<Op, Route, Path> = [Route] extends [Path]
+  ? [keyof Part<Op, "params">] extends [never]
+    ? { params?: never }
+    : { params: Part<Op, "params"> }
+  : { params?: never };
+
+type BodyOption<Op, M> =
+  Upper<M> extends "GET" | "HEAD"
+    ? { body?: never }
+    : unknown extends Part<Op, "body">
+      ? { body?: FetchOptions["body"] }
+      : undefined extends Part<Op, "body">
+        ? { body?: Part<Op, "body"> }
+        : { body: Part<Op, "body"> };
+
+type MethodOption<M> = Upper<M> extends "GET" ? { method?: M } : { method: M };
+
+type BaseOptions = Omit<
+  FetchOptions,
+  "method" | "params" | "query" | "headers" | "body" | "responseType" | "ignoreResponseError"
+>;
+
+type Flat<T> = { [K in keyof T]: T[K] };
+
+type RouteOptions<Op, Route, Path, M> = MethodOption<M> &
+  Flat<
+    ParamsOption<Op, Route, Path> &
+      Channel<"query", Part<Op, "query">, FetchOptions["query"]> &
+      Channel<"headers", Part<Op, "headers">, HeadersInit> &
+      BodyOption<Op, M>
+  >;
+
+type UnmatchedOptions<Routes, Path extends string> =
+  PathMatches<Routes, Path> extends infer List extends unknown[]
+    ? List extends []
+      ? Pick<FetchOptions, "method" | "query" | "headers" | "body">
+      : MethodsAt<Routes, List[number]> extends infer A extends string
+        ? { method: A | Lowercase<A> }
+        : never
+    : never;
+
+type CallOptions<
+  Routes,
+  Path extends string,
+  M,
+  R,
+  E,
+  Route = RouteOf<Routes, Path, Upper<M>>,
+> = BaseOptions &
+  ([Route] extends [never]
+    ? UnmatchedOptions<Routes, Path>
+    : RouteOptions<Operation<Routes, Route, M>, Route, Path, M>) & {
+    responseType?: R;
+    ignoreResponseError?: E;
+  };
+
+type CallArgs<Routes, Path extends string, M, R, E> =
+  {} extends CallOptions<Routes, Path, M, R, E>
+    ? [options?: CallOptions<Routes, Path, M, R, E>]
+    : [options: CallOptions<Routes, Path, M, R, E>];
+
+type PathInput<Routes, Path extends string> = Path extends keyof Routes
+  ? Path
+  : PathMatches<Routes, Path> extends []
+    ? keyof Routes & string
+    : Path;
+
+type NullBodyStatus = 204 | 205 | 304;
+
+type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
+  ? undefined
+  : Upper<M> extends "HEAD"
+    ? undefined
+    : R extends "json"
+      ? B extends ReadableStream<Uint8Array>
+        ? ReadableStream<Uint8Array> | Blob | string
+        : B
+      : MappedResponseType<R>;
+
+type Responses<Op> = Op extends { readonly response: infer Res } ? Res : never;
+
+type Received<Op, E> = {
+  [S in keyof Responses<Op>]: E extends true ? S : IsSuccess<S> extends true ? S : never;
+}[keyof Responses<Op>];
+
+type Data<Op, M, R extends ResponseType, E> = {
+  [S in Received<Op, E>]: Body<S, Responses<Op>[S], M, R>;
+}[Received<Op, E>];
+
+/**
+ * One response of a route as `$fetch.raw` resolves it: an ofetch `FetchResponse` whose `status`
+ * and `_data` are typed together.
+ *
+ * @example
+ * const res: EndpointFetchResponse<201, Issue> = await $fetch.raw("/issues", { method: "POST", body });
+ */
+export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
+  readonly status: Status extends number ? Status : number;
+};
+
+type RawData<Op, M, R extends ResponseType, E> = {
+  [S in Received<Op, E>]: EndpointFetchResponse<S, Body<S, Responses<Op>[S], M, R>>;
+}[Received<Op, E>];
+
+type Reached<Routes, Path extends string, M> = Operation<
+  Routes,
+  RouteOf<Routes, Path, Upper<M>>,
+  M
+>;
+
+/**
+ * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `params` or as a
+ * concrete path, then ofetch options whose `method`, `params`, `query`, `headers` and `body` are
+ * typed by the route. It resolves to the 2xx response body and throws a `FetchError` otherwise,
+ * unless `ignoreResponseError` is set.
+ *
+ * @example
+ * const issue = await $fetch("/projects/:id/issues", { method: "POST", params: { id: "web" }, body });
+ * const list = await $fetch("/projects/web/issues", { query: { limit: 10 } });
+ */
+export interface EndpointFetch<Routes> {
+  <
+    Path extends string,
+    M extends MethodName = "GET",
+    R extends ResponseType = "json",
+    E extends boolean = false,
+  >(
+    path: PathInput<Routes, Path>,
+    ...options: CallArgs<Routes, Path, M, R, E>
+  ): Promise<Data<Reached<Routes, Path, M>, M, R, E>>;
+  raw<
+    Path extends string,
+    M extends MethodName = "GET",
+    R extends ResponseType = "json",
+    E extends boolean = false,
+  >(
+    path: PathInput<Routes, Path>,
+    ...options: CallArgs<Routes, Path, M, R, E>
+  ): Promise<RawData<Reached<Routes, Path, M>, M, R, E>>;
+  native: typeof fetch;
+}
+
+/**
+ * Options of {@link createEndpointFetch}: ofetch defaults for every call, plus the `fetch` it
+ * sends requests with (`globalThis.fetch` by default, or an h3 app's `request`).
+ *
+ * @example
+ * const options: EndpointFetchOptions = { baseURL: "https://api.example.com", retry: 0 };
+ * const local: EndpointFetchOptions = { fetch: app.request };
+ */
+export interface EndpointFetchOptions extends Omit<FetchOptions, "method" | "params" | "body"> {
+  fetch?: (input: Request | URL | string, init?: RequestInit) => Response | Promise<Response>;
+}
+
+interface Stringable {
+  toString(): string;
+}
+
+type PathParams = Readonly<Record<string, Stringable | null | undefined>>;
+
+type CallInit = FetchOptions & { params?: PathParams };
+
+const PARAM = /(\/?)(\*\*)?:(\w+)(?:\([^)]*\))?([?*+])?/g;
+
+function fillParams(pattern: string, params: PathParams): string {
+  return pattern.replace(PARAM, (_match, slash: string, wildcard, name: string, modifier) => {
+    const value = params[name];
+    if (value === undefined) {
+      if (modifier === "?" || modifier === "*") return "";
+      throw new TypeError(`Missing param '${name}' for '${pattern}'`);
+    }
+    const text = String(value);
+    const multi = wildcard !== undefined || modifier === "*" || modifier === "+";
+    return (
+      slash + (multi ? text.split("/").map(encodeURIComponent).join("/") : encodeURIComponent(text))
+    );
+  });
+}
+
+// ofetch JSON-encodes the body of these methods only, so the client encodes it for the others.
+const ENCODED_BY_OFETCH = new Set(["PATCH", "POST", "PUT", "DELETE"]);
+
+function isJsonValue(value: unknown): boolean {
+  if (typeof value === "number" || typeof value === "boolean") return true;
+  if (typeof value !== "object" || value === null) return false;
+  if (Array.isArray(value) || typeof (value as { toJSON?: unknown }).toJSON === "function") {
+    return true;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function toFetchOptions(init: FetchOptions): FetchOptions {
+  const method = init.method?.toUpperCase() ?? "GET";
+  if (ENCODED_BY_OFETCH.has(method) || !isJsonValue(init.body)) return init;
+  const headers = new Headers(init.headers);
+  if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  return { ...init, headers, body: JSON.stringify(init.body) };
+}
+
+/**
+ * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
+ * it. Requests go through ofetch.
+ *
+ * @example
+ * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });
+ * const issues = await $fetch("/projects/:id/issues", { params: { id: "web" } });
+ */
+export function createEndpointFetch<Routes>(
+  options: EndpointFetchOptions = {},
+): EndpointFetch<Routes> {
+  const { fetch: transport, ...defaults } = options;
+  const base = transport
+    ? ofetch.create(defaults, { fetch: async (input, init) => transport(input, init) })
+    : ofetch.create(defaults);
+  const resolve = (path: string, { params, ...init }: CallInit = {}) =>
+    [params ? fillParams(path, params) : path, toFetchOptions(init)] as const;
+
+  const call = async (path: string, init?: CallInit) => base(...resolve(path, init));
+  call.raw = async (path: string, init?: CallInit) => base.raw(...resolve(path, init));
+  call.native = base.native;
+  return call as unknown as EndpointFetch<Routes>;
+}

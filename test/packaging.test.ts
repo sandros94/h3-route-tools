@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import config from "../build.config.ts";
 
 const rootDir = fileURLToPath(new URL("..", import.meta.url));
-const openapiSrc = join(rootDir, "src", "openapi") + sep;
+const srcDir = join(rootDir, "src") + sep;
+const openapiSrc = join(srcDir, "openapi") + sep;
+const fetchSrc = join(srcDir, "fetch") + sep;
 
 interface EmittedChunk {
   fileName: string;
@@ -102,5 +104,19 @@ describe.each(["index.mjs", "fetch/index.mjs"])("%s", (entry) => {
   it("bundles no module from src/openapi", () => {
     const modules = closure(entry).flatMap((chunk) => chunk.moduleIds);
     expect(modules.filter((id) => id.startsWith(openapiSrc))).toEqual([]);
+  });
+});
+
+describe("fetch/index.mjs", () => {
+  it("bundles only modules from src/fetch", () => {
+    const modules = closure("fetch/index.mjs").flatMap((chunk) => chunk.moduleIds);
+    expect(modules.filter((id) => id.startsWith(srcDir) && !id.startsWith(fetchSrc))).toEqual([]);
+  });
+});
+
+describe("index.mjs", () => {
+  it("bundles no module from src/fetch", () => {
+    const modules = closure("index.mjs").flatMap((chunk) => chunk.moduleIds);
+    expect(modules.filter((id) => id.startsWith(fetchSrc))).toEqual([]);
   });
 });

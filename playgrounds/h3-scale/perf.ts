@@ -19,6 +19,7 @@ const scenarios: Record<string, string[]> = {
   "ir": ["generated/app.ts", "generated/ir.check.ts"],
   "projection": ["generated/projection.check.ts"],
   "client": ["generated/client.check.ts"],
+  "client paths": ["generated/client-paths.check.ts"],
   "fetchdts client": ["generated/fetchdts.check.ts"],
   "all": ["generated/**/*.ts", "*.ts"],
 };

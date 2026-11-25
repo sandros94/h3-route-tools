@@ -267,6 +267,9 @@ importers:
       h3-route-tools:
         specifier: workspace:*
         version: link:../..
+      ofetch:
+        specifier: ^1.5.1
+        version: 1.5.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -286,6 +289,9 @@ importers:
       h3-route-tools:
         specifier: workspace:*
         version: link:../..
+      ofetch:
+        specifier: ^1.5.1
+        version: 1.5.1
       srvx:
         specifier: ^1.0.8
         version: 1.0.8

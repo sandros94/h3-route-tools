@@ -88,14 +88,27 @@ function record(i: number): string {
 function calls(i: number): string {
   const p = `/api/r${i}`;
   return `
-  await call("${p}", "GET", { query: { limit: 10 } });
-  await call("${p}", "POST", { body: { name: "n", tags: ["a"] } });
-  await call("${p}/:id", "GET", { params: { id: "1" } });
-  await call("${p}/:id", "PATCH", { params: { id: "1" }, body: { name: "n" } });
-  await call("${p}/:id", "DELETE", { params: { id: "1" } });
-  await call("${p}/:id/comments", "GET", { params: { id: "1" }, query: { page: 2 } });
-  await call("${p}/:id/attachments", "POST", { params: { id: "1" }, headers: { "x-upload-id": "u" }, body: new FormData() });
-  await call("${p}/:id/events/**:path", "GET", { params: { id: "1", path: "a/b" } });`;
+  await $fetch("${p}", { query: { limit: 10 } });
+  await $fetch("${p}", { method: "POST", body: { name: "n", tags: ["a"] } });
+  await $fetch("${p}/:id", { params: { id: "1" } });
+  await $fetch("${p}/:id", { method: "PATCH", params: { id: "1" }, body: { name: "n" } });
+  await $fetch("${p}/:id", { method: "DELETE", params: { id: "1" } });
+  await $fetch("${p}/:id/comments", { params: { id: "1" }, query: { page: 2 } });
+  await $fetch("${p}/:id/attachments", { method: "POST", params: { id: "1" }, headers: { "x-upload-id": "u" }, body: new FormData() });
+  await $fetch("${p}/:id/events/**:path", { params: { id: "1", path: "a/b" } });`;
+}
+
+function paths(i: number): string {
+  const p = `/api/r${i}`;
+  return `
+  await $fetch("${p}", { query: { limit: 10 } });
+  await $fetch("${p}", { method: "POST", body: { name: "n" } });
+  await $fetch("${p}/1");
+  await $fetch("${p}/1", { method: "PATCH", body: { name: "n" } });
+  await $fetch("${p}/1", { method: "DELETE" });
+  await $fetch("${p}/1/comments");
+  await $fetch("${p}/1/attachments", { method: "POST", headers: { "x-upload-id": "u" }, body: new FormData() });
+  await $fetch("${p}/1/events/a/b", { method: "PUT" });`;
 }
 
 function fetches(i: number): string {
@@ -190,9 +203,18 @@ export const paths: TypedFetchInput<Tree>[] = [${range(0, resources)
 
 await writeFile(
   join(outDir, "client.check.ts"),
-  `${header}import { call } from "../client.ts";
+  `${header}import { $fetch } from "../client.ts";
 
 export async function calls() {${range(0, resources).map(calls).join("")}
+}
+`,
+);
+
+await writeFile(
+  join(outDir, "client-paths.check.ts"),
+  `${header}import { $fetch } from "../client.ts";
+
+export async function paths() {${range(0, resources).map(paths).join("")}
 }
 `,
 );
