@@ -244,6 +244,7 @@ function operationOf(
         ...layers.middleware,
         ...middlewareOf(def.middleware, { at: `${at}middleware.` }),
       ]),
+      handler: def.handler,
     }),
   ) as OperationDefinition;
 }

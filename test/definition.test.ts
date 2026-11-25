@@ -19,13 +19,14 @@ const audit: Middleware = () => {};
 
 describe("single form", () => {
   it("attaches a frozen definition as an own `~endpoint` property", () => {
-    const ep = defineEndpoint({ handler: () => "ok" });
+    const handler = () => "ok";
+    const ep = defineEndpoint({ handler });
     const definition = getEndpointDefinition(ep);
     expect(definition).toEqual({
       version: 1,
       form: "single",
       method: undefined,
-      operations: { "*": { openapi: [], middleware: [] } },
+      operations: { "*": { openapi: [], middleware: [], handler } },
     });
     expect(definition).toBe(ep["~endpoint"]);
     expect(Object.getOwnPropertyDescriptor(ep, "~endpoint")).toMatchObject({
@@ -51,6 +52,7 @@ describe("single form", () => {
 
   it("keeps every declared part", () => {
     const onError = () => ({ status: 422 });
+    const handler = () => new ReadableStream();
     const stream = { response: { 200: { "text/event-stream": true } } } as const;
     const openapi = { operationId: "createIssue" };
     const definition = getEndpointDefinition(
@@ -60,7 +62,7 @@ describe("single form", () => {
         stream,
         middleware: [auth, audit],
         openapi,
-        handler: () => new ReadableStream(),
+        handler,
       }),
     );
     const operation = definition.operations.POST;
@@ -73,6 +75,7 @@ describe("single form", () => {
       onError,
       openapi: [openapi],
       middleware: [auth, audit],
+      handler,
     });
     expect(operation.params).toBe(Params);
     expect(operation.openapi[0]).toBe(openapi);
@@ -160,40 +163,54 @@ describe("multi form", () => {
   });
 
   it("copies the shared params into every operation", () => {
+    const get = () => 1;
     const { operations } = getEndpointDefinition(
       defineEndpoint({
         validate: { params: Params },
-        get: { validate: { query: Query }, handler: () => 1 },
+        get: { validate: { query: Query }, handler: get },
         patch: { validate: { body: Body }, handler: () => 2 },
       }),
     );
-    expect(operations.GET).toEqual({ params: Params, query: Query, openapi: [], middleware: [] });
+    expect(operations.GET).toEqual({
+      params: Params,
+      query: Query,
+      openapi: [],
+      middleware: [],
+      handler: get,
+    });
     expect(operations.PATCH?.params).toBe(Params);
   });
 
   it("layers the top-level openapi and middleware before the method's", () => {
     const top = { tags: ["issues"] };
     const own = (generated: object) => ({ ...generated, deprecated: true });
+    const get = () => 1;
+    const remove = () => null;
     const { operations } = getEndpointDefinition(
       defineEndpoint({
         openapi: top,
         middleware: [auth],
-        get: { openapi: own, middleware: [audit], handler: () => 1 },
-        delete: { handler: () => null },
+        get: { openapi: own, middleware: [audit], handler: get },
+        delete: { handler: remove },
       }),
     );
-    expect(operations.GET).toEqual({ openapi: [top, own], middleware: [auth, audit] });
-    expect(operations.DELETE).toEqual({ openapi: [top], middleware: [auth] });
+    expect(operations.GET).toEqual({
+      openapi: [top, own],
+      middleware: [auth, audit],
+      handler: get,
+    });
+    expect(operations.DELETE).toEqual({ openapi: [top], middleware: [auth], handler: remove });
   });
 });
 
 describe("embedded endpoints", () => {
   const listOpenapi = { operationId: "listIssues" };
+  const listHandler = () => [];
   const list = defineEndpoint({
     validate: { query: Query, response: z.array(Issue) },
     middleware: [audit],
     openapi: listOpenapi,
-    handler: () => [],
+    handler: listHandler,
   });
   const read = defineEndpoint({ validate: { params: Params }, handler: () => 1 });
 
@@ -214,6 +231,7 @@ describe("embedded endpoints", () => {
       response: { 200: getEndpointDefinition(list).operations["*"].response?.[200] },
       openapi: [top, listOpenapi],
       middleware: [auth, audit],
+      handler: listHandler,
       embedded: getEndpointDefinition(list),
     });
   });

@@ -1,9 +1,10 @@
 import { H3, defineValidatedHandler, readBody } from "h3";
-import type { H3Event, Middleware } from "h3";
+import type { H3Event, HTTPError, Middleware } from "h3";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint, getEndpointInput } from "../src/index.ts";
+import type { AnyEndpoint, ValidationErrorHook } from "../src/index.ts";
 
 const Params = z.object({ id: z.coerce.number().int() });
 const Query = z.object({ limit: z.coerce.number().max(50).default(20) });
@@ -11,6 +12,7 @@ const Headers = z.object({ "x-tenant": z.string().transform((s) => s.toUpperCase
 const Body = z.object({ title: z.string(), due: z.iso.date().transform((s) => new Date(s)) });
 
 const URL_BASE = "http://localhost";
+const DATE = "2026-03-01";
 
 function request(path: string, init?: RequestInit): Request {
   return new Request(new URL(path, URL_BASE), init);
@@ -579,6 +581,327 @@ describe("getEndpointInput", () => {
       query: { tag: ["a", "b"] },
       headers: { "x-tenant": "acme" },
       req,
+    });
+  });
+});
+
+function capturing(handler: AnyEndpoint): { app: H3; errors: HTTPError[] } {
+  const errors: HTTPError[] = [];
+  const app = new H3({
+    silent: true,
+    onError: (error) => {
+      errors.push(error);
+    },
+  }).all("/", handler);
+  return { app, errors };
+}
+
+describe("multi-form dispatch", () => {
+  it("runs the operation of the request method, whatever its case", async () => {
+    const ep = defineEndpoint({
+      get: { handler: () => "get" },
+      patch: { handler: () => "patch" },
+    });
+    expect(await (await ep.fetch(request("/"))).text()).toBe("get");
+    expect(await (await ep.fetch(request("/", { method: "patch" }))).text()).toBe("patch");
+  });
+
+  it("answers undeclared methods with 405 and Allow", async () => {
+    const ep = defineEndpoint({ post: { handler: () => 1 }, get: { handler: () => 1 } });
+    for (const method of ["PUT", "OPTIONS", "QUERY"]) {
+      const res = await ep.fetch(request("/", { method }));
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("POST, GET, HEAD");
+    }
+    const withOptions = defineEndpoint({
+      options: { handler: () => 1 },
+      put: { handler: () => 1 },
+    });
+    const res = await withOptions.fetch(request("/", { method: "HEAD" }));
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("OPTIONS, PUT");
+  });
+
+  it("answers HEAD with GET unless HEAD is declared", async () => {
+    const get = vi.fn<(event: H3Event) => string>((event) => {
+      event.res.headers.set("x-ran", "get");
+      return "body";
+    });
+    const head = await defineEndpoint({ get: { handler: get } }).fetch(
+      request("/", { method: "HEAD" }),
+    );
+    expect(head.status).toBe(200);
+    expect(head.headers.get("x-ran")).toBe("get");
+    expect(await head.text()).toBe("");
+    expect(get).toHaveBeenCalledOnce();
+
+    const declared = defineEndpoint({
+      get: { handler: get },
+      head: {
+        handler: (event) => {
+          event.res.headers.set("x-ran", "head");
+          return null;
+        },
+      },
+    });
+    const own = await declared.fetch(request("/", { method: "HEAD" }));
+    expect(own.headers.get("x-ran")).toBe("head");
+    const post = await declared.fetch(request("/", { method: "POST" }));
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
+  });
+
+  it("runs top-level middleware, then dispatches, then the method's middleware and validation", async () => {
+    const calls: string[] = [];
+    const layer =
+      (name: string): Middleware =>
+      async (event, next) => {
+        calls.push(`${name}:${event.context.validated === undefined ? "raw" : "validated"}`);
+        return next();
+      };
+    const ep = defineEndpoint({
+      middleware: [layer("top")],
+      get: {
+        validate: { query: Query },
+        middleware: [layer("get")],
+        handler: (event) => {
+          calls.push(`handler:${event.context.validated.query.limit}`);
+          return "ok";
+        },
+      },
+    });
+    await ep.fetch(request("/?limit=5"));
+    expect(calls).toEqual(["top:raw", "get:raw", "handler:5"]);
+
+    calls.length = 0;
+    expect((await ep.fetch(request("/", { method: "POST" }))).status).toBe(405);
+    expect(calls).toEqual(["top:raw"]);
+
+    calls.length = 0;
+    expect((await ep.fetch(request("/?limit=500"))).status).toBe(400);
+    expect(calls).toEqual(["top:raw", "get:raw"]);
+  });
+
+  it("validates the shared params and each method's own parts", async () => {
+    const ep = defineEndpoint({
+      validate: { params: Params },
+      get: { handler: (event) => event.context.validated.params },
+      put: {
+        validate: { body: Body, onError: () => ({ status: 422 }) },
+        handler: async (event) => ({
+          params: event.context.validated.params,
+          due: (await event.req.json()).due instanceof Date,
+        }),
+      },
+    });
+    const app = new H3().all("/issues/:id", ep);
+    expect(await (await fetchVia(app, "/issues/7")).json()).toEqual({ id: 7 });
+    expect((await fetchVia(app, "/issues/x")).status).toBe(400);
+    const put = await fetchVia(
+      app,
+      "/issues/7",
+      json({ title: "a", due: DATE }, { method: "PUT" }),
+    );
+    expect(await put.json()).toEqual({ params: { id: 7 }, due: true });
+    const invalid = await fetchVia(app, "/issues/7", json({ title: 1 }, { method: "PUT" }));
+    expect(invalid.status).toBe(422);
+  });
+});
+
+describe("embedded endpoints", () => {
+  it("runs each middleware layer once, in definition order", async () => {
+    const calls: string[] = [];
+    const layer =
+      (name: string): Middleware =>
+      () => {
+        calls.push(name);
+      };
+    const list = defineEndpoint({
+      method: "GET",
+      middleware: [layer("list")],
+      validate: { query: Query },
+      handler: (event) => {
+        calls.push("list:handler");
+        return event.context.validated.query;
+      },
+    });
+    const ep = defineEndpoint({
+      middleware: [layer("top")],
+      get: list,
+      post: { middleware: [layer("post")], handler: () => calls.push("post:handler") },
+    });
+    expect(await (await ep.fetch(request("/?limit=3"))).json()).toEqual({ limit: 3 });
+    expect(calls).toEqual(["top", "list", "list:handler"]);
+
+    calls.length = 0;
+    await ep.fetch(request("/", { method: "POST" }));
+    expect(calls).toEqual(["top", "post", "post:handler"]);
+  });
+
+  it("validates the shared params for an embedded endpoint without its own", async () => {
+    const read = defineEndpoint({
+      handler: (event) => ({ params: event.context.params, method: event.req.method }),
+    });
+    const app = new H3().all(
+      "/issues/:id",
+      defineEndpoint({ validate: { params: Params }, delete: read }),
+    );
+    expect((await fetchVia(app, "/issues/x", { method: "DELETE" })).status).toBe(400);
+    const res = await fetchVia(app, "/issues/4", { method: "DELETE" });
+    expect(await res.json()).toEqual({ params: { id: "4" }, method: "DELETE" });
+  });
+
+  it("keeps the embedded endpoint's own validation and onError", async () => {
+    const create = defineEndpoint({
+      method: "POST",
+      validate: { params: Params, body: Body, onError: () => ({ status: 422 }) },
+      handler: async (event) => ({
+        id: event.context.validated.params.id,
+        title: (await event.req.json()).title,
+      }),
+    });
+    const app = new H3().all("/issues/:id", defineEndpoint({ post: create }));
+    const ok = await fetchVia(app, "/issues/2", json({ title: "a", due: DATE }));
+    expect(await ok.json()).toEqual({ id: 2, title: "a" });
+    expect((await fetchVia(app, "/issues/2", json({ title: 1 }))).status).toBe(422);
+    const standalone = await fetchVia(new H3().all("/issues/:id", create), "/issues/2", {
+      method: "GET",
+    });
+    expect(standalone.status).toBe(405);
+  });
+});
+
+describe("embedded endpoints from another copy", () => {
+  it("runs them like local ones", async () => {
+    vi.resetModules();
+    const copy = await import("../src/index.ts");
+    const read = copy.defineEndpoint({
+      method: "GET",
+      validate: { query: Query },
+      handler: (event) => event.context.validated.query,
+    });
+    const ep = defineEndpoint({ get: read });
+    expect(await (await ep.fetch(request("/?limit=4"))).json()).toEqual({ limit: 4 });
+  });
+});
+
+describe("response validation", () => {
+  const User = z.object({ id: z.number().max(10), name: z.string() });
+  const Created = z.object({ id: z.number(), created: z.literal(true) });
+
+  it("sends the OUTPUT of the schema of the responded status", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: User },
+      handler: () => ({ id: 1, name: "ada", password: "secret" }),
+    });
+    expect(await (await ep.fetch(request("/"))).json()).toEqual({ id: 1, name: "ada" });
+  });
+
+  it("validates against the status set on event.res, and passes undeclared statuses through", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { response: { 201: Created } },
+      handler: (event) => {
+        const missing = event.url.searchParams.has("missing");
+        event.res.status = missing ? 404 : 201;
+        return { id: 1, created: true as const, extra: missing ? "kept" : "dropped" };
+      },
+    });
+    const created = await ep.fetch(request("/", { method: "POST" }));
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ id: 1, created: true });
+    const missing = await ep.fetch(request("/?missing", { method: "POST" }));
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ id: 1, created: true, extra: "kept" });
+  });
+
+  it("answers an invalid response with an opaque 500, keeping the issues server-side", async () => {
+    const onError = vi.fn<ValidationErrorHook>(() => ({ status: 422 }));
+    const { app, errors } = capturing(
+      defineEndpoint({
+        method: "GET",
+        validate: { response: User, onError },
+        handler: () => ({ id: 99, name: "ada" }),
+      }),
+    );
+    const res = await fetchVia(app, "/");
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ status: 500, unhandled: true, message: "HTTPError" });
+    expect(onError).not.toHaveBeenCalled();
+    expect(errors[0]?.message).toBe("Response validation failed");
+    expect(errors[0]?.data).toMatchObject({ status: 200, issues: [{ path: ["id"] }] });
+  });
+
+  it("refuses a Response for a validated status, and passes others through", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: User, 201: User } },
+      stream: { response: { 201: { "application/x-ndjson": true } } },
+      handler: (event) => {
+        const status = Number(event.url.searchParams.get("status"));
+        return new Response("{}", { status, headers: { "content-type": "application/json" } });
+      },
+    });
+    const { app, errors } = capturing(ep);
+    const res = await fetchVia(app, "/?status=200");
+    expect(res.status).toBe(500);
+    expect(errors[0]?.message).toMatch(
+      /returned a Response for status 200, which validate\.response declares/,
+    );
+    expect((await fetchVia(app, "/?status=201")).status).toBe(201);
+    expect((await fetchVia(app, "/?status=302")).status).toBe(302);
+  });
+
+  it("refuses a stream for a validated status, and passes streamed statuses through raw", async () => {
+    const ndjson = () =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":99}\n'));
+          controller.close();
+        },
+      });
+    async function* lines() {
+      yield new TextEncoder().encode("a\n");
+    }
+    const sources = {
+      stream: ndjson,
+      blob: () => new Blob(["x"]),
+      iterable: lines,
+    } as const;
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: User } },
+      stream: { response: { 206: { "application/x-ndjson": true } } },
+      handler: (event) => {
+        event.res.status = Number(event.url.searchParams.get("status"));
+        return sources[event.url.searchParams.get("kind") as keyof typeof sources]();
+      },
+    });
+    const { app, errors } = capturing(ep);
+    for (const kind of Object.keys(sources)) {
+      expect((await fetchVia(app, `/?status=200&kind=${kind}`)).status).toBe(500);
+    }
+    expect(errors.map((error) => error.message)).toEqual(
+      Array(3).fill(
+        "defineEndpoint: the handler returned a stream for status 200, which validate.response declares: return a plain value, or declare the status under stream.response",
+      ),
+    );
+    const streamed = await fetchVia(app, "/?status=206&kind=stream");
+    expect(streamed.status).toBe(206);
+    expect(await streamed.text()).toBe('{"id":99}\n');
+    expect(await (await fetchVia(app, "/?status=202&kind=blob")).text()).toBe("x");
+  });
+
+  it("validates the response of each multi-form operation", async () => {
+    const ep = defineEndpoint({
+      get: { validate: { response: User }, handler: () => ({ id: 1, name: "a", role: "x" }) },
+      post: { handler: () => ({ id: 1, name: "a", role: "x" }) },
+    });
+    expect(await (await ep.fetch(request("/"))).json()).toEqual({ id: 1, name: "a" });
+    expect(await (await ep.fetch(request("/", { method: "POST" }))).json()).toEqual({
+      id: 1,
+      name: "a",
+      role: "x",
     });
   });
 });

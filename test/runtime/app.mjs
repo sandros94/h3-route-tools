@@ -15,6 +15,13 @@ const NewIssue = z.object({
 });
 const Upload = z.object({ title: z.string(), tags: z.array(z.string()), file: z.instanceof(File) });
 const Event = z.object({ type: z.string(), amount: z.number() });
+const Item = z.object({ id: z.number().max(10), title: z.string() });
+
+const readItem = defineEndpoint({
+  method: "GET",
+  validate: { response: Item },
+  handler: (event) => ({ id: event.context.validated.params.id, title: "item", secret: "x" }),
+});
 
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -107,5 +114,31 @@ export const app = new H3()
       method: "POST",
       stream: { body: { "application/octet-stream": true } },
       handler: async (event) => (await event.req.arrayBuffer()).byteLength,
+    }),
+  )
+  .all(
+    "/items/:id",
+    defineEndpoint({
+      validate: { params: Params },
+      get: readItem,
+      patch: { handler: (event) => ({ patched: event.context.validated.params.id }) },
+    }),
+  )
+  .get(
+    "/export",
+    defineEndpoint({
+      method: "GET",
+      validate: { response: Item },
+      stream: { response: { 200: { "application/x-ndjson": true } } },
+      handler: (event) => {
+        if (!event.url.searchParams.has("ndjson")) return { id: 99, title: "too big" };
+        event.res.headers.set("content-type", "application/x-ndjson");
+        return new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"id":99}\n'));
+            controller.close();
+          },
+        });
+      },
     }),
   );

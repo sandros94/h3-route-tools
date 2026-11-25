@@ -82,29 +82,25 @@ const newIssue = defineEndpoint({
 });
 
 const issue = defineEndpoint({
-  method: "GET",
   validate: { params: IssueParams },
-  handler: (event) => requireIssue(event.context.validated.params),
-});
-
-const editIssue = defineEndpoint({
-  method: "PATCH",
-  validate: {
-    params: IssueParams,
-    body: {
-      "application/json": z.object({
-        title: z.string().min(1).optional(),
-        body: z.string().optional(),
-        status: IssueStatus.optional(),
-        priority: IssuePriority.optional(),
-        assignee: z.string().nullable().optional(),
-      }),
-      "application/merge-patch+json": z.object({ status: IssueStatus }),
+  get: { handler: (event) => requireIssue(event.context.validated.params) },
+  patch: {
+    validate: {
+      body: {
+        "application/json": z.object({
+          title: z.string().min(1).optional(),
+          body: z.string().optional(),
+          status: IssueStatus.optional(),
+          priority: IssuePriority.optional(),
+          assignee: z.string().nullable().optional(),
+        }),
+        "application/merge-patch+json": z.object({ status: IssueStatus }),
+      },
     },
-  },
-  handler: async (event) => {
-    const found = requireIssue(event.context.validated.params);
-    return updateIssue(found, await event.req.json());
+    handler: async (event) => {
+      const found = requireIssue(event.context.validated.params);
+      return updateIssue(found, await event.req.json());
+    },
   },
 });
 
@@ -132,7 +128,6 @@ export const app = new H3()
   .get("/projects/:projectId", project)
   .get("/projects/:projectId/issues", issues)
   .post("/projects/:projectId/issues", newIssue)
-  .get("/projects/:projectId/issues/:number", issue)
-  .patch("/projects/:projectId/issues/:number", editIssue)
+  .all("/projects/:projectId/issues/:number", issue)
   .get("/projects/:projectId/issues/:number/comments", comments)
   .post("/projects/:projectId/issues/:number/comments", newComment);

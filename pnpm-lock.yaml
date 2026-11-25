@@ -325,6 +325,50 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
 
+  playgrounds/nitro-auth:
+    dependencies:
+      h3:
+        specifier: ^2.0.8
+        version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
+      h3-route-tools:
+        specifier: workspace:*
+        version: link:../..
+      nitro:
+        specifier: 3.0.261103-rc
+        version: 3.0.261103-rc
+      valibot:
+        specifier: ^1.5.0
+        version: 1.5.0(typescript@7.0.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^26
+        version: 26.6.6
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  playgrounds/nitro-streaming:
+    dependencies:
+      h3:
+        specifier: ^2.0.8
+        version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
+      h3-route-tools:
+        specifier: workspace:*
+        version: link:../..
+      nitro:
+        specifier: 3.0.261103-rc
+        version: 3.0.261103-rc
+      valibot:
+        specifier: ^1.5.0
+        version: 1.5.0(typescript@7.0.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^26
+        version: 26.6.6
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
   playgrounds/nitro-tracker:
     dependencies:
       h3-route-tools:

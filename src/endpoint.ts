@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { defineHandler, getQuery, getRouterParams } from "h3";
+import { getQuery, getRouterParams } from "h3";
 import type {
   EventHandler,
   EventHandlerRequest,
@@ -23,7 +23,7 @@ import type {
   Writable,
 } from "./internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
-import { operationHandler } from "./internal/operation.ts";
+import { endpointHandler } from "./internal/dispatch.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationObject } from "./openapi/types.ts";
 import type {
@@ -205,7 +205,8 @@ type ResponseInput<Rs> = Rs extends Schema
 
 /**
  * What a handler may return: the response schema INPUT (any declared status's INPUT, or a
- * `Response`, with a status map), or anything without a response schema or with a streamed status.
+ * `Response` for a status without a schema, with a status map), or anything without a response
+ * schema or with a streamed status. The INPUT is validated at runtime and its OUTPUT is sent.
  *
  * @example
  * type Return = HandlerReturn<{ response: typeof Issue }, {}>;
@@ -326,8 +327,8 @@ export interface EndpointTypes<
 
 /**
  * One operation of an endpoint, normalized: a bare `body` is keyed by `application/json`, a bare
- * `response` by status 200, and `openapi` and `middleware` are layered outermost first (top-level,
- * embedded endpoint, method).
+ * `response` by status 200, `openapi` and `middleware` are layered outermost first (top-level,
+ * embedded endpoint, method), and `handler` is the operation's own handler, without validation.
  *
  * @example
  * const { body, response, openapi } = getEndpointDefinition(createIssue).operations.POST;
@@ -340,6 +341,7 @@ export interface OperationDefinition extends Readonly<
   readonly stream?: Readonly<EndpointStream>;
   readonly openapi: readonly OpenAPIOperationOverride[];
   readonly middleware: readonly Middleware[];
+  readonly handler: EventHandler;
   readonly embedded?: EndpointDefinition;
 }
 
@@ -792,15 +794,7 @@ export function defineEndpoint<
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
 export function defineEndpoint(def: object): AnyEndpoint {
   const definition = buildEndpointDefinition(def);
-  const handler =
-    definition.form === "single"
-      ? operationHandler(Object.values(definition.operations)[0]!, {
-          method: definition.method,
-          handler: (def as { handler: EventHandler }).handler,
-        })
-      : defineHandler(() => {
-          throw new Error("defineEndpoint() multi-form handlers are not implemented");
-        });
+  const handler = endpointHandler(definition, def as Pick<MultiEndpointDef, "middleware">);
   return Object.defineProperty(handler, ENDPOINT_KEY, {
     value: definition,
     enumerable: true,

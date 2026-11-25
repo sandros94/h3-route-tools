@@ -123,6 +123,46 @@ export const cases = {
     },
     async (res, eq) => eq(await res.json(), 5),
   ],
+  "multi-form runs the embedded endpoint with shared params and its response OUTPUT": [
+    "/items/3",
+    undefined,
+    async (res, eq) => eq(await res.json(), { id: 3, title: "item" }),
+  ],
+  "multi-form dispatches inline methods": [
+    "/items/3",
+    { method: "PATCH" },
+    async (res, eq) => eq(await res.json(), { patched: 3 }),
+  ],
+  "multi-form validates the shared params": [
+    "/items/x",
+    undefined,
+    async (res, eq) => eq(res.status, 400),
+  ],
+  "multi-form undeclared method is a 405 with Allow": [
+    "/items/3",
+    { method: "DELETE" },
+    async (res, eq) => eq([res.status, res.headers.get("allow")], [405, "GET, PATCH, HEAD"]),
+  ],
+  "invalid response is an opaque 500": [
+    "/export",
+    undefined,
+    async (res, eq) => {
+      eq(
+        [res.status, await res.json()],
+        [500, { status: 500, unhandled: true, message: "HTTPError" }],
+      );
+    },
+  ],
+  "streamed status passes through": [
+    "/export?ndjson",
+    undefined,
+    async (res, eq) => {
+      eq(
+        [res.headers.get("content-type"), await res.text()],
+        ["application/x-ndjson", '{"id":99}\n'],
+      );
+    },
+  ],
 };
 
 /**

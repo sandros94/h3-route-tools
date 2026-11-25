@@ -1,0 +1,58 @@
+import { HTTPError, HTTPResponse } from "h3";
+import type { H3Event } from "h3";
+
+import type { OperationDefinition } from "../endpoint.ts";
+
+/**
+ * Validates a handler return against the `validate.response` schema of the status it responds
+ * with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema
+ * OUTPUT. Errors, undeclared statuses and streams or responses of a `stream.response` status pass
+ * through. A stream or a `Response` for a validated status is refused, and an invalid value
+ * throws an opaque 500 that keeps the issues in its `data`.
+ *
+ * @example
+ * return validatedResponse(await handler(event), { event, operation });
+ */
+export async function validatedResponse(
+  value: unknown,
+  { event, operation }: { event: H3Event; operation: OperationDefinition },
+): Promise<unknown> {
+  const { response, stream } = operation;
+  if (!response || value instanceof Error || typeof value === "symbol") return value;
+  const status = String(statusOf(value, { event }));
+  if (!Object.hasOwn(response, status)) return value;
+  const opaque = isResponse(value) ? "a Response" : isStream(value) ? "a stream" : undefined;
+  if (opaque) {
+    if (stream?.response && Object.hasOwn(stream.response, status)) return value;
+    throw new TypeError(
+      `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under stream.response`,
+    );
+  }
+  const result = await response[Number(status)]!["~standard"].validate(value);
+  if (!result.issues) return result.value;
+  throw new HTTPError({
+    status: 500,
+    unhandled: true,
+    message: "Response validation failed",
+    data: { status: Number(status), issues: result.issues },
+  });
+}
+
+function statusOf(value: unknown, { event }: { event: H3Event }): number {
+  if (value instanceof Response) return value.status;
+  const own = value instanceof HTTPResponse ? value.status : undefined;
+  return own || event.res.status || 200;
+}
+
+function isResponse(value: unknown): boolean {
+  return value instanceof Response || value instanceof HTTPResponse;
+}
+
+function isStream(value: unknown): boolean {
+  if (value instanceof Blob) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const { pipe, pipeTo } = value as { pipe?: unknown; pipeTo?: unknown };
+  return (
+    Symbol.asyncIterator in value || typeof pipe === "function" || typeof pipeTo === "function"
+  );
+}

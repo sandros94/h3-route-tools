@@ -1,0 +1,22 @@
+{
+  "name": "playground-nitro-auth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nitro dev",
+    "build": "nitro build",
+    "start": "node .output/server/index.mjs",
+    "smoke": "node smoke.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "h3": "^2.0.8",
+    "h3-route-tools": "workspace:*",
+    "nitro": "3.0.261103-rc",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "typescript": "~7.0.2"
+  }
+}
