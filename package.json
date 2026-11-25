@@ -55,7 +55,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:runtimes": "pnpm build && node test/runtime/matrix.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry",
     "typecheck:playgrounds": "pnpm -r --filter \"./playgrounds/*\" typecheck"
   },
   "dependencies": {

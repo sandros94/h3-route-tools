@@ -224,6 +224,18 @@ export interface EndpointFetch<Routes> {
   native: typeof fetch;
 }
 
+/**
+ * The routes a client created without a type argument is typed by, keyed by route path with
+ * `RouteMap` values. It starts empty and merges every augmentation, each generated route module or
+ * app layer adding its own routes.
+ *
+ * @example
+ * declare module "h3-route-tools/fetch" {
+ *   interface EndpointRoutes extends InferRoutes<typeof endpoints> {}
+ * }
+ */
+export interface EndpointRoutes {}
+
 type Transport = (
   input: Request | URL | string,
   init?: RequestInit,
@@ -317,17 +329,19 @@ function toFetchOptions(
 
 /**
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
- * it. Requests go through ofetch. A JSON value body (a string included) is sent as JSON with every
- * method, unless the call sets a non-JSON `content-type`. Each `params` segment is percent-encoded,
- * and a call throws a `TypeError` for a segment that is empty, `.` or `..`, or holds a `/` or `\`
- * (a wildcard param splits its value on `/` into segments). It throws a `TypeError` when given both
- * `fetch` and `$fetch`.
+ * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch. A JSON
+ * value body (a string included) is sent as JSON with every method, unless the call sets a
+ * non-JSON `content-type`. Each `params` segment is percent-encoded, and a call throws a
+ * `TypeError` for a segment that is empty, `.` or `..`, or holds a `/` or `\` (a wildcard param
+ * splits its value on `/` into segments). It throws a `TypeError` when given both `fetch` and
+ * `$fetch`.
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });
  * const issues = await $fetch("/projects/:id/issues", { params: { id: "web" } });
+ * const registered = createEndpointFetch({ $fetch: useRequestFetch() });
  */
-export function createEndpointFetch<Routes>(
+export function createEndpointFetch<Routes = EndpointRoutes>(
   options: EndpointFetchOptions = {},
 ): EndpointFetch<Routes> {
   const { fetch: transport, $fetch: instance, ...defaults } = options;

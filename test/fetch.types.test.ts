@@ -6,7 +6,7 @@ import { z } from "zod";
 import { defineEndpoint } from "../src/index.ts";
 import type { InferRoutes, TypedFormData, TypedSearchParams } from "../src/index.ts";
 import { createEndpointFetch } from "../src/fetch/index.ts";
-import type { EndpointFetchResponse } from "../src/fetch/index.ts";
+import type { EndpointFetch, EndpointFetchResponse, EndpointRoutes } from "../src/fetch/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
@@ -270,6 +270,19 @@ describe("createEndpointFetch options", () => {
       createEndpointFetch<Routes>({ fetch: app.request, $fetch: ofetch });
       // @ts-expect-error $fetch is an ofetch instance
       createEndpointFetch<Routes>({ $fetch: app.request });
+    }),
+  );
+});
+
+describe("createEndpointFetch without a type argument", () => {
+  it(
+    "types from the empty route registry, which accepts no path",
+    typecheck(async () => {
+      const empty = createEndpointFetch({ baseURL: "https://api.example.com" });
+      expectTypeOf(empty).toEqualTypeOf<EndpointFetch<EndpointRoutes>>();
+      expectTypeOf<keyof EndpointRoutes>().toEqualTypeOf<never>();
+      // @ts-expect-error the registry holds no route
+      await empty("/health");
     }),
   );
 });
