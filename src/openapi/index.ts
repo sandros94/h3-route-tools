@@ -12,7 +12,10 @@ export type {
 
 export { OPENAPI_REF_KEY } from "./components.ts";
 
-export { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
+export { defineOpenAPIHandler, getRouteEntries } from "./h3.ts";
+export type { OpenAPIHandlerConfig } from "./h3.ts";
+
+export { DIAGNOSTIC_SEVERITY, formatDiagnostics } from "./diagnostics.ts";
 export type {
   Diagnostic,
   DiagnosticCode,

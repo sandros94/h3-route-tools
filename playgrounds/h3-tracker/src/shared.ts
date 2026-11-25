@@ -9,21 +9,23 @@ export const IssueParams = ProjectParams.extend({ number: z.coerce.number().int(
 export const IssueStatus = z.enum(["open", "in_progress", "closed"]);
 export const IssuePriority = z.enum(["low", "medium", "high", "urgent"]);
 
-export const IssueSchema = z.object({
-  id: z.number(),
-  projectId: z.string(),
-  number: z.number(),
-  title: z.string(),
-  body: z.string(),
-  status: IssueStatus,
-  priority: IssuePriority,
-  labelIds: z.array(z.string()),
-  assignee: z.string().nullable(),
-  createdAt: z.date(),
-  updatedAt: z.date(),
-});
+export const IssueSchema = z
+  .object({
+    id: z.number(),
+    projectId: z.string(),
+    number: z.number(),
+    title: z.string(),
+    body: z.string(),
+    status: IssueStatus,
+    priority: IssuePriority,
+    labelIds: z.array(z.string()),
+    assignee: z.string().nullable(),
+    createdAt: z.date(),
+    updatedAt: z.date(),
+  })
+  .meta({ openapiRef: "Issue" });
 
-export const Problem = z.object({ message: z.string() });
+export const Problem = z.object({ message: z.string() }).meta({ openapiRef: "Problem" });
 
 export function requireProject(projectId: string): Project {
   const project = getProject(projectId);

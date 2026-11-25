@@ -1,0 +1,87 @@
+import { defineHandler } from "h3";
+import type { EventHandler, H3Core } from "h3";
+
+import { formatDiagnostics } from "./diagnostics.ts";
+import type { Diagnostic } from "./diagnostics.ts";
+import { generateOpenAPIDocument } from "./generate.ts";
+import type { OpenAPIGeneratorConfig, OpenAPIRouteEntry } from "./generate.ts";
+
+/**
+ * The route registrations of an h3 app in registration order, as {@link generateOpenAPIDocument}
+ * documents them. A sub-app mounted with `app.mount` is included under its base, with the routes
+ * it had when it was mounted. Reads the internal `app["~routes"]` table of h3.
+ *
+ * @example
+ * // openapi.build.ts, run before bundling the server that serves the file
+ * const { document, diagnostics } = generateOpenAPIDocument(getRouteEntries(app), config);
+ * if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
+ * if (diagnostics.some(({ severity }) => severity === "error")) process.exit(1);
+ * await writeFile(".output/openapi.json", JSON.stringify(document));
+ */
+export function getRouteEntries(app: H3Core): OpenAPIRouteEntry[] {
+  return app["~routes"].flatMap(({ route, method, handler }) =>
+    route === undefined ? [] : [{ route, method, handler }],
+  );
+}
+
+/**
+ * Options of {@link defineOpenAPIHandler}: the generator options, and `onDiagnostics`, called with
+ * the diagnostics of each build in place of logging its warnings and errors with `console.warn`.
+ *
+ * @example
+ * const config: OpenAPIHandlerConfig = { document: { info: { title: "Tracker", version: "1.0.0" } }, onDiagnostics: (diagnostics) => logger.warn(diagnostics) };
+ */
+export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
+  onDiagnostics?: (diagnostics: Diagnostic[]) => void;
+}
+
+/**
+ * An h3 handler serving the OpenAPI document of the app it is registered on, as JSON with
+ * `cache-control: no-cache` unless a middleware sets another. The document is generated on the
+ * first request and again whenever the route table of the app changes. A UI is a page loading it.
+ *
+ * @example
+ * app.get("/_openapi.json", defineOpenAPIHandler({ document: { info: { title: "Tracker", version: "1.0.0" } } }));
+ * app.get("/_docs", () =>
+ *   html`<script id="api-reference" data-url="/_openapi.json"></script><script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>`,
+ * );
+ */
+export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler {
+  const { onDiagnostics, ...generator } = config;
+  const built = new WeakMap<H3Core, { entries: OpenAPIRouteEntry[]; body: string }>();
+  return defineHandler((event) => {
+    const { app } = event;
+    if (!app) throw new TypeError("defineOpenAPIHandler serves the app it is registered on");
+    const entries = getRouteEntries(app);
+    let current = built.get(app);
+    if (!current || !sameEntries(current.entries, entries)) {
+      const { document, diagnostics } = generateOpenAPIDocument(entries, generator);
+      if (onDiagnostics) onDiagnostics(diagnostics);
+      else logDiagnostics(diagnostics, { path: event.url.pathname });
+      current = { entries, body: JSON.stringify(document) };
+      built.set(app, current);
+    }
+    event.res.headers.set("content-type", "application/json;charset=UTF-8");
+    if (!event.res.headers.has("cache-control")) event.res.headers.set("cache-control", "no-cache");
+    return current.body;
+  });
+}
+
+function sameEntries(a: readonly OpenAPIRouteEntry[], b: readonly OpenAPIRouteEntry[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (entry, i) =>
+        entry.route === b[i]?.route &&
+        entry.method === b[i]?.method &&
+        entry.handler === b[i]?.handler,
+    )
+  );
+}
+
+function logDiagnostics(diagnostics: readonly Diagnostic[], { path }: { path: string }): void {
+  const logged = diagnostics.filter(({ severity }) => severity !== "info");
+  if (logged.length === 0) return;
+  const count = `${logged.length} diagnostic${logged.length === 1 ? "" : "s"}`;
+  console.warn(`[openapi] ${count} in ${path}:\n${formatDiagnostics(logged)}`);
+}

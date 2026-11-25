@@ -1,9 +1,10 @@
 import { H3, HTTPError, bodyLimit } from "h3";
 import { defineEndpoint } from "h3-route-tools";
+import { defineOpenAPIHandler } from "h3-route-tools/openapi";
 import { z } from "zod";
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "text/plain"]);
+const ALLOWED_TYPES = ["application/pdf", "image/png", "image/jpeg", "text/plain"];
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET ?? "whsec_dev";
 
@@ -17,12 +18,7 @@ interface Attachment {
   file: File;
 }
 
-interface Invoice {
-  id: string;
-  status: "open" | "paid" | "failed";
-  amount: number;
-  events: string[];
-}
+type Invoice = z.infer<typeof InvoiceSchema>;
 
 const attachments = new Map<string, Attachment>();
 const invoices = new Map<string, Invoice>([
@@ -30,17 +26,36 @@ const invoices = new Map<string, Invoice>([
   ["inv_1002", { id: "inv_1002", status: "open", amount: 990, events: [] }],
 ]);
 const processedEvents = new Set<string>();
+const subscribers = new Map<string, string>();
 
 const AttachmentParams = z.object({ id: z.uuid() });
 
 const Upload = z.object({
-  file: z
-    .instanceof(File)
-    .refine((file) => file.size > 0, "The file is empty")
-    .refine((file) => ALLOWED_TYPES.has(file.type), "The file type is not allowed"),
+  file: z.file().min(1, "The file is empty").mime(ALLOWED_TYPES, "The file type is not allowed"),
   description: z.string().max(200).optional(),
   tags: z.union([z.string().min(1), z.array(z.string().min(1)).max(10)]).optional(),
 });
+
+const AttachmentSummary = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    type: z.string(),
+    size: z.number().int(),
+    description: z.string().optional(),
+    tags: z.array(z.string()),
+    url: z.string(),
+  })
+  .meta({ openapiRef: "Attachment" });
+
+const InvoiceSchema = z
+  .object({
+    id: z.string(),
+    status: z.enum(["open", "paid", "failed"]),
+    amount: z.number().int(),
+    events: z.array(z.string()),
+  })
+  .meta({ openapiRef: "Invoice" });
 
 const PaymentEvent = z.discriminatedUnion("type", [
   z.object({
@@ -70,6 +85,8 @@ const SignatureHeaders = z.object({
       return { timestamp: Number(t), digest: v1! };
     }),
 });
+
+const Subscription = z.object({ id: z.uuid(), url: z.url() });
 
 function summary({ file: _file, ...attachment }: Attachment) {
   return { ...attachment, url: `/attachments/${attachment.id}/content` };
@@ -101,10 +118,19 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function notifySubscribers(invoice: Invoice): void {
+  const body = JSON.stringify({ type: "invoice.updated", invoice });
+  for (const url of subscribers.values()) {
+    fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(
+      () => {},
+    );
+  }
+}
+
 const uploadAttachment = defineEndpoint({
   method: "POST",
   middleware: [bodyLimit(MAX_UPLOAD_BYTES)],
-  validate: { body: { "multipart/form-data": Upload } },
+  validate: { body: { "multipart/form-data": Upload }, response: { 201: AttachmentSummary } },
   handler: async (event) => {
     const form = await event.req.formData();
     const file = form.get("file") as File;
@@ -126,7 +152,10 @@ const uploadAttachment = defineEndpoint({
 
 const listAttachments = defineEndpoint({
   method: "GET",
-  validate: { query: z.object({ tag: z.string().optional() }) },
+  validate: {
+    query: z.object({ tag: z.string().optional() }),
+    response: z.array(AttachmentSummary),
+  },
   handler: (event) => {
     const { tag } = event.context.validated.query;
     return [...attachments.values()]
@@ -138,6 +167,17 @@ const listAttachments = defineEndpoint({
 const attachmentContent = defineEndpoint({
   method: "GET",
   validate: { params: AttachmentParams },
+  openapi: {
+    summary: "Download the stored file",
+    responses: {
+      200: {
+        description: "The file, with its original media type",
+        content: {
+          "*/*": { schema: { type: "string", contentMediaType: "application/octet-stream" } },
+        },
+      },
+    },
+  },
   handler: (event) => {
     const { file, name, type } = requireAttachment(event.context.validated.params.id);
     return new Response(file, {
@@ -148,7 +188,16 @@ const attachmentContent = defineEndpoint({
 
 const paymentWebhook = defineEndpoint({
   method: "POST",
-  validate: { headers: SignatureHeaders, body: PaymentEvent },
+  validate: {
+    headers: SignatureHeaders,
+    body: PaymentEvent,
+    response: z.object({
+      received: z.literal(true),
+      duplicate: z.boolean().optional(),
+      invoice: InvoiceSchema.optional(),
+    }),
+  },
+  openapi: { summary: "Receive a signed payment provider event", tags: ["webhooks"] },
   handler: async (event) => {
     const { timestamp, digest } = event.context.validated.headers["x-signature"];
     if (Math.abs(Date.now() / 1000 - timestamp) > SIGNATURE_TOLERANCE_SECONDS) {
@@ -169,13 +218,27 @@ const paymentWebhook = defineEndpoint({
     processedEvents.add(payment.id);
     invoice.status = payment.type === "payment.succeeded" ? "paid" : "failed";
     invoice.events.push(payment.id);
+    notifySubscribers(invoice);
     return { received: true, invoice };
+  },
+});
+
+const subscribe = defineEndpoint({
+  method: "POST",
+  validate: { body: Subscription.pick({ url: true }), response: { 201: Subscription } },
+  openapi: { summary: "Subscribe to the invoice.updated webhook", tags: ["webhooks"] },
+  handler: async (event) => {
+    const { url } = await event.req.json();
+    const id = crypto.randomUUID();
+    subscribers.set(id, url);
+    event.res.status = 201;
+    return { id, url };
   },
 });
 
 const getInvoice = defineEndpoint({
   method: "GET",
-  validate: { params: z.object({ id: z.string() }) },
+  validate: { params: z.object({ id: z.string() }), response: InvoiceSchema },
   handler: (event) => {
     const invoice = invoices.get(event.context.validated.params.id);
     if (!invoice) throw HTTPError.status(404, "Not Found", { message: "Invoice not found" });
@@ -188,4 +251,37 @@ export const app = new H3()
   .get("/attachments", listAttachments)
   .get("/attachments/:id/content", attachmentContent)
   .post("/webhooks/payments", paymentWebhook)
+  .post("/webhook-subscriptions", subscribe)
   .get("/invoices/:id", getInvoice);
+
+app.get(
+  "/_openapi.json",
+  defineOpenAPIHandler({
+    document: {
+      info: { title: "Attachments and payments", version: "1.0.0" },
+      webhooks: {
+        "invoice.updated": {
+          post: {
+            summary: "An invoice changed status after a payment event",
+            requestBody: {
+              required: true,
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      type: { const: "invoice.updated" },
+                      invoice: { $ref: "#/components/schemas/Invoice" },
+                    },
+                    required: ["type", "invoice"],
+                  },
+                },
+              },
+            },
+            responses: { 200: { description: "Any 2xx acknowledges the delivery" } },
+          },
+        },
+      },
+    },
+  }),
+);

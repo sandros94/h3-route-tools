@@ -74,3 +74,19 @@ export interface Diagnostic {
  * const diagnostics: DiagnosticConfig = { "missing-response": "off", "undocumented-route": "warning" };
  */
 export type DiagnosticConfig = { readonly [C in DiagnosticCode]?: DiagnosticSeverity | "off" };
+
+/**
+ * Formats diagnostics one per line, as `<severity> <code> <message>`, with the location of the
+ * document they affect.
+ *
+ * @example
+ * if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
+ */
+export function formatDiagnostics(diagnostics: readonly Diagnostic[]): string {
+  return diagnostics
+    .map(
+      ({ severity, code, message, pointer }) =>
+        `${severity} ${code} ${message}${pointer === undefined ? "" : ` (at #${pointer})`}`,
+    )
+    .join("\n");
+}

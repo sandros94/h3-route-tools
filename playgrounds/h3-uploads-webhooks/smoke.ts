@@ -1,5 +1,9 @@
 import { createHmac } from "node:crypto";
 import { deepStrictEqual } from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { openAPIErrors } from "../../test/openapi/oas-validator.ts";
 
 const base = process.env.BASE_URL ?? "http://localhost:3000";
 const secret = process.env.WEBHOOK_SECRET ?? "whsec_dev";
@@ -71,6 +75,28 @@ check("the stored file downloads byte for byte", async () => {
   deepStrictEqual(listed.body.length, 1);
 });
 
+const deliveries: unknown[] = [];
+const receiver = createServer((req, res) => {
+  let body = "";
+  req.on("data", (chunk) => (body += chunk));
+  req.on("end", () => {
+    deliveries.push(JSON.parse(body));
+    res.end();
+  });
+});
+await new Promise<void>((resolve) => receiver.listen(0, resolve));
+const hook = `http://localhost:${(receiver.address() as AddressInfo).port}/hook`;
+
+check("a subscriber registers for invoice.updated", async () => {
+  const init = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: hook }),
+  };
+  const { status, body } = await call("/webhook-subscriptions", init);
+  deepStrictEqual([status, body.url], [201, hook]);
+});
+
 const rawEvent = `{
   "id": "evt_1",   "type": "payment.succeeded", "created": ${Math.floor(Date.now() / 1000)},
   "data": { "invoiceId": "inv_1001", "amount": 4200, "currency": "EUR", "memo": "caffè ☕" }
@@ -80,6 +106,18 @@ const rawEvent = `{
 check("a webhook signed over the raw text verifies", async () => {
   const { status, body } = await call("/webhooks/payments", signed(rawEvent));
   deepStrictEqual([status, body.invoice?.status], [200, "paid"]);
+});
+
+check("the subscriber receives invoice.updated", async () => {
+  for (let attempt = 0; attempt < 20 && deliveries.length === 0; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  deepStrictEqual(deliveries, [
+    {
+      type: "invoice.updated",
+      invoice: { id: "inv_1001", status: "paid", amount: 4200, events: ["evt_1"] },
+    },
+  ]);
 });
 
 check("a replayed event is acknowledged once", async () => {
@@ -115,6 +153,22 @@ check("the invoice reflects the verified event", async () => {
   deepStrictEqual([body.status, body.events], ["paid", ["evt_1"]]);
 });
 
+check("the OpenAPI document documents uploads and webhooks", async () => {
+  const { status, body } = await call("/_openapi.json");
+  deepStrictEqual([status, openAPIErrors(body)], [200, []]);
+  const upload = body.paths["/attachments"].post.requestBody.content["multipart/form-data"].schema;
+  deepStrictEqual(upload.properties.file.format, "binary");
+  const webhook = body.paths["/webhooks/payments"].post;
+  deepStrictEqual(webhook.parameters[0].name, "x-signature");
+  deepStrictEqual(Object.keys(webhook.requestBody.content), ["application/json"]);
+  deepStrictEqual(
+    body.webhooks["invoice.updated"].post.requestBody.content["application/json"].schema.properties
+      .invoice,
+    { $ref: "#/components/schemas/Invoice" },
+  );
+  deepStrictEqual(Object.keys(body.components.schemas).includes("Invoice"), true);
+});
+
 let failed = 0;
 for (const [name, run] of checks) {
   try {
@@ -125,4 +179,5 @@ for (const [name, run] of checks) {
     console.log(`FAIL ${name}\n     ${error instanceof Error ? error.message : String(error)}`);
   }
 }
+receiver.close();
 process.exit(failed > 0 ? 1 : 0);

@@ -5,6 +5,9 @@
   "scripts": {
     "dev": "node --watch server.ts",
     "start": "node server.ts",
+    "build": "node openapi.build.ts && rolldown server.prod.ts --file .output/server.mjs --platform node",
+    "start:prod": "node .output/server.mjs",
+    "smoke": "node openapi.smoke.ts",
     "typecheck": "tsc --noEmit",
     "client": "node client.ts"
   },
@@ -18,6 +21,7 @@
   },
   "devDependencies": {
     "@types/node": "^26",
+    "rolldown": "^1.3.3",
     "typescript": "~7.0.2"
   }
 }
