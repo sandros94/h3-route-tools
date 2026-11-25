@@ -95,8 +95,8 @@ describe("single form", () => {
     expectTypeOf<keyof Operations<typeof query>>().toEqualTypeOf<"QUERY">();
     // @ts-expect-error not an HTTP method
     defineEndpoint({ method: "GETT", handler: () => 1 });
-    // @ts-expect-error methods are uppercase, like h3's HTTPMethod
-    defineEndpoint({ method: "get", handler: () => 1 });
+    // @ts-expect-error methods are uppercase or lowercase, like h3's app.on()
+    defineEndpoint({ method: "Get", handler: () => 1 });
     // @ts-expect-error an empty method list answers nothing
     defineEndpoint({ method: [], handler: () => 1 });
   });

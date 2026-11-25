@@ -21,6 +21,13 @@ import type {
 } from "./internal/types.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationObject } from "./openapi/types.ts";
+import type {
+  ClientInput,
+  ResponseWire,
+  StringQuery,
+  TypedFormData,
+  TypedSearchParams,
+} from "./wire.ts";
 
 type Schema = StandardSchemaV1;
 
@@ -115,20 +122,32 @@ export type OpenAPIOperationOverride =
   | ((generated: OperationObject) => OperationObject);
 
 /**
+ * One HTTP method, uppercase or lowercase.
+ *
+ * @example
+ * const method: MethodName = "get";
+ */
+export type MethodName = HTTPMethod | Lowercase<HTTPMethod>;
+
+/**
  * The `method` field: one method, or a non-empty list of methods sharing one contract.
  *
  * @example
- * const method: EndpointMethod = ["GET", "QUERY"];
+ * const method: EndpointMethod = ["GET", "query"];
  */
-export type EndpointMethod = HTTPMethod | readonly [HTTPMethod, ...HTTPMethod[]];
+export type EndpointMethod = MethodName | readonly [MethodName, ...MethodName[]];
 
 type JSONMediaType = "application/json" | `${string}+json` | "application/*";
 
-type BodyOutput<B> = B extends Schema
-  ? OutputOf<B>
-  : [Extract<keyof B, JSONMediaType>] extends [never]
-    ? unknown
-    : OutputOf<B[Extract<keyof B, JSONMediaType>]>;
+type BodySchemas<B> = B extends Schema ? { readonly "application/json": B } : B;
+
+type JsonBodySchema<B> = ValuesOf<
+  Pick<BodySchemas<B>, Extract<keyof BodySchemas<B>, JSONMediaType>>
+>;
+
+type OrUnknown<T> = [T] extends [never] ? unknown : T;
+
+type BodyOutput<B> = OrUnknown<OutputOf<JsonBodySchema<B>>>;
 
 /**
  * The request type of a handler event: the body read by `req.json()` is the body schema OUTPUT.
@@ -280,10 +299,12 @@ export type OperationMap = { readonly [M in HTTPMethod | "*"]?: OperationTypes }
 export type EndpointForm = "single" | "multi";
 
 /**
- * The type-only payload of an endpoint. It is never set at runtime.
+ * The type-only payload of an endpoint: its form, its operations and their wire contracts. It is
+ * never set at runtime.
  *
  * @example
  * type Ops = NonNullable<(typeof endpoint)["~endpoint"]["~types"]>["operations"];
+ * type Wire = NonNullable<(typeof endpoint)["~endpoint"]["~types"]>["wire"];
  */
 export interface EndpointTypes<
   Ops extends OperationMap = OperationMap,
@@ -291,6 +312,7 @@ export interface EndpointTypes<
 > {
   readonly form: Form;
   readonly operations: Ops;
+  readonly wire: EndpointWire<Ops>;
 }
 
 /**
@@ -306,51 +328,122 @@ export interface EndpointDefinition<
   readonly "~types"?: EndpointTypes<Ops, Form>;
 }
 
-type ValidateOf<Ops> =
-  NonNullable<ValuesOf<Ops>> extends infer Op
-    ? Op extends { readonly validate: infer V }
-      ? V
-      : never
+type SchemaOf<V, K extends string> = V extends { readonly [P in K]: infer S } ? S : never;
+
+type PartInput<V, K extends string> = [SchemaOf<V, K>] extends [never]
+  ? unknown
+  : InputOf<SchemaOf<V, K>>;
+
+type JsonBodyInput<V> =
+  JsonBodySchema<SchemaOf<V, "body">> extends infer S
+    ? [S] extends [never]
+      ? never
+      : ClientInput<InputOf<S>, "json">
     : never;
 
-type WirePart<V, K extends string> = V extends { readonly [P in K]: infer S }
-  ? InputOf<S extends Schema ? S : ValuesOf<S>>
-  : unknown;
+type MediaBody<M, S> = M extends "multipart/form-data"
+  ? TypedFormData<ClientInput<InputOf<S>, "form-data">>
+  : M extends "application/x-www-form-urlencoded"
+    ? TypedSearchParams<ClientInput<InputOf<S>, "urlencoded">>
+    : BodyInit;
 
-type WireQuery<V> =
-  WirePart<V, "query"> extends EventHandlerRequest["query"]
-    ? WirePart<V, "query">
-    : EventHandlerRequest["query"];
+type OtherBodyInput<V> =
+  BodySchemas<SchemaOf<V, "body">> extends infer B
+    ? ValuesOf<{
+        [M in keyof B as M extends JSONMediaType ? never : M]: MediaBody<M, B[M]>;
+      }>
+    : never;
 
-/**
- * The request a client sends to an endpoint: the schema INPUT of each declared part.
- *
- * @example
- * type Req = EndpointWireRequest<Operations>;
- */
-export type EndpointWireRequest<Ops extends OperationMap> = {
-  body: WirePart<ValidateOf<Ops>, "body">;
-  headers: WirePart<ValidateOf<Ops>, "headers">;
-  query: WireQuery<ValidateOf<Ops>>;
+type StreamBodyInput<St> = St extends { readonly body: infer B }
+  ? [keyof B] extends [never]
+    ? never
+    : BodyInit
+  : never;
+
+type StatusKey<K> = K extends `${infer N extends number}` ? N : K;
+
+type SchemaResponses<V, R> = V extends { readonly response: infer Rs }
+  ? Rs extends Schema
+    ? { 200: OutputOf<Rs> }
+    : { [K in keyof Rs as StatusKey<K>]: OutputOf<Rs[K]> }
+  : { default: Writable<Awaited<R>> };
+
+type StreamResponses<St> = St extends { readonly response: infer R }
+  ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
+  : {};
+
+type MergeStatuses<A, B> = {
+  [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never);
 };
 
-type ResponseOutput<Rs> = Rs extends Schema ? OutputOf<Rs> : OutputOf<ValuesOf<Rs>>;
-
-type OperationResponse<Op> =
+type Responses<Op> =
   Op extends OperationTypes<infer V, infer St, infer R>
-    ? V extends { response: infer Rs }
-      ? ResponseOutput<Rs> | (Streamed<St> extends true ? Writable<Awaited<R>> : never)
-      : Writable<Awaited<R>>
+    ? MergeStatuses<SchemaResponses<V, R>, StreamResponses<St>>
     : never;
 
 /**
- * The response body of an endpoint: the response schema OUTPUT, or the handler return without one.
+ * The wire contract of one operation, as our own client sends and receives it: `params`,
+ * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), and `response` maps
+ * each status (`default` without a response schema) to the body the client receives.
+ *
+ * @example
+ * type Get = OperationWire<Operations["GET"]>;
+ * const query: Get["query"] = { limit: 10 };
+ */
+export type OperationWire<Op> =
+  Op extends OperationTypes<infer V, infer St>
+    ? {
+        params: ClientInput<PartInput<V, "params">, "path">;
+        query: ClientInput<PartInput<V, "query">, "query">;
+        headers: ClientInput<PartInput<V, "headers">, "headers">;
+        body: OrUnknown<JsonBodyInput<V> | OtherBodyInput<V> | StreamBodyInput<St>>;
+        response: { [S in keyof Responses<Op>]: ResponseWire<Responses<Op>[S]> };
+      }
+    : never;
+
+/**
+ * The wire contract of every operation of an endpoint, keyed like its operations.
+ *
+ * @example
+ * type Wire = EndpointWire<Operations>; // { GET: OperationWire<...>; POST: ... }
+ */
+export type EndpointWire<Ops extends OperationMap> = {
+  [M in keyof Ops]: OperationWire<NonNullable<Ops[M]>>;
+};
+
+type ClientRequest<Op> =
+  Op extends OperationTypes<infer V>
+    ? {
+        body: OrUnknown<JsonBodyInput<V>>;
+        query: StringQuery<PartInput<V, "query">, OutputOf<SchemaOf<V, "query">>>;
+        headers: OperationWire<Op>["headers"];
+      }
+    : never;
+
+type ClientRequests<Ops> = ClientRequest<NonNullable<ValuesOf<Ops>>>;
+
+/**
+ * The request stock clients (Nuxt `$fetch`, fetchdts) read from an endpoint's call signature:
+ * the JSON body input, a string-only query and the headers input, each a union over methods.
+ *
+ * @example
+ * type Req = EndpointClientRequest<Operations>;
+ */
+export type EndpointClientRequest<Ops extends OperationMap> = {
+  body: ClientRequests<Ops>["body"];
+  query: ClientRequests<Ops>["query"];
+  headers: ClientRequests<Ops>["headers"];
+};
+
+/**
+ * The response body of an endpoint before serialization: the response schema OUTPUT of every
+ * status, a byte stream for streamed statuses, or the handler return without a response schema.
  *
  * @example
  * type Res = EndpointResponse<Operations>;
  */
 export type EndpointResponse<Ops extends OperationMap> = {
-  [K in keyof Ops]-?: OperationResponse<Ops[K]>;
+  [M in keyof Ops]-?: ValuesOf<Responses<NonNullable<Ops[M]>>>;
 }[keyof Ops];
 
 /**
@@ -362,7 +455,7 @@ export type EndpointResponse<Ops extends OperationMap> = {
 export type Endpoint<
   Ops extends OperationMap,
   Form extends EndpointForm = EndpointForm,
-> = EventHandlerWithFetch<EndpointWireRequest<Ops>, EndpointResponse<Ops>> & {
+> = EventHandlerWithFetch<EndpointClientRequest<Ops>, EndpointResponse<Ops>> & {
   readonly "~endpoint": EndpointDefinition<Ops, Form>;
 };
 
@@ -471,7 +564,11 @@ type NotSingle = {
   readonly stream?: undefined;
 };
 
-type OperationKey<M> = M extends HTTPMethod ? M : M extends readonly HTTPMethod[] ? M[number] : "*";
+type OperationKey<M> = M extends MethodName
+  ? Uppercase<M>
+  : M extends readonly MethodName[]
+    ? Uppercase<M[number]>
+    : "*";
 
 type SingleOperations<V extends EndpointValidate, M, St extends EndpointStream, R> = {
   readonly [K in OperationKey<M>]: OperationTypes<V, St, R>;
