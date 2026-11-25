@@ -9,7 +9,7 @@ import {
 import { app } from "./app.ts";
 import { openapi } from "./openapi.ts";
 
-const { document, diagnostics } = generateOpenAPIDocument(getRouteEntries(app), openapi);
+const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), openapi);
 if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
 if (diagnostics.some(({ severity }) => severity === "error")) process.exit(1);
 

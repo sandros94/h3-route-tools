@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import { type } from "arktype";
 import { defineHandler } from "h3";
@@ -6,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint } from "../../src/index.ts";
+import type { AnyEndpoint, OpenAPIOperationOverride } from "../../src/index.ts";
 import { DIAGNOSTIC_SEVERITY, generateOpenAPIDocument } from "../../src/openapi/index.ts";
 import type {
+  GeneratedOpenAPIDocument,
   OpenAPIGeneratorConfig,
   OpenAPIRouteEntry,
   SchemaHookContext,
@@ -16,16 +19,16 @@ import { openAPIErrors } from "./oas-validator.ts";
 
 const info = { title: "Tracker", version: "1.0.0" };
 
-function generate(
+async function generate(
   entries: OpenAPIRouteEntry[],
   config: Partial<OpenAPIGeneratorConfig> = {},
-): ReturnType<typeof generateOpenAPIDocument> {
-  const result = generateOpenAPIDocument(entries, { document: { info }, ...config });
+): Promise<GeneratedOpenAPIDocument> {
+  const result = await generateOpenAPIDocument(entries, { document: { info }, ...config });
   expect(openAPIErrors(result.document)).toEqual([]);
   return result;
 }
 
-function codes(result: ReturnType<typeof generateOpenAPIDocument>): string[] {
+function codes(result: GeneratedOpenAPIDocument): string[] {
   return result.diagnostics.map((diagnostic) => diagnostic.code);
 }
 
@@ -48,8 +51,14 @@ const ping = defineEndpoint({ handler: () => "pong" });
 const listIssues = defineEndpoint({ method: "GET", handler: () => [] });
 
 describe("document", () => {
-  it("builds an OpenAPI 3.2 document on the base document", () => {
-    const { document, diagnostics } = generate([], {
+  it("resolves to the document asynchronously", async () => {
+    const pending = generateOpenAPIDocument([], { document: { info } });
+    expect(pending).toBeInstanceOf(Promise);
+    expect((await pending).document.openapi).toBe("3.2.0");
+  });
+
+  it("builds an OpenAPI 3.2 document on the base document", async () => {
+    const { document, diagnostics } = await generate([], {
       document: {
         info,
         "servers": [{ url: "https://api.example.com" }],
@@ -72,23 +81,26 @@ describe("document", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it("merges generated operations under the operations of the base paths", () => {
-    const { document } = generate([{ route: "/issues", method: "GET", handler: listIssues }], {
-      document: {
-        info,
-        paths: {
-          "/issues": { get: { summary: "List issues" } },
-          "/health": { get: { responses: { "200": { description: "Up" } } } },
+  it("merges generated operations under the operations of the base paths", async () => {
+    const { document } = await generate(
+      [{ route: "/issues", method: "GET", handler: listIssues }],
+      {
+        document: {
+          info,
+          paths: {
+            "/issues": { get: { summary: "List issues" } },
+            "/health": { get: { responses: { "200": { description: "Up" } } } },
+          },
         },
       },
-    });
+    );
     expect(document.paths).toEqual({
       "/health": { get: { responses: { "200": { description: "Up" } } } },
       "/issues": { get: { summary: "List issues", responses: { default: {} } } },
     });
   });
 
-  it("is deterministic: sorted paths, methods and statuses", () => {
+  it("is deterministic: sorted paths, methods and statuses", async () => {
     const endpoint = defineEndpoint({
       post: {
         validate: { response: { 201: Issue, 200: Issue } },
@@ -100,7 +112,7 @@ describe("document", () => {
       { route: "/z", handler: endpoint },
       { route: "/a", handler: endpoint },
     ];
-    const first = generate(entries);
+    const first = await generate(entries);
     expect(Object.keys(first.document.paths!)).toEqual(["/a", "/z"]);
     expect(Object.keys(first.document.paths!["/a"]!)).toEqual(["get", "post"]);
     expect(Object.keys(first.document.paths!["/a"]!.post!.responses!)).toEqual([
@@ -108,13 +120,13 @@ describe("document", () => {
       "201",
       "500",
     ]);
-    expect(JSON.stringify(generate(entries).document)).toBe(JSON.stringify(first.document));
+    expect(JSON.stringify((await generate(entries)).document)).toBe(JSON.stringify(first.document));
   });
 });
 
 describe("method resolution", () => {
-  it("documents the registration method first", () => {
-    const { document, diagnostics } = generate([
+  it("documents the registration method first", async () => {
+    const { document, diagnostics } = await generate([
       { route: "/ping", method: "get", handler: ping },
       { route: "/search", method: "QUERY", handler: ping },
     ]);
@@ -128,10 +140,10 @@ describe("method resolution", () => {
     ]);
   });
 
-  it("falls back on the endpoint's methods for an all-method registration", () => {
+  it("falls back on the endpoint's methods for an all-method registration", async () => {
     const multi = defineEndpoint({ get: { handler: () => [] }, delete: { handler: () => null } });
     const listed = defineEndpoint({ method: ["GET", "QUERY"], handler: () => [] });
-    const { document } = generate([
+    const { document } = await generate([
       { route: "/multi", method: "", handler: multi },
       { route: "/listed", handler: listed },
     ]);
@@ -139,8 +151,8 @@ describe("method resolution", () => {
     expect(Object.keys(document.paths!["/listed"]!)).toEqual(["get", "query"]);
   });
 
-  it("excludes an all-method registration of an endpoint answering every method", () => {
-    const result = generate([{ route: "/ping", handler: ping }]);
+  it("excludes an all-method registration of an endpoint answering every method", async () => {
+    const result = await generate([{ route: "/ping", handler: ping }]);
     expect(result.document.paths).toEqual({});
     expect(result.diagnostics).toEqual([
       {
@@ -152,24 +164,24 @@ describe("method resolution", () => {
     ]);
   });
 
-  it("excludes a method the endpoint does not answer", () => {
-    const result = generate([{ route: "/issues", method: "POST", handler: listIssues }]);
+  it("excludes a method the endpoint does not answer", async () => {
+    const result = await generate([{ route: "/issues", method: "POST", handler: listIssues }]);
     expect(result.document.paths).toEqual({});
     expect(result.diagnostics).toMatchObject([
       { code: "method-not-answered", severity: "warning", route: "/issues", method: "POST" },
     ]);
   });
 
-  it("never documents the HEAD that GET answers, only a registered one", () => {
-    const { document } = generate([
+  it("never documents the HEAD that GET answers, only a registered one", async () => {
+    const { document } = await generate([
       { route: "/issues", handler: listIssues },
       { route: "/issues", method: "HEAD", handler: ping },
     ]);
     expect(Object.keys(document.paths!["/issues"]!)).toEqual(["get", "head"]);
   });
 
-  it("documents methods without a fixed field under additionalOperations", () => {
-    const { document } = generate([
+  it("documents methods without a fixed field under additionalOperations", async () => {
+    const { document } = await generate([
       { route: "/tunnel", method: "CONNECT", handler: ping },
       { route: "/cache", method: "purge", handler: ping },
     ]);
@@ -179,29 +191,29 @@ describe("method resolution", () => {
     });
   });
 
-  it("skips plain handlers, reporting them only when asked", () => {
+  it("skips plain handlers, reporting them only when asked", async () => {
     const entries = [{ route: "/raw", method: "GET", handler: defineHandler(() => "raw") }];
-    expect(generate(entries)).toEqual({ document: expect.anything(), diagnostics: [] });
+    expect(await generate(entries)).toEqual({ document: expect.anything(), diagnostics: [] });
     expect(
-      generate(entries, { diagnostics: { "undocumented-route": "info" } }).diagnostics,
+      (await generate(entries, { diagnostics: { "undocumented-route": "info" } })).diagnostics,
     ).toMatchObject([
       { code: "undocumented-route", severity: "info", route: "/raw", method: "GET" },
     ]);
   });
 
-  it("skips endpoints of an incompatible version", () => {
+  it("skips endpoints of an incompatible version", async () => {
     const foreign = Object.assign(() => "x", { "~endpoint": { version: 2 } });
-    const result = generate([{ route: "/old", method: "GET", handler: foreign }]);
+    const result = await generate([{ route: "/old", method: "GET", handler: foreign }]);
     expect(result.document.paths).toEqual({});
     expect(result.diagnostics).toMatchObject([
       { code: "definition-version", severity: "warning", route: "/old" },
     ]);
   });
 
-  it("keeps the first of two registrations of one operation", () => {
+  it("keeps the first of two registrations of one operation", async () => {
     const first = defineEndpoint({ openapi: { summary: "first" }, handler: () => 1 });
     const second = defineEndpoint({ openapi: { summary: "second" }, handler: () => 2 });
-    const result = generate([
+    const result = await generate([
       { route: "/users/:id", method: "GET", handler: first },
       { route: "/users/:uid", method: "GET", handler: second },
     ]);
@@ -227,8 +239,8 @@ describe("method resolution", () => {
     it.each([
       ["all first", [all, get]],
       ["method first", [get, all]],
-    ])("%s", (_order, entries) => {
-      const result = generate(entries);
+    ])("%s", async (_order, entries) => {
+      const result = await generate(entries);
       expect(result.document.paths!["/x"]!.get!.summary).toBe("other");
       expect(result.document.paths!["/x"]!.delete!.summary).toBe("multi");
       expect(
@@ -238,9 +250,9 @@ describe("method resolution", () => {
       ).toEqual([{ code: "duplicate-operation", route: "/x", method: "GET" }]);
     });
 
-    it("even when the method registration answers nothing", () => {
+    it("even when the method registration answers nothing", async () => {
       const postOnly = defineEndpoint({ method: "POST", handler: () => 1 });
-      const result = generate([all, { route: "/x", method: "GET", handler: postOnly }]);
+      const result = await generate([all, { route: "/x", method: "GET", handler: postOnly }]);
       expect(Object.keys(result.document.paths!["/x"]!)).toEqual(["delete"]);
       expect(codes(result).filter((code) => code !== "missing-response")).toEqual([
         "method-not-answered",
@@ -248,9 +260,9 @@ describe("method resolution", () => {
       ]);
     });
 
-    it("and the first of two all-method registrations wins", () => {
+    it("and the first of two all-method registrations wins", async () => {
       const again = defineEndpoint({ openapi: { summary: "again" }, get: { handler: () => [] } });
-      const result = generate([all, { route: "/x", handler: again }]);
+      const result = await generate([all, { route: "/x", handler: again }]);
       expect(result.document.paths!["/x"]!.get!.summary).toBe("multi");
       expect(result.diagnostics.find((d) => d.code === "duplicate-operation")).toMatchObject({
         route: "/x",
@@ -261,13 +273,15 @@ describe("method resolution", () => {
 });
 
 describe("parameters", () => {
-  it("documents every path param as required, from the params schema", () => {
+  it("documents every path param as required, from the params schema", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string().describe("Issue id") }) },
       handler: () => null,
     });
-    const { document } = generate([{ route: "/projects/:project/issues/:id", handler: endpoint }]);
+    const { document } = await generate([
+      { route: "/projects/:project/issues/:id", handler: endpoint },
+    ]);
     expect(document.paths!["/projects/{project}/issues/{id}"]!.get!.parameters).toEqual([
       { name: "project", in: "path", required: true, schema: { type: "string" } },
       {
@@ -280,13 +294,13 @@ describe("parameters", () => {
     ]);
   });
 
-  it("reports params the route does not capture", () => {
+  it("reports params the route does not capture", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string(), slug: z.string() }) },
       handler: () => null,
     });
-    const result = generate([{ route: "/issues/:id", handler: endpoint }]);
+    const result = await generate([{ route: "/issues/:id", handler: endpoint }]);
     expect(result.document.paths!["/issues/{id}"]!.get!.parameters).toHaveLength(1);
     expect(result.diagnostics.find((d) => d.code === "params-mismatch")).toMatchObject({
       severity: "warning",
@@ -296,8 +310,8 @@ describe("parameters", () => {
     });
   });
 
-  it("notes route patterns a path template cannot express", () => {
-    const result = generate([{ route: "/files/**:path", method: "GET", handler: ping }]);
+  it("notes route patterns a path template cannot express", async () => {
+    const result = await generate([{ route: "/files/**:path", method: "GET", handler: ping }]);
     expect(result.document.paths!["/files/{path}"]!.get!.parameters).toEqual([
       { name: "path", in: "path", required: true, schema: { type: "string" } },
     ]);
@@ -307,7 +321,7 @@ describe("parameters", () => {
     });
   });
 
-  it("groups operations by template, excluding the ones naming its params differently", () => {
+  it("groups operations by template, excluding the ones naming its params differently", async () => {
     const get = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string() }) },
@@ -315,7 +329,7 @@ describe("parameters", () => {
     });
     const post = defineEndpoint({ method: "POST", handler: () => null });
     const remove = defineEndpoint({ method: "DELETE", handler: () => null });
-    const result = generate([
+    const result = await generate([
       { route: "/a/:id", handler: get },
       { route: "/a/:name", handler: post },
       { route: "/a/:id", handler: remove },
@@ -335,8 +349,8 @@ describe("parameters", () => {
     ]);
   });
 
-  it("excludes a route with a literal brace, which no request reaches", () => {
-    const result = generate([
+  it("excludes a route with a literal brace, which no request reaches", async () => {
+    const result = await generate([
       { route: "/a/{x}/:id", method: "GET", handler: ping },
       { route: "/b", method: "GET", handler: ping },
     ]);
@@ -350,7 +364,7 @@ describe("parameters", () => {
     });
   });
 
-  it("ignores the accept, content-type and authorization headers, as OpenAPI does", () => {
+  it("ignores the accept, content-type and authorization headers, as OpenAPI does", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: {
@@ -363,7 +377,7 @@ describe("parameters", () => {
       },
       handler: () => [],
     });
-    const result = generate([{ route: "/issues", handler: endpoint }]);
+    const result = await generate([{ route: "/issues", handler: endpoint }]);
     expect(result.document.paths!["/issues"]!.get!.parameters).toEqual([
       { name: "x-tenant", in: "header", required: true, schema: { type: "string" } },
     ]);
@@ -378,13 +392,13 @@ describe("parameters", () => {
     );
   });
 
-  it("reports a headers schema without properties", () => {
+  it("reports a headers schema without properties", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { headers: z.record(z.string(), z.string()) },
       handler: () => [],
     });
-    const result = generate([{ route: "/issues", handler: endpoint }]);
+    const result = await generate([{ route: "/issues", handler: endpoint }]);
     expect(result.document.paths!["/issues"]!.get!.parameters).toBeUndefined();
     expect(result.diagnostics.find((d) => d.code === "parameters-unsupported")).toMatchObject({
       severity: "warning",
@@ -396,7 +410,7 @@ describe("parameters", () => {
     });
   });
 
-  it("expands query and headers schemas in the input direction", () => {
+  it("expands query and headers schemas in the input direction", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: {
@@ -405,7 +419,7 @@ describe("parameters", () => {
       },
       handler: () => [],
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }]);
+    const { document } = await generate([{ route: "/issues", handler: endpoint }]);
     expect(document.paths!["/issues"]!.get!.parameters).toEqual([
       { name: "limit", in: "query", schema: { type: "number", default: 20 } },
       { name: "q", in: "query", required: true, description: "Search", schema: { type: "string" } },
@@ -413,13 +427,13 @@ describe("parameters", () => {
     ]);
   });
 
-  it("documents a query schema without properties as the whole query string", () => {
+  it("documents a query schema without properties as the whole query string", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { query: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]) },
       handler: () => [],
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }]);
+    const { document } = await generate([{ route: "/issues", handler: endpoint }]);
     expect(document.paths!["/issues"]!.get!.parameters).toEqual([
       {
         name: "query",
@@ -438,14 +452,14 @@ describe("parameters", () => {
     ]);
   });
 
-  it("inlines the definitions a parameter refers to", () => {
+  it("inlines the definitions a parameter refers to", async () => {
     const Status = z.enum(["open", "closed"]).meta({ id: "ParamStatus" });
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { query: z.object({ status: Status, previous: Status.optional() }) },
       handler: () => [],
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }]);
+    const { document } = await generate([{ route: "/issues", handler: endpoint }]);
     const status = { type: "string", enum: ["open", "closed"] };
     expect(document.paths!["/issues"]!.get!.parameters).toEqual([
       { name: "status", in: "query", required: true, schema: status },
@@ -455,13 +469,13 @@ describe("parameters", () => {
 });
 
 describe("request body", () => {
-  it("documents each media type in the input direction, required", () => {
+  it("documents each media type in the input direction, required", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: { "application/json": Title, "multipart/form-data": Title } },
       handler: () => null,
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }]);
+    const { document } = await generate([{ route: "/issues", handler: endpoint }]);
     expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
       required: true,
       content: {
@@ -471,7 +485,7 @@ describe("request body", () => {
     });
   });
 
-  it("documents streamed bodies, per item for sequential media types", () => {
+  it("documents streamed bodies, per item for sequential media types", async () => {
     const item = { type: "object", properties: { line: { type: "string" } } };
     const endpoint = defineEndpoint({
       method: "POST",
@@ -481,7 +495,7 @@ describe("request body", () => {
       },
       handler: () => null,
     });
-    const { document } = generate([{ route: "/import", handler: endpoint }]);
+    const { document } = await generate([{ route: "/import", handler: endpoint }]);
     expect(document.paths!["/import"]!.post!.requestBody).toEqual({
       required: true,
       content: {
@@ -494,14 +508,164 @@ describe("request body", () => {
   });
 });
 
+describe("request body required", () => {
+  const valibot: OpenAPIGeneratorConfig["jsonSchema"] = (schema) =>
+    schema["~standard"].vendor === "valibot"
+      ? toStandardJsonSchema(schema as v.GenericSchema)
+      : undefined;
+
+  async function requestBodyOf(
+    validate: { body: StandardSchemaV1 | Record<`${string}/${string}`, StandardSchemaV1> },
+    options: { openapi?: OpenAPIOperationOverride; stream?: object } = {},
+  ) {
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate,
+      ...options,
+      handler: () => null,
+    } as never);
+    const result = await generate([{ route: "/issues", handler: endpoint }], {
+      jsonSchema: valibot,
+    });
+    return { body: result.document.paths!["/issues"]!.post!.requestBody, result };
+  }
+
+  async function bodyless(endpoint: AnyEndpoint): Promise<number> {
+    return (await endpoint.fetch(new Request("http://localhost/", { method: "POST" }))).status;
+  }
+
+  it("is false for a schema accepting undefined, as the runtime accepts a body-less request", async () => {
+    const schemas = [
+      Title.optional(),
+      v.optional(v.object({ title: v.string() })),
+      type({ title: "string" }).or("undefined"),
+    ];
+    for (const schema of schemas) {
+      const { body } = await requestBodyOf({ body: schema });
+      expect(body).toMatchObject({ required: false });
+      const endpoint = defineEndpoint({
+        method: "POST",
+        validate: { body: schema },
+        handler: async (event) => (await event.req.json()) ?? null,
+      });
+      expect(await bodyless(endpoint)).toBe(200);
+    }
+  });
+
+  it("is true for a schema refusing undefined, as the runtime refuses a body-less request", async () => {
+    const { body } = await requestBodyOf({ body: Title });
+    expect(body).toMatchObject({ required: true });
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate: { body: Title },
+      handler: async (event) => event.req.json(),
+    });
+    expect(await bodyless(endpoint)).toBe(400);
+  });
+
+  it("awaits async refinements", async () => {
+    const optional = Title.optional().refine(async (value) => value?.title !== "");
+    expect((await requestBodyOf({ body: optional })).body).toMatchObject({ required: false });
+    const refusing = Title.optional().refine(async (value) => value !== undefined);
+    expect((await requestBodyOf({ body: refusing })).body).toMatchObject({ required: true });
+  });
+
+  it("probes the schema a request without Content-Type is validated against", async () => {
+    const jsonOptional = await requestBodyOf({
+      body: { "multipart/form-data": Title, "application/json": Title.optional() },
+    });
+    expect(jsonOptional.body).toMatchObject({ required: false });
+    const jsonRequired = await requestBodyOf({
+      body: { "multipart/form-data": Title.optional(), "application/json": Title },
+    });
+    expect(jsonRequired.body).toMatchObject({ required: true });
+    const firstOptional = await requestBodyOf({
+      body: { "text/plain": z.string().optional(), "application/xml": z.string() },
+    });
+    expect(firstOptional.body).toMatchObject({ required: false });
+  });
+
+  it("is false for a streamed body only, which the runtime never validates", async () => {
+    const endpoint = defineEndpoint({
+      method: "POST",
+      stream: { body: { "application/octet-stream": true } },
+      handler: () => null,
+    });
+    const { document } = await generate([{ route: "/upload", handler: endpoint }]);
+    expect(document.paths!["/upload"]!.post!.requestBody).toEqual({
+      required: false,
+      content: { "application/octet-stream": {} },
+    });
+    expect(await bodyless(endpoint)).toBe(200);
+  });
+
+  it("is true with a warning when the schema throws", async () => {
+    const throwing: StandardSchemaV1 = {
+      "~standard": {
+        ...Title["~standard"],
+        validate: () => {
+          throw new Error("boom");
+        },
+      },
+    };
+    const rejecting: StandardSchemaV1 = {
+      "~standard": { ...Title["~standard"], validate: async () => Promise.reject(new Error("no")) },
+    };
+    for (const [schema, message] of [
+      [throwing, "boom"],
+      [rejecting, "no"],
+    ] as const) {
+      const { body, result } = await requestBodyOf({ body: schema });
+      expect(body).toMatchObject({ required: true });
+      expect(result.diagnostics.filter((d) => d.code === "body-probe-failed")).toEqual([
+        {
+          code: "body-probe-failed",
+          severity: "warning",
+          route: "/issues",
+          method: "POST",
+          pointer: "/paths/~1issues/post/requestBody/required",
+          message: `the body schema of application/json (zod) threw on a body-less request: ${message}`,
+        },
+      ]);
+    }
+  });
+
+  it("yields to the openapi field", async () => {
+    const merged = await requestBodyOf(
+      { body: Title.optional() },
+      { openapi: { requestBody: { required: true } } },
+    );
+    expect(merged.body).toMatchObject({ required: true });
+    const replaced = await requestBodyOf(
+      { body: Title },
+      { openapi: (op) => ({ ...op, requestBody: { ...op.requestBody!, required: false } }) },
+    );
+    expect(replaced.body).toMatchObject({ required: false });
+    const throwing: StandardSchemaV1 = {
+      "~standard": {
+        ...Title["~standard"],
+        validate: () => {
+          throw new Error("boom");
+        },
+      },
+    };
+    const silenced = await requestBodyOf(
+      { body: throwing },
+      { openapi: { requestBody: { required: false } } },
+    );
+    expect(silenced.body).toMatchObject({ required: false });
+    expect(codes(silenced.result)).not.toContain("body-probe-failed");
+  });
+});
+
 describe("responses", () => {
-  it("documents each status in the output direction", () => {
+  it("documents each status in the output direction", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { response: { 200: Issue, 404: type({ message: "string" }), 202: z.string() } },
       handler: () => ({ id: 1, title: "a" }),
     });
-    const { document } = generate([{ route: "/issues/:id", handler: endpoint }]);
+    const { document } = await generate([{ route: "/issues/:id", handler: endpoint }]);
     expect(document.paths!["/issues/{id}"]!.get!.responses).toEqual({
       "200": { content: { "application/json": { schema: issueOutput } } },
       "202": { content: { "text/plain": { schema: { type: "string" } } } },
@@ -524,7 +688,7 @@ describe("responses", () => {
     });
   });
 
-  it("documents streamed responses, per item for every sequential media type", () => {
+  it("documents streamed responses, per item for every sequential media type", async () => {
     const item = { type: "object", properties: { n: { type: "integer" } } };
     const sequential = [
       "application/x-ndjson",
@@ -546,7 +710,7 @@ describe("responses", () => {
       },
       handler: () => new ReadableStream(),
     });
-    const result = generate([{ route: "/events", handler: endpoint }]);
+    const result = await generate([{ route: "/events", handler: endpoint }]);
     expect(result.document.paths!["/events"]!.get!.responses).toEqual({
       "200": {
         content: {
@@ -558,8 +722,8 @@ describe("responses", () => {
     expect(codes(result)).toEqual([]);
   });
 
-  it("documents a default response when none is declared", () => {
-    const result = generate([{ route: "/issues", handler: listIssues }]);
+  it("documents a default response when none is declared", async () => {
+    const result = await generate([{ route: "/issues", handler: listIssues }]);
     expect(result.document.paths!["/issues"]!.get!.responses).toEqual({ default: {} });
     expect(result.diagnostics).toEqual([
       {
@@ -581,8 +745,8 @@ describe("error responses", () => {
     handler: () => ({ id: 1, title: "a" }),
   });
 
-  it("documents the 400, 415 and 500 h3 answers with, under shared components", () => {
-    const { document } = generate([{ route: "/issues", handler: validated }]);
+  it("documents the 400, 415 and 500 h3 answers with, under shared components", async () => {
+    const { document } = await generate([{ route: "/issues", handler: validated }]);
     const responses = document.paths!["/issues"]!.post!.responses!;
     expect(Object.keys(responses)).toEqual(["200", "400", "415", "500"]);
     expect(responses["400"]).toEqual({
@@ -612,7 +776,7 @@ describe("error responses", () => {
     });
   });
 
-  it("documents a 400 per validated part only, and none behind onError", () => {
+  it("documents a 400 per validated part only, and none behind onError", async () => {
     const onlyParams = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string() }) },
@@ -623,7 +787,7 @@ describe("error responses", () => {
       validate: { query: Title, onError: () => ({ status: 422 }) },
       handler: () => null,
     });
-    const { document } = generate([
+    const { document } = await generate([
       { route: "/a/:id", handler: onlyParams },
       { route: "/b", handler: custom },
     ]);
@@ -631,7 +795,7 @@ describe("error responses", () => {
     expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual(["default"]);
   });
 
-  it("are overridable, and emit only the components still referenced", () => {
+  it("are overridable, and emit only the components still referenced", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: Title, response: Issue },
@@ -646,7 +810,7 @@ describe("error responses", () => {
       },
       handler: () => ({ id: 1, title: "a" }),
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }], {
+    const { document } = await generate([{ route: "/issues", handler: endpoint }], {
       document: { info, components: { schemas: { InternalServerError: { type: "object" } } } },
     });
     const responses = document.paths!["/issues"]!.post!.responses!;
@@ -662,7 +826,7 @@ describe("error responses", () => {
 });
 
 describe("customization layers", () => {
-  it("runs the schema hook on every converted schema, with its context", () => {
+  it("runs the schema hook on every converted schema, with its context", async () => {
     const seen: SchemaHookContext[] = [];
     const endpoint = defineEndpoint({
       method: "POST",
@@ -670,7 +834,7 @@ describe("customization layers", () => {
       stream: { response: { 200: { "text/event-stream": { type: "object" } } } },
       handler: () => ({ id: 1, title: "a" }),
     });
-    const { document } = generate([{ route: "/issues/:id", handler: endpoint }], {
+    const { document } = await generate([{ route: "/issues/:id", handler: endpoint }], {
       hooks: {
         schema(schema, context) {
           seen.push(context);
@@ -730,7 +894,7 @@ describe("customization layers", () => {
     });
   });
 
-  it("applies the operation hook, then the endpoint layers outermost first", () => {
+  it("applies the operation hook, then the endpoint layers outermost first", async () => {
     const inner = defineEndpoint({
       openapi: (op) => ({
         ...op,
@@ -744,7 +908,7 @@ describe("customization layers", () => {
       get: inner,
       post: { openapi: { description: "post" }, handler: () => null },
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }], {
+    const { document } = await generate([{ route: "/issues", handler: endpoint }], {
       hooks: {
         operation(op, context) {
           op.tags = ["hook", context.method];
@@ -763,13 +927,13 @@ describe("customization layers", () => {
     });
   });
 
-  it("lets a function layer and the operation hook replace the operation", () => {
+  it("lets a function layer and the operation hook replace the operation", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       openapi: (generated) => ({ operationId: "list", responses: generated.responses }),
       handler: () => [],
     });
-    const { document } = generate([{ route: "/issues", handler: endpoint }], {
+    const { document } = await generate([{ route: "/issues", handler: endpoint }], {
       hooks: { operation: (op) => ({ ...op, summary: "replaced", deprecated: true }) },
     });
     expect(document.paths!["/issues"]!.get).toEqual({
@@ -780,13 +944,13 @@ describe("customization layers", () => {
 });
 
 describe("diagnostics", () => {
-  it("emits a placeholder when a converter throws", () => {
+  it("emits a placeholder when a converter throws", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ at: z.date() }) },
       handler: () => null,
     });
-    const result = generate([{ route: "/events", handler: endpoint }]);
+    const result = await generate([{ route: "/events", handler: endpoint }]);
     expect(result.document.paths!["/events"]!.post!.requestBody).toEqual({
       required: true,
       content: { "application/json": { schema: {} } },
@@ -801,13 +965,13 @@ describe("diagnostics", () => {
     });
   });
 
-  it("passes the library options of the schema vendor", () => {
+  it("passes the library options of the schema vendor", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ at: z.date() }) },
       handler: () => null,
     });
-    const result = generate([{ route: "/events", handler: endpoint }], {
+    const result = await generate([{ route: "/events", handler: endpoint }], {
       libraryOptions: { zod: { unrepresentable: "any" } },
     });
     expect(result.document.paths!["/events"]!.post!.requestBody).toMatchObject({
@@ -816,13 +980,13 @@ describe("diagnostics", () => {
     expect(codes(result)).not.toContain("schema-conversion-failed");
   });
 
-  it("emits a placeholder for a schema without JSON Schema, unless a converter is given", () => {
+  it("emits a placeholder for a schema without JSON Schema, unless a converter is given", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: v.object({ title: v.string() }) },
       handler: () => null,
     });
-    const unsupported = generate([{ route: "/issues", handler: endpoint }]);
+    const unsupported = await generate([{ route: "/issues", handler: endpoint }]);
     expect(unsupported.document.paths!["/issues"]!.post!.requestBody).toMatchObject({
       content: { "application/json": { schema: {} } },
     });
@@ -831,7 +995,7 @@ describe("diagnostics", () => {
       pointer: "/paths/~1issues/post/requestBody/content/application~1json/schema",
     });
 
-    const converted = generate([{ route: "/issues", handler: endpoint }], {
+    const converted = await generate([{ route: "/issues", handler: endpoint }], {
       jsonSchema: (schema) =>
         schema["~standard"].vendor === "valibot"
           ? toStandardJsonSchema(schema as v.GenericSchema)
@@ -844,7 +1008,7 @@ describe("diagnostics", () => {
     expect(codes(converted)).not.toContain("schema-unsupported");
   });
 
-  it("is silenced by manual input at the reported location", () => {
+  it("is silenced by manual input at the reported location", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ at: z.date() }) },
@@ -854,9 +1018,9 @@ describe("diagnostics", () => {
       },
       handler: () => null,
     });
-    expect(codes(generate([{ route: "/events", handler: endpoint }]))).toEqual([]);
+    expect(codes(await generate([{ route: "/events", handler: endpoint }]))).toEqual([]);
 
-    const hooked = generate([{ route: "/issues", handler: listIssues }], {
+    const hooked = await generate([{ route: "/issues", handler: listIssues }], {
       hooks: { operation: (op) => ({ ...op, responses: { "200": { description: "OK" } } }) },
     });
     expect(codes(hooked)).toEqual([]);
@@ -866,12 +1030,12 @@ describe("diagnostics", () => {
       openapi: { summary: "List" },
       handler: () => [],
     });
-    const unrelated = generate([{ route: "/issues", handler: summarized }]);
+    const unrelated = await generate([{ route: "/issues", handler: summarized }]);
     expect(codes(unrelated)).toEqual(["missing-response"]);
   });
 
-  it("takes severities from the config", () => {
-    const result = generate(
+  it("takes severities from the config", async () => {
+    const result = await generate(
       [
         { route: "/ping", handler: ping },
         { route: "/issues", handler: listIssues },
@@ -899,12 +1063,13 @@ describe("diagnostics", () => {
       "path-template-conflict": "error",
       "parameters-unsupported": "warning",
       "header-parameter-ignored": "info",
+      "body-probe-failed": "warning",
     });
   });
 });
 
 describe("schema vendors", () => {
-  it("documents arktype and valibot schemas like zod ones", () => {
+  it("documents arktype and valibot schemas like zod ones", async () => {
     const ark = defineEndpoint({
       method: "POST",
       validate: { body: type({ title: "string" }), response: type({ id: "number" }) },
@@ -915,7 +1080,7 @@ describe("schema vendors", () => {
       validate: { body: v.object({ title: v.string() }), response: v.object({ id: v.number() }) },
       handler: () => ({ id: 1 }),
     });
-    const { document, diagnostics } = generate(
+    const { document, diagnostics } = await generate(
       [
         { route: "/ark", handler: ark },
         { route: "/val", handler: val },
@@ -941,7 +1106,7 @@ describe("schema vendors", () => {
 });
 
 describe("local references", () => {
-  it("rebase onto the location of the schema in the document", () => {
+  it("rebase onto the location of the schema in the document", async () => {
     const Node: z.ZodType = z.object({
       name: z.string(),
       get children() {
@@ -954,7 +1119,7 @@ describe("local references", () => {
       validate: { body: z.object({ author: User, reviewer: User }), response: Node },
       handler: () => ({ name: "root", children: [] }),
     });
-    const { document } = generate([{ route: "/tree", handler: endpoint }]);
+    const { document } = await generate([{ route: "/tree", handler: endpoint }]);
     const post = document.paths!["/tree"]!.post!;
     const bodyAt = "#/paths/~1tree/post/requestBody/content/application~1json/schema";
     expect(post.requestBody).toMatchObject({
@@ -987,7 +1152,7 @@ describe("local references", () => {
     });
   });
 
-  it("report a parameter whose references cannot be inlined", () => {
+  it("report a parameter whose references cannot be inlined", async () => {
     const Filter: z.ZodType = z.object({
       name: z.string(),
       get or() {
@@ -999,7 +1164,7 @@ describe("local references", () => {
       validate: { headers: z.object({ "x-filter": Filter }) },
       handler: () => [],
     });
-    const result = generate([{ route: "/issues", handler: endpoint }]);
+    const result = await generate([{ route: "/issues", handler: endpoint }]);
     expect(result.diagnostics.find((d) => d.code === "schema-ref-unresolved")).toMatchObject({
       severity: "warning",
       pointer: "/paths/~1issues/get/parameters",

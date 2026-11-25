@@ -9,7 +9,11 @@ import {
   generateOpenAPIDocument,
   getRouteEntries,
 } from "../../src/openapi/index.ts";
-import type { Diagnostic, OpenAPIGeneratorConfig } from "../../src/openapi/index.ts";
+import type {
+  Diagnostic,
+  GeneratedOpenAPIDocument,
+  OpenAPIGeneratorConfig,
+} from "../../src/openapi/index.ts";
 import { openAPIErrors } from "./oas-validator.ts";
 
 const info = { title: "Tracker", version: "1.0.0" };
@@ -34,7 +38,7 @@ const health = defineHandler(() => ({ ok: true }));
 async function documentOf(app: H3, path = "/_openapi.json") {
   const res = await app.request(path);
   expect(res.status).toBe(200);
-  return (await res.json()) as ReturnType<typeof generateOpenAPIDocument>["document"];
+  return (await res.json()) as GeneratedOpenAPIDocument["document"];
 }
 
 afterEach(() => {
@@ -61,9 +65,9 @@ describe("getRouteEntries", () => {
     ]);
   });
 
-  it("feeds the generator, which documents the endpoints only", () => {
+  it("feeds the generator, which documents the endpoints only", async () => {
     const app = new H3().get("/issues/:id", getIssue).get("/health", health).all("/issues", issues);
-    const { document, diagnostics } = generateOpenAPIDocument(getRouteEntries(app), {
+    const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), {
       ...config,
       diagnostics: { "undocumented-route": "warning" },
     });
@@ -84,7 +88,7 @@ describe("defineOpenAPIHandler", () => {
     expect(res.headers.get("content-type")).toBe("application/json;charset=UTF-8");
     expect(res.headers.get("cache-control")).toBe("no-cache");
     const body = await res.text();
-    const { document } = generateOpenAPIDocument(getRouteEntries(app), config);
+    const { document } = await generateOpenAPIDocument(getRouteEntries(app), config);
     expect(body).toBe(JSON.stringify(document));
     expect(openAPIErrors(JSON.parse(body))).toEqual([]);
   });
@@ -122,6 +126,41 @@ describe("defineOpenAPIHandler", () => {
     expect(Object.keys((await documentOf(app)).paths ?? {})).toEqual(["/issues/{id}"]);
     await documentOf(app);
     expect(builds).toHaveLength(3);
+  });
+
+  it("shares one build between concurrent first requests", async () => {
+    const builds: Diagnostic[][] = [];
+    const app = new H3().get("/issues/:id", getIssue);
+    app.get(
+      "/_openapi.json",
+      defineOpenAPIHandler({ ...config, onDiagnostics: builds.push.bind(builds) }),
+    );
+    const bodies = await Promise.all(
+      [1, 2, 3].map(async () => (await app.request("/_openapi.json")).text()),
+    );
+    expect(builds).toHaveLength(1);
+    expect(new Set(bodies).size).toBe(1);
+  });
+
+  it("builds again after a failed build", async () => {
+    let fail = true;
+    const app = new H3({ silent: true }).get("/issues/:id", getIssue);
+    app.get(
+      "/_openapi.json",
+      defineOpenAPIHandler({
+        ...config,
+        hooks: {
+          operation: () => {
+            if (fail) throw new Error("hook failed");
+          },
+        },
+      }),
+    );
+    expect((await app.request("/_openapi.json")).status).toBe(500);
+    fail = false;
+    const res = await app.request("/_openapi.json");
+    expect(res.status).toBe(200);
+    expect(Object.keys((await res.json()).paths)).toEqual(["/issues/{id}"]);
   });
 
   it("documents each app it is registered on", async () => {
@@ -201,11 +240,20 @@ describe("formatDiagnostics", () => {
           route: "/ping",
           message: "/ping is method-less",
         },
+        {
+          code: "body-probe-failed",
+          severity: "warning",
+          route: "/b",
+          method: "POST",
+          pointer: "/paths/~1b/post/requestBody/required",
+          message: "the body schema of application/json (zod) threw on a body-less request: boom",
+        },
       ]),
     ).toBe(
       [
         "error component-conflict the schema of component 'User' differs (at #/paths/~1b/post/requestBody/content/application~1json/schema)",
         "warning method-unresolved /ping is method-less",
+        "warning body-probe-failed the body schema of application/json (zod) threw on a body-less request: boom (at #/paths/~1b/post/requestBody/required)",
       ].join("\n"),
     );
   });

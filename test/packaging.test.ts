@@ -132,7 +132,8 @@ async function declarationClosure(entry: string): Promise<Map<string, string>> {
 describe("fetch/index.d.mts", () => {
   it("never refers to the optional fetchdts peer", async () => {
     const declarations = await declarationClosure("fetch/index.d.mts");
-    for (const [file, source] of declarations) expect(source, file).not.toMatch(/["']fetchdts["']/);
+    const importing = [...declarations].filter(([, source]) => /["']fetchdts["']/.test(source));
+    expect(importing.map(([file]) => file)).toEqual([]);
   });
 });
 

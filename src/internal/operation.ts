@@ -2,7 +2,7 @@ import { assertMethod, defineHandler, getQuery, getRouterParams, requireContentT
 import type { EventHandlerWithFetch, H3Event, HTTPMethod, Middleware } from "h3";
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";
-import { bodyKind, matchMediaType } from "./media-type.ts";
+import { bodyKind, bodylessMediaType, matchMediaType } from "./media-type.ts";
 import { validatedRequest } from "./request.ts";
 import type { BodyGate } from "./request.ts";
 import { validatedResponse } from "./response.ts";
@@ -51,8 +51,8 @@ function bodyGate(
   const { body, onError } = operation;
   if (!event.req.headers.get("content-type")) {
     if (announcesBody(event.req.headers)) throw missingContentType(declared);
-    const fallback = body && matchMediaType(Object.keys(body), { against: "application/json" });
-    const schema = body && (fallback ? body[fallback as MediaType] : Object.values(body)[0]);
+    const key = bodylessMediaType(body);
+    const schema = key && body?.[key];
     return schema && { schema, kind: undefined, declared, onError };
   }
   const type = requireContentType(event, [...declared]);

@@ -29,6 +29,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which
  *   OpenAPI ignores as a parameter
+ * - `body-probe-failed`: a body schema that threw when validating a body-less request, its request
+ *   body documented as required
  *
  * @example
  * DIAGNOSTIC_SEVERITY["missing-response"]; // "info"
@@ -50,6 +52,7 @@ export const DIAGNOSTIC_SEVERITY = {
   "path-template-conflict": "error",
   "parameters-unsupported": "warning",
   "header-parameter-ignored": "info",
+  "body-probe-failed": "warning",
 } as const satisfies Record<string, DiagnosticSeverity | "off">;
 
 /**

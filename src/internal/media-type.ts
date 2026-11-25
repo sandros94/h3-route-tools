@@ -1,3 +1,5 @@
+import type { MediaType, MediaTypeSchemas } from "../endpoint.ts";
+
 /**
  * Parses a `Content-Type` header value down to its lowercase media type, without parameters.
  *
@@ -59,4 +61,19 @@ export function bodyKind(type: string): BodyKind {
   if (type === "multipart/form-data") return "form-data";
   if (type === "application/x-www-form-urlencoded") return "urlencoded";
   return "text";
+}
+
+/**
+ * The declared media type whose schema validates a request without `Content-Type`: the one JSON
+ * falls under, else the first declared one.
+ *
+ * @example
+ * bodylessMediaType({ "multipart/form-data": Upload, "application/json": Issue }); // "application/json"
+ */
+export function bodylessMediaType(body: MediaTypeSchemas | undefined): MediaType | undefined {
+  if (!body) return undefined;
+  const keys = Object.keys(body) as MediaType[];
+  return (
+    (matchMediaType(keys, { against: "application/json" }) as MediaType | undefined) ?? keys[0]
+  );
 }

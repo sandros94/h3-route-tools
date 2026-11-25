@@ -13,7 +13,7 @@ import type { OpenAPIGeneratorConfig, OpenAPIRouteEntry } from "./generate.ts";
  *
  * @example
  * // openapi.build.ts, run before bundling the server that serves the file
- * const { document, diagnostics } = generateOpenAPIDocument(getRouteEntries(app), config);
+ * const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), config);
  * if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
  * if (diagnostics.some(({ severity }) => severity === "error")) process.exit(1);
  * await writeFile(".output/openapi.json", JSON.stringify(document));
@@ -38,7 +38,8 @@ export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
 /**
  * An h3 handler serving the OpenAPI document of the app it is registered on, as JSON with
  * `cache-control: no-cache` unless a middleware sets another. The document is generated on the
- * first request and again whenever the route table of the app changes. A UI is a page loading it.
+ * first request, shared by the requests arriving while it builds, and generated again whenever the
+ * route table of the app changes or a build fails. A UI is a page loading it.
  *
  * @example
  * app.get("/_openapi.json", defineOpenAPIHandler({ document: { info: { title: "Tracker", version: "1.0.0" } } }));
@@ -48,23 +49,47 @@ export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
  */
 export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler {
   const { onDiagnostics, ...generator } = config;
-  const built = new WeakMap<H3Core, { entries: OpenAPIRouteEntry[]; body: string }>();
+  const built = new WeakMap<H3Core, Build>();
+  const start = (
+    app: H3Core,
+    { entries, path }: { entries: OpenAPIRouteEntry[]; path: string },
+  ) => {
+    const build: Build = {
+      entries,
+      body: generateOpenAPIDocument(entries, generator).then(({ document, diagnostics }) => {
+        if (onDiagnostics) onDiagnostics(diagnostics);
+        else logDiagnostics(diagnostics, { path });
+        return JSON.stringify(document);
+      }),
+    };
+    build.body.catch(() => {
+      if (built.get(app) === build) built.delete(app);
+    });
+    built.set(app, build);
+    return build;
+  };
   return defineHandler((event) => {
     const { app } = event;
     if (!app) throw new TypeError("defineOpenAPIHandler serves the app it is registered on");
     const entries = getRouteEntries(app);
-    let current = built.get(app);
-    if (!current || !sameEntries(current.entries, { to: entries })) {
-      const { document, diagnostics } = generateOpenAPIDocument(entries, generator);
-      if (onDiagnostics) onDiagnostics(diagnostics);
-      else logDiagnostics(diagnostics, { path: event.url.pathname });
-      current = { entries, body: JSON.stringify(document) };
-      built.set(app, current);
-    }
-    event.res.headers.set("content-type", "application/json;charset=UTF-8");
-    if (!event.res.headers.has("cache-control")) event.res.headers.set("cache-control", "no-cache");
-    return current.body;
+    const current = built.get(app);
+    const build =
+      current && sameEntries(current.entries, { to: entries })
+        ? current
+        : start(app, { entries, path: event.url.pathname });
+    return build.body.then((body) => {
+      event.res.headers.set("content-type", "application/json;charset=UTF-8");
+      if (!event.res.headers.has("cache-control")) {
+        event.res.headers.set("cache-control", "no-cache");
+      }
+      return body;
+    });
   });
+}
+
+interface Build {
+  readonly entries: OpenAPIRouteEntry[];
+  readonly body: Promise<string>;
 }
 
 function sameEntries(

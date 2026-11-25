@@ -7,7 +7,11 @@ import { z } from "zod";
 
 import { defineEndpoint } from "../../src/index.ts";
 import { OPENAPI_REF_KEY, generateOpenAPIDocument } from "../../src/openapi/index.ts";
-import type { OpenAPIGeneratorConfig, OpenAPIRouteEntry } from "../../src/openapi/index.ts";
+import type {
+  GeneratedOpenAPIDocument,
+  OpenAPIGeneratorConfig,
+  OpenAPIRouteEntry,
+} from "../../src/openapi/index.ts";
 import { openAPIErrors } from "./oas-validator.ts";
 
 declare global {
@@ -19,11 +23,11 @@ declare global {
 const info = { title: "Tracker", version: "1.0.0" };
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 
-function generate(
+async function generate(
   entries: OpenAPIRouteEntry[],
   config: Partial<OpenAPIGeneratorConfig> = {},
-): ReturnType<typeof generateOpenAPIDocument> {
-  const result = generateOpenAPIDocument(entries, {
+): Promise<GeneratedOpenAPIDocument> {
+  const result = await generateOpenAPIDocument(entries, {
     document: { info },
     diagnostics: { "missing-response": "off" },
     ...config,
@@ -48,8 +52,8 @@ describe("components", () => {
     expect(OPENAPI_REF_KEY).toBe("openapiRef");
   });
 
-  it("hoists a marked top-level schema of every vendor", () => {
-    const { document, diagnostics } = generate(
+  it("hoists a marked top-level schema of every vendor", async () => {
+    const { document, diagnostics } = await generate(
       [
         { route: "/zod", handler: post(z.object({ id: z.string() }).meta({ openapiRef: "User" })) },
         {
@@ -75,7 +79,7 @@ describe("components", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it("hoists marked properties, array items and union members, each use a reference", () => {
+  it("hoists marked properties, array items and union members, each use a reference", async () => {
     const User = z.object({ id: z.string() }).meta({ openapiRef: "User" });
     const endpoint = post(
       z.object({
@@ -85,7 +89,7 @@ describe("components", () => {
         owner: z.union([User, z.null()]),
       }),
     );
-    const { document, diagnostics } = generate([{ route: "/issues", handler: endpoint }]);
+    const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }]);
     expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
       required: true,
       content: {
@@ -107,10 +111,10 @@ describe("components", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it("hoists components nested in components", () => {
+  it("hoists components nested in components", async () => {
     const Address = type({ city: "string" }).configure({ openapiRef: "Address" });
     const User = type({ address: Address }).configure({ openapiRef: "User" });
-    const { document } = generate([{ route: "/users", handler: post(type({ user: User })) }]);
+    const { document } = await generate([{ route: "/users", handler: post(type({ user: User })) }]);
     expect(document.components!.schemas).toEqual({
       Address: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
       HTTPError: expect.any(Object),
@@ -119,7 +123,7 @@ describe("components", () => {
     });
   });
 
-  it("names the component of a schema marked by a sibling of its reference", () => {
+  it("names the component of a schema marked by a sibling of its reference", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       stream: {
@@ -135,7 +139,7 @@ describe("components", () => {
       },
       handler: () => new ReadableStream(),
     });
-    const { document } = generate([{ route: "/events", handler: endpoint }]);
+    const { document } = await generate([{ route: "/events", handler: endpoint }]);
     expect(document.paths!["/events"]!.get!.responses!["200"]).toEqual({
       content: {
         "application/x-ndjson": {
@@ -156,7 +160,7 @@ describe("components", () => {
       required: ["name", "children"],
     };
 
-    it("reference their own component, from zod", () => {
+    it("reference their own component, from zod", async () => {
       const Node: z.ZodType = z
         .object({
           name: z.string(),
@@ -165,7 +169,7 @@ describe("components", () => {
           },
         })
         .meta({ openapiRef: "Node" });
-      const { document } = generate([
+      const { document } = await generate([
         { route: "/root", handler: post(Node) },
         { route: "/nested", handler: post(z.object({ tree: Node })) },
       ]);
@@ -182,12 +186,12 @@ describe("components", () => {
       expect(document.components!.schemas!.Node).toEqual(tree);
     });
 
-    it("reference their own component, from valibot", () => {
+    it("reference their own component, from valibot", async () => {
       const Node: v.GenericSchema = v.pipe(
         v.object({ name: v.string(), children: v.array(v.lazy(() => Node)) }),
         v.metadata({ openapiRef: "Node" }),
       );
-      const { document, diagnostics } = generate(
+      const { document, diagnostics } = await generate(
         [{ route: "/nested", handler: post(v.object({ tree: Node })) }],
         { jsonSchema: valibot },
       );
@@ -204,11 +208,11 @@ describe("components", () => {
       expect(diagnostics).toEqual([]);
     });
 
-    it("carry the unmarked definitions they cycle through, from arktype", () => {
+    it("carry the unmarked definitions they cycle through, from arktype", async () => {
       const Node = scope({ node: { name: "string", children: "node[]" } })
         .export()
         .node.configure({ openapiRef: "Node" });
-      const { document, diagnostics } = generate([
+      const { document, diagnostics } = await generate([
         { route: "/nested", handler: post(type({ tree: Node })) },
       ]);
       const component = document.components!.schemas!.Node as Record<string, any>;
@@ -227,7 +231,7 @@ describe("components", () => {
       expect(diagnostics).toEqual([]);
     });
 
-    it("carry an unmarked recursive root into a component referring to it", () => {
+    it("carry an unmarked recursive root into a component referring to it", async () => {
       const Folder: z.ZodType = z.object({
         get files() {
           return z.array(
@@ -241,7 +245,7 @@ describe("components", () => {
           );
         },
       });
-      const { document } = generate([{ route: "/folders", handler: post(Folder) }]);
+      const { document } = await generate([{ route: "/folders", handler: post(Folder) }]);
       const at = "#/paths/~1folders/post/requestBody/content/application~1json/schema";
       expect(document.paths!["/folders"]!.post!.requestBody).toMatchObject({
         content: {
@@ -270,14 +274,14 @@ describe("components", () => {
     const User = z.object({ id: z.string() }).meta({ openapiRef: "User" });
     const Users = z.array(User).meta({ openapiRef: "Users" });
 
-    it("share one component when input and output agree", () => {
+    it("share one component when input and output agree", async () => {
       const User = type({ id: "string" }).configure({ openapiRef: "User" });
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: User, response: User },
         handler: () => ({ id: "a" }),
       });
-      const { document } = generate([{ route: "/users", handler: endpoint }]);
+      const { document } = await generate([{ route: "/users", handler: endpoint }]);
       const op = document.paths!["/users"]!.post!;
       expect(op.requestBody).toMatchObject({
         content: { "application/json": { schema: ref("User") } },
@@ -288,13 +292,13 @@ describe("components", () => {
       expect(document.components!.schemas!.User).toEqual(userBody);
     });
 
-    it("split into Input and Output components when they differ, with what refers to them", () => {
+    it("split into Input and Output components when they differ, with what refers to them", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Users, response: Users },
         handler: () => [],
       });
-      const { document, diagnostics } = generate([{ route: "/users", handler: endpoint }]);
+      const { document, diagnostics } = await generate([{ route: "/users", handler: endpoint }]);
       const op = document.paths!["/users"]!.post!;
       expect(op.requestBody).toMatchObject({
         content: { "application/json": { schema: ref("UsersInput") } },
@@ -312,8 +316,8 @@ describe("components", () => {
       expect(diagnostics).toEqual([]);
     });
 
-    it("keep one component for a single direction", () => {
-      const { document } = generate([{ route: "/users", handler: post(Users) }]);
+    it("keep one component for a single direction", async () => {
+      const { document } = await generate([{ route: "/users", handler: post(Users) }]);
       expect(document.components!.schemas).toMatchObject({
         User: userBody,
         Users: { type: "array", items: ref("User") },
@@ -325,8 +329,8 @@ describe("components", () => {
     const First = z.object({ id: z.string() }).meta({ openapiRef: "User" });
     const Second = z.object({ name: z.string() }).meta({ openapiRef: "User" });
 
-    it("keep the first schema of a name and report the others", () => {
-      const result = generate([
+    it("keep the first schema of a name and report the others", async () => {
+      const result = await generate([
         { route: "/a", handler: post(First) },
         { route: "/b", handler: post(Second) },
       ]);
@@ -346,8 +350,8 @@ describe("components", () => {
       ]);
     });
 
-    it("are silenced by a base component of the same name, which wins", () => {
-      const result = generate(
+    it("are silenced by a base component of the same name, which wins", async () => {
+      const result = await generate(
         [
           { route: "/a", handler: post(First) },
           { route: "/b", handler: post(Second) },
@@ -369,9 +373,9 @@ describe("components", () => {
       expect(result.diagnostics).toEqual([]);
     });
 
-    it("are reported between a name and the split variant of another", () => {
+    it("are reported between a name and the split variant of another", async () => {
       const Input = z.object({ other: z.string() }).meta({ openapiRef: "UserInput" });
-      const result = generate([
+      const result = await generate([
         {
           route: "/a",
           handler: defineEndpoint({
@@ -388,7 +392,7 @@ describe("components", () => {
       ]);
     });
 
-    it("are dropped when a layer replaces the conflicting schema", () => {
+    it("are dropped when a layer replaces the conflicting schema", async () => {
       const replaced = defineEndpoint({
         method: "POST",
         validate: { body: Second },
@@ -397,7 +401,7 @@ describe("components", () => {
         },
         handler: () => null,
       });
-      const result = generate([
+      const result = await generate([
         { route: "/a", handler: post(First) },
         { route: "/b", handler: replaced },
       ]);
@@ -405,8 +409,8 @@ describe("components", () => {
     });
   });
 
-  it("inlines a schema whose name is not a valid component key, reporting it", () => {
-    const result = generate([
+  it("inlines a schema whose name is not a valid component key, reporting it", async () => {
+    const result = await generate([
       { route: "/a", handler: post(z.object({ id: z.string() }).meta({ openapiRef: "My User" })) },
     ]);
     expect(result.document.paths!["/a"]!.post!.requestBody).toEqual({
@@ -426,7 +430,7 @@ describe("components", () => {
     ]);
   });
 
-  it("references marked parameter properties", () => {
+  it("references marked parameter properties", async () => {
     const Status = z.enum(["open", "closed"]).meta({ openapiRef: "Status" });
     const endpoint = defineEndpoint({
       method: "GET",
@@ -439,7 +443,7 @@ describe("components", () => {
       },
       handler: () => [],
     });
-    const { document, diagnostics } = generate([{ route: "/issues/:id", handler: endpoint }]);
+    const { document, diagnostics } = await generate([{ route: "/issues/:id", handler: endpoint }]);
     expect(document.paths!["/issues/{id}"]!.get!.parameters).toEqual([
       { name: "id", in: "path", required: true, schema: ref("IssueId") },
       { name: "status", in: "query", required: true, schema: ref("Status") },
@@ -454,7 +458,7 @@ describe("components", () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it("references marked stream item schemas", () => {
+  it("references marked stream item schemas", async () => {
     const event = {
       type: "object",
       properties: { n: { type: "integer" } },
@@ -468,7 +472,7 @@ describe("components", () => {
       },
       handler: () => new ReadableStream(),
     });
-    const { document } = generate([{ route: "/events", handler: endpoint }]);
+    const { document } = await generate([{ route: "/events", handler: endpoint }]);
     const op = document.paths!["/events"]!.post!;
     expect(op.requestBody).toMatchObject({
       content: { "application/jsonl": { itemSchema: ref("Event") } },
@@ -485,20 +489,20 @@ describe("components", () => {
     });
   });
 
-  it("emits only the components still referenced after the layers", () => {
+  it("emits only the components still referenced after the layers", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ id: z.string() }).meta({ openapiRef: "User" }) },
       openapi: { requestBody: { content: { "application/json": { schema: { type: "object" } } } } },
       handler: () => null,
     });
-    const { document } = generate([{ route: "/a", handler: endpoint }]);
+    const { document } = await generate([{ route: "/a", handler: endpoint }]);
     expect(Object.keys(document.components!.schemas!)).toEqual(["HTTPError", "ValidationError"]);
   });
 
-  it("passes the metadata key to the schema hook", () => {
+  it("passes the metadata key to the schema hook", async () => {
     const seen: unknown[] = [];
-    generate(
+    await generate(
       [{ route: "/a", handler: post(z.object({ id: z.string() }).meta({ openapiRef: "User" })) }],
       {
         hooks: { schema: (schema) => void seen.push(schema.openapiRef) },

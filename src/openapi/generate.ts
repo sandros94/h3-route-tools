@@ -2,6 +2,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, StreamMediaTypes } from "../endpoint.ts";
+import { bodylessMediaType } from "../internal/media-type.ts";
 import { defined, isPlainObject } from "../internal/object.ts";
 import {
   COMPONENT_NAME,
@@ -127,7 +128,7 @@ export interface OpenAPIGeneratorConfig {
  * The generated document and what could not be documented exactly.
  *
  * @example
- * const { document, diagnostics }: GeneratedOpenAPIDocument = generateOpenAPIDocument(entries, config);
+ * const { document, diagnostics }: GeneratedOpenAPIDocument = await generateOpenAPIDocument(entries, config);
  */
 export interface GeneratedOpenAPIDocument {
   document: OpenAPIObject;
@@ -204,19 +205,21 @@ interface Origin {
  * definition, plain handlers are skipped. Each operation is built in layers, later wins: the
  * generated operation, the `schema` and `operation` hooks, then the endpoint `openapi` layers
  * outermost first (objects merged by {@link mergeOperation}, functions in full control). Schemas
- * marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`. A
- * diagnostic about a location that a hook or a layer changes is dropped.
+ * marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`. A request
+ * body is `required` unless the endpoint accepts a request without one: its streamed body is
+ * never validated, or the schema validating a request without `Content-Type` accepts `undefined`.
+ * A diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
- * const { document, diagnostics } = generateOpenAPIDocument(
+ * const { document, diagnostics } = await generateOpenAPIDocument(
  *   [{ route: "/issues/:id", method: "GET", handler: getIssue }],
  *   { document: { info: { title: "Tracker", version: "1.0.0" } } },
  * );
  */
-export function generateOpenAPIDocument(
+export async function generateOpenAPIDocument(
   entries: readonly OpenAPIRouteEntry[],
   config: OpenAPIGeneratorConfig,
-): GeneratedOpenAPIDocument {
+): Promise<GeneratedOpenAPIDocument> {
   const diagnostics: Diagnostic[] = [];
   const generator: Generator = {
     config,
@@ -226,12 +229,7 @@ export function generateOpenAPIDocument(
       if (severity !== "off") diagnostics.push(defined({ code, severity, ...diagnostic }));
     },
   };
-  const operations: {
-    entry: OpenAPIRouteEntry;
-    site: Site;
-    operation: OperationDefinition;
-    built: Built;
-  }[] = [];
+  const claimed: { entry: OpenAPIRouteEntry; site: Site; operation: OperationDefinition }[] = [];
   const templates = new Map<string, Claim>();
   for (const claim of resolveClaims(entries, generator)) {
     const { entry, path, method, operation } = claim;
@@ -248,8 +246,13 @@ export function generateOpenAPIDocument(
       continue;
     }
     const site: Site = { route: entry.route, path, method, at: operationAt(path.path, { method }) };
-    operations.push({ entry, site, operation, built: build(operation, { site, generator }) });
+    claimed.push({ entry, site, operation });
   }
+  const probes = await probeBodies(claimed.map(({ operation }) => operation));
+  const operations = claimed.map((claim) => ({
+    ...claim,
+    built: build(claim.operation, { site: claim.site, generator, probes }),
+  }));
   const { schemas, conflicts } = resolveComponents(generator.components, {
     manual: Object.keys(config.document.components?.schemas ?? {}),
   });
@@ -389,9 +392,32 @@ function operationAt(path: string, { method }: { method: string }): readonly str
     : ["paths", path, "additionalOperations", method];
 }
 
+type BodyProbe = { readonly accepted: boolean } | { readonly error: unknown };
+
+type BodyProbes = ReadonlyMap<StandardSchemaV1, BodyProbe>;
+
+/** Validates `undefined` against the schema each operation validates a body-less request with. */
+async function probeBodies(operations: readonly OperationDefinition[]): Promise<BodyProbes> {
+  const schemas = new Set<StandardSchemaV1>();
+  for (const { body } of operations) {
+    const mediaType = bodylessMediaType(body);
+    if (mediaType !== undefined) schemas.add(body![mediaType]!);
+  }
+  const probe = async (schema: StandardSchemaV1): Promise<BodyProbe> => {
+    try {
+      return { accepted: !(await schema["~standard"].validate(undefined)).issues };
+    } catch (error) {
+      return { error };
+    }
+  };
+  return new Map(
+    await Promise.all([...schemas].map(async (schema) => [schema, await probe(schema)] as const)),
+  );
+}
+
 function build(
   operation: OperationDefinition,
-  { site, generator }: { site: Site; generator: Generator },
+  { site, generator, probes }: { site: Site; generator: Generator; probes: BodyProbes },
 ): Built {
   const pending: Pending[] = [];
   const parts = { site, generator, pending };
@@ -403,7 +429,9 @@ function build(
   ];
   if (parameters.length > 0) op.parameters = parameters;
   const content = requestContent(operation, parts);
-  if (Object.keys(content).length > 0) op.requestBody = { required: true, content };
+  if (Object.keys(content).length > 0) {
+    op.requestBody = { required: bodyRequired(operation, { probes, pending }), content };
+  }
   op.responses = responses(operation, parts);
   return { operation: op, pending };
 }
@@ -677,6 +705,23 @@ function requestContent(operation: OperationDefinition, parts: Parts): ContentOb
     within: ["requestBody", "content"],
   });
   return content;
+}
+
+function bodyRequired(
+  { body }: OperationDefinition,
+  { probes, pending }: { probes: BodyProbes; pending: Pending[] },
+): boolean {
+  const mediaType = bodylessMediaType(body);
+  if (mediaType === undefined) return false;
+  const schema = body![mediaType]!;
+  const probe = probes.get(schema)!;
+  if ("accepted" in probe) return !probe.accepted;
+  pending.push({
+    code: "body-probe-failed",
+    within: ["requestBody", "required"],
+    message: `the body schema of ${mediaType} (${schema["~standard"].vendor}) threw on a body-less request: ${messageOf(probe.error)}`,
+  });
+  return true;
 }
 
 function streamContent(

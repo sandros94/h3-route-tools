@@ -96,7 +96,7 @@ check("sury: quotes", async () => {
 check("the document shares components across libraries", async () => {
   const { status, body } = await call("/_openapi.json");
   deepStrictEqual([status, openAPIErrors(body)], [200, []]);
-  const { document, diagnostics } = generateOpenAPIDocument(getRouteEntries(app), openapi);
+  const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), openapi);
   deepStrictEqual(body, JSON.parse(JSON.stringify(document)));
   deepStrictEqual(Object.keys(body.components.schemas), [
     "Category",
