@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "postinstall": "node generate.ts",
+    "dev:prepare": "node generate.ts",
     "generate": "node generate.ts",
     "perf": "node perf.ts",
     "typecheck": "node generate.ts && tsc --noEmit"

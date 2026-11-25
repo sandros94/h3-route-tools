@@ -48,7 +48,7 @@
   "scripts": {
     "build": "obuild",
     "stub": "obuild --stub",
-    "dev:prepare": "obuild --stub && pnpm simple-git-hooks",
+    "dev:prepare": "obuild --stub && pnpm simple-git-hooks && pnpm -r --filter \"./playgrounds/*\" --if-present run dev:prepare",
     "lint": "oxlint . && oxfmt --check .",
     "fmt": "oxlint --fix . && oxfmt .",
     "prepack": "pnpm build",

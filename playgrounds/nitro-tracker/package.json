@@ -8,7 +8,8 @@
     "start": "node .output/server/index.mjs",
     "typecheck": "route-tools-nitro prepare && tsc --noEmit",
     "smoke:route-tools": "node ../route-tools-nitro/scripts/smoke.ts --expect /projects --expect \"/projects/{id}/issues\" --dev rolldown,unbundled,vite",
-    "postinstall": "route-tools-nitro prepare"
+    "postinstall": "route-tools-nitro prepare",
+    "dev:prepare": "route-tools-nitro prepare"
   },
   "dependencies": {
     "@valibot/to-json-schema": "^1.8.0",

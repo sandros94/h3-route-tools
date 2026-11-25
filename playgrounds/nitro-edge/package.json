@@ -7,7 +7,8 @@
     "build": "nitro build",
     "typecheck": "route-tools-nitro prepare && tsc --noEmit",
     "smoke:route-tools": "node ../route-tools-nitro/scripts/smoke.ts --runtime workerd --probe /hello --expect /hello --expect \"/items/{id}\"",
-    "postinstall": "route-tools-nitro prepare"
+    "postinstall": "route-tools-nitro prepare",
+    "dev:prepare": "route-tools-nitro prepare"
   },
   "dependencies": {
     "h3-route-tools": "workspace:*",
