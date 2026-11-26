@@ -38,40 +38,42 @@ type MethodFiles<Path extends string, Methods> = {
   >;
 };
 
-type AllMethodsFile<Path extends string, Methods> = "" extends keyof Methods
+// nitro serves HEAD by the GET file of a path over its file without a method suffix
+type Covered<Methods> =
+  | Extract<keyof Methods, HTTPMethod>
+  | ("GET" extends keyof Methods ? "HEAD" : never);
+
+type Untyped<Methods, Typed> = Exclude<
+  Covered<Methods>,
+  keyof Typed | ("GET" extends keyof Typed ? "HEAD" : never)
+>;
+
+type Expanded<Route, Covered extends PropertyKey> = Omit<Route, "*" | Covered> & {
+  [M in Exclude<HTTPMethod, keyof Route | Covered>]: Route["*" & keyof Route];
+};
+
+type BehindMethodFiles<Route, Methods, Typed> = "*" extends keyof Route
+  ? [Untyped<Methods, Typed>] extends [never]
+    ? Omit<Route, Covered<Methods>>
+    : Expanded<Route, Covered<Methods>>
+  : Omit<Route, Covered<Methods>>;
+
+type AllMethodsFile<Path extends string, Methods, Typed> = "" extends keyof Methods
   ? IsEndpoint<DefaultOf<Methods[""]>> extends true
-    ? EndpointRoute<DefaultOf<Methods[""]>, Path>
+    ? BehindMethodFiles<EndpointRoute<DefaultOf<Methods[""]>, Path>, Methods, Typed>
     : {}
   : {};
 
-type Registration<Methods> = "" extends keyof Methods
-  ? IsEndpoint<DefaultOf<Methods[""]>> extends true
-    ? "*"
-    : MethodRegistration<Methods>
-  : MethodRegistration<Methods>;
-
-type MethodRegistration<Methods> = {
-  [M in keyof Methods]: M extends HTTPMethod
-    ? IsEndpoint<DefaultOf<Methods[M]>> extends true
-      ? M
-      : never
-    : never;
-}[keyof Methods];
+type Registration<Methods> = "" extends keyof Methods ? "*" : Extract<keyof Methods, HTTPMethod>;
 
 type Marker<Registration> = "*" extends Registration ? {} : { "~registered": Registration };
 
-type PathRoute<Path extends string, Methods> = Flat<
-  MethodFiles<Path, Methods> &
-    Omit<AllMethodsFile<Path, Methods>, keyof MethodFiles<Path, Methods>> &
-    Marker<Registration<Methods>>
->;
+type PathRoute<Path extends string, Methods> =
+  MethodFiles<Path, Methods> extends infer Typed
+    ? Flat<Typed & AllMethodsFile<Path, Methods, Typed> & Marker<Registration<Methods>>>
+    : never;
 
-type FileRoutes<Files> = {
-  [P in keyof Files & string as [Registration<Files[P]>] extends [never] ? never : P]: PathRoute<
-    P,
-    Files[P]
-  >;
-};
+type FileRoutes<Files> = { [P in keyof Files & string]: PathRoute<P, Files[P]> };
 
 type ServedWhole<Files, Path> = Path extends keyof Files
   ? "" extends keyof Files[Path]
@@ -79,8 +81,8 @@ type ServedWhole<Files, Path> = Path extends keyof Files
     : false
   : false;
 
-type Remaining<Files, Path, Methods> = Path extends keyof Files
-  ? Omit<Methods, keyof Files[Path]>
+type Remaining<Files, Path, Methods> = Path extends keyof Files & string
+  ? BehindMethodFiles<Methods, Files[Path], MethodFiles<Path, Files[Path]>>
   : Methods;
 
 type Unshadowed<Files, Registered> = {
@@ -107,12 +109,13 @@ type MergeRoutes<A, B> = {
 
 /**
  * The route map of an app's handler files and of the records it registers, as
- * `createEndpointFetch` takes it. A method file contributes the operation its endpoint answers for
- * that method, and registers the path for that method even when the endpoint answers it with a
- * `405`. A file without a method suffix contributes every operation of its endpoint, behind the
- * method files of the same path, and registers the path for every method. Plain handlers
- * contribute nothing. A registered route keeps its registration and the methods no file of its
- * path serves, nothing when a file without a method suffix serves the path.
+ * `createEndpointFetch` takes it. A method file registers the path for its method and contributes
+ * the operation its endpoint answers for it, none when the endpoint answers it with a `405` or the
+ * file is a plain handler. A file without a method suffix registers the path for every method and
+ * contributes the operations of its endpoint, none for a plain handler. A registered route keeps
+ * its registration and its operations, nothing when a file without a method suffix serves the
+ * path. Both answer only the methods no method file of the path serves, HEAD served by the GET
+ * file when there is one.
  *
  * @example
  * type Routes = NitroRoutes<

@@ -1,6 +1,9 @@
 import type { Nitro } from "nitro/types";
 import { describe, expect, it } from "vitest";
 
+import { typedRoutes } from "../src/index.ts";
+import { DOCUMENT_HANDLERS } from "../src/openapi.ts";
+import { setupRegister } from "../src/register.ts";
 import { servedRoutes, toRoutePath } from "../src/routes.ts";
 
 describe("toRoutePath", () => {
@@ -41,5 +44,35 @@ describe("servedRoutes", () => {
       { route: "/**", method: "", handler: "/app/a.ts" },
       { route: "/**", method: "", handler: "/app/b.ts" },
     ]);
+  });
+});
+
+describe("typedRoutes", () => {
+  it("leaves out the handlers of registered records and of the OpenAPI document", () => {
+    const registering = { options: { virtual: {}, handlers: [] } } as unknown as Nitro;
+    setupRegister(registering, [
+      {
+        route: "/api",
+        handler: "./lib/api.ts",
+        specifier: "/app/lib/api.ts",
+        module: "#route-tools/register/0",
+      },
+    ]);
+    const routes = [
+      ...registering.options.handlers.map(({ route, method, ...data }) => ({
+        route,
+        method: method ?? "",
+        data,
+      })),
+      { route: "/_openapi.json", method: "get", data: { handler: DOCUMENT_HANDLERS.jit } },
+      { route: "/_openapi.json", method: "get", data: { handler: DOCUMENT_HANDLERS.prerender } },
+      { route: "/notes", method: "", data: { handler: "/app/notes.ts" } },
+    ];
+    const nitro = {
+      options: registering.options,
+      routing: { routes: { routes } },
+    } as unknown as Nitro;
+    expect(routes[0]?.route).toBe("/api/**");
+    expect(typedRoutes(nitro)).toEqual([{ route: "/notes", method: "", handler: "/app/notes.ts" }]);
   });
 });

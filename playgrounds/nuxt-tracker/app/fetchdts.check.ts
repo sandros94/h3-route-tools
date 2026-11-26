@@ -23,7 +23,7 @@ export async function checkCreateUseFetch() {
     body: { status: "done" },
   });
 
-  // @ts-expect-error a plain handler is not in the endpoint routes
+  // @ts-expect-error a plain handler answers no endpoint operation
   await useApi("/api/projects");
 
   // @ts-expect-error no DELETE route matches /api/projects/web/issues/1

@@ -46,7 +46,7 @@ export async function checkStrictComposable() {
   // @ts-expect-error status was not picked
   picked.value?.status;
 
-  // @ts-expect-error a plain handler is not an endpoint route
+  // @ts-expect-error a plain handler answers no endpoint operation
   await useStrictEndpointFetch("/api/projects");
 
   return { author, data, status, title };

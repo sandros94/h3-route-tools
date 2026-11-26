@@ -20,7 +20,7 @@ export async function checkEndpointClient() {
     body: { title: "Checkout fails", priority: "critical" },
   });
 
-  // @ts-expect-error a plain handler registers no endpoint route
+  // @ts-expect-error a plain handler answers no endpoint operation
   await api("/api/projects");
 
   // @ts-expect-error no endpoint answers /api/nope
@@ -93,7 +93,7 @@ export async function checkGlobalClient() {
     params: { id: "web", slug: 1 },
   });
 
-  // @ts-expect-error a plain handler registers no endpoint route
+  // @ts-expect-error a plain handler answers no endpoint operation
   await $endpointFetch("/api/projects");
 
   return { session, status };

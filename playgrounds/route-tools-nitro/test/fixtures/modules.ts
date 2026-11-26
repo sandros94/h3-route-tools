@@ -17,6 +17,12 @@ export const multi = {
     delete: { handler: () => "multi delete" as const },
   }),
 };
+export const headed = {
+  default: defineEndpoint({
+    get: { handler: () => "headed get" as const },
+    head: { handler: () => "headed head" as const },
+  }),
+};
 export const queryOnly = {
   default: defineEndpoint({ method: "QUERY", handler: () => "query" as const }),
 };
