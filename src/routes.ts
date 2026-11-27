@@ -2,6 +2,7 @@ import { normalizeRoute } from "h3";
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
+import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
 import { defined } from "./internal/object.ts";
 import { decodeParamsMeta } from "./internal/route-meta.ts";
@@ -311,7 +312,7 @@ export function defineEndpoints<const R extends EndpointRecord>(
     for (const route of flatRoutes(definition, top)) {
       app.all(route.path, route.endpoint, {
         middleware: route.middleware,
-        ...(route.decodeParams !== undefined && { meta: decodeParamsMeta(route.decodeParams) }),
+        meta: decodeParamsMeta(getEndpointDefinition(route.endpoint), route),
       });
     }
   };

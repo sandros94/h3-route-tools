@@ -25,7 +25,7 @@ import type {
 } from "./internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
 import { endpointHandler } from "./internal/dispatch.ts";
-import { boundDecodeParams, paramsDecoding } from "./internal/route-meta.ts";
+import { endpointParamsDecoding } from "./internal/route-meta.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
@@ -909,9 +909,7 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
   return {
     params: Object.hasOwn(validated, "params")
       ? validated.params
-      : getRouterParams(event, {
-          decode: paramsDecoding(event, { decodeParams: boundDecodeParams(event) }),
-        }),
+      : getRouterParams(event, { decode: endpointParamsDecoding(event) }),
     query: Object.hasOwn(validated, "query") ? validated.query : getQuery(event),
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers

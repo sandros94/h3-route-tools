@@ -1,9 +1,9 @@
 import { assertMethod, defineHandler } from "h3";
-import type { EventHandlerWithFetch, H3Event, HTTPMethod, Middleware } from "h3";
+import type { EventHandlerWithFetch, H3Event, Middleware } from "h3";
 
 import type { EndpointDefinition } from "../endpoint.ts";
 import { operationHandler } from "./operation.ts";
-import { bindDecodeParams } from "./route-meta.ts";
+import { bindDecodeParams, operationKey } from "./route-meta.ts";
 
 /**
  * Builds the h3 handler of an endpoint from its definition. A single-form endpoint runs its
@@ -36,21 +36,19 @@ export function endpointHandler(
     }),
   );
   const allowHead = methods.includes("GET") && !methods.includes("HEAD");
-  const target = (event: H3Event) => {
-    const method = event.req.method.toUpperCase();
-    return method === "HEAD" && allowHead ? "GET" : method;
-  };
+  const target = (event: H3Event) => operationKey(definition.operations, event.req.method);
   return defineHandler({
     middleware: [
       (event) => {
-        const operation = definition.operations[target(event) as HTTPMethod];
+        const key = target(event);
+        const operation = key === undefined ? undefined : definition.operations[key];
         bindDecodeParams(event, { decodeParams: operation?.decodeParams });
       },
       ...middleware,
     ],
     handler: (event) => {
       assertMethod(event, [...methods], allowHead);
-      return operations[target(event)]!(event);
+      return operations[target(event)!]!(event);
     },
   });
 }

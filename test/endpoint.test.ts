@@ -929,6 +929,37 @@ describe("getEndpointInput params without a params schema", () => {
     ]);
   });
 
+  it("reads them by the endpoint's own rule from record middleware", async () => {
+    const reads: unknown[] = [];
+    const tap: Middleware = (event) => {
+      reads.push(getEndpointInput(event).params);
+    };
+    const handler = () => null;
+    const inner = defineEndpoints({
+      "/own/:id": defineEndpoint({ decodeParams: true, handler }),
+      "/inherited/:id": defineEndpoint({ handler }),
+      "/multi/:id": defineEndpoint({
+        get: { handler },
+        put: defineEndpoint({ decodeParams: true, handler }),
+      }),
+    });
+    const app = new H3().register(
+      defineEndpoints({ "/r": inner }, { middleware: [tap], decodeParams: false }),
+    );
+    await fetchVia(app, "/r/own/a%20b");
+    await fetchVia(app, "/r/inherited/a%20b");
+    await fetchVia(app, "/r/multi/a%20b");
+    await fetchVia(app, "/r/multi/a%20b", { method: "HEAD" });
+    await fetchVia(app, "/r/multi/a%20b", { method: "PUT" });
+    expect(reads).toEqual([
+      { id: "a b" },
+      { id: "a%20b" },
+      { id: "a%20b" },
+      { id: "a%20b" },
+      { id: "a b" },
+    ]);
+  });
+
   it("decodes them for a plain h3 handler", async () => {
     const { params, read } = reading();
     await fetchVia(new H3().get("/files/:name", read), "/files/a%20b");
