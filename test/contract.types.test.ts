@@ -17,7 +17,11 @@ type Wire<E extends AnyEndpoint> = NonNullable<E["~endpoint"]["~types"]>["wire"]
 
 type Part = "params" | "query" | "headers" | "body";
 
-type CallInput<W> = { [K in Part as unknown extends W[K & keyof W] ? never : K]: W[K & keyof W] };
+type Sent<K, V> = K extends "body" ? V[keyof V] : V;
+
+type CallInput<W> = {
+  [K in Part as unknown extends W[K & keyof W] ? never : K]: Sent<K, W[K & keyof W]>;
+};
 
 type CallResult<W> = W extends { response: infer R }
   ? { [S in keyof R]: { status: S; data: R[S] } }[keyof R]
@@ -90,7 +94,7 @@ describe("route-model entry", () => {
     expectTypeOf<keyof Entry>().toEqualTypeOf<"GET" | "POST">();
     expectTypeOf({ id: "web" }).toExtend<Entry["GET"]["params"]>();
     expectTypeOf({ limit: 10 }).toExtend<Entry["GET"]["query"]>();
-    expectTypeOf({ title: "Bug" }).toExtend<Entry["POST"]["body"]>();
+    expectTypeOf({ title: "Bug" }).toExtend<Entry["POST"]["body"]["application/json"]>();
     expectTypeOf<Entry["POST"]["response"][201]["createdAt"]>().toEqualTypeOf<string>();
   });
 

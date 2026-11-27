@@ -697,3 +697,118 @@ describe("createEndpointFetch rou3 route grammar", () => {
     }),
   );
 });
+
+const media = defineEndpoints({
+  "/text": defineEndpoint({
+    method: "POST",
+    validate: { body: { "text/plain": z.string() } },
+    handler: () => "text" as const,
+  }),
+  "/patch": defineEndpoint({
+    method: "PATCH",
+    validate: { body: { "application/merge-patch+json": z.object({ a: z.number() }) } },
+    handler: () => "patch" as const,
+  }),
+  "/mixed": defineEndpoint({
+    method: "POST",
+    validate: {
+      body: { "application/json": z.object({ a: z.number() }), "text/csv": z.string() },
+    },
+    handler: () => "mixed" as const,
+  }),
+  "/bin": defineEndpoint({
+    method: "POST",
+    stream: { body: { "application/octet-stream": true } },
+    handler: () => "bin" as const,
+  }),
+  "/form": defineEndpoint({
+    method: "POST",
+    validate: { body: { "multipart/form-data": z.object({ name: z.string() }) } },
+    handler: () => "form" as const,
+  }),
+  "/auth": defineEndpoint({
+    method: "GET",
+    validate: { headers: z.object({ "x-a": z.string(), "x-b": z.string().optional() }) },
+    handler: () => "auth" as const,
+  }),
+  "/lit": defineEndpoint({
+    method: "GET",
+    validate: { headers: z.object({ "x-mode": z.enum(["null", "on"]) }) },
+    handler: () => "lit" as const,
+  }),
+});
+
+describe("createEndpointFetch request media types", () => {
+  const f = createEndpointFetch<InferRoutes<typeof media>>();
+
+  it(
+    "requires the content-type of a body media type the serializer does not imply",
+    typecheck(async () => {
+      expectTypeOf(
+        await f("/text", { method: "POST", headers: { "content-type": "text/plain" }, body: "hi" }),
+      ).toEqualTypeOf<"text">();
+      // @ts-expect-error the client would send the string as JSON
+      await f("/text", { method: "POST", body: "hi" });
+      expectTypeOf(
+        await f("/patch", {
+          method: "PATCH",
+          headers: { "content-type": "application/merge-patch+json" },
+          body: { a: 1 },
+        }),
+      ).toEqualTypeOf<"patch">();
+      // @ts-expect-error the client would send application/json
+      await f("/patch", { method: "PATCH", body: { a: 1 } });
+      await f("/bin", {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: new Blob(["x"]),
+      });
+      // @ts-expect-error a Blob type is not known to types
+      await f("/bin", { method: "POST", body: new Blob(["x"]) });
+    }),
+  );
+
+  it(
+    "discriminates a body by its content-type",
+    typecheck(async () => {
+      await f("/mixed", { method: "POST", body: { a: 1 } });
+      await f("/mixed", { method: "POST", headers: { "content-type": "text/csv" }, body: "a,b" });
+      // @ts-expect-error a JSON body under text/csv
+      await f("/mixed", {
+        method: "POST",
+        headers: { "content-type": "text/csv" },
+        body: { a: 1 },
+      });
+      // @ts-expect-error a string body is sent as JSON, which the JSON schema rejects
+      await f("/mixed", { method: "POST", body: "a,b" });
+    }),
+  );
+
+  it(
+    "takes form bodies without a content-type, their class implying it",
+    typecheck(async () => {
+      expectTypeOf(
+        await f("/form", { method: "POST", body: new FormData() }),
+      ).toEqualTypeOf<"form">();
+    }),
+  );
+
+  it(
+    "keeps the headers record open and takes a Headers instance where nothing is required",
+    typecheck(async () => {
+      await f("/auth", { headers: { "x-a": "1", "authorization": "Bearer t" } });
+      // @ts-expect-error `x-a` is required
+      await f("/auth", { headers: { authorization: "Bearer t" } });
+      // @ts-expect-error a Headers instance cannot prove `x-a`
+      await f("/auth", { headers: new Headers({ "x-a": "1" }) });
+      await f("/form", { method: "POST", body: new FormData(), headers: new Headers() });
+      // @ts-expect-error `undefined` is sent as the text "undefined"
+      await f("/auth", { headers: { "x-a": undefined } });
+      // @ts-expect-error `null` is sent as the text "null"
+      await f("/auth", { headers: { "x-a": null } });
+      // @ts-expect-error an extra header takes no undefined either
+      await f("/auth", { headers: { "x-a": "1", "authorization": undefined } });
+      await f("/lit", { headers: { "x-mode": null } });
+    }),
+  );
+});

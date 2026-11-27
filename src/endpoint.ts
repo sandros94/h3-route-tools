@@ -449,18 +449,32 @@ type MediaBody<M, S> = M extends "multipart/form-data"
     ? TypedSearchParams<ClientInput<InputOf<S>, "urlencoded">>
     : BodyInit;
 
-type OtherBodyInput<V> =
-  BodySchemas<SchemaOf<V, "body">> extends infer B
-    ? ValuesOf<{
-        [M in keyof B as M extends JSONMediaType ? never : M]: MediaBody<M, B[M]>;
-      }>
+type SchemaBodyInput<V> = [SchemaOf<V, "body">] extends [never]
+  ? {}
+  : BodySchemas<SchemaOf<V, "body">> extends infer B
+    ? {
+        [M in keyof B]: M extends JSONMediaType
+          ? ClientInput<InputOf<B[M]>, "json">
+          : MediaBody<M, B[M]>;
+      }
     : never;
 
 type StreamBodyInput<St> = St extends { readonly body: infer B }
-  ? [keyof B] extends [never]
-    ? never
-    : BodyInit
-  : never;
+  ? { [M in keyof B]: BodyInit }
+  : {};
+
+type BodyInput<V, St> =
+  SchemaBodyInput<V> extends infer Schemas
+    ? StreamBodyInput<St> extends infer Streams
+      ? [keyof Schemas | keyof Streams] extends [never]
+        ? unknown
+        : {
+            [M in keyof Schemas | keyof Streams]: M extends keyof Schemas
+              ? Schemas[M]
+              : Streams[M & keyof Streams];
+          }
+      : never
+    : never;
 
 type StatusKey<K> = K extends `${infer N extends number}` ? N : K;
 
@@ -485,8 +499,9 @@ type Responses<Op> =
 
 /**
  * The wire contract of one operation, as our own client sends and receives it: `params`,
- * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), and `response` maps
- * each status (`default` without a response schema) to the body the client receives.
+ * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), `body` keyed by
+ * its media type, and `response` maps each status (`default` without a response schema) to the
+ * body the client receives.
  *
  * @example
  * type Get = OperationWire<Operations["GET"]>;
@@ -498,7 +513,7 @@ export type OperationWire<Op> =
         params: ClientInput<PartInput<V, "params">, "path">;
         query: ClientInput<PartInput<V, "query">, "query">;
         headers: ClientInput<PartInput<V, "headers">, "headers">;
-        body: OrUnknown<JsonBodyInput<V> | OtherBodyInput<V> | StreamBodyInput<St>>;
+        body: BodyInput<V, St>;
         response: { [S in keyof Responses<Op>]: ResponseWire<Responses<Op>[S]> };
       }
     : never;

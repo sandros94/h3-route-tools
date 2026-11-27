@@ -370,34 +370,39 @@ describe("wire contract phantom", () => {
       handler: () => null,
     });
     type Body = Wire<typeof ep>["POST"]["body"];
-    expectTypeOf<Body>().toEqualTypeOf<
-      | ClientInput<z.input<typeof ZBody>, "json">
-      | TypedFormData<ClientInput<z.input<typeof Form>, "form-data">>
-      | TypedSearchParams<ClientInput<z.input<typeof Search>, "urlencoded">>
-    >();
-    expectTypeOf(new FormData()).toExtend<Body>();
-    expectTypeOf(new URLSearchParams()).toExtend<Body>();
+    expectTypeOf<Body>().toEqualTypeOf<{
+      "application/json": ClientInput<z.input<typeof ZBody>, "json">;
+      "multipart/form-data": TypedFormData<ClientInput<z.input<typeof Form>, "form-data">>;
+      "application/x-www-form-urlencoded": TypedSearchParams<
+        ClientInput<z.input<typeof Search>, "urlencoded">
+      >;
+    }>();
+    expectTypeOf(new FormData()).toExtend<Body["multipart/form-data"]>();
+    expectTypeOf(new URLSearchParams()).toExtend<Body["application/x-www-form-urlencoded"]>();
     expectTypeOf({
       title: "a",
       due: new Date(),
       status: "open" as const,
       estimate: 1,
-    }).toExtend<Body>();
-    expectTypeOf({ file: new Blob() }).not.toExtend<Body>();
+    }).toExtend<Body["application/json"]>();
+    expectTypeOf({ file: new Blob() }).not.toExtend<Body[keyof Body]>();
   });
 
   it("takes a bare body schema as JSON, raw bodies for other media types and streams", () => {
     const json = defineEndpoint({ method: "POST", validate: { body: ZBody }, handler: () => null });
-    expectTypeOf<Wire<typeof json>["POST"]["body"]>().toEqualTypeOf<
-      ClientInput<z.input<typeof ZBody>, "json">
-    >();
+    expectTypeOf<Wire<typeof json>["POST"]["body"]>().toEqualTypeOf<{
+      "application/json": ClientInput<z.input<typeof ZBody>, "json">;
+    }>();
     const text = defineEndpoint({
       method: "POST",
       validate: { body: { "text/plain": z.string() } },
       stream: { body: { "application/octet-stream": true } },
       handler: () => null,
     });
-    expectTypeOf<Wire<typeof text>["POST"]["body"]>().toEqualTypeOf<BodyInit>();
+    expectTypeOf<Wire<typeof text>["POST"]["body"]>().toEqualTypeOf<{
+      "text/plain": BodyInit;
+      "application/octet-stream": BodyInit;
+    }>();
     const none = defineEndpoint({ method: "POST", handler: () => null });
     expectTypeOf<Wire<typeof none>["POST"]["body"]>().toBeUnknown();
   });
@@ -474,7 +479,7 @@ describe("wire contract phantom", () => {
     expectTypeOf<W["GET"]["body"]>().toBeUnknown();
     expectTypeOf<W["GET"]["params"]>().toEqualTypeOf<{ id: unknown }>();
     expectTypeOf<W["PATCH"]["response"]>().toEqualTypeOf<{ default: "" }>();
-    expectTypeOf({ title: "a" }).toExtend<W["PATCH"]["body"]>();
+    expectTypeOf({ title: "a" }).toExtend<W["PATCH"]["body"]["application/json"]>();
   });
 });
 

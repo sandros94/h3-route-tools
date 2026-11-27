@@ -80,8 +80,10 @@ describe("InferRoutes", () => {
 
   it("carries the wire of each operation", () => {
     type Post = IR["/projects/:id/issues"]["POST"];
-    expectTypeOf({ title: "Bug" }).toExtend<Post["body"]>();
-    expectTypeOf({ title: "Bug", priority: "mid" }).not.toExtend<Post["body"]>();
+    expectTypeOf({ title: "Bug" }).toExtend<Post["body"]["application/json"]>();
+    expectTypeOf({ title: "Bug", priority: "mid" }).not.toExtend<
+      Post["body"]["application/json"]
+    >();
     expectTypeOf<Post["response"]>().toEqualTypeOf<{
       201: { id: number; title: string; createdAt: string };
       404: { message: string };
@@ -90,10 +92,11 @@ describe("InferRoutes", () => {
     expectTypeOf<IR["/ping"]["*"]["response"]>().toEqualTypeOf<{ default: "pong" }>();
   });
 
-  it("keeps content-type-aware bodies", () => {
+  it("keeps bodies keyed by their media type", () => {
     type Body = IR["/uploads"]["POST"]["body"];
-    expectTypeOf<TypedFormData<{ file: Blob }>>().toExtend<Body>();
-    expectTypeOf({ name: "a.txt" }).toExtend<Body>();
+    expectTypeOf<keyof Body>().toEqualTypeOf<"application/json" | "multipart/form-data">();
+    expectTypeOf<TypedFormData<{ file: Blob }>>().toExtend<Body["multipart/form-data"]>();
+    expectTypeOf({ name: "a.txt" }).toExtend<Body["application/json"]>();
   });
 
   it("types params from the params schema", () => {

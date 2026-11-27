@@ -144,14 +144,60 @@ type ParamsOption<Op, Route, Path> = [Route] extends [Path]
     : { params: Part<Op, "params"> }
   : { params?: never };
 
+/** The media types the client sends a JSON value body as, or that take it. */
+type JsonDefault = "application/json" | "application/*" | "*/*";
+
+/** The media types a body value kind sets on its own: `FormData` and `URLSearchParams`. */
+type ImpliedMedia = "multipart/form-data" | "application/x-www-form-urlencoded";
+
+type ContentType<K> = K extends `${infer Type}/*`
+  ? `${Type}/${string}`
+  : (K & string) | `${K & string};${string}`;
+
+/**
+ * Headers a route does not declare, which reach it as sent: any value but `null` and `undefined`
+ * (sent as their text), `null` too when a declared literal takes it.
+ */
+type OpenHeaders<H> = { readonly [name: string]: {} | Extract<H[keyof H], null> };
+
+/**
+ * The `headers` of a call: an open record typing the declared headers and `Extra`, required when
+ * either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types
+ * any header).
+ */
+type HeadersOption<Declared, Extra> = (
+  unknown extends Declared ? Extra : Declared & Extra
+) extends infer H
+  ? {} extends H
+    ? unknown extends Declared
+      ? [keyof Extra] extends [never]
+        ? { headers?: HeadersInit }
+        : { headers?: (Flat<H> & OpenHeaders<H>) | Headers }
+      : { headers?: (Flat<H> & OpenHeaders<H>) | Headers }
+    : { headers: Flat<H> & OpenHeaders<H> }
+  : never;
+
+type BodyField<B> = undefined extends B ? { body?: B } : { body: B };
+
+/**
+ * The `body` and `headers` of a call sending `B` as the media type `K`: a JSON value is sent as
+ * JSON, a form class sets its own content type, any other media type needs its `content-type`.
+ */
+type MediaOption<K, B, Declared> = BodyField<B> &
+  (K extends JsonDefault
+    ? HeadersOption<Declared, { "content-type"?: ContentType<"application/json"> }>
+    : K extends ImpliedMedia
+      ? HeadersOption<Declared, { "content-type"?: never }>
+      : HeadersOption<Declared, { "content-type": ContentType<K> }>);
+
 type BodyOption<Op, M> =
   Upper<M> extends "GET" | "HEAD"
-    ? { body?: never }
+    ? { body?: never } & HeadersOption<Part<Op, "headers">, {}>
     : unknown extends Part<Op, "body">
-      ? { body?: FetchOptions["body"] }
-      : undefined extends Part<Op, "body">
-        ? { body?: Part<Op, "body"> }
-        : { body: Part<Op, "body"> };
+      ? { body?: FetchOptions["body"] } & HeadersOption<Part<Op, "headers">, {}>
+      : Part<Op, "body"> extends infer Bodies
+        ? { [K in keyof Bodies]: MediaOption<K, Bodies[K], Part<Op, "headers">> }[keyof Bodies]
+        : never;
 
 type MethodOption<M> = Upper<M> extends "GET" ? { method?: M } : { method: M };
 
@@ -166,7 +212,6 @@ type RouteOptions<Op, Route, Path, M> = MethodOption<M> &
   Flat<
     ParamsOption<Op, Route, Path> &
       Channel<"query", Part<Op, "query">, FetchOptions["query"]> &
-      Channel<"headers", Part<Op, "headers">, HeadersInit> &
       BodyOption<Op, M>
   >;
 
@@ -253,7 +298,9 @@ type Reached<Routes, Path extends string, M> = Operation<
 /**
  * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `params` or as a
  * concrete path, then ofetch options whose `method`, `params`, `query`, `headers` and `body` are
- * typed by the route. It resolves to the 2xx response body and throws a `FetchError` otherwise,
+ * typed by the route. A body is typed per declared media type: a JSON value for JSON, a
+ * `FormData` or `URLSearchParams` for the form types, and any other media type needs its
+ * lowercase `content-type` header. Headers the route does not declare are passed as sent. It resolves to the 2xx response body and throws a `FetchError` otherwise,
  * unless `ignoreResponseError` is set. A HEAD call is typed by the operation the route answers
  * HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
  *
@@ -506,10 +553,17 @@ function isJsonType(type: string): boolean {
   return media === "application/json" || media.endsWith("+json");
 }
 
+/** A headers record without its `undefined` entries, which `Headers` would send as text. */
+function definedHeaders(headers: FetchOptions["headers"]): FetchOptions["headers"] {
+  if (!headers || headers instanceof Headers || Array.isArray(headers)) return headers;
+  return Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined));
+}
+
 function toFetchOptions(
-  init: FetchOptions,
+  call: FetchOptions,
   { defaults }: { defaults: FetchOptions },
 ): FetchOptions {
+  const init = call.headers ? { ...call, headers: definedHeaders(call.headers) } : call;
   if (!isJsonValue(init.body)) return init;
   const headers = new Headers(init.headers);
   const type = headers.get("content-type") ?? new Headers(defaults.headers).get("content-type");
@@ -522,7 +576,8 @@ function toFetchOptions(
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
  * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch. A JSON
  * value body (a string included) is sent as JSON with every method, unless the call sets a
- * non-JSON `content-type`. A call with `params` fills its path as a rou3 pattern, by the keys rou3
+ * non-JSON `content-type`, and a headers record entry whose value is `undefined` is left out. A
+ * call with `params` fills its path as a rou3 pattern, by the keys rou3
  * reads (`"0"`, `"1"`, ... for unnamed captures, `_` too for a bare `**`), leaving out an optional
  * param, an optional segment or an optional group whose params are all `undefined`. Each `params`
  * segment is percent-encoded, and a call throws a `TypeError` for a pattern rou3 rejects, a `null`

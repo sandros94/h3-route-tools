@@ -10,7 +10,8 @@ import type { Serialize } from "./internal/serialize.ts";
  * - `query`: ufo `withQuery`, read back by h3 `getQuery` (repeated keys become an array)
  * - `form-data`: `FormData.append` per entry, read back by h3 `parseFormData`
  * - `urlencoded`: `new URLSearchParams(record)`, read back by h3 `parseURLEncodedBody`
- * - `headers`: `new Headers(record)`, read back as lowercase names
+ * - `headers`: `new Headers(record)`, read back as lowercase names, `null` and `undefined` sent as
+ *   their text
  * - `path`: `String()` of each param into one path segment, `undefined` leaving an optional param
  *   out and `null` refused
  *
@@ -36,7 +37,7 @@ export type ClientInput<I, Channel extends ClientChannel> = unknown extends I
       : Channel extends "form-data"
         ? { [K in keyof I]: FormValue<I[K]> }
         : Channel extends "headers"
-          ? { [K in keyof I]: K extends Lowercase<K & string> ? TextValue<I[K]> : never }
+          ? { [K in keyof I]: K extends Lowercase<K & string> ? HeaderValue<I[K]> : never }
           : Channel extends "path"
             ? { [K in keyof I]: PathValue<I[K]> }
             : { [K in keyof I]: TextValue<I[K]> };
@@ -194,6 +195,19 @@ type TextScalar<S> =
 type PathValue<T> =
   | Exclude<TextValue<T>, null | undefined>
   | (undefined extends T ? undefined : never);
+
+/**
+ * A header value: `null` and `undefined` reach the server as the text `"null"` and `"undefined"`,
+ * so they stand for a schema's literal of that text only.
+ */
+type HeaderValue<T> = unknown extends T
+  ? unknown
+  : [Extract<T, string>] extends [never]
+    ? never
+    : | Exclude<TextScalar<Extract<T, string>>, null | undefined>
+      | (string extends Extract<T, string>
+          ? never
+          : ("null" extends T ? null : never) | ("undefined" extends T ? undefined : never));
 
 type TextValue<T> = unknown extends T
   ? unknown
