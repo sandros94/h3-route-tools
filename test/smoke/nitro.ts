@@ -1,6 +1,6 @@
 /*
  * Smoke-tests the route-tools nitro module in the nitro app of the current directory, through the
- * nitro CLI. Run it from a playground: `node ../route-tools-nitro/scripts/smoke.ts [options]`.
+ * nitro CLI. Run it from a playground: `node ../../test/smoke/nitro.ts [options]`.
  *
  *   --expect <path>     an OpenAPI path every served document must hold (repeatable)
  *   --dev <modes>       dev servers to check, comma-separated: rolldown, unbundled, vite
@@ -9,7 +9,8 @@
  *   --skip <checks>     checks to skip, comma-separated
  *
  * The app's nitro config reads ROUTE_TOOLS_OPENAPI_MODE, ROUTE_TOOLS_FAIL_ON and
- * ROUTE_TOOLS_BROKEN (registering `conflictingHandlers` of `route-tools-nitro/fixtures`).
+ * ROUTE_TOOLS_BROKEN (registering `conflictingHandlers` of `test/smoke/fixtures`). Types are
+ * prepared with the `h3-route-tools nitro prepare` bin.
  */
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -160,7 +161,7 @@ async function devCheck(mode: string): Promise<void> {
 
 try {
   await check("types prepared and typechecked", async () => {
-    const prepared = await run(bin("route-tools-nitro"), ["prepare"]);
+    const prepared = await run(bin("h3-route-tools"), ["nitro", "prepare"]);
     if (prepared.code !== 0 || !existsSync(typesFile)) throw new Error(prepared.output);
     const tsc = await run(bin("tsc"), ["--noEmit"]);
     if (tsc.code !== 0) throw new Error(tsc.output);
@@ -171,7 +172,7 @@ try {
     try {
       await mkdir(dirname(mismatchFile), { recursive: true });
       await writeFile(mismatchFile, MISMATCH_ENDPOINT);
-      await run(bin("route-tools-nitro"), ["prepare"]);
+      await run(bin("h3-route-tools"), ["nitro", "prepare"]);
       const tsc = await run(bin("tsc"), ["--noEmit"]);
       const message =
         /param 'slug' of '\/_smoke\/:slug\/mismatch' is missing from the params schema/;
@@ -180,7 +181,7 @@ try {
       return "tsc reports the missing param";
     } finally {
       await rm(smokeDir, { recursive: true, force: true });
-      await run(bin("route-tools-nitro"), ["prepare"]);
+      await run(bin("h3-route-tools"), ["nitro", "prepare"]);
     }
   });
 

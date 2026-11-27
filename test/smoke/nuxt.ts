@@ -1,6 +1,6 @@
 /*
  * Smoke-tests the route-tools Nuxt module in the Nuxt app of the current directory, through the
- * Nuxt CLI. Run it from a playground: `node ../route-tools-nuxt/scripts/smoke.ts [options]`.
+ * Nuxt CLI. Run it from a playground: `node ../../test/smoke/nuxt.ts [options]`.
  *
  *   --expect <path>     an OpenAPI path every served document must hold (repeatable)
  *   --tag <name>        a tag every served document must declare (repeatable)
@@ -19,7 +19,7 @@
  *   --skip <checks>     checks to skip, comma-separated
  *
  * The app's Nuxt config reads ROUTE_TOOLS_OPENAPI_MODE, ROUTE_TOOLS_BROKEN (registering
- * `conflictingHandlers` of `route-tools-nitro/fixtures` as nitro handlers) and
+ * `conflictingHandlers` of `test/smoke/fixtures` as nitro handlers) and
  * ROUTE_TOOLS_AUTO_IMPORTS (the comma-separated `autoImports`). CHROMIUM names a
  * Chromium binary hydrating the params page, the hydration is not checked without it.
  */
@@ -38,10 +38,10 @@ import {
   serve as serveIn,
   sleep,
   until,
-} from "route-tools-nitro/smoke-harness";
-import type { Server } from "route-tools-nitro/smoke-harness";
+} from "./harness.ts";
+import type { Server } from "./harness.ts";
 
-import { resolveModuleOptions } from "../src/options.ts";
+import { resolveModuleOptions } from "../../src/nuxt/options.ts";
 
 const { values } = parseArgs({
   options: {
@@ -70,7 +70,6 @@ const smokeRoute = {
   nuxtKey: `"/_smoke"`,
 };
 const mismatchFile = join(smokeDir, "[slug]/mismatch.get.ts");
-const composableFile = join(import.meta.dirname, "../src/runtime/app/use-endpoint-fetch.ts");
 const chromium = process.env.CHROMIUM;
 const { check, finish } = createChecks({ skip: values.skip });
 const run = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
@@ -95,7 +94,7 @@ export default defineEndpoint({ method: "GET", validate: { params }, handler: ()
 
 const importsFile = join(root, "app/_smoke-imports.check.ts");
 const KEPT_IMPORT = "$endpointFetch";
-const IMPORTS_CHECK = `import { endpointClient } from "route-tools-nuxt/runtime";
+const IMPORTS_CHECK = `import { endpointClient } from "h3-route-tools/nuxt/runtime";
 
 const useSmokeFetch = createUseFetch({ addons: [endpointClient] });
 
@@ -218,10 +217,23 @@ async function checkKeys(server: Server): Promise<string> {
   return `keys ${keys.join(", ")} for ${a}, ${keysOf(other).join(", ")} for ${b}`;
 }
 
+/**
+ * A runtime file of the module as the app loads it: the source of a stub build, which links
+ * `dist/` to `src/`, else the built file.
+ */
+async function runtimeFile(name: string): Promise<string> {
+  const packageDir = join(import.meta.dirname, "../..");
+  const entry = await read(join(packageDir, "dist/nuxt/index.mjs"));
+  return entry.includes("/src/nuxt/")
+    ? join(packageDir, "src/nuxt/runtime/app", `${name}.ts`)
+    : join(packageDir, "dist/nuxt/runtime/app", `${name}.mjs`);
+}
+
 async function checkTransform(server: Server): Promise<string> {
   if (!values.params) return "no params page";
   const source = (file: string) =>
     fetch(`${server.url}/_nuxt/@fs${file}`).then((res) => res.text());
+  const composableFile = await runtimeFile("use-endpoint-fetch");
   if (!/createUseFetch\.__nuxt_factory\(/.test(await source(composableFile))) {
     throw new Error(`createUseFetch is not rewritten in ${composableFile}`);
   }
@@ -333,7 +345,7 @@ try {
       if (own.length !== 1 || !own[0]!.startsWith("Cannot find name 'useEndpointFetch'.")) {
         throw new Error(`the smoke file reports ${JSON.stringify(own)}:\n${checked.output}`);
       }
-      return `only ${KEPT_IMPORT} declared, useEndpointFetch unknown, endpointClient composes from route-tools-nuxt/runtime`;
+      return `only ${KEPT_IMPORT} declared, useEndpointFetch unknown, endpointClient composes from h3-route-tools/nuxt/runtime`;
     } finally {
       await rm(importsFile, { force: true });
       await run(nuxi, ["prepare"]);
