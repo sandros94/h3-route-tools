@@ -3,7 +3,7 @@ import { ofetch } from "ofetch";
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
-import { defineEndpoint } from "../src/index.ts";
+import { defineEndpoint, defineEndpoints } from "../src/index.ts";
 import type {
   EndpointOperation,
   EndpointRoute,
@@ -587,6 +587,113 @@ describe("createEndpointFetch over a generated route module", () => {
       await api("/api/files/a", { method: "POST" });
       expectTypeOf(await api("/api/projects/web", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(await api("/api/files/a/b", { method: "HEAD" })).toEqualTypeOf<undefined>();
+    }),
+  );
+});
+
+const echo = <const T extends string>(value: T) =>
+  defineEndpoint({ method: "GET", handler: () => value });
+const byId = defineEndpoint({
+  method: "GET",
+  validate: { params: z.object({ id: z.coerce.number() }) },
+  handler: () => "by-id" as const,
+});
+const grammar = defineEndpoints({
+  "/opt/:id?": echo("opt"),
+  "/plus/:rest+": echo("plus"),
+  "/star/:rest*": echo("star"),
+  "/re/:id(\\d+)": echo("re"),
+  "/re/list": echo("re-list"),
+  "/mix/:name.:ext": echo("mix"),
+  "/grp{/:x}?/end": echo("grp"),
+  "/book{s}": echo("book"),
+  "/img/*": echo("img"),
+  "/f/:id/**": echo("f"),
+  "/n/(\\d+)/:a": echo("n"),
+  "/**/_payload.json": echo("payload"),
+  "/p/:tenant": defineEndpoints({ "/x/:id": byId }),
+});
+
+describe("createEndpointFetch rou3 route grammar", () => {
+  const g = createEndpointFetch<InferRoutes<typeof grammar>>();
+
+  it(
+    "takes the params rou3 reads, unnamed captures included",
+    typecheck(async () => {
+      expectTypeOf(await g("/opt/:id?", { params: {} })).toEqualTypeOf<"opt">();
+      expectTypeOf(await g("/opt/:id?", { params: { id: 1 } })).toEqualTypeOf<"opt">();
+      expectTypeOf(await g("/star/:rest*", { params: {} })).toEqualTypeOf<"star">();
+      // @ts-expect-error `rest` is required
+      await g("/plus/:rest+", { params: {} });
+      expectTypeOf(await g("/img/*", { params: { 0: "a/b" } })).toEqualTypeOf<"img">();
+      expectTypeOf(await g("/f/:id/**", { params: { id: "x", 0: "a/b" } })).toEqualTypeOf<"f">();
+      expectTypeOf(await g("/f/:id/**", { params: { id: "x", _: "a/b" } })).toEqualTypeOf<"f">();
+      expectTypeOf(await g("/f/:id/**", { params: { id: "x" } })).toEqualTypeOf<"f">();
+      expectTypeOf(await g("/n/(\\d+)/:a", { params: { 0: 7, a: "b" } })).toEqualTypeOf<"n">();
+      // @ts-expect-error `0` is required
+      await g("/n/(\\d+)/:a", { params: { a: "b" } });
+      expectTypeOf(await g("/re/:id(\\d+)", { params: { id: 12 } })).toEqualTypeOf<"re">();
+      expectTypeOf(await g("/grp{/:x}?/end", { params: {} })).toEqualTypeOf<"grp">();
+      // @ts-expect-error a pattern with params takes them
+      await g("/opt/:id?");
+      expectTypeOf(await g("/book{s}", { params: {} })).toEqualTypeOf<"book">();
+      // @ts-expect-error a pattern is filled, even without params
+      await g("/book{s}");
+    }),
+  );
+
+  it(
+    "takes the params of the full mounted key, its schema typing the keys it declares",
+    typecheck(async () => {
+      expectTypeOf(
+        await g("/p/:tenant/x/:id", { params: { tenant: "acme", id: 7 } }),
+      ).toEqualTypeOf<"by-id">();
+      // @ts-expect-error `tenant` is a param of the mounted key
+      await g("/p/:tenant/x/:id", { params: { id: 7 } });
+      expectTypeOf(await g("/p/acme/x/7")).toEqualTypeOf<"by-id">();
+    }),
+  );
+
+  it(
+    "resolves concrete paths over the routes rou3 expands modifiers and groups into",
+    typecheck(async () => {
+      expectTypeOf(await g("/opt")).toEqualTypeOf<"opt">();
+      expectTypeOf(await g("/opt/1")).toEqualTypeOf<"opt">();
+      expectTypeOf(await g("/plus/a/b")).toEqualTypeOf<"plus">();
+      // @ts-expect-error `:rest+` needs a segment
+      await g("/plus");
+      expectTypeOf(await g("/star")).toEqualTypeOf<"star">();
+      expectTypeOf(await g("/star/a/b")).toEqualTypeOf<"star">();
+      expectTypeOf(await g("/img")).toEqualTypeOf<"img">();
+      expectTypeOf(await g("/img/a/b")).toEqualTypeOf<"img">();
+      expectTypeOf(await g("/grp/end")).toEqualTypeOf<"grp">();
+      expectTypeOf(await g("/grp/1/end")).toEqualTypeOf<"grp">();
+      expectTypeOf(await g("/books")).toEqualTypeOf<"book">();
+      expectTypeOf(await g("/re/list")).toEqualTypeOf<"re-list">();
+    }),
+  );
+
+  it(
+    "refuses a concrete path a regex or a mixed segment may reach",
+    typecheck(async () => {
+      // @ts-expect-error `/re/:id(\d+)` may or may not match it
+      await g("/re/12");
+      // @ts-expect-error `/mix/:name.:ext` may or may not match it
+      await g("/mix/a.b");
+      // @ts-expect-error `/n/(\d+)/:a` may or may not match it
+      await g("/n/7/b");
+      // @ts-expect-error `/**/_payload.json` matches from the end of the path
+      await g("/a/_payload.json");
+    }),
+  );
+
+  it(
+    "refuses a query or fragment in a concrete path",
+    typecheck(async () => {
+      // @ts-expect-error pass the query as `query`
+      await g("/opt/1?a=b");
+      // @ts-expect-error a fragment never reaches the server
+      await g("/opt/1#top");
     }),
   );
 });

@@ -12,6 +12,172 @@ export type Segments<Path extends string> = Path extends `/${infer Head}/${infer
       : [Last]
     : [];
 
+type Special = ":" | "*" | "(" | ")" | "{" | "}" | "\\" | "?" | "+";
+
+type NonName = Special | "." | "-" | "~" | "@" | "!" | "$" | "," | ";" | "=" | "'" | "%" | "&";
+
+type IsName<N extends string> = N extends "" | `${string}${NonName}${string}` ? false : true;
+
+/** The route with every `{...}` group expanded, an optional one with and without its text. */
+type ExpandGroups<Path extends string> = Path extends `${infer Head}{${infer Body}}${infer Tail}`
+  ? Tail extends `?${infer Rest}`
+    ? ExpandGroups<`${Head}${Body}${Rest}`> | ExpandGroups<`${Head}${Rest}`>
+    : ExpandGroups<`${Head}${Body}${Tail}`>
+  : Path;
+
+type CatchAll<Segment extends string> = Segment extends "*" | "**" | `**:${string}`
+  ? true
+  : Segment extends `:${infer N}${"+" | "*"}`
+    ? IsName<N>
+    : false;
+
+type PlainSegment<Segment extends string> = Segment extends `:${infer N}${"?" | "+" | "*"}`
+  ? IsName<N>
+  : Segment extends `**:${infer N}`
+    ? IsName<N>
+    : Segment extends `:${infer N}`
+      ? IsName<N>
+      : Segment extends "*" | "**"
+        ? true
+        : Segment extends `${string}${Special}${string}`
+          ? false
+          : true;
+
+/** The variants of one segment, each with its leading `/`, `""` for a segment left out. */
+type SegmentVariants<Segment extends string> = Segment extends `:${infer N}?`
+  ? `/:${N}` | ""
+  : Segment extends `:${infer N}+`
+    ? `/**:${N}`
+    : Segment extends `:${infer N}*`
+      ? `/**:${N}` | ""
+      : Segment extends "*"
+        ? "/**"
+        : `/${Segment}`;
+
+type JoinVariants<Segs> = Segs extends [infer Head extends string, ...infer Rest]
+  ? PlainSegment<Head> extends false
+    ? Head extends `${string}*${string}`
+      ? "/**"
+      : `/${Head}${JoinVariants<Rest>}`
+    : CatchAll<Head> extends true
+      ? Rest extends []
+        ? SegmentVariants<Head>
+        : "/**"
+      : `${SegmentVariants<Head>}${JoinVariants<Rest>}`
+  : "";
+
+type OpaqueSegments<Segs> = Segs extends [infer Head extends string, ...infer Rest]
+  ? PlainSegment<Head> extends false
+    ? true
+    : CatchAll<Head> extends true
+      ? Rest extends []
+        ? false
+        : true
+      : OpaqueSegments<Rest>
+  : false;
+
+type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
+
+/**
+ * The paths of the rou3 nodes a route lands on, in rou3 syntax: a `{...}?` group with and without
+ * its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name`
+ * and without its segment, and `*` as `**`. A segment matched from the end of the path, after a
+ * catch-all, or one rou3 matches by a regex (a constraint, an unnamed capture, several captures or
+ * a `*` in one segment) leaves the rest of the route a catch-all.
+ *
+ * @example
+ * type Nodes = RouteNodes<"/a/:id?">; // "/a" | "/a/:id"
+ */
+export type RouteNodes<Path extends string> = Path extends `${string}${Special}${string}`
+  ? ExpandGroups<Path> extends infer Variant extends string
+    ? Variant extends unknown
+      ? Rooted<JoinVariants<Segments<Variant>>>
+      : never
+    : never
+  : Path;
+
+/**
+ * `true` for a route some path may or may not reach, as types cannot tell: one matched by a regex
+ * (a constraint, an unnamed capture, several captures or a `*` in one segment), or with segments
+ * after a catch-all, which rou3 matches from the end of the path.
+ *
+ * @example
+ * type Opaque = IsOpaqueRoute<"/u/:id(\\d+)">; // true
+ */
+export type IsOpaqueRoute<Path extends string> = Path extends `${string}${Special}${string}`
+  ? true extends (
+      ExpandGroups<Path> extends infer Variant extends string
+        ? Variant extends unknown
+          ? OpaqueSegments<Segments<Variant>>
+          : never
+        : never
+    )
+    ? true
+    : false
+  : false;
+
+/** `true` for a route {@link RouteNodes} may change, `false` for one it keeps as it is. */
+type MayExpand<Path extends string> = Path extends `${string}${"?" | "+" | "{"}${string}`
+  ? true
+  : Path extends `${string}*${string}`
+    ? Path extends `${infer Before}**${infer After}`
+      ? Before extends `${string}*${string}`
+        ? true
+        : After extends ""
+          ? false
+          : After extends `:${infer Name}`
+            ? Name extends `${string}${"/" | "*"}${string}`
+              ? true
+              : false
+            : true
+      : true
+    : false;
+
+type Expanding<Routes> = {
+  [Path in keyof Routes & string]: MayExpand<Path> extends true ? Path : never;
+}[keyof Routes & string];
+
+/**
+ * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those
+ * nodes, see {@link RouteNodes}. Routes sharing a node share its key.
+ *
+ * @example
+ * type Nodes = RouteNodeMap<{ "/a/:id?": R; "/b": R }>; // { "/a": "/a/:id?"; "/a/:id": "/a/:id?" }
+ */
+export type RouteNodeMap<Routes> = {
+  [Path in Expanding<Routes> as RouteNodes<Path>]: Path;
+};
+
+/**
+ * The paths of the rou3 nodes the routes of a route map land on, see {@link RouteNodes}.
+ *
+ * @example
+ * type Paths = RouteNodePaths<{ "/a/:id?": R; "/b": R }>; // "/a" | "/a/:id" | "/b"
+ */
+export type RouteNodePaths<Routes> =
+  | Exclude<keyof Routes & string, Expanding<Routes>>
+  | (keyof RouteNodeMap<Routes> & string);
+
+/**
+ * The routes of a route map landing on the rou3 nodes `Node` names, see {@link RouteNodes}.
+ *
+ * @example
+ * type Routes = NodeRoutes<{ "/a/:id?": R; "/a": R }, "/a">; // "/a/:id?" | "/a"
+ */
+export type NodeRoutes<Routes, Node> =
+  | Extract<Node, Exclude<keyof Routes, Expanding<Routes>>>
+  | RouteNodeMap<Routes>[Node & keyof RouteNodeMap<Routes>];
+
+/**
+ * The routes of a route map some path may or may not reach, see {@link IsOpaqueRoute}.
+ *
+ * @example
+ * type Opaque = OpaqueRoutes<{ "/u/:id(\\d+)": R; "/u/me": R }>; // "/u/:id(\\d+)"
+ */
+export type OpaqueRoutes<Routes> = {
+  [Path in keyof Routes & string]: IsOpaqueRoute<Path> extends true ? Path : never;
+}[keyof Routes & string];
+
 /**
  * The keys a {@link PathTree} uses for its non-static children.
  *

@@ -273,6 +273,84 @@ describe("createEndpointFetch", () => {
   });
 });
 
+describe("createEndpointFetch route patterns", () => {
+  const patterns = defineEndpoints({
+    "/re/:id(\\d+)": echoParams,
+    "/plus/:rest+": echoParams,
+    "/star/:rest*": echoParams,
+    "/mix/:name.:ext": echoParams,
+    "/grp{/:x}?/end": echoParams,
+    "/book{s}": echoParams,
+    "/img/*": echoParams,
+    "/f/:id/**": echoParams,
+    "/n/(\\d+)/:a": echoParams,
+    "/café/:id": echoParams,
+  });
+  const p = createEndpointFetch<InferRoutes<typeof patterns>>({
+    fetch: new H3().register(patterns).request,
+    retry: 0,
+  });
+  const loose = p as unknown as (path: string, options?: object) => Promise<unknown>;
+
+  it("fills modifiers, catch-alls and groups as rou3 reads them", async () => {
+    expect(await p("/re/:id(\\d+)", { params: { id: 12 } })).toEqual({ id: "12" });
+    expect(await p("/plus/:rest+", { params: { rest: "a/b" } })).toEqual({ rest: "a/b" });
+    expect(await p("/star/:rest*", { params: { rest: "a/b" } })).toEqual({ rest: "a/b" });
+    expect(await p("/star/:rest*", { params: {} })).toEqual({});
+    expect(await p("/mix/:name.:ext", { params: { name: "a", ext: "tar.gz" } })).toEqual({
+      name: "a",
+      ext: "tar.gz",
+    });
+    expect(await p("/grp{/:x}?/end", { params: { x: "1" } })).toEqual({ x: "1" });
+    expect(await p("/grp{/:x}?/end", { params: {} })).toEqual({});
+    expect(await p("/book{s}", { params: {} })).toEqual({});
+    expect(await p("/café/:id", { params: { id: "é" } })).toEqual({ id: "%C3%A9" });
+  });
+
+  it("fills unnamed captures by the keys rou3 reads them into", async () => {
+    expect(await p("/img/*", { params: { 0: "a/b c" } })).toEqual({ 0: "a/b%20c" });
+    expect(await p("/f/:id/**", { params: { id: "x", 0: "a/b" } })).toEqual({
+      id: "x",
+      0: "a/b",
+      _: "a/b",
+    });
+    expect(await p("/f/:id/**", { params: { id: "x", _: "a/b" } })).toEqual({
+      id: "x",
+      0: "a/b",
+      _: "a/b",
+    });
+    expect(await p("/f/:id/**", { params: { id: "x" } })).toEqual({ id: "x" });
+    expect(await p("/n/(\\d+)/:a", { params: { 0: 7, a: "b" } })).toEqual({ 0: "7", a: "b" });
+  });
+
+  it("refuses params the route would read back differently", async () => {
+    await expect(loose("/re/:id(\\d+)", { params: { id: "ab" } })).rejects.toThrow(
+      /^Invalid params for '\/re\/:id\(\\d\+\)': '\/re\/ab' does not match it/,
+    );
+    await expect(loose("/mix/:name.:ext", { params: { name: "a.b", ext: "c" } })).rejects.toThrow(
+      /^Invalid params for '\/mix\/:name\.:ext': '\/mix\/a\.b\.c' reads 'name' as "a"/,
+    );
+    await expect(loose("/f/:id/**", { params: { id: "x", 0: "a", _: "b" } })).rejects.toThrow(
+      TypeError,
+    );
+    await expect(loose("/plus/:rest+", { params: {} })).rejects.toThrow(
+      /^Missing param 'rest' for '\/plus\/:rest\+'/,
+    );
+  });
+
+  it("reads only own params", async () => {
+    await expect(
+      loose("/re/:id(\\d+)", { params: Object.create({ id: "1" }) as object }),
+    ).rejects.toThrow(/^Missing param 'id'/);
+  });
+
+  it("refuses a pattern rou3 rejects", async () => {
+    await expect(loose("/e/:id?x=:y", { params: { id: "1", y: "2" } })).rejects.toThrow(
+      /^Invalid route pattern '\/e\/:id\?x=:y': rou3: misplaced/,
+    );
+  });
+});
+
 describe("createEndpointFetch HEAD", () => {
   it("resolves HEAD to undefined, sending the GET input", async () => {
     expect(await $fetch("/projects/web/issues/7", { method: "HEAD" })).toBeUndefined();

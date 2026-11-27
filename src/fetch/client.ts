@@ -1,9 +1,21 @@
 import type { HTTPMethod } from "h3";
 import { ofetch } from "ofetch";
 import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
+import { routeToRegExp } from "rou3";
 
 import type { MethodName } from "../endpoint.ts";
-import type { IsSuccess, Matches, PathTree, Registered, Segments } from "./paths.ts";
+import type {
+  IsSuccess,
+  Matches,
+  OpaqueRoutes,
+  NodeRoutes,
+  PathTree,
+  Registered,
+  RouteNodePaths,
+  Segments,
+} from "./paths.ts";
+import { tokenizeRoute } from "./route-pattern.ts";
+import type { RouteToken } from "./route-pattern.ts";
 
 interface ClientKeys {
   readonly leaf: "";
@@ -12,7 +24,7 @@ interface ClientKeys {
   readonly namedWildcard: "**:";
 }
 
-type Tree<Routes> = PathTree<keyof Routes & string, ClientKeys>;
+type Tree<Routes> = PathTree<RouteNodePaths<Routes>, ClientKeys>;
 
 type Named<Routes, Paths, Method> = Paths extends keyof Routes
   ? Method extends Registered<Routes[Paths]>
@@ -62,26 +74,35 @@ type Unless<Get, Reached> = [Get] extends [never] ? Reached : never;
  * reaches the node h3 and nitro both serve it by: the first node registered for HEAD, else the
  * node a GET request reaches. It reaches `never` when the first node it reaches is registered for
  * every method while a GET request reaches another node, as h3 stops there and nitro serves the
- * GET node.
+ * GET node, and when that node holds a route the path may or may not match.
  */
 type FirstReaching<Routes, List, Method, Get = never> = List extends [infer Head, ...infer Rest]
   ? Reaching<Routes, Head, Method> extends infer Reached
-    ? [Reached] extends [never]
-      ? FirstReaching<
-          Routes,
-          Rest,
-          Method,
-          Method extends "HEAD" ? ([Get] extends [never] ? Named<Routes, Head, "GET"> : Get) : never
-        >
-      : Method extends "HEAD"
-        ? [Named<Routes, Reached, "HEAD">] extends [never]
-          ? Unless<Get | Named<Routes, Head, "GET">, Reached>
-          : Reached
-        : Reached
+    ? [Extract<Reached, OpaqueRoutes<Routes>>] extends [never]
+      ? FirstReachingAt<Routes, Head, Rest, Method, Get, Reached>
+      : never
     : never
   : Get;
 
-type PathMatches<Routes, Path extends string> = Matches<Tree<Routes>, Segments<Path>, ClientKeys>;
+type FirstReachingAt<Routes, Head, Rest, Method, Get, Reached> = [Reached] extends [never]
+  ? FirstReaching<
+      Routes,
+      Rest,
+      Method,
+      Method extends "HEAD" ? ([Get] extends [never] ? Named<Routes, Head, "GET"> : Get) : never
+    >
+  : Method extends "HEAD"
+    ? [Named<Routes, Reached, "HEAD">] extends [never]
+      ? Unless<Get | Named<Routes, Head, "GET">, Reached>
+      : Reached
+    : Reached;
+
+type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> };
+
+type PathMatches<Routes, Path extends string> = Originals<
+  Routes,
+  Matches<Tree<Routes>, Segments<Path>, ClientKeys>
+>;
 
 /**
  * The route path a call reaches: the path itself when it is a route answering `Method` (and
@@ -112,9 +133,14 @@ type Channel<K extends string, V, Loose> = unknown extends V
     ? { [P in K]?: V }
     : { [P in K]: V };
 
+/** A route path rou3 reads syntax from, which a call fills with `params`, an empty one included. */
+type Pattern = `${string}${":" | "*" | "(" | "{" | "\\"}${string}`;
+
 type ParamsOption<Op, Route, Path> = [Route] extends [Path]
   ? [keyof Part<Op, "params">] extends [never]
-    ? { params?: never }
+    ? Path extends Pattern
+      ? { params: {} }
+      : { params?: never }
     : { params: Part<Op, "params"> }
   : { params?: never };
 
@@ -174,12 +200,12 @@ type CallArgs<Routes, Path extends string, M, R, E> =
     : [options: CallOptions<Routes, Path, M, R, E>];
 
 type PathInput<Routes, Path extends string> = Path extends keyof Routes
-  ? "**" extends Segments<Path>[number]
-    ? `${Path} has an unnamed wildcard: call it with a concrete path`
-    : Path
-  : PathMatches<Routes, Path> extends []
-    ? keyof Routes & string
-    : Path;
+  ? Path
+  : Path extends `${string}${"?" | "#"}${string}`
+    ? `${Path} holds a query or a fragment: pass the query as \`query\``
+    : PathMatches<Routes, Path> extends []
+      ? keyof Routes & string
+      : Path;
 
 type NullBodyStatus = 204 | 205 | 304;
 
@@ -318,43 +344,150 @@ export type EndpointPathParams = Readonly<Record<string, Stringable | undefined>
 
 type CallInit = FetchOptions & { params?: EndpointPathParams };
 
-const PARAM = /(\/?)(\*\*)?:(\w+)(?:\([^)]*\))?([?*+])?/g;
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 const SEPARATOR = /[/\\]/;
 
+function routeRegExp(pattern: string): RegExp {
+  try {
+    return routeToRegExp(pattern);
+  } catch (error) {
+    throw new TypeError(
+      `Invalid route pattern '${pattern}': ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+const LITERAL = /[\0- "#<>?^`{}\x7F-\uFFFC]+/g;
+
+/** Percent-encodes the literal text of a route as rou3 does when it adds the route. */
+function encodeLiteral(text: string): string {
+  return text.replace(LITERAL, (run) =>
+    encodeURIComponent(run.replace(/[\uD800-\uDFFF]/gu, "\uFFFD")),
+  );
+}
+
+class MissingParam extends TypeError {}
+
+type Capture = Extract<RouteToken, { kind: "param" | "catch-all" }>;
+
+interface Fill {
+  readonly pattern: string;
+  readonly params: EndpointPathParams;
+  /** The encoded value of each capture filled, by key. */
+  readonly filled: Map<string, string>;
+}
+
+function paramOf(capture: Capture, { pattern, params }: Fill): string | undefined {
+  const own = (key: string) => (Object.hasOwn(params, key) ? params[key] : undefined);
+  const keyed = own(capture.key);
+  const alias = capture.kind === "catch-all" && capture.bare ? own("_") : undefined;
+  for (const [key, given] of [
+    [capture.key, keyed],
+    ["_", alias],
+  ] as const) {
+    if (given === null) {
+      throw new TypeError(
+        `Invalid param '${key}' for '${pattern}': null is not a param value, leave an optional param out with undefined`,
+      );
+    }
+  }
+  if (keyed !== undefined && alias !== undefined && String(keyed) !== String(alias)) {
+    throw new TypeError(
+      `Invalid param '_' for '${pattern}': it is the alias of '${capture.key}', which it differs from`,
+    );
+  }
+  const value = keyed ?? alias;
+  if (value === undefined) return undefined;
+  const multi =
+    capture.kind === "catch-all" || capture.modifier === "+" || capture.modifier === "*";
+  const segments = multi ? String(value).split("/") : [String(value)];
+  const unsafe = segments.find((segment) => UNSAFE_SEGMENTS.has(segment));
+  if (unsafe !== undefined) {
+    throw new TypeError(
+      `Invalid param '${capture.key}' for '${pattern}': ${JSON.stringify(unsafe)} is an empty or dot segment`,
+    );
+  }
+  const split = segments.find((segment) => SEPARATOR.test(segment));
+  if (split !== undefined) {
+    throw new TypeError(
+      `Invalid param '${capture.key}' for '${pattern}': ${JSON.stringify(split)} holds a path separator, which a segment cannot carry`,
+    );
+  }
+  return segments.map(encodeURIComponent).join("/");
+}
+
+function optional(capture: Capture): boolean {
+  return capture.kind === "catch-all"
+    ? capture.bare === true || !capture.named
+    : capture.modifier === "?" || capture.modifier === "*";
+}
+
+function fillTokens(
+  tokens: readonly RouteToken[],
+  fill: Fill,
+  { group }: { group: boolean },
+): string {
+  let path = "";
+  for (const token of tokens) {
+    if (token.kind === "text") {
+      path += encodeLiteral(token.text);
+    } else if (token.kind === "group") {
+      const inner = { ...fill, filled: new Map<string, string>() };
+      let text: string | undefined;
+      try {
+        text = fillTokens(token.tokens, inner, { group: token.optional });
+      } catch (error) {
+        if (!(token.optional && error instanceof MissingParam && inner.filled.size === 0))
+          throw error;
+      }
+      if (text !== undefined && (!token.optional || inner.filled.size > 0)) {
+        path += text;
+        for (const [key, value] of inner.filled) fill.filled.set(key, value);
+      }
+    } else {
+      const value = paramOf(token, fill);
+      if (value !== undefined) {
+        fill.filled.set(token.key, value);
+        path += value;
+      } else if (!group && optional(token)) {
+        if (token.segment && path.endsWith("/")) path = path.slice(0, -1);
+      } else {
+        throw new MissingParam(`Missing param '${token.key}' for '${fill.pattern}'`);
+      }
+    }
+  }
+  return path;
+}
+
+function groupKey(name: string): string {
+  return /^_\d+$/.test(name) ? name.slice(1) : name;
+}
+
 function fillParams(pattern: string, { params }: { params: EndpointPathParams }): string {
-  return pattern.replace(PARAM, (_match, slash: string, wildcard, name: string, modifier) => {
-    const value = params[name];
-    if (value === null) {
+  const regexp = routeRegExp(pattern);
+  const fill: Fill = { pattern, params, filled: new Map() };
+  const path = fillTokens(tokenizeRoute(pattern), fill, { group: false }) || "/";
+  const match = regexp.exec(path);
+  if (!match) {
+    throw new TypeError(`Invalid params for '${pattern}': '${path}' does not match it`);
+  }
+  for (const [name, read] of Object.entries(match.groups ?? {})) {
+    const key = groupKey(name);
+    const expected = fill.filled.get(key);
+    if (read !== expected && !(read === undefined && expected === undefined)) {
       throw new TypeError(
-        `Invalid param '${name}' for '${pattern}': null is not a param value, leave an optional param out with undefined`,
+        `Invalid params for '${pattern}': '${path}' reads '${key}' as ${JSON.stringify(read)}, not ${JSON.stringify(expected)}`,
       );
     }
-    if (value === undefined) {
-      if (modifier === "?" || modifier === "*") return "";
-      throw new TypeError(`Missing param '${name}' for '${pattern}'`);
-    }
-    const multi = wildcard !== undefined || modifier === "*" || modifier === "+";
-    const segments = multi ? String(value).split("/") : [String(value)];
-    const unsafe = segments.find((segment) => UNSAFE_SEGMENTS.has(segment));
-    if (unsafe !== undefined) {
-      throw new TypeError(
-        `Invalid param '${name}' for '${pattern}': ${JSON.stringify(unsafe)} is an empty or dot segment`,
-      );
-    }
-    const split = segments.find((segment) => SEPARATOR.test(segment));
-    if (split !== undefined) {
-      throw new TypeError(
-        `Invalid param '${name}' for '${pattern}': ${JSON.stringify(split)} holds a path separator, which a segment cannot carry`,
-      );
-    }
-    return slash + segments.map(encodeURIComponent).join("/");
-  });
+  }
+  return path;
 }
 
 function checkPath(path: string): void {
   if (path.split("?")[0]!.split("/").includes("**")) {
-    throw new TypeError(`'${path}' has an unnamed wildcard: call it with a concrete path`);
+    throw new TypeError(
+      `'${path}' has an unnamed wildcard: fill it with params, or call a concrete path`,
+    );
   }
 }
 
@@ -389,9 +522,13 @@ function toFetchOptions(
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
  * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch. A JSON
  * value body (a string included) is sent as JSON with every method, unless the call sets a
- * non-JSON `content-type`. Each `params` segment is percent-encoded, and a call throws a
- * `TypeError` for a `null` param, a missing required one, or a segment that is empty, `.` or `..`,
- * or holds a `/` or `\` (a wildcard param splits its value on `/` into segments). It throws a `TypeError` when given both `fetch` and
+ * non-JSON `content-type`. A call with `params` fills its path as a rou3 pattern, by the keys rou3
+ * reads (`"0"`, `"1"`, ... for unnamed captures, `_` too for a bare `**`), leaving out an optional
+ * param, an optional segment or an optional group whose params are all `undefined`. Each `params`
+ * segment is percent-encoded, and a call throws a `TypeError` for a pattern rou3 rejects, a `null`
+ * param, a missing required one, a segment that is empty, `.` or `..`, or holds a `/` or `\` (a
+ * multi-segment param splits its value on `/` into segments), or a filled path the route would
+ * not match or would read other params from. It throws a `TypeError` when given both `fetch` and
  * `$fetch`.
  *
  * @example
@@ -413,7 +550,7 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
         transport && { fetch: async (input, init) => transport(input, init) },
       );
   const resolve = (path: string, { params, ...init }: CallInit = {}) => {
-    checkPath(path);
+    if (!params) checkPath(path);
     return [
       params ? fillParams(path, { params }) : path,
       toFetchOptions(init, { defaults }),

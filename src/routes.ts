@@ -94,17 +94,33 @@ type WireOf<H> = H extends {
   ? W
   : HandlerWire<H>;
 
+type Flat<T> = { [K in keyof T]: T[K] };
+
+/** The params rou3 reads from a route path, each one that may be absent optional. */
+type PathParams<Path extends string> =
+  InferRouteParams<Path> extends infer P
+    ? Flat<
+        { [K in keyof P as undefined extends P[K] ? K : never]?: P[K] } & {
+          [K in keyof P as undefined extends P[K] ? never : K]: P[K];
+        }
+      >
+    : never;
+
+type ClientParams<Declared, Path extends string> =
+  ClientInput<PathParams<Path>, "path"> extends infer Route
+    ? unknown extends Declared
+      ? Route
+      : Flat<Omit<Route, keyof Declared> & Declared>
+    : never;
+
 type OnPath<Op, Path extends string> = {
-  [K in keyof Op]: K extends "params"
-    ? unknown extends Op[K]
-      ? ClientInput<RouteParams<Path>, "path">
-      : Op[K]
-    : Op[K];
+  [K in keyof Op]: K extends "params" ? ClientParams<Op[K], Path> : Op[K];
 };
 
 /**
- * The operations of an endpoint (or a plain h3 handler) registered on `Path`, with path-derived
- * params where the endpoint declares no params schema.
+ * The operations of an endpoint (or a plain h3 handler) registered on `Path`, with the params rou3
+ * reads from `Path` (unnamed captures included), each typed by the endpoint's params schema where
+ * it declares it.
  *
  * @example
  * type Issues = EndpointRoute<typeof import("./server/api/issues").default, "/api/issues">;

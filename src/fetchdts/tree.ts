@@ -1,7 +1,16 @@
 import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts";
 
 import type { UnionToIntersection } from "../internal/types.ts";
-import type { IsSuccess, Matches, PathTree, Registered, Segments } from "../fetch/paths.ts";
+import type {
+  IsSuccess,
+  Matches,
+  OpaqueRoutes,
+  NodeRoutes,
+  PathTree,
+  Registered,
+  RouteNodePaths,
+  Segments,
+} from "../fetch/paths.ts";
 
 type Bodies<R, Success extends boolean> = {
   [S in keyof R]: IsSuccess<S> extends Success ? R[S] : never;
@@ -51,34 +60,39 @@ type After<List, Path> = List extends [infer Head, ...infer Rest]
     : After<Rest, Path>
   : [];
 
-/** The methods the routes after `Path` in its own matching list type, the ones it shadows. */
-type Shadowed<Routes, Root, Paths> = Paths extends string
-  ? TypedAt<Routes, After<Matches<Root, Segments<Paths>, FetchdtsKeys>, Paths>[number]>
+/** The methods the routes after `Node` in its own matching list type, the ones it shadows. */
+type Shadowed<Routes, Root, Node> = Node extends string
+  ? TypedAt<
+      Routes,
+      NodeRoutes<Routes, After<Matches<Root, Segments<Node>, FetchdtsKeys>, Node>[number]>
+    >
   : never;
 
 /** The methods a node answers with a `405` that a route it shadows types, HEAD served by GET. */
-type Refused<Routes, Root, Paths> =
+type Refused<Routes, Root, Node, Paths> =
   Exclude<
     RegisteredAt<Routes, Paths>,
     TypedAt<Routes, Paths> | ("GET" extends TypedAt<Routes, Paths> ? "HEAD" : never)
   > extends infer Open
     ? [Open] extends [never]
       ? never
-      : Open & Shadowed<Routes, Root, Paths>
+      : Open & Shadowed<Routes, Root, Node>
     : never;
 
 type Refusals<Methods extends PropertyKey> = [Methods] extends [never]
   ? never
   : { [M in Methods]: { response: never } };
 
-type EndpointsOf<Routes, Root, Paths> = UnionToIntersection<
-  | (Paths extends keyof Routes ? FetchdtsMethods<Routes[Paths]> : never)
-  | Refusals<Refused<Routes, Root, Paths>>
->;
+type EndpointsAt<Routes, Root, Node, Paths> = [Extract<Paths, OpaqueRoutes<Routes>>] extends [never]
+  ? UnionToIntersection<
+      | (Paths extends keyof Routes ? FetchdtsMethods<Routes[Paths]> : never)
+      | Refusals<Refused<Routes, Root, Node, Paths>>
+    >
+  : Refusals<RegisteredAt<Routes, Paths> | TypedAt<Routes, Paths>>;
 
 type Project<Routes, Root, Tree> = {
   [K in keyof Tree]: K extends typeof Endpoint
-    ? EndpointsOf<Routes, Root, Tree[K]>
+    ? EndpointsAt<Routes, Root, Tree[K], NodeRoutes<Routes, Tree[K]>>
     : Project<Routes, Root, Tree[K]>;
 };
 
@@ -86,14 +100,17 @@ type Project<Routes, Root, Tree> = {
  * The fetchdts route tree of a route map, for clients typed by fetchdts such as Nuxt
  * `createUseFetch`. Params become anonymous segments, `"*"` answers every method the route does
  * not declare, `QUERY` is left out, and 2xx responses become `response` while the others become
- * `errorResponse`. A method a route answers with a `405` while a less specific route matching
- * its paths declares it resolves to `never` there, as the router stops at the route.
+ * `errorResponse`. A route lands on the rou3 nodes its modifiers and groups expand into. A method
+ * a route answers with a `405` while a less specific route matching its paths declares it
+ * resolves to `never` there, as the router stops at the route, and so does every method of a node
+ * holding a route a path may or may not match (a regex, several captures in a segment, segments
+ * after a catch-all).
  *
  * @example
  * type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;
  * type Issue = TypedFetchResponseBody<Tree, "/projects/web/issues/7", "GET">;
  */
 export type ToFetchdts<Routes> =
-  PathTree<keyof Routes & string, FetchdtsKeys> extends infer Root
+  PathTree<RouteNodePaths<Routes>, FetchdtsKeys> extends infer Root
     ? Project<Routes, Root, Root>
     : never;

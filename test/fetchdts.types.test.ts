@@ -197,3 +197,34 @@ describe("ToFetchdts router precedence", () => {
     expectTypeOf<TypedFetchResponseBody<Methods, "/m/search", "GET">>().toEqualTypeOf<"sku">();
   });
 });
+
+const named = <const T extends string>(value: T) =>
+  defineEndpoint({ method: "GET", handler: () => value });
+
+describe("ToFetchdts rou3 route grammar", () => {
+  type Grammar = ToFetchdts<
+    InferRoutes<{
+      "/opt/:id?": ReturnType<typeof named<"opt">>;
+      "/star/:rest*": ReturnType<typeof named<"star">>;
+      "/grp{/:x}?/end": ReturnType<typeof named<"grp">>;
+      "/re/:id(\\d+)": ReturnType<typeof named<"re">>;
+      "/re/list": ReturnType<typeof named<"re-list">>;
+      "/mix/:name.:ext": ReturnType<typeof named<"mix">>;
+    }>
+  >;
+
+  it("lands a route on the nodes its modifiers and groups expand into", () => {
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/opt", "GET">>().toEqualTypeOf<"opt">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/opt/1", "GET">>().toEqualTypeOf<"opt">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/star", "GET">>().toEqualTypeOf<"star">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/star/a/b", "GET">>().toEqualTypeOf<"star">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/end", "GET">>().toEqualTypeOf<"grp">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/1/end", "GET">>().toEqualTypeOf<"grp">();
+  });
+
+  it("types every method of a node a path may or may not reach as never", () => {
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/re/12", "GET">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/mix/a.b", "GET">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/re/list", "GET">>().toEqualTypeOf<"re-list">();
+  });
+});
