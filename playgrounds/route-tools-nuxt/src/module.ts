@@ -86,7 +86,9 @@ export default defineNuxtModule<ModuleOptions>({
     const from = join(nuxt.options.buildDir, "route-tools");
     const generated = new Set(setupTypes(nuxt, { options, from }));
     if (options.types.nuxtFetch) {
-      for (const filename of setupNuxtFetch(nuxt, { routes, from })) generated.add(filename);
+      for (const filename of setupNuxtFetch(nuxt, { routes, records, from })) {
+        generated.add(filename);
+      }
     }
     setupServerRoutes(nuxt, { nuxtFetch: options.types.nuxtFetch, routes, own });
     if (generated.size === 0 || !nuxt.options.dev) return;

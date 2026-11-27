@@ -1,7 +1,7 @@
 import type { HTTPMethod } from "h3";
 import type { EndpointRoute } from "h3-route-tools";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
-import type { HandlerOf, RouteFiles } from "route-tools-nitro/types";
+import type { HandlerOf, RouteFiles, UnshadowedRoutes } from "route-tools-nitro/types";
 
 export type {
   FetchdtsRoutes,
@@ -44,11 +44,14 @@ export type MethodlessRoutes<Files extends RouteFiles> = {
 };
 
 /**
- * The fetchdts route tree of {@link MethodlessRoutes}, as Nuxt's `ServerRoutes` takes it.
+ * The fetchdts route tree of {@link MethodlessRoutes} and of the `Registered` routes of
+ * `routeTools.register` records nitro serves next to the files, as Nuxt's `ServerRoutes` takes it.
  *
  * @example
  * declare module "@nuxt/schema" {
- *   interface ServerRoutes extends PreciseServerRoutes<Files> {}
+ *   interface ServerRoutes extends PreciseServerRoutes<Files, RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>> {}
  * }
  */
-export type PreciseServerRoutes<Files extends RouteFiles> = ToFetchdts<MethodlessRoutes<Files>>;
+export type PreciseServerRoutes<Files extends RouteFiles, Registered = {}> = ToFetchdts<
+  MethodlessRoutes<Files> & UnshadowedRoutes<Files, Registered>
+>;

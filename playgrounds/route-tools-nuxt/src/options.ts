@@ -77,9 +77,9 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "type
   types?: RouteToolsOptions["types"] & {
     /**
      * Types Nuxt's `$fetch` and `useFetch` from the endpoint definitions: each method of a file
-     * without a method suffix on its own, and the query and body as the endpoint accepts them.
-     * `nuxt dev` refreshes these types after a route file changes, Nuxt's own route types only
-     * when Nuxt regenerates them. Defaults to `false`.
+     * without a method suffix on its own, the routes of the `register` records, and the query and
+     * body as the endpoint accepts them. `nuxt dev` refreshes these types after a route file
+     * changes, Nuxt's own route types only when Nuxt regenerates them. Defaults to `false`.
      */
     nuxtFetch?: boolean;
   };

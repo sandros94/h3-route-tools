@@ -114,7 +114,18 @@ type Remaining<Files, Path, Methods> = Path extends keyof Files & string
   ? BehindMethodFiles<Methods, Files[Path], MethodFiles<Path, Files[Path]>>
   : Methods;
 
-type Unshadowed<Files, Registered> = {
+/**
+ * The routes of the registered records nitro serves next to an app's handler files: a record
+ * route a file without a method suffix serves the path of is left out, and one sharing its path
+ * with method files keeps the methods they leave.
+ *
+ * @example
+ * type Served = UnshadowedRoutes<
+ *   { "/api/notes": { "": typeof import("./server/api/notes.ts") } },
+ *   RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>
+ * >;
+ */
+export type UnshadowedRoutes<Files, Registered> = {
   [P in keyof Registered as ServedWhole<Files, P> extends true ? never : P]: Remaining<
     Files,
     P,
@@ -154,7 +165,7 @@ type MergeRoutes<A, B> = {
  */
 export type NitroRoutes<Files extends RouteFiles, Registered = {}> = MergeRoutes<
   FileRoutes<Files>,
-  Unshadowed<Files, Registered>
+  UnshadowedRoutes<Files, Registered>
 >;
 
 /**

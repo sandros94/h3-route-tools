@@ -194,7 +194,13 @@ async function sync(file: string, { source }: { source: string | undefined }): P
   return true;
 }
 
-function moduleType(specifier: string, { from }: { from: string }): string {
+/**
+ * The type of a module by its specifier, an absolute path imported relative to `from`.
+ *
+ * @example
+ * moduleType("/app/server/lib/api.ts", { from: "/app/.nitro/types" }); // 'typeof import("../../server/lib/api.ts")'
+ */
+export function moduleType(specifier: string, { from }: { from: string }): string {
   if (!isAbsolute(specifier)) return `typeof import(${JSON.stringify(specifier)})`;
   const path = relative(from, specifier).replace(/\\/g, "/");
   return `typeof import(${JSON.stringify(path.startsWith(".") ? path : `./${path}`)})`;

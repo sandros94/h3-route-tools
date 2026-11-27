@@ -15,6 +15,7 @@ export default defineNuxtConfig({
   },
   routeTools: {
     autoImports: (autoImports?.split(",") as AutoImportName[]) ?? true,
+    types: { nuxtFetch: true },
     experimental: {
       strictEndpointFetch: autoImports?.split(",").includes("useEndpointFetch") ?? true,
     },

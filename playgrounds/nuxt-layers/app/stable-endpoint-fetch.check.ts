@@ -13,16 +13,19 @@ export async function checkStableComposable() {
   });
   const stock: number | undefined = updated.value?.stock;
 
-  // Nuxt types a file without a method suffix as one handler for every method, its body loose
+  // With `types.nuxtFetch`, Nuxt types a file without a method suffix per method
   await useStableEndpointFetch("/api/catalog/:sku", {
     method: "PUT",
     params: { sku },
+    // @ts-expect-error the stock is a number
     body: { price: 10, stock: "3" },
   });
 
-  // Nuxt's route types leave out the routes of registered records
-  // @ts-expect-error no Nuxt route answers /api/catalog/:sku/reviews
-  await useStableEndpointFetch("/api/catalog/:sku/reviews", { params: { sku } });
+  // With `types.nuxtFetch`, Nuxt types the routes of registered records
+  const { data: reviews } = await useStableEndpointFetch("/api/catalog/:sku/reviews", {
+    params: { sku },
+  });
+  const rating: number | undefined = reviews.value?.[0]?.rating;
 
   // @ts-expect-error no route answers /api/carts
   await useStableEndpointFetch("/api/carts");
@@ -36,5 +39,5 @@ export async function checkStableComposable() {
   const { error } = await useStableEndpointFetch("/api/catalog/:sku", { params: { sku } });
   const data: unknown = error.value?.data;
 
-  return { price, stock, data };
+  return { price, stock, rating, data };
 }

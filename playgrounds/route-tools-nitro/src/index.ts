@@ -14,7 +14,7 @@ import { writeTypes } from "./typegen.ts";
 
 export { resolveOptions } from "./options.ts";
 export { registeredRecords } from "./register.ts";
-export { renderChecks, renderDeclarations, renderRouteFiles } from "./typegen.ts";
+export { moduleType, renderChecks, renderDeclarations, renderRouteFiles } from "./typegen.ts";
 
 export type {
   FailOn,

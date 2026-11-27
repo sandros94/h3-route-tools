@@ -7,8 +7,8 @@ import { describe, expectTypeOf, it } from "vitest";
 
 import type { AutoImportName, ModuleOptions } from "../src/options.ts";
 import type { RequestBodyOf, RequestQueryOf, ResponseBodyOf } from "../src/request-types.ts";
-import type { MethodlessRoutes, PreciseServerRoutes } from "../src/types.ts";
-import type { anyMethod, deleteOnly, multi, plain, search, upload } from "./fixtures.ts";
+import type { MethodlessRoutes, PreciseServerRoutes, RegisteredRoutes } from "../src/types.ts";
+import type { anyMethod, deleteOnly, multi, plain, record, search, upload } from "./fixtures.ts";
 
 describe("MethodlessRoutes", () => {
   it("types each method of an endpoint on its own", () => {
@@ -61,6 +61,25 @@ describe("PreciseServerRoutes", () => {
     expectTypeOf<
       keyof Tree["/items"][typeof import("fetchdts").DynamicParam][typeof Endpoint]
     >().toEqualTypeOf<"GET" | "PATCH">();
+  });
+});
+
+describe("PreciseServerRoutes of registered records", () => {
+  type Tree = PreciseServerRoutes<
+    { "/api/items/:id": { "": typeof anyMethod } },
+    RegisteredRoutes<"/api", typeof record>
+  >;
+
+  it("types the routes of a registered record", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/api/mug/reviews", "GET">>().toEqualTypeOf<
+      { rating: number }[]
+    >();
+  });
+
+  it("leaves a record route to the file without a method suffix serving its path", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/api/items/1", "GET">>().toEqualTypeOf<{
+      any: true;
+    }>();
   });
 });
 
