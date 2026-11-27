@@ -110,12 +110,11 @@ type PathParams<Path extends string> =
       >
     : never;
 
-type ClientParams<Declared, Path extends string> =
-  ClientInput<PathParams<Path>, "path"> extends infer Route
-    ? unknown extends Declared
-      ? Route
-      : Flat<Omit<Route, keyof Declared> & Declared>
-    : never;
+type ClientParams<Declared, Path extends string> = unknown extends Declared
+  ? ClientInput<PathParams<Path>, "path">
+  : [Exclude<keyof InferRouteParams<Path>, keyof Declared>] extends [never]
+    ? Declared
+    : Flat<Omit<ClientInput<PathParams<Path>, "path">, keyof Declared> & Declared>;
 
 type OnPath<Op, Path extends string> = {
   [K in keyof Op]: K extends "params" ? ClientParams<Op[K], Path> : Op[K];
