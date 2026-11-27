@@ -1,5 +1,5 @@
-import type { AutoImportName, NuxtOpenAPIMode } from "route-tools-nuxt";
-import { conflictingHandlers } from "route-tools-nitro/fixtures";
+import type { AutoImportName, NuxtOpenAPIMode } from "h3-route-tools/nuxt";
+import { conflictingHandlers } from "../../test/smoke/fixtures/index.ts";
 
 const autoImports = process.env.ROUTE_TOOLS_AUTO_IMPORTS;
 

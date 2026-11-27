@@ -1,10 +1,10 @@
-import type { AutoImportName, NuxtOpenAPIMode } from "route-tools-nuxt";
-import { conflictingHandlers } from "route-tools-nitro/fixtures";
+import type { AutoImportName, NuxtOpenAPIMode } from "h3-route-tools/nuxt";
+import { conflictingHandlers } from "../../test/smoke/fixtures/index.ts";
 
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-01",
   devtools: { enabled: false },
-  modules: ["route-tools-nuxt"],
+  modules: ["h3-route-tools/nuxt"],
   experimental: {
     routeTypedFetch: true,
     strictRouteTypes: true,

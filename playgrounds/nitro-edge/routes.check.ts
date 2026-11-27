@@ -1,6 +1,6 @@
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { TypedFetchRequestBody, TypedFetchResponseBody } from "fetchdts";
-import type { FetchdtsRoutes } from "route-tools-nitro/types";
+import type { FetchdtsRoutes } from "h3-route-tools/nitro";
 
 const $fetch = createEndpointFetch({ baseURL: "https://edge.example.com" });
 

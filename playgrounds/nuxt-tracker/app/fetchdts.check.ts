@@ -1,4 +1,4 @@
-import type { FetchdtsRoutes } from "route-tools-nuxt/types";
+import type { FetchdtsRoutes } from "h3-route-tools/nuxt";
 
 const useApi = createUseFetch({ routes: {} as FetchdtsRoutes });
 

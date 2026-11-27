@@ -6,11 +6,10 @@
     "dev": "nitro dev",
     "build": "nitro build",
     "start": "node .output/server/index.mjs",
-    "typecheck": "route-tools-nitro prepare && tsc --noEmit",
+    "typecheck": "h3-route-tools nitro prepare && tsc --noEmit",
     "client": "node client.ts",
-    "smoke:route-tools": "node ../route-tools-nitro/scripts/smoke.ts --expect \"/api/projects\" --expect \"/api/projects/{projectId}/issues\" --expect \"/api/admin/stats\" --probe /api/projects",
-    "postinstall": "route-tools-nitro prepare",
-    "dev:prepare": "route-tools-nitro prepare"
+    "smoke:route-tools": "node ../../test/smoke/nitro.ts --expect \"/api/projects\" --expect \"/api/projects/{projectId}/issues\" --expect \"/api/admin/stats\" --probe /api/projects",
+    "dev:prepare": "h3-route-tools nitro prepare"
   },
   "dependencies": {
     "@valibot/to-json-schema": "^1.8.0",
@@ -22,7 +21,6 @@
   },
   "devDependencies": {
     "@types/node": "^26",
-    "route-tools-nitro": "workspace:*",
     "typescript": "~7.0.2"
   }
 }

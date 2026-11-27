@@ -1,6 +1,6 @@
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import type { GenericSchema } from "valibot";
-import { defineOpenAPIConfig } from "route-tools-nitro/config";
+import { defineOpenAPIConfig } from "h3-route-tools/nitro";
 
 export default defineOpenAPIConfig({
   jsonSchema: (schema) =>

@@ -1,4 +1,4 @@
-import { defineOpenAPIConfig } from "route-tools-nuxt/config";
+import { defineOpenAPIConfig } from "h3-route-tools/nitro";
 
 export default defineOpenAPIConfig({
   document: {

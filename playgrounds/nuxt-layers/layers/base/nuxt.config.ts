@@ -1,5 +1,5 @@
 export default defineNuxtConfig({
-  modules: ["route-tools-nuxt"],
+  modules: ["h3-route-tools/nuxt"],
   routeTools: {
     register: [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }],
     openapi: {

@@ -1,4 +1,4 @@
-import { useEndpointFetch as useStableEndpointFetch } from "../../route-tools-nuxt/src/runtime/app/use-endpoint-fetch.ts";
+import { useEndpointFetch as useStableEndpointFetch } from "../../../src/nuxt/runtime/app/use-endpoint-fetch.ts";
 
 // Without `experimental.strictEndpointFetch`, Nuxt types the composable's paths and options.
 export async function checkStableComposable() {

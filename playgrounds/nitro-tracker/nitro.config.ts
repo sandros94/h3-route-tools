@@ -1,12 +1,11 @@
 import { defineConfig } from "nitro";
-import routeTools from "route-tools-nitro";
-import type { FailOn, OpenAPIMode } from "route-tools-nitro";
-import { conflictingHandlers } from "route-tools-nitro/fixtures";
+import type { FailOn, OpenAPIMode } from "h3-route-tools/nitro";
+import { conflictingHandlers } from "../../test/smoke/fixtures/index.ts";
 
 export default defineConfig({
   compatibilityDate: "2026-11-01",
   serverDir: "./server",
-  modules: [routeTools],
+  modules: ["h3-route-tools/nitro"],
   handlers: process.env.ROUTE_TOOLS_BROKEN ? conflictingHandlers : [],
   routeTools: {
     openapi: {

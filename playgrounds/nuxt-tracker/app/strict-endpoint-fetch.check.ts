@@ -1,4 +1,4 @@
-import type { StrictEndpointUseFetch } from "../../route-tools-nuxt/src/runtime/app/strict-endpoint-fetch.ts";
+import type { StrictEndpointUseFetch } from "../../../src/nuxt/runtime/app/strict-endpoint-fetch.ts";
 
 declare const useStrictEndpointFetch: StrictEndpointUseFetch;
 
