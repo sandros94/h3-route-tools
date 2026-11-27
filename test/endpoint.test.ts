@@ -5,6 +5,7 @@ import {
   defineValidatedHandler,
   getRouterParams,
   getValidatedRouterParams,
+  noContent,
   readBody,
 } from "h3";
 import type { H3Event, HTTPError, Middleware } from "h3";
@@ -1240,6 +1241,29 @@ describe("response validation", () => {
     expect(streamed.status).toBe(206);
     expect(await streamed.text()).toBe('{"id":99}\n');
     expect(await (await fetchVia(app, "/?status=202&kind=blob")).text()).toBe("x");
+  });
+
+  it("accepts h3's noContent() for a declared 204 whose schema accepts no body", async () => {
+    const ep = defineEndpoint({
+      method: "DELETE",
+      validate: { response: { 200: User, 204: z.undefined() } },
+      handler: () => noContent(),
+    });
+    const res = await ep.fetch(request("/", { method: "DELETE" }));
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  it("validates a bodyless Response against the schema of its status", async () => {
+    const { app, errors } = capturing(
+      defineEndpoint({
+        method: "GET",
+        validate: { response: { 200: User } },
+        handler: () => new Response(null),
+      }),
+    );
+    expect((await fetchVia(app, "/")).status).toBe(500);
+    expect(errors[0]?.message).toBe("Response validation failed");
   });
 
   it("validates the response of each multi-form operation", async () => {

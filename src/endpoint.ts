@@ -7,6 +7,7 @@ import type {
   H3Event,
   H3EventContext,
   HTTPMethod,
+  HTTPResponse,
   Middleware,
   TypedServerRequest,
   defineValidatedHandler,
@@ -215,12 +216,13 @@ type Streamed<St> = St extends { response: infer R }
 
 type ResponseInput<Rs> = Rs extends Schema
   ? ConstCompatible<InputOf<Rs>>
-  : ConstCompatible<InputOf<ValuesOf<Rs>>> | Response;
+  : ConstCompatible<InputOf<ValuesOf<Rs>>> | Response | HTTPResponse;
 
 /**
- * What a handler may return: the response schema INPUT (any declared status's INPUT, or a
- * `Response` for a status without a schema, with a status map), or anything without a response
- * schema or with a streamed status. The INPUT is validated at runtime and its OUTPUT is sent.
+ * What a handler may return: the response schema INPUT (any declared status's INPUT, or, with a
+ * status map, a `Response` or h3 `HTTPResponse` for a status without a schema or without a body),
+ * or anything without a response schema or with a streamed status. The INPUT is validated at
+ * runtime and its OUTPUT is sent. A `Response` without body is validated as `undefined`.
  *
  * @example
  * type Return = HandlerReturn<{ response: typeof Issue }, {}>;

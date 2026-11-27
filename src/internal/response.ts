@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { HTTPError, HTTPResponse } from "h3";
 import type { H3Event } from "h3";
 
@@ -7,8 +8,9 @@ import type { OperationDefinition } from "../endpoint.ts";
  * Validates a handler return against the `validate.response` schema of the status it responds
  * with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema
  * OUTPUT. Errors, undeclared statuses and streams or responses of a `stream.response` status pass
- * through. A stream or a `Response` for a validated status is refused, and an invalid value
- * throws an opaque 500 that keeps the issues in its `data`.
+ * through. A `Response` without body (h3's `noContent()` included) is validated as `undefined`
+ * and sent as is, while a stream or a `Response` with a body for a validated status is refused.
+ * An invalid value throws an opaque 500 that keeps the issues in its `data`.
  *
  * @example
  * return validatedResponse(await handler(event), { event, operation });
@@ -21,14 +23,23 @@ export async function validatedResponse(
   if (!response || value instanceof Error || typeof value === "symbol") return value;
   const status = String(statusOf(value, { event }));
   if (!Object.hasOwn(response, status)) return value;
+  const schema = response[Number(status)]!;
   const opaque = isResponse(value) ? "a Response" : isStream(value) ? "a stream" : undefined;
   if (opaque) {
     if (stream?.response && Object.hasOwn(stream.response, status)) return value;
+    if (isBodyless(value)) return validated(schema, { value: undefined, status }).then(() => value);
     throw new TypeError(
       `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under stream.response`,
     );
   }
-  const result = await response[Number(status)]!["~standard"].validate(value);
+  return validated(schema, { value, status });
+}
+
+async function validated(
+  schema: StandardSchemaV1,
+  { value, status }: { value: unknown; status: string },
+): Promise<unknown> {
+  const result = await schema["~standard"].validate(value);
   if (!result.issues) return result.value;
   throw new HTTPError({
     status: 500,
@@ -44,8 +55,12 @@ function statusOf(value: unknown, { event }: { event: H3Event }): number {
   return own || event.res.status || 200;
 }
 
-function isResponse(value: unknown): boolean {
+function isResponse(value: unknown): value is Response | HTTPResponse {
   return value instanceof Response || value instanceof HTTPResponse;
+}
+
+function isBodyless(value: unknown): boolean {
+  return isResponse(value) && value.body == null;
 }
 
 function isStream(value: unknown): boolean {
