@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { keptServerRoutes, renderServerRoutes } from "../../src/nuxt/nuxt-fetch.ts";
 
 describe("renderServerRoutes", () => {
-  it("augments ServerRoutes with the paths of files without a method suffix and their method files", () => {
+  it("augments ServerRoutes with every route file, which PreciseServerRoutes types the files without a method suffix and the records behind", () => {
     const source = renderServerRoutes(
       [
         { route: "/api/items", method: "GET", handler: "/app/server/api/items/index.get.ts" },
@@ -21,6 +21,9 @@ import type { PreciseServerRoutes } from "h3-route-tools/nuxt";
 
 declare module "@nuxt/schema" {
   interface ServerRoutes extends PreciseServerRoutes<{
+    "/api/items": {
+      "GET": typeof import("../../server/api/items/index.get.ts");
+    };
     "/api/items/:id": {
       "DELETE": typeof import("../../server/api/items/[id].delete.ts");
       "": typeof import("../../server/api/items/[id].ts");

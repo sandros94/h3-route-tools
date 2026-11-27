@@ -91,6 +91,19 @@ describe("PreciseServerRoutes of registered records", () => {
   });
 });
 
+describe("PreciseServerRoutes of a record route on a method file's path", () => {
+  type Tree = PreciseServerRoutes<
+    { "/api/items/:id": { GET: typeof search } },
+    RegisteredRoutes<"/api", typeof record>
+  >;
+
+  it("leaves the method the file serves to Nuxt's own types", () => {
+    expectTypeOf<
+      keyof Tree["/api"]["/items"][typeof import("fetchdts").DynamicParam][typeof Endpoint]
+    >().toBeNever();
+  });
+});
+
 describe("PreciseServerRoutes router precedence", () => {
   type Tree = PreciseServerRoutes<{
     "/items/search": { "": typeof search; "DELETE": typeof deleteOnly };

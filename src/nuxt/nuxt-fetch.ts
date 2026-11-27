@@ -9,7 +9,7 @@ const REQUEST_TYPES = "h3-route-tools/nuxt";
 /**
  * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes`
  * augmentation of the paths of the files without a method suffix and of the routes of the
- * `routeTools.register` records, each module imported relative to `from`. Returns the templates
+ * `routeTools.register` records the files leave, each module imported relative to `from`. Returns the templates
  * of its own to regenerate after a rescan.
  *
  * @example
@@ -94,9 +94,9 @@ export function keptServerRoutes<Entry extends ServerRouteHandler>(
 }
 
 /**
- * The `ServerRoutes` augmentation typing the paths of the handler files without a method suffix,
- * their method files included, and the routes of the registered `records`, each module imported
- * relative to `from`.
+ * The `ServerRoutes` augmentation typing the paths of the handler files without a method suffix
+ * and the routes of the registered `records` the files leave, every route file and record module
+ * imported relative to `from`.
  *
  * @example
  * const source = renderServerRoutes(routes, { from: join(nuxt.options.buildDir, "route-tools"), records });
@@ -105,13 +105,7 @@ export function renderServerRoutes(
   routes: readonly ServedRoute[],
   { from, records = [] }: { from: string; records?: readonly RegisteredRecord[] },
 ): string {
-  const methodless = new Set(
-    routes.filter(({ method }) => method === "").map(({ route }) => route),
-  );
-  const files = renderRouteFiles(
-    routes.filter(({ route }) => methodless.has(route)),
-    { from },
-  ).replace(/\n/g, "\n  ");
+  const files = renderRouteFiles(routes, { from }).replace(/\n/g, "\n  ");
   const registered = records.map(
     ({ route, specifier }) =>
       `RegisteredRoutes<${JSON.stringify(route)}, ${moduleType(specifier, { from })}>`,
