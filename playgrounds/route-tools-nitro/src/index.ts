@@ -35,14 +35,27 @@ declare module "nitro/types" {
 }
 
 /**
- * The routes nitro serves that the generated types cover, the OpenAPI document handlers left
- * out.
+ * The handlers this module serves: the OpenAPI document handlers and the virtual modules of the
+ * registered records.
+ *
+ * @example
+ * const own = new Set(moduleHandlers(nitro));
+ */
+export function moduleHandlers(nitro: Nitro): string[] {
+  return [
+    ...Object.values(DOCUMENT_HANDLERS),
+    ...registeredRecords(nitro).map(({ module }) => module),
+  ];
+}
+
+/**
+ * The routes nitro serves that the generated types cover, the handlers of this module left out.
  *
  * @example
  * const source = renderDeclarations(typedRoutes(nitro), { from, types });
  */
 export function typedRoutes(nitro: Nitro): ServedRoute[] {
-  return servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) });
+  return servedRoutes(nitro, { exclude: moduleHandlers(nitro) });
 }
 
 /**

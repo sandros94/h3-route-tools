@@ -13,6 +13,7 @@ import {
 import type {} from "@nuxt/nitro-v3-server/augments";
 import type { Nuxt } from "@nuxt/schema";
 import routeToolsNitro, {
+  moduleHandlers,
   registeredRecords,
   renderChecks,
   renderDeclarations,
@@ -23,7 +24,7 @@ import type { RegisteredRecord, ServedRoute } from "route-tools-nitro";
 
 import { nitroOptions, resolveModuleOptions } from "./options.ts";
 import type { AppImportName, ModuleOptions, ResolvedModuleOptions } from "./options.ts";
-import { setupNuxtFetch } from "./nuxt-fetch.ts";
+import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
 
 export type {
   AutoImportName,
@@ -86,6 +87,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.types.nuxtFetch) {
       for (const filename of setupNuxtFetch(nuxt, { routes, from })) generated.add(filename);
     }
+    setupServerRoutes(nuxt, { nuxtFetch: options.types.nuxtFetch, routes, own });
     if (generated.size === 0 || !nuxt.options.dev) return;
     nuxt.hook("nitro:init", (nitro) => {
       nitro.hooks.hook("compiled", () =>
@@ -175,6 +177,11 @@ function setupTypes(
 function routes(): ServedRoute[] {
   const nitro = tryUseNitro();
   return nitro ? typedRoutes(nitro) : [];
+}
+
+function own(): string[] {
+  const nitro = tryUseNitro();
+  return nitro ? moduleHandlers(nitro) : [];
 }
 
 function records(): RegisteredRecord[] {

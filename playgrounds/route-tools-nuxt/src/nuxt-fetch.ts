@@ -1,5 +1,5 @@
 import { addTypeTemplate } from "@nuxt/kit";
-import type { Nuxt } from "@nuxt/schema";
+import type { Nuxt, ServerRouteHandler } from "@nuxt/schema";
 import { renderRouteFiles } from "route-tools-nitro";
 import type { ServedRoute } from "route-tools-nitro";
 
@@ -7,11 +7,9 @@ const SERVER_ROUTES = "route-tools/server-routes.d.ts";
 const REQUEST_TYPES = "route-tools-nuxt/request-types";
 
 /**
- * Types Nuxt's `$fetch` and `useFetch` from the endpoint definitions: the handler files Nuxt
- * types are read through the extractors of `route-tools-nuxt/request-types`, and the files
- * without a method suffix are taken out of Nuxt's route list and typed per method by a
- * `ServerRoutes` augmentation instead. Returns the templates of its own to regenerate after a
- * rescan.
+ * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes`
+ * augmentation of the paths of the files without a method suffix, each handler module imported
+ * relative to `from`. Returns the templates of its own to regenerate after a rescan.
  *
  * @example
  * const templates = setupNuxtFetch(nuxt, { routes: () => typedRoutes(useNitro()), from });
@@ -28,28 +26,66 @@ export function setupNuxtFetch(
     },
     { nuxt: true },
   );
+  return [SERVER_ROUTES];
+}
+
+/**
+ * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it takes
+ * out the handlers of this module, listed by `own`, and with `nuxtFetch` reads the handler files
+ * through the extractors of `route-tools-nuxt/request-types` and takes out the files without a
+ * method suffix, which the augmentation of {@link setupNuxtFetch} types instead.
+ *
+ * @example
+ * setupServerRoutes(nuxt, { nuxtFetch: true, routes: () => typedRoutes(useNitro()), own: () => moduleHandlers(useNitro()) });
+ */
+export function setupServerRoutes(
+  nuxt: Nuxt,
+  {
+    nuxtFetch,
+    routes,
+    own,
+  }: { nuxtFetch: boolean; routes: () => ServedRoute[]; own: () => string[] },
+): void {
   nuxt.hook("ready", () => {
     nuxt.hook("server:routes", (entries, context) => {
-      context.requestTypes = {
-        module: REQUEST_TYPES,
-        body: "RequestBodyOf",
-        query: "RequestQueryOf",
-        headers: "RequestHeadersOf",
-        response: "ResponseBodyOf",
-      };
-      const methodless = new Set(
-        routes()
-          .filter(({ method }) => method === "")
-          .map(({ handler }) => handler),
-      );
-      const kept = entries.filter(
-        ({ method, middleware, handler }) =>
-          middleware || method || !methodless.has(handler.replace(/\\/g, "/")),
-      );
+      if (nuxtFetch) {
+        context.requestTypes = {
+          module: REQUEST_TYPES,
+          body: "RequestBodyOf",
+          query: "RequestQueryOf",
+          headers: "RequestHeadersOf",
+          response: "ResponseBodyOf",
+        };
+      }
+      const methodless = nuxtFetch
+        ? new Set(
+            routes()
+              .filter(({ method }) => method === "")
+              .map(({ handler }) => handler),
+          )
+        : undefined;
+      const kept = keptServerRoutes(entries, { own: new Set(own().map(normalize)), methodless });
       entries.splice(0, entries.length, ...kept);
     });
   });
-  return [SERVER_ROUTES];
+}
+
+/**
+ * The entries of Nuxt's `server:routes` list it can type: the handlers in `own` left out, and the
+ * files without a method suffix in `methodless` too, by their path with forward slashes.
+ *
+ * @example
+ * const kept = keptServerRoutes(entries, { own: new Set([documentHandler]), methodless: undefined });
+ */
+export function keptServerRoutes<Entry extends ServerRouteHandler>(
+  entries: readonly Entry[],
+  { own, methodless }: { own: ReadonlySet<string>; methodless: ReadonlySet<string> | undefined },
+): Entry[] {
+  return entries.filter(({ method, middleware, handler }) => {
+    const path = normalize(handler);
+    if (own.has(path)) return false;
+    return middleware || method || !methodless?.has(path);
+  });
 }
 
 /**
@@ -77,4 +113,8 @@ declare module "@nuxt/schema" {
   interface ServerRoutes extends PreciseServerRoutes<${files}> {}
 }
 `;
+}
+
+function normalize(path: string): string {
+  return path.replace(/\\/g, "/");
 }
