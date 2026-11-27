@@ -283,12 +283,12 @@ describe("createEndpointFetch", () => {
     expect(await $fetch("/all/a/b")).toEqual({ 0: "a/b", _: "a/b" });
   });
 
-  it("leaves out a header record entry whose value is undefined", async () => {
+  it("sends a header record entry whose value is undefined as its text, as Headers does", async () => {
     const sent = (await untyped("/headers", {
       headers: { "x-a": "1", "x-b": undefined },
     })) as Record<string, string>;
     expect(sent["x-a"]).toBe("1");
-    expect(sent).not.toHaveProperty("x-b");
+    expect(sent["x-b"]).toBe("undefined");
   });
 
   it("answers any method on a method-less endpoint", async () => {
