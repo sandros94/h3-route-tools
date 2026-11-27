@@ -247,7 +247,7 @@ describe("createEndpointFetch", () => {
           body: { title: "Bug" },
           ignoreResponseError: true,
         }),
-      ).toEqualTypeOf<IssueWire | { message: string } | null>();
+      ).toEqualTypeOf<IssueWire | { message: string } | "">();
     }),
   );
 
@@ -263,7 +263,7 @@ describe("createEndpointFetch", () => {
       expectTypeOf(res).toEqualTypeOf<
         | EndpointFetchResponse<201, IssueWire>
         | EndpointFetchResponse<404, { message: string }>
-        | EndpointFetchResponse<409, null>
+        | EndpointFetchResponse<409, "">
       >();
       if (res.status === 404)
         expectTypeOf(res._data).toEqualTypeOf<{ message: string } | undefined>();

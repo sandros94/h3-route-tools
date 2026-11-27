@@ -278,7 +278,7 @@ describe("generated route modules", () => {
       Scanned["/api/projects/:id"]["*"]
     >();
     expectTypeOf<NitroRoutes["/api/projects/:id"]["DELETE"]["response"]>().toEqualTypeOf<{
-      204: null;
+      204: "";
     }>();
   });
 

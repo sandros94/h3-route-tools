@@ -84,9 +84,12 @@ describe("ToFetchdts", () => {
     expectTypeOf<TypedFetchResponseBody<Tree, "/projects/web/issues", "POST">>().toEqualTypeOf<
       { id: number; title: string; createdAt: string } | { queued: true }
     >();
-    expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues", "POST">>().toEqualTypeOf<{
-      message: string;
-    } | null>();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues", "POST">>().toEqualTypeOf<
+      | {
+          message: string;
+        }
+      | ""
+    >();
     expectTypeOf<TypedFetchResponseBody<Tree, "/projects/web/issues/7", "GET">>().toEqualTypeOf<{
       id: number;
       title: string;
@@ -141,7 +144,7 @@ describe("ToFetchdts", () => {
     type Nitro = ToFetchdts<NitroRoutes>;
     expectTypeOf<
       TypedFetchResponseBody<Nitro, "/api/projects/web", "DELETE">
-    >().toEqualTypeOf<null>();
+    >().toEqualTypeOf<"">();
     expectTypeOf<TypedFetchErrorBody<Nitro, "/api/projects/web", "GET">>().toEqualTypeOf<{
       message: string;
     }>();

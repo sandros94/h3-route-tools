@@ -64,17 +64,20 @@ export interface TypedSearchParams<Entries> extends URLSearchParams {
 }
 
 /**
- * A response body as the client receives it: JSON-serialized, a byte stream for raw bodies, and
- * `unknown` for a `Response`.
+ * A response body as the client receives it: JSON-serialized, a byte stream for raw bodies,
+ * `unknown` for a `Response`, and the empty text h3 sends for `undefined`, `null` and `void`.
  *
  * @example
  * type Body = ResponseWire<{ at: Date }>; // { at: string }
+ * type Empty = ResponseWire<null>; // ""
  */
 export type ResponseWire<T> = T extends Response
   ? unknown
   : T extends RawBody
     ? ReadableStream<Uint8Array>
-    : Serialize<T>;
+    : T extends void | null
+      ? ""
+      : Serialize<T>;
 
 type RawBody = ReadableStream | Blob | ArrayBuffer | ArrayBufferView;
 

@@ -296,6 +296,31 @@ describe("wire contract phantom", () => {
     expectTypeOf<Wire<typeof get>>().toEqualTypeOf<EndpointWire<Types<typeof get>["operations"]>>();
   });
 
+  it("types an empty return as the empty body h3 sends for it", () => {
+    const empty = defineEndpoint({
+      get: { handler: () => {} },
+      put: { handler: async () => undefined },
+      delete: { handler: () => null },
+      post: { validate: { response: { 200: z.null(), 201: Issue } }, handler: () => null },
+    });
+    type W = Wire<typeof empty>;
+    expectTypeOf<W["GET"]["response"]>().toEqualTypeOf<{ default: "" }>();
+    expectTypeOf<W["PUT"]["response"]>().toEqualTypeOf<{ default: "" }>();
+    expectTypeOf<W["DELETE"]["response"]>().toEqualTypeOf<{ default: "" }>();
+    expectTypeOf<W["POST"]["response"][200]>().toEqualTypeOf<"">();
+    const maybe = defineEndpoint({
+      method: "GET",
+      handler: () => (Math.random() ? { a: 1 } : null),
+    });
+    expectTypeOf<Wire<typeof maybe>["GET"]["response"]>().toEqualTypeOf<{
+      default: { a: 1 } | "";
+    }>();
+    const nested = defineEndpoint({ method: "GET", handler: () => ({ a: null, b: undefined }) });
+    expectTypeOf<Wire<typeof nested>["GET"]["response"]>().toEqualTypeOf<{
+      default: { a: null };
+    }>();
+  });
+
   it("carries the path-channel params, shared params included", () => {
     const ep = defineEndpoint({
       validate: { params: z.object({ id: z.string(), kind: z.enum(["bug", "task"]) }) },
@@ -448,7 +473,7 @@ describe("wire contract phantom", () => {
     type W = Wire<typeof ep>;
     expectTypeOf<W["GET"]["body"]>().toBeUnknown();
     expectTypeOf<W["GET"]["params"]>().toEqualTypeOf<{ id: unknown }>();
-    expectTypeOf<W["PATCH"]["response"]>().toEqualTypeOf<{ default: null }>();
+    expectTypeOf<W["PATCH"]["response"]>().toEqualTypeOf<{ default: "" }>();
     expectTypeOf({ title: "a" }).toExtend<W["PATCH"]["body"]>();
   });
 });
