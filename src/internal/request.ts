@@ -4,29 +4,58 @@ import type { H3Event } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
 import type { BodyKind } from "./media-type.ts";
-import { invalidBody, missingContentType, validate } from "./validate.ts";
+import { invalidBody, missingContentType, unsupportedMediaType, validate } from "./validate.ts";
 
 type ServerRequest = H3Event["req"];
 
 /**
- * How a request body is validated: the schema of its media type, the {@link BodyKind} of that
- * media type (`undefined` for a request without `Content-Type`), and the declared media types.
+ * How a request body is validated, one of:
+ *
+ * - a schema gate: the schema of the matched media type, its {@link BodyKind} (`undefined` for a
+ *   request without `Content-Type`) and the declared media types, which a `415` lists
+ * - a stream gate (`kind: "stream"`) for a media type declared under `stream.body`: the request
+ *   media type and the media types with a schema, which the `415` of a parsing reader lists
  *
  * @example
  * const gate: BodyGate = { schema: Issue, kind: "json", declared: ["application/json"], onError };
+ * const stream: BodyGate = { kind: "stream", type: "application/octet-stream", declared: ["application/json"] };
  */
-export interface BodyGate {
-  readonly schema: StandardSchemaV1;
-  readonly kind: BodyKind | undefined;
-  readonly declared: readonly string[];
-  readonly onError: ValidationErrorHook | undefined;
-}
+export type BodyGate =
+  | {
+      readonly kind: BodyKind | undefined;
+      readonly schema: StandardSchemaV1;
+      readonly declared: readonly string[];
+      readonly onError: ValidationErrorHook | undefined;
+    }
+  | { readonly kind: "stream"; readonly type: string; readonly declared: readonly string[] };
 
 type Readers = {
   [K in "json" | "text" | "formData" | "arrayBuffer" | "bytes" | "blob"]: () => Promise<unknown>;
 };
 
+type ParsingReaders = Pick<Readers, "json" | "text" | "formData">;
+
 const decoder = new TextDecoder();
+
+/**
+ * Makes `event.req` validate its body by `gate`: the request and every request later assigned to
+ * `event.req` (as h3's `assertBodySize` assigns its size-limited one) are wrapped by
+ * {@link validatedRequest}.
+ *
+ * @example
+ * gateRequest(event, { schema: Issue, kind: "json", declared, onError });
+ */
+export function gateRequest(event: H3Event, gate: BodyGate): void {
+  let req = validatedRequest(event.req, gate);
+  Object.defineProperty(event, "req", {
+    configurable: true,
+    enumerable: true,
+    get: () => req,
+    set: (value: ServerRequest) => {
+      req = validatedRequest(value, gate);
+    },
+  });
+}
 
 /**
  * Wraps a request so that its body is validated when read, once, whatever the reader:
@@ -37,17 +66,61 @@ const decoder = new TextDecoder();
  * - `clone()` is a copy wrapped alike
  * - `body` is the raw stream, which bypasses every reader above
  *
+ * Under a stream gate, `json()`, `text()` and `formData()` reject with a `415`.
+ *
  * @example
  * event.req = validatedRequest(event.req, { schema: Issue, kind: "json", declared, onError });
  */
 export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequest {
   const contentType = req.headers.get("content-type") ?? "";
   let bytes: Promise<ArrayBuffer> | undefined;
+  const readBytes = () => (bytes ??= req.arrayBuffer());
+
+  const readers: Readers = {
+    ...(gate.kind === "stream"
+      ? streamReaders(gate)
+      : schemaReaders(gate, { contentType, readBytes })),
+    arrayBuffer: () => readBytes().then((buffer) => buffer.slice(0)),
+    bytes: () => readBytes().then((buffer) => new Uint8Array(buffer.slice(0))),
+    blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
+  };
+
+  const clone = () => validatedRequest(req.clone(), gate);
+  const bound = new WeakMap<Function, Function>();
+  return new Proxy(req, {
+    get(target, prop) {
+      if (typeof prop === "string" && Object.hasOwn(readers, prop)) {
+        return readers[prop as keyof Readers];
+      }
+      if (prop === "clone") return clone;
+      const value: unknown = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      let method = bound.get(value);
+      if (method === undefined) {
+        method = value.bind(target) as Function;
+        bound.set(value, method);
+      }
+      return method;
+    },
+    set(target, prop, value) {
+      return Reflect.set(target, prop, value, target);
+    },
+  });
+}
+
+function streamReaders({ type, declared }: Extract<BodyGate, { kind: "stream" }>): ParsingReaders {
+  const refuse = () => Promise.reject(unsupportedMediaType(type, { declared }));
+  return { json: refuse, text: refuse, formData: refuse };
+}
+
+function schemaReaders(
+  gate: Exclude<BodyGate, { kind: "stream" }>,
+  { contentType, readBytes }: { contentType: string; readBytes: () => Promise<ArrayBuffer> },
+): ParsingReaders {
   let text: Promise<string> | undefined;
   let form: Promise<FormData> | undefined;
   let output: Promise<unknown> | undefined;
 
-  const readBytes = () => (bytes ??= req.arrayBuffer());
   const readText = () => (text ??= readBytes().then((buffer) => decoder.decode(buffer)));
   const readForm = () =>
     (form ??= readBytes()
@@ -90,39 +163,14 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
       validate(gate.schema, { data, source: "body", onError: gate.onError }),
     ));
 
-  const readers: Readers = {
+  return {
     json: () =>
       gate.kind === "json" || gate.kind === undefined
         ? validated()
         : Promise.reject(invalidBody("Invalid JSON body")),
     text: () => validated().then(readText),
     formData: () => validated().then(readForm),
-    arrayBuffer: () => readBytes().then((buffer) => buffer.slice(0)),
-    bytes: () => readBytes().then((buffer) => new Uint8Array(buffer.slice(0))),
-    blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
   };
-
-  const clone = () => validatedRequest(req.clone(), gate);
-  const bound = new WeakMap<Function, Function>();
-  return new Proxy(req, {
-    get(target, prop) {
-      if (typeof prop === "string" && Object.hasOwn(readers, prop)) {
-        return readers[prop as keyof Readers];
-      }
-      if (prop === "clone") return clone;
-      const value: unknown = Reflect.get(target, prop, target);
-      if (typeof value !== "function") return value;
-      let method = bound.get(value);
-      if (method === undefined) {
-        method = value.bind(target) as Function;
-        bound.set(value, method);
-      }
-      return method;
-    },
-    set(target, prop, value) {
-      return Reflect.set(target, prop, value, target);
-    },
-  });
 }
 
 /** Collects entries like h3's body parsers: a repeated key becomes an array of its values. */

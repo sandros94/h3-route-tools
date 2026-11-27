@@ -1,3 +1,5 @@
+import { HTTPError, requireContentType } from "h3";
+import type { H3Event } from "h3";
 import { describe, it, expect } from "vitest";
 import { bodyKind, matchMediaType, parseMediaType } from "../../src/internal/media-type.ts";
 
@@ -63,6 +65,55 @@ describe("matchMediaType", () => {
       "application/*",
     );
     expect(matchMediaType(["text/*", "*/*"], { against: "application/xml" })).toBe("*/*");
+  });
+});
+
+describe("matchMediaType against h3's requireContentType", () => {
+  const declaredLists = [
+    ["application/json"],
+    ["Application/JSON", "text/plain"],
+    ["application/*"],
+    ["text/*", "application/merge-patch+json"],
+    ["*/*"],
+    ["multipart/form-data", "application/x-www-form-urlencoded"],
+    ["application/json;charset=utf-8", " text/plain "],
+  ];
+  const contentTypes = [
+    "application/json",
+    "APPLICATION/JSON; charset=utf-8",
+    "application/merge-patch+json",
+    "text/plain",
+    "text/html;q=1",
+    "multipart/form-data; boundary=x",
+    "application/x-www-form-urlencoded",
+    "image/png",
+    " application/json ",
+  ];
+
+  function h3Accepts(declared: string[], contentType: string): string | undefined {
+    const event = { req: new Request("http://x", { headers: { "content-type": contentType } }) };
+    try {
+      return requireContentType(event as H3Event, declared);
+    } catch (error) {
+      if (HTTPError.isError(error) && error.status === 415) return undefined;
+      throw error;
+    }
+  }
+
+  it("matches a declared key exactly when h3 accepts the content type", () => {
+    for (const declared of declaredLists) {
+      for (const contentType of contentTypes) {
+        const accepted = h3Accepts(declared, contentType);
+        const key = matchMediaType(declared, { against: contentType });
+        const fromAccepted = accepted && matchMediaType(declared, { against: accepted });
+        expect([declared, contentType, key !== undefined, fromAccepted]).toEqual([
+          declared,
+          contentType,
+          accepted !== undefined,
+          accepted && key,
+        ]);
+      }
+    }
   });
 });
 

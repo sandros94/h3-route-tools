@@ -79,7 +79,8 @@ export function missingContentType(declared: readonly string[]): HTTPError {
 }
 
 /**
- * The 415 for a request body whose media type matches no declared one.
+ * The 415 h3's `requireContentType` throws for a media type outside `declared`, for a streamed
+ * body read by a parsing reader.
  *
  * @example
  * throw unsupportedMediaType("text/plain", { declared: ["application/json"] });

@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   H3,
+  assertBodySize,
   defineValidatedHandler,
   getRouterParams,
   getValidatedRouterParams,
@@ -239,6 +240,31 @@ describe("content-type gate", () => {
     expect(await res.text()).toBe("3");
     const other = { method: "POST", headers: { "content-type": "text/plain" }, body: "x" };
     expect((await ep.fetch(request("/", other))).status).toBe(415);
+  });
+
+  it("refuses json(), text() and formData() on a streamed media type with 415", async () => {
+    const readers = ["json", "text", "formData"] as const;
+    for (const reader of readers) {
+      const ep = defineEndpoint({
+        method: "POST",
+        validate: { body: Body },
+        stream: { body: { "application/octet-stream": true } },
+        handler: (event) => event.req[reader](),
+      });
+      const res = await ep.fetch(
+        request("/", {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: JSON.stringify({ title: 1, due: "never" }),
+        }),
+      );
+      expect(res.status).toBe(415);
+      expect(await res.json()).toMatchObject({
+        statusText: "Unsupported Media Type",
+        message:
+          "Unsupported Content-Type: application/octet-stream. Expected one of: application/json",
+      });
+    }
   });
 
   it("leaves requests alone without a body schema", async () => {
@@ -566,6 +592,48 @@ describe("body", () => {
       signal: true,
       clone: JSON.stringify({ title: "a", due }),
     });
+  });
+});
+
+describe("event.req replaced in the handler", () => {
+  const Strict = z.object({ n: z.number() }).strict();
+
+  const limited = defineEndpoint({
+    method: "POST",
+    validate: { body: Strict },
+    handler: async (event) => {
+      assertBodySize(event, 64);
+      return event.req.json();
+    },
+  });
+
+  it("keeps validating the body behind h3's assertBodySize", async () => {
+    const valid = await limited.fetch(request("/", json({ n: 1 })));
+    expect(await valid.json()).toEqual({ n: 1 });
+    const invalid = await limited.fetch(request("/", json({ n: "evil", admin: true })));
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ message: "Validation failed" });
+  });
+
+  it("keeps h3's body size limit", async () => {
+    const padded = `{"n":1${" ".repeat(100)}}`;
+    const res = await limited.fetch(request("/", { ...json(null), body: padded }));
+    expect(res.status).toBe(413);
+  });
+
+  it("validates the body of a request assigned to event.req", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: Strict },
+      handler: (event) => {
+        const { url, headers } = event.req;
+        const body = JSON.stringify({ n: "evil" });
+        (event as { req: Request }).req = new Request(url, { method: "POST", headers, body });
+        return event.req.json();
+      },
+    });
+    const res = await ep.fetch(request("/", json({ n: 1 })));
+    expect(res.status).toBe(400);
   });
 });
 

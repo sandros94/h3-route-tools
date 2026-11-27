@@ -15,8 +15,9 @@ export function parseMediaType(contentType: string | null | undefined): string |
 
 /**
  * Picks the declared media type (or range) that applies to an incoming `Content-Type`: an exact
- * key first, then a `type/*` range, then the match-all range. Returns the key as declared, or
- * `undefined`.
+ * key first, then a `type/*` range, then the match-all range. Both sides are compared as h3's
+ * `requireContentType` compares them, without parameters and case-insensitively. Returns the key
+ * as declared, or `undefined`.
  *
  * @example
  * matchMediaType(["application/*", "application/json"], { against: "application/json" }); // "application/json"
@@ -29,7 +30,7 @@ export function matchMediaType(
   if (!type) return undefined;
   let best: { key: string; rank: number } | undefined;
   for (const key of declared) {
-    const rank = specificity(key.trim().toLowerCase(), { type });
+    const rank = specificity(parseMediaType(key) ?? "", { type });
     if (rank > (best?.rank ?? 0)) best = { key, rank };
   }
   return best?.key;

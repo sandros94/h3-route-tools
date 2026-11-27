@@ -160,7 +160,14 @@ type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> :
  * The request of a handler event: an h3 request whose `json()` resolves to the validated JSON body
  * OUTPUT. `text()` and `formData()` resolve to the original body once it is valid, `clone()` is
  * validated alike, while `arrayBuffer()`, `bytes()`, `blob()` and the `body` stream are raw and
- * never validated. It stays assignable to h3's request.
+ * never validated. For a media type declared under `stream.body`, `json()`, `text()` and
+ * `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`,
+ * so it resolves to the body as sent, not to the schema OUTPUT: read `req.json()` for the OUTPUT.
+ * A request assigned to `event.req` (as h3's `assertBodySize` assigns one) is validated alike.
+ *
+ * It stays assignable to h3's request, as a proxy of the incoming one: like h3's own request
+ * proxies, `new Request(req)` and `fetch(req)` refuse it, so build a new request from its `url`,
+ * `method`, `headers` and `body` instead.
  *
  * @example
  * const title = async (req: EndpointRequest<{ title: string }>) => (await req.json()).title;
