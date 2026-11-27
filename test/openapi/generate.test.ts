@@ -434,7 +434,7 @@ describe("parameters", () => {
     });
   });
 
-  it("documents an object-valued query property as JSON, as the client sends it", async () => {
+  it("documents an object-valued query property by its schema, as any other", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: {
@@ -447,14 +447,10 @@ describe("parameters", () => {
       {
         name: "filter",
         in: "query",
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: { a: { type: "string" } },
-              required: ["a"],
-            },
-          },
+        schema: {
+          type: "object",
+          properties: { a: { type: "string" } },
+          required: ["a"],
         },
       },
       { name: "q", in: "query", required: true, schema: { type: "string" } },

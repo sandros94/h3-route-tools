@@ -701,9 +701,6 @@ function parameter(
   if (unresolved) reportUnresolved(parts, { name });
   const base = { name, in: location, ...(required && { required }) };
   if (!isPlainObject(schema)) return { ...base, schema };
-  if (location === "query" && schema.type === "object") {
-    return { ...base, content: { "application/json": { schema } } };
-  }
   const { description, ...rest } = schema;
   return typeof description === "string"
     ? { ...base, description, schema: rest }
