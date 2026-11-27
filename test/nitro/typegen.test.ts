@@ -112,7 +112,7 @@ undefined as unknown satisfies ParamsIssues<"/notes/:id", typeof import("../../.
   });
 });
 
-describe("handler modules without types", () => {
+describe("JavaScript handler modules", () => {
   const root = mkdtempSync(join(tmpdir(), "route-tools-typegen-"));
   const files = [
     "node_modules/pkg/runtime/plain.js",
@@ -122,6 +122,8 @@ describe("handler modules without types", () => {
     "node_modules/pkg/runtime/source.ts",
     "server/routes/legacy.cjs",
     "server/routes/legacy.d.cts",
+    "server/routes/app.js",
+    "server/routes/app.mjs",
   ];
   for (const file of files) {
     mkdirSync(join(root, file, ".."), { recursive: true });
@@ -134,10 +136,12 @@ describe("handler modules without types", () => {
     { route: "/renderer", method: "", handler: at("node_modules/pkg/runtime/renderer") },
     { route: "/source", method: "", handler: at("node_modules/pkg/runtime/source") },
     { route: "/legacy", method: "", handler: at("server/routes/legacy.cjs") },
+    { route: "/app-js", method: "", handler: at("server/routes/app.js") },
+    { route: "/app-mjs", method: "GET", handler: at("server/routes/app.mjs") },
   ];
   const typesDir = join(root, ".nitro/types");
 
-  it("registers them without importing their module", () => {
+  it("registers node_modules JS without declarations without importing it, and imports app JS", () => {
     expect(renderDeclarations(served, { from: typesDir, types: { routes: true, fetchdts: false } }))
       .toContain(`type Routes = NitroRoutes<{
   "/plain": {
@@ -155,6 +159,12 @@ describe("handler modules without types", () => {
   "/legacy": {
     "": typeof import("../../server/routes/legacy.cjs");
   };
+  "/app-js": {
+    "": typeof import("../../server/routes/app.js");
+  };
+  "/app-mjs": {
+    "GET": typeof import("../../server/routes/app.mjs");
+  };
 }, {}>;`);
   });
 
@@ -166,6 +176,8 @@ import type { ParamsIssues } from "h3-route-tools/nitro";
 undefined as unknown satisfies ParamsIssues<"/declared", typeof import("../../node_modules/pkg/runtime/declared.mjs")>;
 undefined as unknown satisfies ParamsIssues<"/source", typeof import("../../node_modules/pkg/runtime/source")>;
 undefined as unknown satisfies ParamsIssues<"/legacy", typeof import("../../server/routes/legacy.cjs")>;
+undefined as unknown satisfies ParamsIssues<"/app-js", typeof import("../../server/routes/app.js")>;
+undefined as unknown satisfies ParamsIssues<"/app-mjs", typeof import("../../server/routes/app.mjs")>;
 `,
     );
   });

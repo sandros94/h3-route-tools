@@ -208,10 +208,11 @@ export function moduleType(specifier: string, { from }: { from: string }): strin
 
 /**
  * Whether TypeScript resolves types for the import of a handler file by its path: a TypeScript
- * source, a JavaScript file with the TypeScript source or declaration file TypeScript looks for
- * beside it, or a path without a script extension that TypeScript completes to a `.ts`, `.tsx`
- * or `.d.ts` file. A JavaScript file alone has none: TypeScript loads no JavaScript from
- * `node_modules`, and elsewhere only with `allowJs`. A package specifier is left to TypeScript.
+ * source, a file outside `node_modules` (JavaScript included, which `allowJs` types, as
+ * `nitro/tsconfig` sets it), or in `node_modules` a JavaScript file with the TypeScript source or
+ * declaration file TypeScript looks for beside it, or a path without a script extension that
+ * TypeScript completes to a `.ts`, `.tsx` or `.d.ts` file. TypeScript loads no JavaScript from
+ * `node_modules`. A package specifier is left to TypeScript.
  *
  * @example
  * hasTypes("/app/node_modules/pkg/runtime/handler.mjs"); // true when handler.d.mts is beside it
@@ -220,6 +221,7 @@ function hasTypes(handler: string): boolean {
   if (!isAbsolute(handler)) return true;
   const extension = extname(handler);
   if (TS_EXTENSIONS.has(extension)) return true;
+  if (!handler.replace(/\\/g, "/").split("/").includes("node_modules")) return true;
   const base = extension in JS_TYPES ? handler.slice(0, -extension.length) : handler;
   return (JS_TYPES[extension] ?? IMPLICIT_TYPES).some((types) => existsSync(base + types));
 }
