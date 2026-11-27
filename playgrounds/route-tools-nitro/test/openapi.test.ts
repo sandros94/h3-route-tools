@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Nitro } from "nitro/types";
 import { describe, expect, it } from "vitest";
 
-import { documentTarget, fails, resolveConfigFiles } from "../src/openapi.ts";
+import { documentTarget, fails, inlineConfig, resolveConfigFiles } from "../src/openapi.ts";
 
 const nitro = (options: { dev?: boolean; builder?: string | false; preset?: string }) =>
   ({ options: { dev: false, builder: "rolldown", preset: "node-server", ...options } }) as Nitro;
@@ -83,5 +83,24 @@ describe("resolveConfigFiles", () => {
     expect(() => resolveConfigFiles(at(["app/server"]), { config: "./nope.ts" })).toThrow(
       "routeTools.openapi.config: ./nope.ts does not exist",
     );
+  });
+});
+
+describe("inlineConfig", () => {
+  const openapi = { document: { info: { title: "Notes", version: "1.0.0" } }, undocumented: false };
+
+  it("serves the paths from nitro's base URL, as nitro's own document does", () => {
+    expect(inlineConfig(openapi, { baseURL: "/base/" })).toEqual({
+      document: { servers: [{ url: "/base" }], info: { title: "Notes", version: "1.0.0" } },
+      diagnostics: {},
+    });
+    expect(inlineConfig(openapi, { baseURL: "/" }).document).toEqual(openapi.document);
+  });
+
+  it("keeps the servers the document sets", () => {
+    const servers = [{ url: "https://api.example.com" }];
+    expect(
+      inlineConfig({ document: { servers }, undocumented: true }, { baseURL: "/base/" }),
+    ).toEqual({ document: { servers }, diagnostics: { "undocumented-route": "warning" } });
   });
 });

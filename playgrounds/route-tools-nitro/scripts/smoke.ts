@@ -77,13 +77,13 @@ async function types(): Promise<string> {
   return readFile(typesFile, "utf8").catch(() => "");
 }
 
-async function startBuilt(): Promise<Server> {
+async function startBuilt({ base = "" }: { base?: string } = {}): Promise<Server> {
   const server =
     values.runtime === "workerd"
       ? await startWorkerd()
       : await serve(process.execPath, [join(root, ".output/server/index.mjs")]);
   for (const path of values.probe) {
-    const res = await fetch(`${server.url}${path}`);
+    const res = await fetch(`${server.url}${base}${path}`);
     if (!res.ok) {
       await server.stop();
       throw new Error(`${path} answered ${res.status} on ${values.runtime}`);
@@ -219,6 +219,20 @@ try {
     const server = await startBuilt();
     try {
       return `${expectPaths(await document(server.url), { expect: values.expect })}, generator in ${found.join(", ")}`;
+    } finally {
+      await server.stop();
+    }
+  });
+
+  await check("base URL build serves the routes and the document under it", async () => {
+    const build = await run(bin("nitro"), ["build"], { NITRO_APP_BASE_URL: "/base/" });
+    if (build.code !== 0) throw new Error(build.output);
+    const server = await startBuilt({ base: "/base" });
+    try {
+      const doc = await document(`${server.url}/base`);
+      const servers = JSON.stringify(doc?.servers);
+      if (servers === undefined) throw new Error("no servers entry for the base URL");
+      return `${expectPaths(doc, { expect: values.expect })}, servers ${servers}, ${values.probe.length} probes under /base`;
     } finally {
       await server.stop();
     }

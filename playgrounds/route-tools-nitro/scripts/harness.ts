@@ -142,6 +142,7 @@ export async function until(
 
 export interface Document {
   readonly paths: Record<string, unknown>;
+  readonly servers?: readonly { readonly url: string }[];
 }
 
 export async function document(url: string): Promise<Document | undefined> {

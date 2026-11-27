@@ -92,16 +92,17 @@ export function registerRoute({ route }: Pick<RegisteredRecord, "route">): strin
 
 /**
  * The module of the h3 app serving a record under its prefix, which throws when the module's
- * default export is not a `defineEndpoints` record.
+ * default export is not a `defineEndpoints` record. Its `app` export holds the record under its
+ * prefix, as the generated types and the OpenAPI document describe it, and its default export
+ * mounts that app under nitro's `base` URL, where nitro's router serves the prefix.
  *
  * @example
- * nitro.options.virtual[record.module] = () => registerHandler(record);
+ * nitro.options.virtual[record.module] = () => registerHandler(record, { base: nitro.options.baseURL });
  */
-export function registerHandler({
-  route,
-  handler,
-  specifier,
-}: Pick<RegisteredRecord, "route" | "handler" | "specifier">): string {
+export function registerHandler(
+  { route, handler, specifier }: Pick<RegisteredRecord, "route" | "handler" | "specifier">,
+  { base }: { base: string },
+): string {
   const message = `routeTools.register '${route}': the default export of '${handler}' is not a defineEndpoints record`;
   return `import { H3 } from "nitro/h3";
 import { defineEndpoints } from "h3-route-tools";
@@ -112,7 +113,9 @@ if (typeof endpoints !== "function" || !Object.hasOwn(endpoints, "~endpoints")) 
   throw new TypeError(${JSON.stringify(message)});
 }
 
-export default new H3().register(defineEndpoints({ ${JSON.stringify(route)}: endpoints }));
+export const app = new H3().register(defineEndpoints({ ${JSON.stringify(route)}: endpoints }));
+
+export default new H3().mount(${JSON.stringify(base)}, app);
 `;
 }
 
@@ -124,7 +127,8 @@ export default new H3().register(defineEndpoints({ ${JSON.stringify(route)}: end
  */
 export function setupRegister(nitro: Nitro, records: readonly RegisteredRecord[]): void {
   for (const record of records) {
-    nitro.options.virtual[record.module] = () => registerHandler(record);
+    nitro.options.virtual[record.module] = () =>
+      registerHandler(record, { base: nitro.options.baseURL });
     nitro.options.handlers.push({
       route: registerRoute(record),
       handler: record.module,

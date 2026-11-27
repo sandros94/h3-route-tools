@@ -6,6 +6,7 @@ import type { Nitro, PrerenderRoute } from "nitro/types";
 
 import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
 import { registeredRecords, registerRoute } from "./register.ts";
+import type { RegisteredRecord } from "./register.ts";
 import { servedRoutes } from "./routes.ts";
 import type { ServedRoute } from "./routes.ts";
 import type { DocumentBuild, InlineConfig, PrerenderedDocument } from "./runtime/document.ts";
@@ -70,15 +71,11 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   }
   const configFiles = resolveConfigFiles(nitro, openapi);
   nitro.options.virtual[ROUTES_MODULE] = () =>
-    renderLoaders([
-      ...servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) }),
-      ...registeredRecords(nitro).map((record) => ({
-        route: registerRoute(record),
-        method: "",
-        handler: record.module,
-      })),
-    ]);
-  nitro.options.virtual[CONFIG_MODULE] = () => renderConfig(openapi, { configFiles });
+    renderLoaders(servedRoutes(nitro, { exclude: Object.values(DOCUMENT_HANDLERS) }), {
+      records: registeredRecords(nitro),
+    });
+  nitro.options.virtual[CONFIG_MODULE] = () =>
+    renderConfig(inlineConfig(openapi, nitro.options), { configFiles });
   nitro.options.handlers.push({
     route: openapi.route,
     method: "GET",
@@ -161,23 +158,48 @@ function collectPrerendered(nitro: Nitro, openapi: ResolvedOpenAPIOptions): void
 }
 
 function renderLoaders(
-  routes: readonly { route: string; method: string; handler: string }[],
+  routes: readonly ServedRoute[],
+  { records }: { records: readonly RegisteredRecord[] },
 ): string {
-  const loaders = routes.map(
-    ({ route, method, handler }) =>
-      `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, load: () => import(${JSON.stringify(handler)}) },`,
-  );
+  const loader = (route: string, method: string, load: string) =>
+    `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, load: () => ${load} },`;
+  const loaders = [
+    ...routes.map(({ route, method, handler }) =>
+      loader(route, method, `import(${JSON.stringify(handler)})`),
+    ),
+    ...records.map((record) =>
+      loader(
+        registerRoute(record),
+        "",
+        `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
+      ),
+    ),
+  ];
   return `export default [\n${loaders.join("\n")}\n];\n`;
 }
 
-function renderConfig(
-  { document, undocumented }: ResolvedOpenAPIOptions,
-  { configFiles }: { configFiles: readonly string[] },
-): string {
-  const inline: InlineConfig = {
-    document,
+/**
+ * The generator options of the nitro config: the document served from nitro's `baseURL`, as
+ * nitro's own OpenAPI document is, through a `servers` entry unless the document sets its own.
+ *
+ * @example
+ * inlineConfig(openapi, { baseURL: "/base/" }).document.servers; // [{ url: "/base" }]
+ */
+export function inlineConfig(
+  { document, undocumented }: Pick<ResolvedOpenAPIOptions, "document" | "undocumented">,
+  { baseURL }: { baseURL: string },
+): InlineConfig {
+  const base = baseURL.replace(/\/+$/, "");
+  return {
+    document: base === "" ? document : { servers: [{ url: base }], ...document },
     diagnostics: undocumented ? { "undocumented-route": "warning" } : {},
   };
+}
+
+function renderConfig(
+  inline: InlineConfig,
+  { configFiles }: { configFiles: readonly string[] },
+): string {
   const imports = configFiles.map((file, i) => `import file${i} from ${JSON.stringify(file)};\n`);
   const files = configFiles.map((_, i) => `file${i}`).join(", ");
   return `${imports.join("")}export const inline = ${JSON.stringify(inline)};\nexport const files = [${files}];\n`;
