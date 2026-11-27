@@ -101,7 +101,9 @@ export interface ExtractedSchema {
 }
 
 /**
- * A component name claimed by schemas that differ, the first claim winning.
+ * A component name claimed by schemas that differ, the first claim winning, or by a manual
+ * schema (`first` unset). `split` names the claim of the two whose name was split into `name`,
+ * the conflicting one (`origin`) or the first one.
  *
  * @example
  * const conflict: ComponentConflict<string> = { name: "User", origin: "/b", first: "/a" };
@@ -109,7 +111,12 @@ export interface ExtractedSchema {
 export interface ComponentConflict<O> {
   readonly name: string;
   readonly origin: O;
-  readonly first: O;
+  readonly first?: O;
+  readonly split?: {
+    readonly name: string;
+    readonly direction: SchemaDirection;
+    readonly claim: "origin" | "first";
+  };
 }
 
 /**
@@ -244,13 +251,27 @@ export function resolveComponents<O>(
 
   const winners = new Map<string, ComponentClaim<O>>();
   const conflicts: ComponentConflict<O>[] = [];
+  const report = (conflict: ComponentConflict<O>) => {
+    if (!conflicts.some((c) => c.name === conflict.name && c.origin === conflict.origin)) {
+      conflicts.push(conflict);
+    }
+  };
   for (const claim of collection.claims) {
     const name = keyOf(claim.name, claim.direction);
+    const splitOf = (of: ComponentClaim<O>, as: "origin" | "first") =>
+      of.name === name ? {} : { split: { name: of.name, direction: of.direction, claim: as } };
     const first = winners.get(name);
-    if (!first) winners.set(name, claim);
-    else if (manualNames.has(name) || equal(first.body, { to: claim.body })) continue;
-    else if (!conflicts.some((c) => c.name === name && c.origin === claim.origin)) {
-      conflicts.push({ name, origin: claim.origin, first: first.origin });
+    if (manualNames.has(name)) {
+      if (claim.name !== name) report({ name, origin: claim.origin, ...splitOf(claim, "origin") });
+    } else if (!first) winners.set(name, claim);
+    else if (!equal(first.body, { to: claim.body })) {
+      report({
+        name,
+        origin: claim.origin,
+        first: first.origin,
+        ...splitOf(claim, "origin"),
+        ...splitOf(first, "first"),
+      });
     }
   }
   for (const { node, name, direction, suffix } of collection.references) {

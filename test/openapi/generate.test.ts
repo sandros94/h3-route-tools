@@ -13,6 +13,7 @@ import type {
   GeneratedOpenAPIDocument,
   OpenAPIGeneratorConfig,
   OpenAPIRouteEntry,
+  ResponseObject,
   SchemaHookContext,
 } from "../../src/openapi/index.ts";
 import { openAPIErrors } from "./oas-validator.ts";
@@ -170,6 +171,18 @@ describe("method resolution", () => {
     expect(result.diagnostics).toMatchObject([
       { code: "method-not-answered", severity: "warning", route: "/issues", method: "POST" },
     ]);
+  });
+
+  it("documents a HEAD registration of an endpoint answering GET by its GET operation", async () => {
+    const getIssue = defineEndpoint({
+      method: "GET",
+      validate: { response: Issue },
+      handler: () => ({ id: 1, title: "" }),
+    });
+    const result = await generate([{ route: "/issues", method: "HEAD", handler: getIssue }]);
+    expect(Object.keys(result.document.paths!["/issues"]!)).toEqual(["head"]);
+    expect(result.document.paths!["/issues"]!.head!.responses!["200"]).toEqual({});
+    expect(codes(result)).toEqual([]);
   });
 
   it("never documents the HEAD that GET answers, only a registered one", async () => {
@@ -407,6 +420,33 @@ describe("parameters", () => {
       route: "/a",
       method: "GET",
     });
+  });
+
+  it("documents an object-valued query property as JSON, as the client sends it", async () => {
+    const endpoint = defineEndpoint({
+      method: "GET",
+      validate: {
+        query: z.object({ filter: z.object({ a: z.string() }).optional(), q: z.string() }),
+      },
+      handler: () => null,
+    });
+    const { document } = await generate([{ route: "/s", handler: endpoint }]);
+    expect(document.paths!["/s"]!.get!.parameters).toEqual([
+      {
+        name: "filter",
+        in: "query",
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: { a: { type: "string" } },
+              required: ["a"],
+            },
+          },
+        },
+      },
+      { name: "q", in: "query", required: true, schema: { type: "string" } },
+    ]);
   });
 
   it("ignores the accept, content-type and authorization headers, as OpenAPI does", async () => {
@@ -765,6 +805,37 @@ describe("responses", () => {
       },
     });
     expect(codes(result)).toEqual([]);
+  });
+
+  it("documents string-only schemas as text, and empty bodies without content", async () => {
+    const endpoint = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: z.enum(["a", "b"]),
+          201: z.union([z.literal("x"), z.string().min(1)]),
+          202: z.null(),
+          204: Issue,
+          304: z.string(),
+        },
+      },
+      handler: () => "a" as const,
+    });
+    const { document } = await generate([{ route: "/r", handler: endpoint }]);
+    const responses = document.paths!["/r"]!.get!.responses as Record<string, ResponseObject>;
+    expect(Object.keys(responses["200"]!.content!)).toEqual(["text/plain"]);
+    expect(Object.keys(responses["201"]!.content!)).toEqual(["text/plain"]);
+    expect(responses["202"]).toEqual({});
+    expect(responses["204"]).toEqual({});
+    expect(responses["304"]).toEqual({});
+  });
+
+  it("documents a HEAD operation without response content", async () => {
+    const endpoint = defineEndpoint({
+      head: { validate: { response: Issue }, handler: () => ({ id: 1, title: "" }) },
+    });
+    const { document } = await generate([{ route: "/h", method: "HEAD", handler: endpoint }]);
+    expect(document.paths!["/h"]!.head!.responses!["200"]).toEqual({});
   });
 
   it("documents a default response when none is declared", async () => {

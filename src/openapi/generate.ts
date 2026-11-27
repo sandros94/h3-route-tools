@@ -11,7 +11,12 @@ import {
   extractComponents,
   resolveComponents,
 } from "./components.ts";
-import type { ComponentCollection, ExtractedSchema, SchemaDirection } from "./components.ts";
+import type {
+  ComponentCollection,
+  ComponentConflict,
+  ExtractedSchema,
+  SchemaDirection,
+} from "./components.ts";
 import { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
 import type { Diagnostic, DiagnosticCode, DiagnosticConfig } from "./diagnostics.ts";
 import { ERROR_SCHEMAS } from "./error-schemas.ts";
@@ -209,7 +214,11 @@ interface Origin {
  * marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`. A request
  * body is `required` unless the endpoint accepts a request without one: its streamed body is
  * never validated, or the schema validating a request without `Content-Type` accepts `undefined`.
- * A diagnostic about a location that a hook or a layer changes is dropped.
+ * A response schema of strings (and `null`) is documented as `text/plain`, and one of `null` only,
+ * a `204`, `205` or `304` and every HEAD response without content, as h3 and fetch send them. A
+ * HEAD registration of an endpoint answering GET documents its GET operation, as the endpoint
+ * answers HEAD with it. An object-valued query param is documented as JSON, as the client sends
+ * it. A diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
  * const { document, diagnostics } = await generateOpenAPIDocument(
@@ -257,11 +266,11 @@ export async function generateOpenAPIDocument(
   const { schemas, conflicts } = resolveComponents(generator.components, {
     manual: Object.keys(config.document.components?.schemas ?? {}),
   });
-  for (const { name, origin, first } of conflicts) {
-    origin.pending.push({
+  for (const conflict of conflicts) {
+    conflict.origin.pending.push({
       code: "component-conflict",
-      within: origin.within,
-      message: `the schema of component '${name}' differs from the one ${first.site.method} ${first.site.route} documents first, which it refers to`,
+      within: conflict.origin.within,
+      message: conflictMessage(conflict),
     });
   }
   const paths = new Map<string, Map<string, OperationObject>>();
@@ -383,7 +392,10 @@ function resolveOperations(
   }
   const operations = definition.operations as Partial<Record<string, OperationDefinition>>;
   if (registered) {
-    const operation = operations[registered] ?? operations["*"];
+    const operation =
+      operations[registered] ??
+      operations["*"] ??
+      (registered === "HEAD" ? operations.GET : undefined);
     if (!operation) {
       generator.report("method-not-answered", {
         route,
@@ -689,6 +701,9 @@ function parameter(
   if (unresolved) reportUnresolved(parts, { name });
   const base = { name, in: location, ...(required && { required }) };
   if (!isPlainObject(schema)) return { ...base, schema };
+  if (location === "query" && schema.type === "object") {
+    return { ...base, content: { "application/json": { schema } } };
+  }
   const { description, ...rest } = schema;
   return typeof description === "string"
     ? { ...base, description, schema: rest }
@@ -775,11 +790,51 @@ function streamContent(
   }
 }
 
+/** The statuses fetch reads no body for. */
+const NULL_BODY_STATUSES = new Set(["204", "205", "304"]);
+
+type BodyKind = "text" | "empty" | "json";
+
+/** How h3 sends what a response schema describes: a string as text, `null` as an empty body. */
+function responseKinds(schema: unknown): Set<BodyKind> {
+  if (!isPlainObject(schema)) return new Set(["json"]);
+  const alternatives = [schema.anyOf, schema.oneOf].find(Array.isArray);
+  if (alternatives && alternatives.length > 0) {
+    return new Set(alternatives.flatMap((alternative) => [...responseKinds(alternative)]));
+  }
+  const kindOf = (value: unknown): BodyKind =>
+    value === null ? "empty" : typeof value === "string" ? "text" : "json";
+  if (Object.hasOwn(schema, "const")) return new Set([kindOf(schema.const)]);
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return new Set(schema.enum.map(kindOf));
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  return new Set(
+    types.map((type): BodyKind =>
+      type === "null" ? "empty" : type === "string" ? "text" : "json",
+    ),
+  );
+}
+
+function responseMediaType(schema: unknown): string | undefined {
+  const kinds = responseKinds(schema);
+  if (kinds.has("json")) return "application/json";
+  return kinds.has("text") ? "text/plain" : undefined;
+}
+
 function responses(operation: OperationDefinition, parts: Parts): Record<string, ResponseObject> {
   const documented: Record<string, ResponseObject> = {};
+  const bodiless = (status: string) =>
+    parts.site.method === "HEAD" || NULL_BODY_STATUSES.has(status);
   for (const [status, schema] of Object.entries(operation.response ?? {})) {
+    if (bodiless(status)) {
+      define(documented, { key: status, value: {} });
+      continue;
+    }
     const converted = convert(schema, { ...parts, part: "response", status });
-    const mediaType = converted.json.type === "string" ? "text/plain" : "application/json";
+    const mediaType = responseMediaType(converted.json);
+    if (mediaType === undefined) {
+      define(documented, { key: status, value: {} });
+      continue;
+    }
     const within = ["responses", status, "content", mediaType, "schema"];
     const json = documentConverted(converted, {
       ...parts,
@@ -800,6 +855,7 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
   for (const [status, media] of Object.entries(operation.stream?.response ?? {})) {
     const response = documented[status] ?? {};
     define(documented, { key: status, value: response });
+    if (bodiless(status)) continue;
     const content: ContentObject = (response.content ??= {});
     streamContent(content, media, {
       ...parts,
@@ -832,6 +888,10 @@ function errorResponse(
   { status, name, ...parts }: Parts & { status: string; name: ErrorSchemaName },
 ): void {
   if (Object.hasOwn(responses, status)) return;
+  if (parts.site.method === "HEAD") {
+    responses[status] = {};
+    return;
+  }
   const within = ["responses", status, "content", "application/json", "schema"];
   const schema = { ...ERROR_SCHEMAS[name], [OPENAPI_REF_KEY]: name };
   responses[status] = {
@@ -956,6 +1016,20 @@ function componentsOf({
     ...base,
     schemas: Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))),
   };
+}
+
+function conflictMessage({ name, first, split }: ComponentConflict<Origin>): string {
+  const documents = first ? `${first.site.method} ${first.site.route} documents first` : "";
+  if (!split) {
+    return `the schema of component '${name}' differs from the one ${documents}, which it refers to`;
+  }
+  const half = `the ${split.direction} of '${split.name}'`;
+  if (!first) {
+    return `component '${name}' names both a manual schema and ${half}, which this operation documents with an input and an output that differ`;
+  }
+  return split.claim === "first"
+    ? `component '${name}' names both this schema and ${half}, which ${documents} with an input and an output that differ`
+    : `component '${name}' names both ${half}, whose input and output differ, and the schema ${documents}`;
 }
 
 function messageOf(cause: unknown): string {

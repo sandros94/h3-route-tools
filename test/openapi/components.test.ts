@@ -387,8 +387,36 @@ describe("components", () => {
         { route: "/b", handler: post(Input) },
       ]);
       expect(result.document.components!.schemas!.UserInput).toEqual(userBody);
-      expect(result.diagnostics.map((d) => [d.code, d.route])).toEqual([
-        ["component-conflict", "/b"],
+      expect(result.diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
+        [
+          "component-conflict",
+          "/b",
+          "component 'UserInput' names both this schema and the input of 'User', which POST /a documents first with an input and an output that differ",
+        ],
+      ]);
+    });
+
+    it("are reported between a manual name and the split variant of another", async () => {
+      const result = await generate(
+        [
+          {
+            route: "/a",
+            handler: defineEndpoint({
+              method: "POST",
+              validate: { body: First, response: First },
+              handler: () => ({ id: "a" }),
+            }),
+          },
+        ],
+        { document: { info, components: { schemas: { UserInput: { type: "string" } } } } },
+      );
+      expect(result.document.components!.schemas!.UserInput).toEqual({ type: "string" });
+      expect(result.diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
+        [
+          "component-conflict",
+          "/a",
+          "component 'UserInput' names both a manual schema and the input of 'User', which this operation documents with an input and an output that differ",
+        ],
       ]);
     });
 
