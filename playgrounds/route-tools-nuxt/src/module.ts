@@ -7,6 +7,7 @@ import {
   addTypeTemplate,
   createResolver,
   defineNuxtModule,
+  getNitroVersion,
   tryUseNitro,
   updateTemplates,
 } from "@nuxt/kit";
@@ -65,9 +66,9 @@ const CHECKS = "route-tools/routes.check.ts";
  * export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
  */
 export default defineNuxtModule<ModuleOptions>({
-  meta: { name: "route-tools", configKey: "routeTools" },
+  meta: { name: "route-tools", configKey: "routeTools", compatibility: { nuxt: ">=4.7.0" } },
   setup(raw, nuxt) {
-    if (nuxt.options._nitroMajor !== 3) {
+    if (getNitroVersion(nuxt) !== 3) {
       throw new Error(
         "route-tools-nuxt needs Nuxt on nitro v3: declare `nitro` in the dependencies of the root package.json and install `@nuxt/nitro-v3-server`",
       );
