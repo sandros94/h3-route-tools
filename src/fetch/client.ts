@@ -41,17 +41,18 @@ type CatchAll<Routes, Paths> = Paths extends keyof Routes
   : never;
 
 /**
- * The routes of one rou3 node a request reaches: those registered for `Method`, those registered
- * for GET for a HEAD request, else those registered for every method.
+ * The routes of one rou3 node a request reaches: those registered for one of `Methods`, else
+ * those registered for every method.
  */
-type Reaching<Routes, Paths, Method> =
-  Named<Routes, Paths, Method> extends infer Named
+type Reaching<Routes, Paths, Methods> =
+  Named<Routes, Paths, Methods> extends infer Named
     ? [Named] extends [never]
-      ? Method extends "HEAD"
-        ? Reaching<Routes, Paths, "GET">
-        : CatchAll<Routes, Paths>
+      ? CatchAll<Routes, Paths>
       : Named
     : never;
+
+/** The methods whose routes a `Method` request reaches: GET's too for HEAD. */
+type Lookup<Method> = [Method] extends ["HEAD"] ? "HEAD" | "GET" : Method;
 
 /**
  * The operation a route answers `Method` with: its own, the GET one for a HEAD it declares no
@@ -75,15 +76,15 @@ type Answering<Routes, Paths, Method> = Paths extends keyof Routes
   : never;
 
 /**
- * The routes of the first node in the matching list a `Method` request reaches, `never` when that
- * node holds a route the path may or may not match.
+ * The routes of the first node in the matching list a request for one of `Methods` reaches,
+ * `never` when that node holds a route the path may or may not match.
  */
-type FirstReaching<Routes, List, Method> = List extends [infer Head, ...infer Rest]
-  ? Reaching<Routes, Head, Method> extends infer Reached
-    ? [Reached] extends [never]
-      ? FirstReaching<Routes, Rest, Method>
-      : [Extract<Reached, OpaqueRoutes<Routes>>] extends [never]
-        ? Reached
+type FirstReaching<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
+  ? Reaching<Routes, Head, Methods> extends infer Found
+    ? [Found] extends [never]
+      ? FirstReaching<Routes, Rest, Methods>
+      : [Extract<Found, OpaqueRoutes<Routes>>] extends [never]
+        ? Found
         : never
     : never
   : never;
@@ -101,9 +102,13 @@ type PathMatches<Routes, Path extends string> = Originals<
  * node reached declares no operation for `Method` (a `405`).
  */
 type RouteOf<Routes, Path extends string, Method> = [
-  Answering<Routes, [Method] extends ["HEAD"] ? Reaching<Routes, Path, Method> : Path, Method>,
+  Answering<
+    Routes,
+    [Method] extends ["HEAD"] ? Reaching<Routes, Path, Lookup<Method>> : Path,
+    Method
+  >,
 ] extends [never]
-  ? Answering<Routes, FirstReaching<Routes, PathMatches<Routes, Path>, Method>, Method>
+  ? Answering<Routes, FirstReaching<Routes, PathMatches<Routes, Path>, Lookup<Method>>, Method>
   : Path;
 
 type MethodsAt<Routes, Path extends string> = {
