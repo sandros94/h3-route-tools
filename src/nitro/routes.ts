@@ -40,8 +40,9 @@ export function servedRoutes(
 }
 
 /**
- * The rou3 path of a nitro route: nitro writes `[...name]` as `:name(.*)`, which rou3 matches
- * as `**:name`.
+ * The rou3 path of a nitro route, with `[...name]` written as h3's catch-all `**:name`. Nitro
+ * writes it as `:name(.*)`, which also matches the bare prefix (`/files` for
+ * `/files/[...path]`), while `**:name` does not.
  *
  * @example
  * toRoutePath("/files/:path(.*)"); // "/files/**:path"
