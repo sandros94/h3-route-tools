@@ -18,8 +18,6 @@ export default defineConfig({
         },
         test: { name: "rou3-alias", include: ["test/rou3/alias.test.ts"] },
       },
-      "playgrounds/route-tools-nitro",
-      "playgrounds/route-tools-nuxt",
     ],
     coverage: {
       include: ["src/**"],

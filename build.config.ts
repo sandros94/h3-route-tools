@@ -16,5 +16,25 @@ export default defineBuildConfig({
         external: ["h3-route-tools/rou3"],
       },
     },
+    {
+      type: "bundle",
+      input: ["./src/nitro/index.ts", "./src/nuxt/index.ts", "./src/cli.ts"],
+      rolldown: {
+        platform: "node",
+        external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//],
+      },
+    },
+    {
+      type: "transform",
+      input: "./src/nitro/runtime",
+      outDir: "./dist/nitro/runtime",
+      filter: (file) => !file.endsWith(".d.ts"),
+    },
+    {
+      type: "transform",
+      input: "./src/nuxt/runtime",
+      outDir: "./dist/nuxt/runtime",
+      filter: (file) => !file.endsWith(".d.ts") && !file.endsWith(".json"),
+    },
   ],
 });

@@ -1,9 +1,12 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, constants, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { build } from "obuild";
+import { rolldown } from "rolldown";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import config from "../build.config.ts";
@@ -13,6 +16,8 @@ const srcDir = join(rootDir, "src") + sep;
 const openapiSrc = join(srcDir, "openapi") + sep;
 const fetchSrc = join(srcDir, "fetch") + sep;
 const rou3Src = join(srcDir, "rou3") + sep;
+const nitroSrc = join(srcDir, "nitro") + sep;
+const nuxtSrc = join(srcDir, "nuxt") + sep;
 
 interface EmittedChunk {
   fileName: string;
@@ -44,7 +49,9 @@ beforeAll(async () => {
     ...config,
     cwd: rootDir,
     entries: config.entries?.map((entry) =>
-      typeof entry === "string" ? entry : { ...entry, outDir },
+      typeof entry === "string"
+        ? entry
+        : { ...entry, outDir: join(outDir, relative("dist", entry.outDir ?? "dist")) },
     ),
     hooks: {
       ...config.hooks,
@@ -87,7 +94,16 @@ describe("package exports", () => {
         ),
       ),
     );
-    expect(Object.keys(pkg.exports)).toEqual([".", "./fetch", "./fetchdts", "./openapi", "./rou3"]);
+    expect(Object.keys(pkg.exports)).toEqual([
+      ".",
+      "./fetch",
+      "./fetchdts",
+      "./openapi",
+      "./rou3",
+      "./nitro",
+      "./nuxt",
+      "./nuxt/runtime",
+    ]);
     expect(emitted).not.toContain(undefined);
   });
 });
@@ -171,4 +187,135 @@ describe("index.mjs", () => {
     const modules = closure("index.mjs").flatMap((chunk) => chunk.moduleIds);
     expect(modules.filter((id) => id.startsWith(fetchSrc))).toEqual([]);
   });
+});
+
+describe.each([
+  { entry: "nitro/index.mjs", own: nitroSrc, imports: [] },
+  { entry: "nuxt/index.mjs", own: nuxtSrc, imports: ["h3-route-tools/nitro"] },
+  {
+    entry: "cli.mjs",
+    own: join(srcDir, "cli.ts"),
+    imports: ["nitro/builder", "h3-route-tools/nitro"],
+  },
+])("$entry", ({ entry, own, imports }) => {
+  it("is emitted as an entry chunk sharing no chunk", () => {
+    expect(chunks.get(entry)?.isEntry).toBe(true);
+    expect(closure(entry).map((chunk) => chunk.fileName)).toEqual([entry]);
+  });
+
+  it("bundles only its own modules, the core imported through its subpaths", () => {
+    const modules = closure(entry).flatMap((chunk) => chunk.moduleIds);
+    expect(modules.filter((id) => id.startsWith(srcDir) && !id.startsWith(own))).toEqual([]);
+    const imported = [...chunks.get(entry)!.imports, ...chunks.get(entry)!.dynamicImports];
+    expect(imported).toEqual(expect.arrayContaining(imports));
+  });
+});
+
+const RUNTIME = {
+  "nitro/runtime": ["document", "jit", "prerender"],
+  "nuxt/runtime/app": ["client", "strict-endpoint-fetch", "use-endpoint-fetch"],
+};
+
+describe.each(Object.entries(RUNTIME))("%s", (dir, names) => {
+  it("ships each runtime file unbundled as .mjs with its .d.mts", async () => {
+    const files = await readdir(join(outDir, dir));
+    expect(files.sort()).toEqual(names.flatMap((name) => [`${name}.d.mts`, `${name}.mjs`]).sort());
+  });
+});
+
+/** The built module code: the module and CLI entries and the runtime files. */
+async function moduleCode(): Promise<Map<string, string>> {
+  const files = [
+    "nitro/index.mjs",
+    "nuxt/index.mjs",
+    "cli.mjs",
+    ...Object.entries(RUNTIME).flatMap(([dir, names]) => names.map((name) => `${dir}/${name}.mjs`)),
+  ];
+  return new Map(
+    await Promise.all(
+      files.map(async (file) => [file, await readFile(join(outDir, file), "utf8")] as const),
+    ),
+  );
+}
+
+describe("nitro/runtime/document.mjs", () => {
+  it("reads routes through the h3-route-tools/rou3 subpath, never rou3 itself", async () => {
+    const source = await readFile(join(outDir, "nitro/runtime/document.mjs"), "utf8");
+    expect(source).toMatch(/from "h3-route-tools\/rou3"/);
+    expect(source).toMatch(/from "h3-route-tools\/openapi"/);
+    expect(source).not.toMatch(/from "rou3"/);
+  });
+});
+
+describe("defineOpenAPIConfig of nitro/index.mjs", () => {
+  it("bundles into a server without code of the module running on import", async () => {
+    const input = join(outDir, "openapi.config.mjs");
+    await writeFile(
+      input,
+      `import { defineOpenAPIConfig } from "./nitro/index.mjs";\nexport default defineOpenAPIConfig({});\n`,
+    );
+    const bundle = await rolldown({ input, platform: "node", external: /^[^./]/ });
+    const [chunk] = (await bundle.generate({ format: "esm" })).output;
+    await bundle.close();
+    expect(chunk.code).not.toMatch(/import\.meta|runtime\/|fileURLToPath/);
+  });
+});
+
+describe("built module code", () => {
+  it("refers to no .ts file", async () => {
+    const leaking = [...(await moduleCode())].filter(([, source]) =>
+      /["'`]\.{1,2}\/[^"'`\n]*\.ts["'`]|\/src\//.test(source),
+    );
+    expect(leaking.map(([file]) => file)).toEqual([]);
+  });
+
+  it("imports no package outside its dependencies, peers and own subpaths", async () => {
+    const pkg = JSON.parse(await readFile(join(rootDir, "package.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+      peerDependencies: Record<string, string>;
+    };
+    const allowed = new Set([
+      ...Object.keys(pkg.dependencies),
+      ...Object.keys(pkg.peerDependencies),
+      "h3-route-tools",
+    ]);
+    const packages = [...(await moduleCode())].flatMap(([file, source]) =>
+      [...source.matchAll(/(?:from|import)\s*\(?\s*"([^".#][^"]*)"/g)]
+        .map(([, specifier]) => specifier!)
+        .filter((specifier) => !specifier.startsWith("node:"))
+        .map((specifier) => {
+          const [scope, name] = specifier.split("/");
+          return { file, name: specifier.startsWith("@") ? `${scope}/${name}` : scope! };
+        }),
+    );
+    // nitro and nuxt resolve these in the app that runs the generated or runtime code
+    const host = new Set(["nitro", "nuxt", "vue"]);
+    expect(packages.filter(({ name }) => !allowed.has(name) && !host.has(name))).toEqual([]);
+  });
+});
+
+const exec = promisify(execFile);
+
+describe("the h3-route-tools bin", () => {
+  it("is cli.mjs, an executable node script", async () => {
+    const pkg = JSON.parse(await readFile(join(rootDir, "package.json"), "utf8")) as {
+      bin: Record<string, string>;
+    };
+    expect(pkg.bin).toEqual({ "h3-route-tools": "./dist/cli.mjs" });
+    const cli = join(outDir, "cli.mjs");
+    await access(cli, constants.X_OK);
+    expect(await readFile(cli, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
+  });
+
+  it.each([[[]], [["nitro"]], [["nitro", "build"]], [["prepare"]]])(
+    "prints the usage and fails on %j",
+    async (args) => {
+      const run = exec(process.execPath, [join(outDir, "cli.mjs"), ...args]);
+      await expect(run).rejects.toMatchObject({
+        code: 1,
+        stdout: "",
+        stderr: "Usage: h3-route-tools nitro prepare [dir]\n",
+      });
+    },
+  );
 });
