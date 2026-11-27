@@ -1,7 +1,7 @@
 import type { HTTPMethod } from "h3";
 import type { EndpointRoute } from "h3-route-tools";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
-import type { RouteFiles } from "route-tools-nitro/types";
+import type { HandlerOf, RouteFiles } from "route-tools-nitro/types";
 
 export type {
   FetchdtsRoutes,
@@ -11,8 +11,6 @@ export type {
   RegisteredRoutes,
   RouteFiles,
 } from "route-tools-nitro/types";
-
-type DefaultOf<Module> = Module extends { readonly default: infer Handler } ? Handler : never;
 
 type Flat<T> = { [K in keyof T]: T[K] };
 
@@ -24,7 +22,7 @@ type Expanded<Route> = Omit<Route, "*"> &
   ("*" extends keyof Route ? { [M in Exclude<HTTPMethod, keyof Route>]: Route["*"] } : {});
 
 type MethodlessRoute<Path extends string, Methods> = Flat<
-  Omit<Expanded<HandlerRoute<DefaultOf<Methods["" & keyof Methods]>, Path>>, keyof Methods> & {
+  Omit<Expanded<HandlerRoute<HandlerOf<Methods["" & keyof Methods]>, Path>>, keyof Methods> & {
     "~registered": Exclude<HTTPMethod, keyof Methods>;
   }
 >;

@@ -18,16 +18,45 @@ import type {
  */
 export type RouteFiles = { readonly [path: string]: { readonly [method: string]: unknown } };
 
-type DefaultOf<Module> = Module extends { readonly default: infer Handler } ? Handler : never;
+type IsAny<T> = 0 extends 1 & T ? true : false;
 
-type IsEndpoint<Handler> = Handler extends { readonly "~endpoint": object } ? true : false;
+/**
+ * The default export of a handler module, `unknown` when the module has none or when the module
+ * or its default export is `any`, which is the type of an import TypeScript resolves no types for.
+ *
+ * @example
+ * type Handler = HandlerOf<typeof import("./server/routes/notes/index.get.ts")>;
+ */
+export type HandlerOf<Module> =
+  IsAny<Module> extends true
+    ? unknown
+    : Module extends { readonly default: infer Handler }
+      ? IsAny<Handler> extends true
+        ? unknown
+        : Handler
+      : unknown;
+
+/**
+ * A handler when it is a `defineEndpoint` endpoint, else `never`, an `any` handler included.
+ *
+ * @example
+ * type Endpoint = EndpointOf<HandlerOf<typeof import("./server/routes/notes/index.get.ts")>>;
+ */
+export type EndpointOf<Handler> =
+  IsAny<Handler> extends true
+    ? never
+    : Handler extends { readonly "~endpoint": object }
+      ? Handler
+      : never;
+
+type ModuleEndpoint<Module> = EndpointOf<HandlerOf<Module>>;
 
 type Flat<T> = { [K in keyof T]: T[K] };
 
 type Answered<Path extends string, Module, Method> = Method extends HTTPMethod
-  ? IsEndpoint<DefaultOf<Module>> extends true
-    ? EndpointOperation<DefaultOf<Module>, Path, Method>
-    : never
+  ? [ModuleEndpoint<Module>] extends [never]
+    ? never
+    : EndpointOperation<ModuleEndpoint<Module>, Path, Method>
   : never;
 
 type MethodFiles<Path extends string, Methods> = {
@@ -59,9 +88,9 @@ type BehindMethodFiles<Route, Methods, Typed> = "*" extends keyof Route
   : Omit<Route, Covered<Methods>>;
 
 type AllMethodsFile<Path extends string, Methods, Typed> = "" extends keyof Methods
-  ? IsEndpoint<DefaultOf<Methods[""]>> extends true
-    ? BehindMethodFiles<EndpointRoute<DefaultOf<Methods[""]>, Path>, Methods, Typed>
-    : {}
+  ? [ModuleEndpoint<Methods[""]>] extends [never]
+    ? {}
+    : BehindMethodFiles<EndpointRoute<ModuleEndpoint<Methods[""]>, Path>, Methods, Typed>
   : {};
 
 type Registration<Methods> = "" extends keyof Methods ? "*" : Extract<keyof Methods, HTTPMethod>;
@@ -135,10 +164,9 @@ export type NitroRoutes<Files extends RouteFiles, Registered = {}> = MergeRoutes
  * @example
  * type Api = RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>;
  */
-export type RegisteredRoutes<Route extends RoutePath, Module> = [DefaultOf<Module>] extends [never]
-  ? {}
-  : DefaultOf<Module> extends EndpointsPlugin
-    ? PrefixRoutes<Route, InferRoutes<DefaultOf<Module>>>
+export type RegisteredRoutes<Route extends RoutePath, Module> =
+  HandlerOf<Module> extends EndpointsPlugin
+    ? PrefixRoutes<Route, InferRoutes<HandlerOf<Module>>>
     : {};
 
 /**
@@ -148,13 +176,8 @@ export type RegisteredRoutes<Route extends RoutePath, Module> = [DefaultOf<Modul
  * @example
  * undefined as unknown satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import("./server/lib/api.ts")>;
  */
-export type RecordIssues<Route extends string, Handler extends string, Module> = [
-  DefaultOf<Module>,
-] extends [never]
-  ? RecordIssue<Route, Handler>
-  : DefaultOf<Module> extends EndpointsPlugin
-    ? unknown
-    : RecordIssue<Route, Handler>;
+export type RecordIssues<Route extends string, Handler extends string, Module> =
+  HandlerOf<Module> extends EndpointsPlugin ? unknown : RecordIssue<Route, Handler>;
 
 type RecordIssue<Route extends string, Handler extends string> = {
   [
@@ -169,10 +192,9 @@ type RecordIssue<Route extends string, Handler extends string> = {
  * @example
  * undefined as unknown satisfies ParamsIssues<"/notes/:id", typeof import("./server/routes/notes/[id].ts")>;
  */
-export type ParamsIssues<Path extends string, Module> =
-  IsEndpoint<DefaultOf<Module>> extends true
-    ? CheckRoutes<{ [K in Path]: DefaultOf<Module> }>[Path]
-    : unknown;
+export type ParamsIssues<Path extends string, Module> = [ModuleEndpoint<Module>] extends [never]
+  ? unknown
+  : CheckRoutes<{ [K in Path]: ModuleEndpoint<Module> }>[Path];
 
 /**
  * The fetchdts route tree of the app's endpoints, declared by the generated types when

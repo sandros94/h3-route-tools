@@ -7,8 +7,7 @@ import type {
 import type { Endpoint } from "fetchdts";
 import type { EndpointRoute } from "h3-route-tools";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
-
-type IsEndpoint<Handler> = Handler extends { readonly "~endpoint": object } ? true : false;
+import type { EndpointOf } from "route-tools-nitro/types";
 
 type Operations<Handler> = ToFetchdts<{ "/": EndpointRoute<Handler, "/"> }>[typeof Endpoint];
 
@@ -24,8 +23,9 @@ type Part<Handler, K extends string> =
  * @example
  * type Body = RequestBodyOf<typeof import("./server/api/upload.post.ts").default>;
  */
-export type RequestBodyOf<Handler> =
-  IsEndpoint<Handler> extends true ? Part<Handler, "body"> : StockBodyOf<Handler>;
+export type RequestBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
+  ? StockBodyOf<Handler>
+  : Part<Handler, "body">;
 
 /**
  * The query a handler accepts: an endpoint's query as its client sends it, numbers and booleans
@@ -34,8 +34,9 @@ export type RequestBodyOf<Handler> =
  * @example
  * type Query = RequestQueryOf<typeof import("./server/api/search.get.ts").default>;
  */
-export type RequestQueryOf<Handler> =
-  IsEndpoint<Handler> extends true ? Part<Handler, "query"> : StockQueryOf<Handler>;
+export type RequestQueryOf<Handler> = [EndpointOf<Handler>] extends [never]
+  ? StockQueryOf<Handler>
+  : Part<Handler, "query">;
 
 /**
  * The headers a handler accepts: an endpoint's headers as its client sends them, or else what
@@ -44,8 +45,9 @@ export type RequestQueryOf<Handler> =
  * @example
  * type Headers = RequestHeadersOf<typeof import("./server/api/me.get.ts").default>;
  */
-export type RequestHeadersOf<Handler> =
-  IsEndpoint<Handler> extends true ? Part<Handler, "headers"> : StockHeadersOf<Handler>;
+export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
+  ? StockHeadersOf<Handler>
+  : Part<Handler, "headers">;
 
 /**
  * The body of a handler's successful response: the 2xx response bodies of an endpoint as its
@@ -54,5 +56,6 @@ export type RequestHeadersOf<Handler> =
  * @example
  * type Issue = ResponseBodyOf<typeof import("./server/api/issues.post.ts").default>;
  */
-export type ResponseBodyOf<Handler> =
-  IsEndpoint<Handler> extends true ? Part<Handler, "response"> : StockResponseOf<Handler>;
+export type ResponseBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
+  ? StockResponseOf<Handler>
+  : Part<Handler, "response">;

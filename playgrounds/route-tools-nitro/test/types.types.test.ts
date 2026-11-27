@@ -4,7 +4,14 @@ import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import { describe, expectTypeOf, it } from "vitest";
 
-import type { NitroRoutes, ParamsIssues, RecordIssues, RegisteredRoutes } from "../src/types.ts";
+import type {
+  EndpointOf,
+  HandlerOf,
+  NitroRoutes,
+  ParamsIssues,
+  RecordIssues,
+  RegisteredRoutes,
+} from "../src/types.ts";
 import type {
   anyMethod,
   getOnly,
@@ -161,6 +168,39 @@ describe("NitroRoutes", () => {
   it("adds nothing for a module whose default export is not a defineEndpoints record", () => {
     expectTypeOf<RegisteredRoutes<"/api", typeof notRecord>>().toEqualTypeOf<{}>();
     expectTypeOf<RegisteredRoutes<"/api", typeof noDefault>>().toEqualTypeOf<{}>();
+    expectTypeOf<RegisteredRoutes<"/api", any>>().toEqualTypeOf<{}>();
+    expectTypeOf<RegisteredRoutes<"/api", { default: any }>>().toEqualTypeOf<{}>();
+  });
+
+  it("registers a module without types like a plain handler", () => {
+    type Routes = NitroRoutes<{
+      "/all": { "": unknown };
+      "/any": { "": any };
+      "/default": { "": { default: any } };
+      "/get": { GET: any };
+      "/mixed": { "": any; "GET": typeof getOnly };
+    }>;
+    expectTypeOf<Routes["/all"]>().toEqualTypeOf<{}>();
+    expectTypeOf<Routes["/any"]>().toEqualTypeOf<{}>();
+    expectTypeOf<Routes["/default"]>().toEqualTypeOf<{}>();
+    expectTypeOf<Routes["/get"]>().toEqualTypeOf<{ "~registered": "GET" }>();
+    expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"GET">();
+    expectTypeOf<Response<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
+  });
+});
+
+describe("HandlerOf and EndpointOf", () => {
+  it("read the default export and its endpoint, none for a module without types", () => {
+    expectTypeOf<HandlerOf<typeof getOnly>>().toEqualTypeOf<(typeof getOnly)["default"]>();
+    expectTypeOf<HandlerOf<typeof noDefault>>().toBeUnknown();
+    expectTypeOf<HandlerOf<any>>().toBeUnknown();
+    expectTypeOf<HandlerOf<{ default: any }>>().toBeUnknown();
+    expectTypeOf<EndpointOf<(typeof getOnly)["default"]>>().toEqualTypeOf<
+      (typeof getOnly)["default"]
+    >();
+    expectTypeOf<EndpointOf<(typeof plain)["default"]>>().toBeNever();
+    expectTypeOf<EndpointOf<any>>().toBeNever();
+    expectTypeOf<EndpointOf<unknown>>().toBeNever();
   });
 });
 
@@ -280,6 +320,7 @@ describe("RecordIssues", () => {
     expectTypeOf<
       keyof RecordIssues<"/api", "./lib/api.ts", typeof noDefault>
     >().toEqualTypeOf<Message>();
+    expectTypeOf<keyof RecordIssues<"/api", "./lib/api.ts", any>>().toEqualTypeOf<Message>();
   });
 });
 
@@ -287,6 +328,7 @@ describe("ParamsIssues", () => {
   it("is unknown for matching params and names each mismatch otherwise", () => {
     expectTypeOf<ParamsIssues<"/multi/:id", typeof multi>>().toEqualTypeOf<unknown>();
     expectTypeOf<ParamsIssues<"/plain/:id", typeof plain>>().toEqualTypeOf<unknown>();
+    expectTypeOf<ParamsIssues<"/any/:id", any>>().toEqualTypeOf<unknown>();
     expectTypeOf<keyof ParamsIssues<"/wrong/:slug", typeof wrongParams>>().toEqualTypeOf<
       | "param 'slug' of '/wrong/:slug' is missing from the params schema"
       | "params schema key 'id' is not a param of '/wrong/:slug'"

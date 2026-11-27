@@ -1,4 +1,8 @@
 import type { Endpoint, TypedFetchRequestBody, TypedFetchResponseBody } from "fetchdts";
+import type {
+  RequestBodyOf as StockBodyOf,
+  ResponseBodyOf as StockResponseOf,
+} from "@nuxt/nitro-v3-server/request-types";
 import { describe, expectTypeOf, it } from "vitest";
 
 import type { AutoImportName, ModuleOptions } from "../src/options.ts";
@@ -22,6 +26,17 @@ describe("MethodlessRoutes", () => {
       "DELETE" extends keyof Routes["/items/:id"] ? true : false
     >().toEqualTypeOf<false>();
     expectTypeOf<"PUT" extends keyof Routes["/items/:id"] ? true : false>().toEqualTypeOf<true>();
+  });
+
+  it("answers every method of a module without types as of a handler without a default export", () => {
+    type Routes = MethodlessRoutes<{
+      "/any": { "": any };
+      "/default": { "": { default: any } };
+      "/unknown": { "": unknown };
+    }>;
+    expectTypeOf<Routes["/any"]>().toEqualTypeOf<Routes["/unknown"]>();
+    expectTypeOf<Routes["/default"]>().toEqualTypeOf<Routes["/unknown"]>();
+    expectTypeOf<Routes["/unknown"]["GET"]>().toEqualTypeOf<{}>();
   });
 
   it("answers every method of a plain handler", () => {
@@ -76,6 +91,11 @@ describe("request types", () => {
     expectTypeOf<RequestBodyOf<typeof upload.default>>().not.toEqualTypeOf<never>();
     expectTypeOf<{ file: string }>().not.toExtend<RequestBodyOf<typeof upload.default>>();
     expectTypeOf<ResponseBodyOf<typeof upload.default>>().toEqualTypeOf<{ stored: true }>();
+  });
+
+  it("reads an any handler as Nuxt does", () => {
+    expectTypeOf<RequestBodyOf<any>>().toEqualTypeOf<StockBodyOf<any>>();
+    expectTypeOf<ResponseBodyOf<any>>().toEqualTypeOf<StockResponseOf<any>>();
   });
 
   it("reads a plain handler as Nuxt does", () => {
