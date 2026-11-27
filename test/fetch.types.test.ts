@@ -293,9 +293,8 @@ describe("createEndpointFetch", () => {
       expectTypeOf(await $fetch("/events", { responseType: "stream" })).toEqualTypeOf<
         ReadableStream<Uint8Array>
       >();
-      expectTypeOf(await $fetch("/events")).toEqualTypeOf<
-        ReadableStream<Uint8Array> | Blob | string
-      >();
+      expectTypeOf(await $fetch("/events")).toEqualTypeOf<ReadableStream<Uint8Array>>();
+      expectTypeOf(await $fetch("/events", { responseType: "text" })).toEqualTypeOf<string>();
       expectTypeOf(await $fetch("/health", { responseType: "text" })).toEqualTypeOf<string>();
       expectTypeOf(await $fetch("/blob")).toBeUnknown();
       expectTypeOf(await $fetch("/blob", { responseType: "blob" })).toEqualTypeOf<Blob>();

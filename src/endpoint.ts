@@ -489,13 +489,26 @@ type StreamResponses<St> = St extends { readonly response: infer R }
   ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
   : {};
 
+/** The media types ofetch's `detectResponseType` reads as text, besides `text/*`. */
+type TextMediaType = "image/svg" | "application/xml" | "application/xhtml" | "application/html";
+
 /**
- * A streamed status as the client receives it by default: ofetch parses a JSON media type (or a
- * response without one) as JSON, so only a non-JSON one stays a byte stream.
+ * A streamed media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or
+ * a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is
+ * read as a string and any other media type as a `Blob`.
  */
-type StreamWire<Media> = [Extract<keyof Media, JSONMediaType | "*/*">] extends [never]
-  ? ReadableStream<Uint8Array>
-  : unknown;
+type DetectedBody<M> = M extends JSONMediaType | "*/*"
+  ? unknown
+  : M extends "text/event-stream"
+    ? ReadableStream<Uint8Array>
+    : M extends "text/*"
+      ? string | ReadableStream<Uint8Array>
+      : M extends `text/${string}` | TextMediaType
+        ? string
+        : Blob;
+
+/** A streamed status as the client receives it by default, per media type it is sent as. */
+type StreamWire<Media> = { [M in keyof Media]: DetectedBody<M> }[keyof Media];
 
 type StreamWires<St> = St extends { readonly response: infer R }
   ? { [K in keyof R as StatusKey<K>]: StreamWire<R[K]> }

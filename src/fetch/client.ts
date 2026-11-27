@@ -260,9 +260,7 @@ type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
   : Upper<M> extends "HEAD"
     ? undefined
     : R extends "json"
-      ? B extends ReadableStream<Uint8Array>
-        ? ReadableStream<Uint8Array> | Blob | string
-        : B
+      ? B
       : MappedResponseType<R>;
 
 type Declared<Op> = Op extends { readonly response: infer Res } ? Res : never;

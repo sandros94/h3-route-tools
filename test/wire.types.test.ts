@@ -462,7 +462,32 @@ describe("wire contract phantom", () => {
     });
     expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
       200: unknown;
-      206: ReadableStream<Uint8Array>;
+      206: Blob;
+      default: unknown;
+    }>();
+  });
+
+  it("types a non-JSON streamed status as ofetch detects its response type", () => {
+    const ep = defineEndpoint({
+      stream: {
+        response: {
+          200: { "text/event-stream": true },
+          201: { "text/csv": true },
+          202: { "application/xml": true },
+          203: { "application/octet-stream": true },
+          206: { "text/*": true },
+          207: { "text/csv": true, "image/png": true },
+        },
+      },
+      handler: () => new ReadableStream(),
+    });
+    expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
+      200: ReadableStream<Uint8Array>;
+      201: string;
+      202: string;
+      203: Blob;
+      206: string | ReadableStream<Uint8Array>;
+      207: string | Blob;
       default: unknown;
     }>();
   });

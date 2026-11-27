@@ -157,6 +157,35 @@ describe("ToFetchdts", () => {
 const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
 const create = defineEndpoint({ method: "POST", handler: () => "created" as const });
 
+describe("ToFetchdts streamed responses", () => {
+  const streams = defineEndpoint({
+    get: {
+      validate: { response: { 404: Problem } },
+      stream: { response: { 200: { "text/event-stream": true } } },
+      handler: () => new ReadableStream(),
+    },
+    post: {
+      validate: { response: { 404: Problem } },
+      stream: { response: { 200: { "text/csv": true } } },
+      handler: () => new ReadableStream(),
+    },
+    put: {
+      validate: { response: { 404: Problem } },
+      stream: { response: { 200: { "application/octet-stream": true } } },
+      handler: () => new ReadableStream(),
+    },
+  });
+  type Streams = ToFetchdts<InferRoutes<{ "/s": typeof streams }>>;
+
+  it("types a non-JSON streamed status as ofetch detects its response type", () => {
+    expectTypeOf<TypedFetchResponseBody<Streams, "/s", "GET">>().toEqualTypeOf<
+      ReadableStream<Uint8Array>
+    >();
+    expectTypeOf<TypedFetchResponseBody<Streams, "/s", "POST">>().toEqualTypeOf<string>();
+    expectTypeOf<TypedFetchResponseBody<Streams, "/s", "PUT">>().toEqualTypeOf<Blob>();
+  });
+});
+
 describe("ToFetchdts router precedence", () => {
   type Shadow = ToFetchdts<
     InferRoutes<{
