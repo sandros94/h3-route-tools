@@ -33,7 +33,7 @@ async function measure(include: string[]) {
     config,
     JSON.stringify({ extends: "../tsconfig.json", include: include.map((file) => `../${file}`) }),
   );
-  const { stdout } = await run("tsc", ["-p", config, "--extendedDiagnostics"], {
+  const { stdout } = await run("tsc", ["-p", config, "--extendedDiagnostics", "--checkers", "1"], {
     cwd: root,
     maxBuffer: 64 * 1024 * 1024,
   }).catch((error: { stdout: string }) => error);
