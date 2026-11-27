@@ -155,6 +155,28 @@ describe("defineEndpoints", () => {
     expectTypeOf<CheckRoutes<{ "/a/:x": typeof open }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
   });
 
+  it("accepts the keys rou3 reads for unnamed captures", () => {
+    const rest = defineEndpoint({
+      validate: {
+        params: z
+          .object({ id: z.string(), 0: z.string().optional(), _: z.string().optional() })
+          .strict(),
+      },
+      handler: () => null,
+    });
+    const numbered = defineEndpoint({
+      validate: { params: z.object({ 0: z.string() }).strict() },
+      handler: () => null,
+    });
+    expectTypeOf<
+      CheckRoutes<{ "/f/:id/**": typeof rest; "/n/(\\d+)": typeof numbered }>
+    >().toEqualTypeOf<{ "/f/:id/**": unknown; "/n/(\\d+)": unknown }>();
+    defineEndpoints({ "/f/:id/**": rest, "/n/(\\d+)": numbered });
+    expectTypeOf<CheckRoutes<{ "/f/:id/*": typeof rest }>>().toEqualTypeOf<{
+      "/f/:id/*": { "params schema key '_' is not a param of '/f/:id/*'": never };
+    }>();
+  });
+
   it("flags params missing from the params schema", () => {
     defineEndpoints({
       // @ts-expect-error: 'number' is missing from the params schema

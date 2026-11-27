@@ -82,6 +82,20 @@ describe("defineEndpoints", () => {
     expect(Object.isFrozen(plugin["~endpoints"].middleware)).toBe(true);
   });
 
+  it("validates the params h3 reads for unnamed captures", async () => {
+    const rest = defineEndpoint({
+      validate: {
+        params: z
+          .object({ id: z.string(), 0: z.string().optional(), _: z.string().optional() })
+          .strict(),
+      },
+      handler: (event) => event.context.validated.params,
+    });
+    const app = new H3().register(defineEndpoints({ "/f/:id/**": rest }));
+    expect(await (await app.request("/f/1/a/b")).json()).toEqual({ id: "1", 0: "a/b", _: "a/b" });
+    expect(await (await app.request("/f/1")).json()).toEqual({ id: "1" });
+  });
+
   it("normalizes the prefixes of nested records", async () => {
     const inner = defineEndpoints({ "/health": health });
     const app = new H3().register(defineEndpoints({ "/": inner, "/api/": inner }));

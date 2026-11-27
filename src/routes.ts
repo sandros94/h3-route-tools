@@ -244,9 +244,9 @@ type ParamsIssue<Path extends string, P> = unknown extends P
     ? never
     : | {
           [
-            K in Exclude<keyof P, keyof RouteParams<Path>> & string
+            K in Exclude<keyof P, keyof InferRouteParams<Path>> & string
           ]: `params schema key '${K}' is not a param of '${Path}'`;
-        }[Exclude<keyof P, keyof RouteParams<Path>> & string]
+        }[Exclude<keyof P, keyof InferRouteParams<Path>> & string]
       | {
           [
             K in Exclude<keyof RouteParams<Path>, keyof P>
@@ -267,9 +267,11 @@ type ParamsCheck<Path extends string, E> = [RouteIssue<Path, E>] extends [never]
   : { [Message in RouteIssue<Path, E>]: never };
 
 /**
- * `unknown` for each path whose endpoint's params schema matches its `:name` params, else an object
- * whose required keys name each mismatch. Nested `defineEndpoints` plugins are checked where they
- * are defined.
+ * `unknown` for each path whose endpoint's params schema matches its params, else an object whose
+ * required keys name each mismatch. The schema declares every named param, and may declare the
+ * keys rou3 reads for unnamed captures (`"0"`, `"1"`, ... and the `_` of a bare `**`), as
+ * `getRouterParams` returns them. Nested `defineEndpoints` plugins are checked where they are
+ * defined.
  *
  * @example
  * type Check = CheckRoutes<{ "/issues/:id": typeof getIssue }>; // { "/issues/:id": unknown }
