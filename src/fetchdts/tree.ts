@@ -3,14 +3,10 @@ import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts
 import type { UnionToIntersection } from "../internal/types.ts";
 import type {
   IsSuccess,
-  Matches,
-  NullBodyStatus,
-  OpaqueRoutes,
   NodeRoutes,
+  NullBodyStatus,
   PathTree,
-  Registered,
   RouteNodePaths,
-  Segments,
 } from "../fetch/paths.ts";
 
 /** The body ofetch resolves a status to: none for a null-body status. */
@@ -57,75 +53,25 @@ interface FetchdtsKeys {
   readonly namedWildcard: typeof WildcardParam;
 }
 
-type Typed<Methods> = "*" extends keyof Methods ? HTTPMethod : Extract<keyof Methods, HTTPMethod>;
+type EndpointsAt<Routes, Paths> = UnionToIntersection<
+  Paths extends keyof Routes ? FetchdtsMethods<Routes[Paths]> : never
+>;
 
-type TypedAt<Routes, Paths> = Paths extends keyof Routes ? Typed<Routes[Paths]> : never;
-
-type RegisteredAt<Routes, Paths> = Paths extends keyof Routes
-  ? "*" extends Registered<Routes[Paths]>
-    ? HTTPMethod
-    : Extract<Registered<Routes[Paths]>, HTTPMethod>
-  : never;
-
-type After<List, Path> = List extends [infer Head, ...infer Rest]
-  ? Path extends Head
-    ? Rest
-    : After<Rest, Path>
-  : [];
-
-/** The methods the routes after `Node` in its own matching list type, the ones it shadows. */
-type Shadowed<Routes, Root, Node> = Node extends string
-  ? TypedAt<
-      Routes,
-      NodeRoutes<Routes, After<Matches<Root, Segments<Node>, FetchdtsKeys>, Node>[number]>
-    >
-  : never;
-
-/** The methods a node answers with a `405` that a route it shadows types, HEAD served by GET. */
-type Refused<Routes, Root, Node, Paths> =
-  Exclude<
-    RegisteredAt<Routes, Paths>,
-    TypedAt<Routes, Paths> | ("GET" extends TypedAt<Routes, Paths> ? "HEAD" : never)
-  > extends infer Open
-    ? [Open] extends [never]
-      ? never
-      : Open & Shadowed<Routes, Root, Node>
-    : never;
-
-type Refusals<Methods extends PropertyKey> = [Methods] extends [never]
-  ? never
-  : { [M in Methods]: { response: never } };
-
-type EndpointsAt<Routes, Root, Node, Paths> = [Extract<Paths, OpaqueRoutes<Routes>>] extends [never]
-  ? UnionToIntersection<
-      | (Paths extends keyof Routes ? FetchdtsMethods<Routes[Paths]> : never)
-      | Refusals<Refused<Routes, Root, Node, Paths>>
-    >
-  : Refusals<RegisteredAt<Routes, Paths> | TypedAt<Routes, Paths>>;
-
-type Project<Routes, Root, Tree> = {
+type Project<Routes, Tree> = {
   [K in keyof Tree]: K extends typeof Endpoint
-    ? EndpointsAt<Routes, Root, Tree[K], NodeRoutes<Routes, Tree[K]>>
-    : Project<Routes, Root, Tree[K]>;
+    ? EndpointsAt<Routes, NodeRoutes<Routes, Tree[K]>>
+    : Project<Routes, Tree[K]>;
 };
 
 /**
  * The fetchdts route tree of a route map, for clients typed by fetchdts such as Nuxt
  * `createUseFetch`. Params become anonymous segments, a body is the union of its media types, a
- * `204`, `205` or `304` response has no body,
- * `"*"` answers every method the route does
- * not declare, `QUERY` is left out, and 2xx responses become `response` while the others become
- * `errorResponse`. A route lands on the rou3 nodes its modifiers and groups expand into. A method
- * a route answers with a `405` while a less specific route matching its paths declares it
- * resolves to `never` there, as the router stops at the route, and so does every method of a node
- * holding a route a path may or may not match (a regex, several captures in a segment, segments
- * after a catch-all).
+ * `204`, `205` or `304` response has no body, `"*"` answers every method the route does not declare, `QUERY` is left out, and 2xx responses
+ * become `response` while the others become `errorResponse`. A route lands on the rou3 nodes its
+ * modifiers and groups expand into, and fetchdts matches a path against them by its own rules.
  *
  * @example
  * type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;
  * type Issue = TypedFetchResponseBody<Tree, "/projects/web/issues/7", "GET">;
  */
-export type ToFetchdts<Routes> =
-  PathTree<RouteNodePaths<Routes>, FetchdtsKeys> extends infer Root
-    ? Project<Routes, Root, Root>
-    : never;
+export type ToFetchdts<Routes> = Project<Routes, PathTree<RouteNodePaths<Routes>, FetchdtsKeys>>;

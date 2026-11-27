@@ -167,23 +167,21 @@ describe("ToFetchdts router precedence", () => {
     }>
   >;
 
-  it("types a method a less specific route answers as never on the route shadowing it", () => {
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "GET">>().toBeNever();
+  it("lets fetchdts fall through to a less specific route answering the method", () => {
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "GET">>().toEqualTypeOf<"sku">();
     expectTypeOf<TypedFetchResponseBody<Shadow, "/c/x", "GET">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "GET">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "GET">>().toEqualTypeOf<"sku">();
     expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "POST">>().toEqualTypeOf<"created">();
     expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "GET">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "HEAD">>().toBeNever();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/x", "HEAD">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "HEAD">>().toBeNever();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "HEAD">>().toEqualTypeOf<"sku">();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "HEAD">>().toEqualTypeOf<"sku">();
+    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "HEAD">>().toEqualTypeOf<"sku">();
   });
 
-  it("adds no method no other route answers", () => {
-    expectTypeOf<keyof Shadow["/c"]["/search"][typeof Endpoint]>().toEqualTypeOf<"GET">();
-    expectTypeOf<TypedFetchMethods<Shadow, "/w/a">>().toEqualTypeOf<
-      "GET" | "POST" | "HEAD" | "get" | "post" | "head"
-    >();
+  it("projects each route with its own methods only", () => {
+    expectTypeOf<keyof Shadow["/c"]["/search"][typeof Endpoint]>().toBeNever();
+    expectTypeOf<
+      keyof Shadow["/w"][typeof DynamicParam][typeof Endpoint]
+    >().toEqualTypeOf<"POST">();
   });
 
   it("falls through a route not registered for the method", () => {
@@ -222,9 +220,9 @@ describe("ToFetchdts rou3 route grammar", () => {
     expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/1/end", "GET">>().toEqualTypeOf<"grp">();
   });
 
-  it("types every method of a node a path may or may not reach as never", () => {
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/re/12", "GET">>().toBeNever();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/mix/a.b", "GET">>().toBeNever();
+  it("projects a route a path may or may not reach as fetchdts matches it", () => {
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/re/12", "GET">>().toEqualTypeOf<"re">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/mix/a.b", "GET">>().toEqualTypeOf<"mix">();
     expectTypeOf<TypedFetchResponseBody<Grammar, "/re/list", "GET">>().toEqualTypeOf<"re-list">();
   });
 });

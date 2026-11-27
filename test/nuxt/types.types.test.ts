@@ -97,18 +97,18 @@ describe("PreciseServerRoutes router precedence", () => {
     "/items/:id": { "": typeof anyMethod };
   }>;
 
-  it("types a method a file without a method suffix answers with a 405 as never", () => {
+  it("lets fetchdts fall through a method a file without a method suffix does not declare", () => {
     expectTypeOf<TypedFetchResponseBody<Tree, "/items/search", "GET">>().not.toBeNever();
-    expectTypeOf<TypedFetchResponseBody<Tree, "/items/search", "PATCH">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items/search", "PATCH">>().toEqualTypeOf<{
+      any: true;
+    }>();
     expectTypeOf<TypedFetchResponseBody<Tree, "/items/1", "PATCH">>().toEqualTypeOf<{
       any: true;
     }>();
   });
 
   it("leaves the methods of method files on the same path to them", () => {
-    expectTypeOf<keyof Tree["/items"]["/search"][typeof Endpoint]>().toEqualTypeOf<
-      "GET" | "POST" | "PUT" | "PATCH" | "OPTIONS" | "CONNECT" | "TRACE"
-    >();
+    expectTypeOf<keyof Tree["/items"]["/search"][typeof Endpoint]>().toEqualTypeOf<"GET">();
   });
 });
 

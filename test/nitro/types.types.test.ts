@@ -292,20 +292,21 @@ describe("NitroRoutes with ToFetchdts", () => {
     }>
   >;
 
-  it("types the methods a plain handler shadows as never", () => {
-    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "GET">>().toBeNever();
-    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "DELETE">>().toBeNever();
-    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "HEAD">>().toBeNever();
+  it("lets fetchdts fall through a plain handler to the route after it", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "GET">>().toEqualTypeOf<"multi get">();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "HEAD">>().toEqualTypeOf<"multi get">();
     expectTypeOf<TypedFetchResponseBody<Tree, "/d/x", "GET">>().toEqualTypeOf<"multi get">();
-    expectTypeOf<TypedFetchResponseBody<Tree, "/c/search", "GET">>().toBeNever();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/c/search", "GET">>().toEqualTypeOf<{
+      any: true;
+    }>();
     expectTypeOf<TypedFetchResponseBody<Tree, "/c/search", "POST">>().toEqualTypeOf<{
       any: true;
     }>();
   });
 
-  it("declares no method on a plain handler shadowing nothing", () => {
+  it("declares no method on a plain handler", () => {
     expectTypeOf<keyof Tree["/p"][typeof Endpoint]>().toBeNever();
-    expectTypeOf<keyof Tree["/d"]["/search"][typeof Endpoint]>().toEqualTypeOf<"GET" | "DELETE">();
+    expectTypeOf<keyof Tree["/d"]["/search"][typeof Endpoint]>().toBeNever();
   });
 });
 
