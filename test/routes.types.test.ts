@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { H3, defineHandler } from "h3";
+import { H3, defineHandler, html } from "h3";
 import type { H3Plugin, Middleware } from "h3";
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
@@ -316,6 +316,10 @@ describe("generated route modules", () => {
     }>();
     expectTypeOf<NitroRoutes["/api/health"]["*"]["response"]>().toEqualTypeOf<{
       default: { ok: boolean };
+    }>();
+    const page = defineHandler(() => html("<p>hi</p>"));
+    expectTypeOf<EndpointOperation<typeof page, "/page", "GET">["response"]>().toEqualTypeOf<{
+      default: unknown;
     }>();
   });
 

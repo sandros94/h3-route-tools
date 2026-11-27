@@ -1,4 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+import type { HTTPResponse } from "h3";
 
 /**
  * A value or a promise of it.
@@ -57,6 +58,7 @@ type Opaque =
   | Blob
   | FormData
   | Response
+  | HTTPResponse
   | ReadableStream
   | ArrayBuffer
   | ArrayBufferView

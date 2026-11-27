@@ -1,4 +1,4 @@
-import type { ErrorBody, EventHandlerRequest } from "h3";
+import type { ErrorBody, EventHandlerRequest, HTTPResponse } from "h3";
 
 import type { Serialize } from "./internal/serialize.ts";
 
@@ -65,15 +65,16 @@ export interface TypedSearchParams<Entries> extends URLSearchParams {
 }
 
 /**
- * A response body as the client receives it: JSON-serialized, `unknown` for a `Response` and for
- * raw bytes (sent without a media type types can read, which ofetch parses as JSON when it is
- * JSON or absent), and the empty text h3 sends for `undefined`, `null` and `void`.
+ * A response body as the client receives it: JSON-serialized, `unknown` for a `Response`, an h3
+ * `HTTPResponse` (`html()`, `redirect()`, `noContent()`) and raw bytes (sent without a media type
+ * types can read, which ofetch parses as JSON when it is JSON or absent), and the empty text h3
+ * sends for `undefined`, `null` and `void`.
  *
  * @example
  * type Body = ResponseWire<{ at: Date }>; // { at: string }
  * type Empty = ResponseWire<null>; // ""
  */
-export type ResponseWire<T> = T extends Response | RawBody
+export type ResponseWire<T> = T extends Response | HTTPResponse | RawBody
   ? unknown
   : T extends void | null
     ? ""

@@ -1,6 +1,6 @@
 import { type } from "arktype";
-import { H3, defineHandler } from "h3";
-import type { EventHandlerRequest, EventHandlerWithFetch, H3Event } from "h3";
+import { H3, defineHandler, html, noContent, redirect } from "h3";
+import type { EventHandlerRequest, EventHandlerWithFetch, H3Event, HTTPResponse } from "h3";
 import * as v from "valibot";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import type {
   ClientInput,
   EndpointClientRequest,
   EndpointWire,
+  ResponseWire,
   TypedFormData,
   TypedSearchParams,
 } from "../src/index.ts";
@@ -501,6 +502,16 @@ describe("wire contract phantom", () => {
     expectTypeOf<Wire<typeof raw>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
     const bytes = defineEndpoint({ handler: () => new Blob(["x"]) });
     expectTypeOf<Wire<typeof bytes>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
+  });
+
+  it("types an h3 HTTPResponse return as unknown, like a Response", () => {
+    const page = defineEndpoint({ handler: () => html("<p>hi</p>") });
+    expectTypeOf<Wire<typeof page>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
+    const moved = defineEndpoint({ handler: () => redirect("/next") });
+    expectTypeOf<Wire<typeof moved>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
+    const empty = defineEndpoint({ handler: () => noContent() });
+    expectTypeOf<Wire<typeof empty>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
+    expectTypeOf<ResponseWire<HTTPResponse>>().toBeUnknown();
   });
 
   it("types each method of a multi-form endpoint from its own contract", () => {
