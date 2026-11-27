@@ -299,6 +299,10 @@ export interface SingleEndpointDef<
   decodeParams?: boolean;
   validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
   stream?: St & CheckStream<St>;
+  /**
+   * Runs before the handler, outermost first. A middleware that returns a value answers instead
+   * of the handler, as h3 middleware does, and that value skips `validate.response`.
+   */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
   handler: (event: EndpointEvent<V>) => R;
@@ -320,6 +324,10 @@ export interface MethodEndpointDef<
 > {
   validate?: V & CheckValidate<V, MethodValidate> & Pick<MethodValidate, "onError">;
   stream?: St & CheckStream<St>;
+  /**
+   * Runs before the handler, outermost first. A middleware that returns a value answers instead
+   * of the handler, as h3 middleware does, and that value skips `validate.response`.
+   */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
   handler: (event: EndpointEvent<WithParams<V, P>>) => R;
@@ -401,7 +409,9 @@ type DefinitionMethod<Ops> = "*" extends keyof Ops
   : readonly Extract<keyof Ops, HTTPMethod>[];
 
 /**
- * What an endpoint exposes under its `~endpoint` key, as frozen plain data. `method` lists the
+ * What an endpoint exposes under its `~endpoint` key, as plain data whose records and lists are
+ * frozen, the values it was given (schemas, JSON Schemas, `openapi` overrides, functions) kept as
+ * they are. `method` lists the
  * answered methods (`undefined` for every method), and `operations` is keyed by method, or by
  * `"*"` for every method.
  *
@@ -641,6 +651,10 @@ export interface MultiEndpointDef<
   validate?: { params?: P } & {
     readonly [K in Exclude<keyof EndpointValidate, "params">]?: undefined;
   };
+  /**
+   * Runs before the handler, outermost first. A middleware that returns a value answers instead
+   * of the handler, as h3 middleware does, and that value skips `validate.response`.
+   */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
   get?: MethodSlot<"GET", VGet, SGet, RGet, P>;

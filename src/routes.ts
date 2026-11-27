@@ -145,7 +145,11 @@ export type EndpointRecord = { readonly [path: RoutePath]: AnyEndpoint | Endpoin
  * const options: EndpointsOptions = { middleware: [requireAdmin], decodeParams: false };
  */
 export interface EndpointsOptions {
-  /** Runs before every endpoint of the record, nested records included, outermost first. */
+  /**
+   * Runs before every endpoint of the record, nested records included, outermost first. A
+   * middleware that returns a value answers instead of the endpoint, as h3 middleware does, and
+   * that value skips the endpoint's `validate.response`.
+   */
   middleware?: Middleware[];
   /**
    * The `decodeParams` of every endpoint of the record that sets none, nested records included
@@ -155,7 +159,8 @@ export interface EndpointsOptions {
 }
 
 /**
- * What a `defineEndpoints` plugin exposes under its `~endpoints` key, as frozen plain data.
+ * What a `defineEndpoints` plugin exposes under its `~endpoints` key, as plain data whose record
+ * and lists are frozen, the endpoints and middleware it was given kept as they are.
  *
  * @example
  * const { routes, middleware, decodeParams } = adminEndpoints["~endpoints"];
