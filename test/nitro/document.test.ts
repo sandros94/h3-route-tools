@@ -80,6 +80,18 @@ describe("loadEntries", () => {
     });
   });
 
+  it("documents a sub-app served under nitro's base URL at the paths it serves there", async () => {
+    const based = new H3()
+      .get("/base/api/items", () => "served")
+      .get("/base", () => "base")
+      .get("/api/other", () => "never reached")
+      .get("/based/api/items", () => "never reached");
+    const { entries } = await loadEntries([
+      { route: "/api/**", method: "", base: "/base", load: async () => ({ default: based }) },
+    ]);
+    expect(entries.map(({ route }) => route)).toEqual(["/api/items"]);
+  });
+
   it("reports a module that fails to import", async () => {
     const { entries, failures } = await loadEntries([
       {

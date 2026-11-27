@@ -81,6 +81,7 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   nitro.options.virtual[ROUTES_MODULE] = () =>
     renderLoaders(servedRoutes(nitro, { exclude: Object.values(handlers) }), {
       records: registeredRecords(nitro),
+      baseURL: nitro.options.baseURL,
     });
   nitro.options.virtual[CONFIG_MODULE] = () =>
     renderConfig(inlineConfig(openapi, nitro.options), { configFiles });
@@ -167,19 +168,21 @@ function collectPrerendered(nitro: Nitro, openapi: ResolvedOpenAPIOptions): void
 
 function renderLoaders(
   routes: readonly ServedRoute[],
-  { records }: { records: readonly RegisteredRecord[] },
+  { records, baseURL }: { records: readonly RegisteredRecord[]; baseURL: string },
 ): string {
-  const loader = (route: string, method: string, load: string) =>
-    `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, load: () => ${load} },`;
+  const base = baseURL.replace(/\/+$/, "");
+  const loader = (route: string, method: string, load: string, { base }: { base: string }) =>
+    `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, base: ${JSON.stringify(base)}, load: () => ${load} },`;
   const loaders = [
     ...routes.map(({ route, method, handler }) =>
-      loader(route, method, `import(${JSON.stringify(handler)})`),
+      loader(route, method, `import(${JSON.stringify(handler)})`, { base }),
     ),
     ...records.map((record) =>
       loader(
         registerRoute(record),
         "",
         `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
+        { base: "" },
       ),
     ),
   ];

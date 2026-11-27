@@ -18,14 +18,17 @@ import { routeToRegExp } from "h3-route-tools/rou3";
 import type { OpenAPIConfig, OpenAPIDocumentPatch } from "h3-route-tools/nitro";
 
 /**
- * A route nitro serves and the import of its handler module.
+ * A route nitro serves and the import of its handler module. `base` is nitro's base URL without
+ * its trailing slash for a route file, which an h3 app the module exports reads in the request
+ * path.
  *
  * @example
- * const loader: RouteLoader = { route: "/notes", method: "GET", load: () => import("./notes.get.ts") };
+ * const loader: RouteLoader = { route: "/notes", method: "GET", base: "/base", load: () => import("./notes.get.ts") };
  */
 export interface RouteLoader {
   readonly route: string;
   readonly method: string;
+  readonly base?: string;
   readonly load: () => Promise<{ readonly default?: unknown }>;
 }
 
@@ -111,7 +114,8 @@ export function resolveConfig(
 /**
  * Imports every handler module and returns its route entries. A module exporting an h3 app, as a
  * sub-app does, contributes the app routes the nitro route reaches, each for the methods both
- * register. A module that fails to import is reported instead.
+ * register, under a `base` the routes under it with `base` left out, as the document's `servers`
+ * entry holds it. A module that fails to import is reported instead.
  *
  * @example
  * const { entries, failures } = await loadEntries(routes);
@@ -121,11 +125,11 @@ export async function loadEntries(
 ): Promise<{ entries: OpenAPIRouteEntry[]; failures: LoadFailure[] }> {
   const failures: LoadFailure[] = [];
   const loaded = await Promise.all(
-    routes.map(async ({ route, method, load }) => {
+    routes.map(async ({ route, method, base = "", load }) => {
       try {
         const handler = (await load()).default;
         return isApp(handler)
-          ? subAppEntries(handler, { route, method })
+          ? subAppEntries(handler, { route, method, base })
           : [{ route, method, handler }];
       } catch (error) {
         failures.push({
@@ -189,13 +193,19 @@ function isApp(handler: unknown): handler is H3Core {
 
 function subAppEntries(
   app: H3Core,
-  { route, method }: { route: string; method: string },
+  { route, method, base }: { route: string; method: string; base: string },
 ): OpenAPIRouteEntry[] {
   const outer = routeToRegExp(route);
   return getRouteEntries(app).flatMap((entry) => {
     const inner = (entry.method ?? "").toUpperCase();
     if (method && inner && inner !== method) return [];
-    if (!outer.test(entry.route)) return [];
-    return [{ ...entry, method: inner || method }];
+    const path =
+      entry.route === base
+        ? "/"
+        : entry.route.startsWith(`${base}/`)
+          ? entry.route.slice(base.length)
+          : undefined;
+    if (path === undefined || !outer.test(path)) return [];
+    return [{ ...entry, route: path, method: inner || method }];
   });
 }
