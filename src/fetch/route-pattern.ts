@@ -1,157 +1,177 @@
+import {
+  absolutePattern,
+  checkConstraints,
+  decodeEscapes,
+  dotSegments,
+  encodeEscapes,
+  expandGroupDelimiters,
+  expandModifiers,
+  segmentKey,
+  skipGroup,
+  splitRoute,
+  starGroups,
+} from "h3-route-tools/rou3";
+import type { Unnamed } from "h3-route-tools/rou3";
+
 /**
- * One piece of a rou3 route pattern:
- *
- * - `text`: literal text, escapes resolved
- * - `param`: a `:name` or an unnamed `(regex)` capture, with its constraint and modifier
- * - `catch-all`: a `*`, `**`, `**:name` or `:name(.*)` capture of the rest of the path
- * - `group`: a `{...}` group, optional with a trailing `?`
- *
- * A capture's `key` is the one rou3 reads it into: its name, else its position among the unnamed
- * captures (`"0"`, `"1"`, ...).
+ * A capture of a route pattern, keyed as rou3 reads it: by its name, else by its position among
+ * the unnamed captures (`"0"`, `"1"`, ...). A bare `**` is also read as `_`, its `alias`.
  *
  * @example
- * const token: RouteToken = { kind: "param", key: "id", named: true, segment: true };
+ * const capture: RouteCapture = { kind: "capture", key: "id", named: true, multi: false, optional: false, segment: true };
  */
-export type RouteToken =
-  | { readonly kind: "text"; readonly text: string }
-  | {
-      readonly kind: "param";
-      readonly key: string;
-      readonly named: boolean;
-      readonly segment: boolean;
-      readonly pattern?: string;
-      readonly modifier?: "?" | "+" | "*";
-    }
-  | {
-      readonly kind: "catch-all";
-      readonly key: string;
-      readonly named: boolean;
-      readonly segment: boolean;
-      readonly bare?: boolean;
-    }
-  | { readonly kind: "group"; readonly tokens: readonly RouteToken[]; readonly optional: boolean };
+export interface RouteCapture {
+  readonly kind: "capture";
+  readonly key: string;
+  readonly named: boolean;
+  readonly alias?: "_";
+  /** It spans several segments. */
+  readonly multi: boolean;
+  /** It may be left out of the path. */
+  readonly optional: boolean;
+  /** It is its whole segment. */
+  readonly segment: boolean;
+  /** Its regex constraint. */
+  readonly pattern?: string;
+}
+
+/**
+ * A piece of a route segment: literal text, escapes resolved, or a capture.
+ *
+ * @example
+ * const piece: RoutePiece = { kind: "text", text: "café" };
+ */
+export type RoutePiece = { readonly kind: "text"; readonly text: string } | RouteCapture;
+
+/**
+ * A segment of a route, as its pieces.
+ *
+ * @example
+ * const segment: RouteSegment = [{ kind: "text", text: "v" }];
+ */
+export type RouteSegment = readonly RoutePiece[];
+
+/**
+ * A route pattern as rou3 adds it: the routes its optional syntax expands into, fullest first,
+ * each as its segments, and whether an optional `{...}?` group is among the expansions.
+ *
+ * @example
+ * const reading: RouteReading = readRoute("/a/:x?"); // variants: "/a/:x", "/a"
+ */
+export interface RouteReading {
+  readonly variants: readonly (readonly RouteSegment[])[];
+  readonly optionalGroup: boolean;
+}
+
+const same: Unnamed = (index) => index;
+
+/**
+ * Reads a route pattern as rou3's `addRoute` does: resolves its dot segments, expands its groups
+ * and modifiers, and keys its captures. It throws rou3's error for a pattern rou3 rejects while
+ * reading it.
+ *
+ * @example
+ * readRoute("/files/:id/**").variants; // [[text "files"], [capture "id"], [capture "0", alias "_"]]
+ */
+export function readRoute(route: string): RouteReading {
+  const input = absolutePattern(route);
+  checkConstraints(input);
+  const [path, unnamed = same] = starGroups(dotSegments(input));
+  const reading = { optionalGroup: false };
+  const variants = expand(path, { input, unnamed, reading });
+  return { variants, optionalGroup: reading.optionalGroup };
+}
+
+interface Expansion {
+  readonly input: string;
+  readonly unnamed: Unnamed;
+  readonly reading: { optionalGroup: boolean };
+}
+
+function expand(path: string, expansion: Expansion): RouteSegment[][] {
+  const groups = expandGroupDelimiters(path, expansion.input);
+  if (groups) {
+    const [full, without] = groups;
+    if (without === undefined) return expand(full!, expansion);
+    expansion.reading.optionalGroup = true;
+    const unnamed = /[*(]/.test(path)
+      ? skipGroup(path, expansion.input, expansion.unnamed)
+      : expansion.unnamed;
+    return [...expand(full!, expansion), ...expand(without, { ...expansion, unnamed })];
+  }
+  const segments = splitRoute(encodeEscapes(path));
+  const modified = expandModifiers(segments, expansion.input);
+  if (modified) return modified.flatMap((variant) => expand(variant, expansion));
+  const counter = { next: 0 };
+  return [segments.map((segment) => readSegment(segment, expansion.unnamed, counter))];
+}
 
 const NAME = /^[A-Za-z_]\w*/;
 
-/**
- * Splits a rou3 route pattern into its pieces, numbering unnamed captures in pattern order as rou3
- * does. It reads a valid pattern as rou3 reads it, and leaves rejecting an invalid one to rou3.
- *
- * @example
- * tokenizeRoute("/files/:id/**"); // [text "/files/", param "id", text "/", catch-all "0"]
- */
-export function tokenizeRoute(route: string): RouteToken[] {
-  const counter = { next: 0 };
-  return scan(route, { start: 0, end: route.length, counter });
-}
-
-function scan(
-  route: string,
-  { start, end, counter }: { start: number; end: number; counter: { next: number } },
-): RouteToken[] {
-  const tokens: RouteToken[] = [];
-  const text = (char: string) => {
-    const last = tokens.at(-1);
-    if (last?.kind === "text") tokens[tokens.length - 1] = { kind: "text", text: last.text + char };
-    else tokens.push({ kind: "text", text: char });
+function readSegment(segment: string, unnamed: Unnamed, counter: { next: number }): RouteSegment {
+  const unnamedCapture = () => {
+    const key = unnamed(counter.next++);
+    return { key: String(key), named: typeof key === "string" };
   };
-  const atSegmentStart = (at: number) => at === 0 || route[at - 1] === "/";
-  const atSegmentEnd = (at: number) => at >= end || route[at] === "/";
-  for (let at = start; at < end;) {
-    const char = route[at]!;
-    if (char === "\\" && at + 1 < end) {
-      text(route[at + 1]!);
-      at += 2;
-    } else if (char === "{") {
-      const close = groupClose(route, { start: at, end });
-      const optional = route[close + 1] === "?";
-      tokens.push({
-        kind: "group",
-        tokens: scan(route, { start: at + 1, end: close, counter }),
-        optional,
+  if (segmentKey(segment) === 2) {
+    const multi = { kind: "capture", multi: true, segment: true } as const;
+    if (segment === "**") return [{ ...multi, ...unnamedCapture(), alias: "_", optional: true }];
+    if (segment === "*") return [{ ...multi, ...unnamedCapture(), optional: true }];
+    return [{ ...multi, key: segment.slice(3), named: true, optional: false }];
+  }
+  const pieces: RoutePiece[] = [];
+  let text = "";
+  const capture = (piece: Omit<RouteCapture, "kind" | "segment">) => {
+    if (text) pieces.push({ kind: "text", text });
+    text = "";
+    pieces.push({ kind: "capture", segment: false, ...piece });
+  };
+  for (let at = 0; at < segment.length; at++) {
+    const char = segment[at]!;
+    if (char === "\uFFFF") continue;
+    if (char === "\\") text += segment[++at] ?? "";
+    else if (char === "\uFFFD") text += decodeEscapes(char + (segment[++at] ?? ""), "");
+    else if (char === "*") capture({ ...unnamedCapture(), multi: true, optional: false });
+    else if (char === "(") {
+      const close = groupClose(segment, at);
+      capture({
+        ...unnamedCapture(),
+        multi: false,
+        optional: false,
+        pattern: segment.slice(at + 1, close),
       });
-      at = close + (optional ? 2 : 1);
-    } else if (route.startsWith("**", at)) {
-      const name = route[at + 2] === ":" ? NAME.exec(route.slice(at + 3))?.[0] : undefined;
-      const after = at + 2 + (name ? name.length + 1 : 0);
-      tokens.push({
-        kind: "catch-all",
-        key: name ?? String(counter.next++),
-        named: name !== undefined,
-        segment: atSegmentStart(at) && atSegmentEnd(after),
-        ...(name === undefined && { bare: true }),
-      });
-      at = after;
-    } else if (char === "*") {
-      tokens.push({
-        kind: "catch-all",
-        key: String(counter.next++),
-        named: false,
-        segment: atSegmentStart(at) && atSegmentEnd(at + 1),
-      });
-      at += 1;
-    } else if (char === "(") {
-      const close = parenClose(route, { start: at, end });
-      const pattern = route.slice(at + 1, close);
-      const key = String(counter.next++);
-      const segment = atSegmentStart(at) && atSegmentEnd(close + 1);
-      tokens.push(
-        pattern === ".*"
-          ? { kind: "catch-all", key, named: false, segment }
-          : { kind: "param", key, named: false, segment, pattern },
-      );
-      at = close + 1;
-    } else if (char === ":" && NAME.test(route.slice(at + 1))) {
-      const name = NAME.exec(route.slice(at + 1))![0];
-      const from = at;
-      at += 1 + name.length;
+      at = close;
+    } else if (char === ":" && NAME.test(segment.slice(at + 1))) {
+      const key = NAME.exec(segment.slice(at + 1))![0];
+      at += key.length;
       let pattern: string | undefined;
-      if (route[at] === "(") {
-        const close = parenClose(route, { start: at, end });
-        pattern = route.slice(at + 1, close);
-        at = close + 1;
+      if (segment[at + 1] === "(") {
+        const close = groupClose(segment, at + 1);
+        pattern = segment.slice(at + 2, close);
+        at = close;
       }
-      const modifier = route[at];
-      const modified = modifier === "?" || modifier === "+" || modifier === "*";
-      if (modified) at += 1;
-      const segment = atSegmentStart(from) && atSegmentEnd(at);
-      tokens.push(
-        pattern === ".*"
-          ? { kind: "catch-all", key: name, named: true, segment }
-          : {
-              kind: "param",
-              key: name,
-              named: true,
-              segment,
-              ...(pattern !== undefined && { pattern }),
-              ...(modified && { modifier: modifier as "?" | "+" | "*" }),
-            },
-      );
-    } else {
-      text(char);
-      at += 1;
-    }
+      const optional = segment[at + 1] === "?" && at + 2 === segment.length;
+      if (optional) at++;
+      capture({
+        key,
+        named: true,
+        multi: false,
+        optional,
+        // `joinGroup`'s constraint of a `:name` before a group is a plain `:name`
+        ...(pattern !== undefined && pattern !== "[^\\x2f]+?" && { pattern }),
+      });
+    } else text += char;
   }
-  return tokens;
+  if (text) pieces.push({ kind: "text", text });
+  const [only] = pieces;
+  return pieces.length === 1 && only!.kind === "capture" ? [{ ...only!, segment: true }] : pieces;
 }
 
-function groupClose(route: string, { start, end }: { start: number; end: number }): number {
+function groupClose(segment: string, open: number): number {
   let depth = 0;
-  for (let at = start + 1; at < end; at++) {
-    if (route[at] === "\\") at++;
-    else if (route[at] === "(") depth++;
-    else if (route[at] === ")" && depth > 0) depth--;
-    else if (route[at] === "}" && depth === 0) return at;
+  for (let at = open; at < segment.length; at++) {
+    if (segment[at] === "(") depth++;
+    else if (segment[at] === ")" && --depth === 0) return at;
   }
-  return end;
-}
-
-function parenClose(route: string, { start, end }: { start: number; end: number }): number {
-  let depth = 0;
-  for (let at = start; at < end; at++) {
-    if (route[at] === "\\") at++;
-    else if (route[at] === "(") depth++;
-    else if (route[at] === ")" && --depth === 0) return at;
-  }
-  return end;
+  return segment.length;
 }

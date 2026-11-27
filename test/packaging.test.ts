@@ -12,6 +12,7 @@ const rootDir = fileURLToPath(new URL("..", import.meta.url));
 const srcDir = join(rootDir, "src") + sep;
 const openapiSrc = join(srcDir, "openapi") + sep;
 const fetchSrc = join(srcDir, "fetch") + sep;
+const rou3Src = join(srcDir, "rou3") + sep;
 
 interface EmittedChunk {
   fileName: string;
@@ -86,7 +87,7 @@ describe("package exports", () => {
         ),
       ),
     );
-    expect(Object.keys(pkg.exports)).toEqual([".", "./fetch", "./fetchdts", "./openapi"]);
+    expect(Object.keys(pkg.exports)).toEqual([".", "./fetch", "./fetchdts", "./openapi", "./rou3"]);
     expect(emitted).not.toContain(undefined);
   });
 });
@@ -105,6 +106,26 @@ describe.each(["index.mjs", "fetch/index.mjs"])("%s", (entry) => {
     const modules = closure(entry).flatMap((chunk) => chunk.moduleIds);
     expect(modules.filter((id) => id.startsWith(openapiSrc))).toEqual([]);
   });
+});
+
+describe("rou3/index.mjs", () => {
+  it("is emitted as an entry chunk", () => {
+    expect(chunks.get("rou3/index.mjs")?.isEntry).toBe(true);
+  });
+
+  it("is the only entry bundling the rou3 fork", () => {
+    const bundling = [...chunks.values()]
+      .filter((chunk) => chunk.moduleIds.some((id) => id.startsWith(rou3Src)))
+      .map((chunk) => chunk.fileName);
+    expect(bundling).toEqual(["rou3/index.mjs"]);
+  });
+
+  it.each(["fetch/index.mjs", "openapi/index.mjs"])(
+    "is imported by %s through its subpath",
+    (entry) => {
+      expect(closure(entry).flatMap((chunk) => chunk.imports)).toContain("h3-route-tools/rou3");
+    },
+  );
 });
 
 describe("fetch/index.mjs", () => {

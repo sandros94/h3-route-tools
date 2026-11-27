@@ -1,7 +1,7 @@
 import type { HTTPMethod } from "h3";
 import { ofetch } from "ofetch";
 import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
-import { routeToRegExp } from "rou3";
+import { encodeLiteral, routeToRegExp } from "h3-route-tools/rou3";
 
 import type { MethodName } from "../endpoint.ts";
 import type { ErrorWire } from "../wire.ts";
@@ -16,8 +16,8 @@ import type {
   RouteNodePaths,
   Segments,
 } from "./paths.ts";
-import { tokenizeRoute } from "./route-pattern.ts";
-import type { RouteToken } from "./route-pattern.ts";
+import { readRoute } from "./route-pattern.ts";
+import type { RouteCapture, RouteSegment } from "./route-pattern.ts";
 
 interface ClientKeys {
   readonly leaf: "";
@@ -441,19 +441,6 @@ function routeRegExp(pattern: string): RegExp {
   }
 }
 
-const LITERAL = /[\0- "#<>?^`{}\x7F-\uFFFC]+/g;
-
-/** Percent-encodes the literal text of a route as rou3 does when it adds the route. */
-function encodeLiteral(text: string): string {
-  return text.replace(LITERAL, (run) =>
-    encodeURIComponent(run.replace(/[\uD800-\uDFFF]/gu, "\uFFFD")),
-  );
-}
-
-class MissingParam extends TypeError {}
-
-type Capture = Extract<RouteToken, { kind: "param" | "catch-all" }>;
-
 interface Fill {
   readonly pattern: string;
   readonly params: EndpointPathParams;
@@ -461,10 +448,13 @@ interface Fill {
   readonly filled: Map<string, string>;
 }
 
-function paramOf(capture: Capture, { pattern, params }: Fill): string | undefined {
-  const own = (key: string) => (Object.hasOwn(params, key) ? params[key] : undefined);
-  const keyed = own(capture.key);
-  const alias = capture.kind === "catch-all" && capture.bare ? own("_") : undefined;
+function own(params: EndpointPathParams, key: string): Stringable | undefined {
+  return Object.hasOwn(params, key) ? params[key] : undefined;
+}
+
+function paramOf(capture: RouteCapture, { pattern, params }: Fill): string | undefined {
+  const keyed = own(params, capture.key);
+  const alias = capture.alias ? own(params, capture.alias) : undefined;
   for (const [key, given] of [
     [capture.key, keyed],
     ["_", alias],
@@ -482,9 +472,7 @@ function paramOf(capture: Capture, { pattern, params }: Fill): string | undefine
   }
   const value = keyed ?? alias;
   if (value === undefined) return undefined;
-  const multi =
-    capture.kind === "catch-all" || capture.modifier === "+" || capture.modifier === "*";
-  const segments = multi ? String(value).split("/") : [String(value)];
+  const segments = capture.multi ? String(value).split("/") : [String(value)];
   const unsafe = segments.find((segment) => UNSAFE_SEGMENTS.has(segment));
   if (unsafe !== undefined) {
     throw new TypeError(
@@ -500,45 +488,54 @@ function paramOf(capture: Capture, { pattern, params }: Fill): string | undefine
   return segments.map(encodeURIComponent).join("/");
 }
 
-function optional(capture: Capture): boolean {
-  return capture.kind === "catch-all"
-    ? capture.bare === true || !capture.named
-    : capture.modifier === "?" || capture.modifier === "*";
+function capturesOf(segments: readonly RouteSegment[]): RouteCapture[] {
+  return segments.flat().filter((piece) => piece.kind === "capture");
 }
 
-function fillTokens(
-  tokens: readonly RouteToken[],
+function given(capture: RouteCapture, { params }: Fill): boolean {
+  return (
+    own(params, capture.key) !== undefined ||
+    (capture.alias !== undefined && own(params, capture.alias) !== undefined)
+  );
+}
+
+/** The route of the pattern a fill takes: the shortest holding every param given and needing none missing. */
+function variantOf(
+  variants: readonly (readonly RouteSegment[])[],
   fill: Fill,
-  { group }: { group: boolean },
-): string {
+): readonly RouteSegment[] {
+  const wanted = new Set(
+    variants.flatMap(capturesOf).flatMap((capture) => (given(capture, fill) ? [capture.key] : [])),
+  );
+  const holding = variants.filter((segments) => {
+    const keys = new Set(capturesOf(segments).map((capture) => capture.key));
+    return [...wanted].every((key) => keys.has(key));
+  });
+  const variant = holding.findLast((segments) =>
+    capturesOf(segments).every((capture) => capture.optional || given(capture, fill)),
+  );
+  if (variant) return variant;
+  const missing = capturesOf(holding[0] ?? variants[0]!).find(
+    (capture) => !capture.optional && !given(capture, fill),
+  );
+  throw new TypeError(
+    missing
+      ? `Missing param '${missing.key}' for '${fill.pattern}'`
+      : `Invalid params for '${fill.pattern}': no path of it holds ${[...wanted].join(", ")} together`,
+  );
+}
+
+function fillSegment(pieces: RouteSegment, fill: Fill): string | undefined {
   let path = "";
-  for (const token of tokens) {
-    if (token.kind === "text") {
-      path += encodeLiteral(token.text);
-    } else if (token.kind === "group") {
-      const inner = { ...fill, filled: new Map<string, string>() };
-      let text: string | undefined;
-      try {
-        text = fillTokens(token.tokens, inner, { group: token.optional });
-      } catch (error) {
-        if (!(token.optional && error instanceof MissingParam && inner.filled.size === 0))
-          throw error;
-      }
-      if (text !== undefined && (!token.optional || inner.filled.size > 0)) {
-        path += text;
-        for (const [key, value] of inner.filled) fill.filled.set(key, value);
-      }
-    } else {
-      const value = paramOf(token, fill);
-      if (value !== undefined) {
-        fill.filled.set(token.key, value);
-        path += value;
-      } else if (!group && optional(token)) {
-        if (token.segment && path.endsWith("/")) path = path.slice(0, -1);
-      } else {
-        throw new MissingParam(`Missing param '${token.key}' for '${fill.pattern}'`);
-      }
+  for (const piece of pieces) {
+    if (piece.kind === "text") {
+      path += encodeLiteral(piece.text);
+      continue;
     }
+    const value = paramOf(piece, fill);
+    if (value === undefined && piece.segment) return undefined;
+    if (value !== undefined) fill.filled.set(piece.key, value);
+    path += value ?? "";
   }
   return path;
 }
@@ -550,7 +547,10 @@ function groupKey(name: string): string {
 function fillParams(pattern: string, { params }: { params: EndpointPathParams }): string {
   const regexp = routeRegExp(pattern);
   const fill: Fill = { pattern, params, filled: new Map() };
-  const path = fillTokens(tokenizeRoute(pattern), fill, { group: false }) || "/";
+  const segments = variantOf(readRoute(pattern).variants, fill)
+    .map((pieces) => fillSegment(pieces, fill))
+    .filter((segment) => segment !== undefined);
+  const path = `/${segments.join("/")}`;
   const match = regexp.exec(path);
   if (!match) {
     throw new TypeError(`Invalid params for '${pattern}': '${path}' does not match it`);

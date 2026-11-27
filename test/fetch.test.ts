@@ -293,6 +293,7 @@ describe("createEndpointFetch route patterns", () => {
     "/f/:id/**": echoParams,
     "/n/(\\d+)/:a": echoParams,
     "/café/:id": echoParams,
+    "/md/**.md": echoParams,
   });
   const p = createEndpointFetch<InferRoutes<typeof patterns>>({
     fetch: new H3().register(patterns).request,
@@ -329,6 +330,10 @@ describe("createEndpointFetch route patterns", () => {
     });
     expect(await p("/f/:id/**", { params: { id: "x" } })).toEqual({ id: "x" });
     expect(await p("/n/(\\d+)/:a", { params: { 0: 7, a: "b" } })).toEqual({ 0: "7", a: "b" });
+    expect(await loose("/md/**.md", { params: { 0: "a/b" } })).toEqual({ 0: "a/b" });
+    await expect(loose("/md/**.md", { params: { _: "a/b" } })).rejects.toThrow(
+      /^Missing param '0' for '\/md\/\*\*\.md'/,
+    );
   });
 
   it("refuses params the route would read back differently", async () => {

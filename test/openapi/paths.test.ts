@@ -47,7 +47,7 @@ describe("toOpenAPIPath", () => {
       params: ["id"],
       losses: [],
     });
-    expect(toOpenAPIPath("/p/:id(a(b|c))/x").path).toBe("/p/{id}/x");
+    expect(toOpenAPIPath("/p/:id(a(?:b|c))/x").path).toBe("/p/{id}/x");
     expect(scanRoute("/grp{/:x}?").optionalGroup).toBe(true);
     expect(scanRoute("/book{s}").optionalGroup).toBe(false);
   });
@@ -72,6 +72,34 @@ describe("toOpenAPIPath", () => {
     });
   });
 
+  it("reads a `**` followed by more of its segment as a `*`, as rou3 does", () => {
+    expect(toOpenAPIPath("/a/**.md")).toEqual({
+      path: "/a/{0}.md",
+      params: ["0"],
+      losses: [
+        { kind: "unnamed", param: "0" },
+        { kind: "catch-all", param: "0" },
+      ],
+    });
+  });
+
+  it("reads an optional lone param after text as an optional param, as rou3 does", () => {
+    expect(scanRoute("/a/*-{:x}?")).toMatchObject({
+      path: "/a/{0}-{x}",
+      optionalGroup: false,
+      losses: [
+        { kind: "unnamed", param: "0" },
+        { kind: "catch-all", param: "0" },
+        { kind: "optional", param: "x" },
+      ],
+    });
+  });
+
+  it("percent-encodes literal text as rou3 matches it, as a path literal takes only pchar", () => {
+    expect(toOpenAPIPath("/café/:id").path).toBe("/caf%C3%A9/{id}");
+    expect(toOpenAPIPath("/a b/:id").path).toBe("/a%20b/{id}");
+  });
+
   it("keeps escaped characters literal", () => {
     expect(toOpenAPIPath("/time/12\\:30")).toEqual({ path: "/time/12:30", params: [], losses: [] });
   });
@@ -82,7 +110,7 @@ describe("toOpenAPIPath", () => {
       params: ["id"],
       losses: [],
     });
-    expect(scanRoute("/a/\\{x}").literalBrace).toBe(true);
+    expect(scanRoute("/a/\\{x\\}").literalBrace).toBe(true);
     expect(scanRoute("/p/:id(\\d{2})")).toMatchObject({ path: "/p/{id}", literalBrace: false });
   });
 });

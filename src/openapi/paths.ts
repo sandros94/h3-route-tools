@@ -1,5 +1,7 @@
-import { tokenizeRoute } from "../fetch/route-pattern.ts";
-import type { RouteToken } from "../fetch/route-pattern.ts";
+import { encodeLiteral } from "h3-route-tools/rou3";
+
+import { readRoute } from "../fetch/route-pattern.ts";
+import type { RouteCapture, RoutePiece, RouteSegment } from "../fetch/route-pattern.ts";
 
 /**
  * What a path template loses of a route param: `catch-all` spans several segments, `unnamed` is
@@ -30,7 +32,7 @@ export interface OpenAPIPath {
  * Converts a rou3 route into an OpenAPI path template. Unnamed captures are named after the keys
  * of `getRouterParams`: `_` for a bare `**`, else their position among the unnamed captures (`0`,
  * `1`...). A `{...}` group is documented as its text, a trailing `/` is dropped as rou3 ignores
- * it, and an escaped `{` or `}` is percent-encoded.
+ * it, and literal text is percent-encoded as rou3 matches it.
  *
  * @example
  * toOpenAPIPath("/files/**:path"); // { path: "/files/{path}", params: ["path"], losses: [{ kind: "catch-all", param: "path" }] }
@@ -45,35 +47,29 @@ export function toOpenAPIPath(route: string): OpenAPIPath {
  * `{...}?` group, which matches paths of several templates.
  *
  * @example
- * scanRoute("/a/\\{x}").literalBrace; // true
+ * scanRoute("/a/\\{x\\}").literalBrace; // true
  */
 export function scanRoute(
   route: string,
 ): OpenAPIPath & { readonly literalBrace: boolean; readonly optionalGroup: boolean } {
+  const { variants, optionalGroup } = readRoute(route);
+  const [segments = []] = variants;
   const params: string[] = [];
   const losses: RouteTemplateLoss[] = [];
   let literalBrace = false;
-  let optionalGroup = false;
-  const template = (tokens: readonly RouteToken[]): string =>
-    tokens
-      .map((token) => {
-        if (token.kind === "text") {
-          literalBrace ||= /[{}]/.test(token.text);
-          return token.text.replace(/[{}]/g, encodeURIComponent);
-        }
-        if (token.kind === "group") {
-          optionalGroup ||= token.optional;
-          return template(token.tokens);
-        }
-        const param = token.kind === "catch-all" && token.bare ? "_" : token.key;
-        params.push(param);
-        for (const kind of lossesOf(token)) losses.push({ kind, param });
-        return `{${param}}`;
-      })
-      .join("");
-  const path = template(tokenizeRoute(route));
+  const template = (piece: RoutePiece): string => {
+    if (piece.kind === "text") {
+      literalBrace ||= /[{}]/.test(piece.text);
+      return encodeLiteral(piece.text);
+    }
+    const param = piece.alias ?? piece.key;
+    params.push(param);
+    const optional = piece.optional || variants.some((variant) => !captures(variant, piece.key));
+    for (const kind of lossesOf(piece, { optional })) losses.push({ kind, param });
+    return `{${param}}`;
+  };
   return {
-    path: path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path || "/",
+    path: `/${segments.map((pieces) => pieces.map(template).join("")).join("/")}`,
     params,
     losses,
     literalBrace,
@@ -81,14 +77,20 @@ export function scanRoute(
   };
 }
 
+function captures(segments: readonly RouteSegment[], key: string): boolean {
+  return segments.some((pieces) =>
+    pieces.some((piece) => piece.kind === "capture" && piece.key === key),
+  );
+}
+
 function lossesOf(
-  token: Extract<RouteToken, { kind: "param" | "catch-all" }>,
+  capture: RouteCapture,
+  { optional }: { optional: boolean },
 ): RouteTemplateLoss["kind"][] {
   const kinds: RouteTemplateLoss["kind"][] = [];
-  if (!token.named && !(token.kind === "catch-all" && token.bare)) kinds.push("unnamed");
-  if (token.kind === "catch-all") return [...kinds, "catch-all"];
-  if (token.pattern !== undefined) kinds.push("pattern");
-  if (token.modifier === "?") kinds.push("optional");
-  if (token.modifier === "+" || token.modifier === "*") kinds.push("catch-all");
+  if (!capture.named && !capture.alias) kinds.push("unnamed");
+  if (capture.multi) return [...kinds, "catch-all"];
+  if (capture.pattern !== undefined) kinds.push("pattern");
+  if (optional) kinds.push("optional");
   return kinds;
 }
