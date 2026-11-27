@@ -354,6 +354,21 @@ describe("refusals", () => {
       /validate\.body: 'application\/json ' is not a media type/,
     ],
     [
+      "a body media range with a wildcard subtype suffix",
+      { validate: { body: { "application/*+json": Body } }, handler },
+      /validate\.body: 'application\/\*\+json' is not a media type: `\*` stands only for a whole subtype \(type\/\*\) or for both \(\*\/\*\)/,
+    ],
+    [
+      "a body media range with a wildcard type",
+      { validate: { body: { "*/json": Body } }, handler },
+      /validate\.body: '\*\/json' is not a media type: `\*` stands only/,
+    ],
+    [
+      "a stream media range with a partial wildcard",
+      { stream: { response: { 200: { "text/event-*": true } } }, handler },
+      /stream\.response\.200: 'text\/event-\*' is not a media type: `\*` stands only/,
+    ],
+    [
       "a stream body media type with parameters",
       { stream: { body: { "text/plain; charset=utf-8": true } }, handler },
       /stream\.body: 'text\/plain; charset=utf-8' is not a media type: declare it without parameters/,

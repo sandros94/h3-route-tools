@@ -84,9 +84,14 @@ const isMethodValidateKey = knownKeys<MethodValidate>({
 const isValidateKey = (key: string) => key === "params" || isMethodValidateKey(key);
 const isSharedValidateKey = knownKeys<Pick<EndpointValidate, "params">>({ params: true });
 const isStreamKey = knownKeys<EndpointStream>({ body: true, response: true });
-const isMediaType = (key: string) => /^[^\s/;]+\/[^\s/;]+$/.test(key);
+const isMediaType = (key: string) =>
+  /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
 const mediaTypeHint = (key: string) =>
-  key.includes(";") ? "declare it without parameters" : undefined;
+  key.includes(";")
+    ? "declare it without parameters"
+    : key.includes("*")
+      ? "`*` stands only for a whole subtype (type/*) or for both (*/*)"
+      : undefined;
 const isStatus = (key: string) => /^[1-5]\d\d$/.test(key);
 
 type Raw = { readonly [key: string]: unknown };

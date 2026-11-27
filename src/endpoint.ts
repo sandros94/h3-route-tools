@@ -240,11 +240,26 @@ type CheckMap<T, Known, Message extends string> = T extends Schema
 
 type Parameterized<K> = K extends `${string}${";" | " " | "\t" | "\n" | "\r"}${string}` ? K : never;
 
+type Unmatchable<K> = K extends "*/*"
+  ? never
+  : K extends `${infer Type}/*`
+    ? Type extends `${string}*${string}`
+      ? K
+      : never
+    : K extends `${string}*${string}`
+      ? K
+      : never;
+
 type CheckMediaTypes<T> = UnknownKeys<T, MediaType, "is not a media type"> &
   UnknownKeys<
     T,
     Exclude<keyof T, Parameterized<keyof T>>,
     "is not a media type: declare it without parameters or whitespace"
+  > &
+  UnknownKeys<
+    T,
+    Exclude<keyof T, Unmatchable<keyof T>>,
+    "is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)"
   >;
 
 type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &

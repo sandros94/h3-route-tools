@@ -240,6 +240,30 @@ describe("validate.body media-type map", () => {
       }),
     ).toThrow(TypeError);
   });
+
+  it("rejects media ranges that never match", () => {
+    expect(() =>
+      defineEndpoint({
+        method: "POST",
+        // @ts-expect-error `*` stands only for a whole subtype or for both
+        validate: { body: { "application/*+json": Body } },
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineEndpoint({
+        method: "POST",
+        // @ts-expect-error `*` stands only for a whole subtype or for both
+        stream: { body: { "*/octet-stream": true } },
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
+    defineEndpoint({
+      method: "POST",
+      validate: { body: { "application/*": Body, "*/*": Body } },
+      handler: () => null,
+    });
+  });
 });
 
 describe("handler return", () => {
