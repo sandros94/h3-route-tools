@@ -1,6 +1,4 @@
 import { findPackageJSON } from "node:module";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type { Nitro, NitroModule } from "nitro/types";
 
@@ -110,7 +108,7 @@ const routeTools: NitroModule = {
     setupRegister(nitro, registeredRecords(nitro));
     if (options.openapi) setupOpenAPI(nitro, options.openapi);
     if (nitro.options.preset === "nitro-prerender") return;
-    if (options.types.fetchdts && !resolvable("fetchdts", { from: nitro.options.rootDir })) {
+    if (options.types.fetchdts && !resolvable("fetchdts")) {
       throw new Error("routeTools.types.fetchdts needs the `fetchdts` package: install it");
     }
     const write = async () => {
@@ -125,14 +123,15 @@ const routeTools: NitroModule = {
 export default routeTools;
 
 /**
- * Whether the package `name` resolves from the directory `from`.
+ * Whether the package `name` resolves from h3-route-tools, as the generated declarations importing
+ * it through h3-route-tools resolve it.
  *
  * @example
- * if (!resolvable("fetchdts", { from: nitro.options.rootDir })) throw new Error("install fetchdts");
+ * if (!resolvable("fetchdts")) throw new Error("install fetchdts");
  */
-export function resolvable(name: string, { from }: { from: string }): boolean {
+export function resolvable(name: string): boolean {
   try {
-    return findPackageJSON(name, pathToFileURL(join(from, "package.json"))) !== undefined;
+    return findPackageJSON(name, import.meta.url) !== undefined;
   } catch {
     return false;
   }

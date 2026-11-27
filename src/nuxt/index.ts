@@ -90,8 +90,10 @@ export default defineNuxtModule<ModuleOptions>({
       );
     }
     const options = resolveModuleOptions(raw);
-    if (options.types.fetchdts && !resolvable("fetchdts", { from: nuxt.options.rootDir })) {
-      throw new Error("routeTools.types.fetchdts needs the `fetchdts` package: install it");
+    for (const key of ["fetchdts", "nuxtFetch"] as const) {
+      if (options.types[key] && !resolvable("fetchdts")) {
+        throw new Error(`routeTools.types.${key} needs the \`fetchdts\` package: install it`);
+      }
     }
     const resolver = createResolver(import.meta.url);
     if (options.openapi || options.register.length > 0) {
