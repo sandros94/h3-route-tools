@@ -453,6 +453,20 @@ describe("wire contract phantom", () => {
     }>();
   });
 
+  it("types a streamed status of a JSON media type as unknown, which ofetch parses", () => {
+    const ep = defineEndpoint({
+      stream: {
+        response: { 200: { "application/json": true }, 206: { "application/x-ndjson": true } },
+      },
+      handler: () => new ReadableStream(),
+    });
+    expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
+      200: unknown;
+      206: ReadableStream<Uint8Array>;
+      default: unknown;
+    }>();
+  });
+
   it("types the handler return under `default` without a response schema", () => {
     const ep = defineEndpoint({ handler: () => ({ at: new Date(), tags: ["a"] }) });
     expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
@@ -461,9 +475,7 @@ describe("wire contract phantom", () => {
     const raw = defineEndpoint({ handler: () => new Response("ok") });
     expectTypeOf<Wire<typeof raw>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
     const bytes = defineEndpoint({ handler: () => new Blob(["x"]) });
-    expectTypeOf<Wire<typeof bytes>["*"]["response"]>().toEqualTypeOf<{
-      default: ReadableStream<Uint8Array>;
-    }>();
+    expectTypeOf<Wire<typeof bytes>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
   });
 
   it("types each method of a multi-form endpoint from its own contract", () => {

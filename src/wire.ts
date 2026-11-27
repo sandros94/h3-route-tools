@@ -65,20 +65,19 @@ export interface TypedSearchParams<Entries> extends URLSearchParams {
 }
 
 /**
- * A response body as the client receives it: JSON-serialized, a byte stream for raw bodies,
- * `unknown` for a `Response`, and the empty text h3 sends for `undefined`, `null` and `void`.
+ * A response body as the client receives it: JSON-serialized, `unknown` for a `Response` and for
+ * raw bytes (sent without a media type types can read, which ofetch parses as JSON when it is
+ * JSON or absent), and the empty text h3 sends for `undefined`, `null` and `void`.
  *
  * @example
  * type Body = ResponseWire<{ at: Date }>; // { at: string }
  * type Empty = ResponseWire<null>; // ""
  */
-export type ResponseWire<T> = T extends Response
+export type ResponseWire<T> = T extends Response | RawBody
   ? unknown
-  : T extends RawBody
-    ? ReadableStream<Uint8Array>
-    : T extends void | null
-      ? ""
-      : Serialize<T>;
+  : T extends void | null
+    ? ""
+    : Serialize<T>;
 
 /**
  * The JSON body of an error h3 answers with, as `HTTPError.toJSON` writes it.

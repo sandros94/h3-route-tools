@@ -489,6 +489,24 @@ type StreamResponses<St> = St extends { readonly response: infer R }
   ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
   : {};
 
+/**
+ * A streamed status as the client receives it by default: ofetch parses a JSON media type (or a
+ * response without one) as JSON, so only a non-JSON one stays a byte stream.
+ */
+type StreamWire<Media> = [Extract<keyof Media, JSONMediaType | "*/*">] extends [never]
+  ? ReadableStream<Uint8Array>
+  : unknown;
+
+type StreamWires<St> = St extends { readonly response: infer R }
+  ? { [K in keyof R as StatusKey<K>]: StreamWire<R[K]> }
+  : {};
+
+type SchemaWires<V, R> = {
+  [S in keyof SchemaResponses<V, R>]: ResponseWire<SchemaResponses<V, R>[S]>;
+};
+
+type ResponseWires<V, St, R> = MergeStatuses<SchemaWires<V, R>, StreamWires<St>>;
+
 type MergeStatuses<A, B> = {
   [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never);
 };
@@ -524,13 +542,13 @@ type ImplicitErrors<V, St> = (Validates<V> extends true
  * const query: Get["query"] = { limit: 10 };
  */
 export type OperationWire<Op> =
-  Op extends OperationTypes<infer V, infer St>
+  Op extends OperationTypes<infer V, infer St, infer R>
     ? {
         params: ClientInput<PartInput<V, "params">, "path">;
         query: ClientInput<PartInput<V, "query">, "query">;
         headers: ClientInput<PartInput<V, "headers">, "headers">;
         body: BodyInput<V, St>;
-        response: { [S in keyof Responses<Op>]: ResponseWire<Responses<Op>[S]> };
+        response: ResponseWires<V, St, R>;
         errors: ImplicitErrors<V, St>;
       }
     : never;

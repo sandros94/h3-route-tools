@@ -79,6 +79,7 @@ const events = defineEndpoint({
 });
 const files = defineEndpoint({ handler: () => "file" as const });
 const health = defineHandler(() => ({ ok: true }));
+const blob = defineEndpoint({ method: "GET", handler: () => new Blob(["x"]) });
 
 type Routes = InferRoutes<{
   "/projects/:id/issues": typeof issues;
@@ -90,6 +91,7 @@ type Routes = InferRoutes<{
   "/files/**:path": typeof files;
   "/assets/**": typeof files;
   "/health": typeof health;
+  "/blob": typeof blob;
   "/optional/:id?": typeof files;
 }>;
 
@@ -291,6 +293,8 @@ describe("createEndpointFetch", () => {
         ReadableStream<Uint8Array> | Blob | string
       >();
       expectTypeOf(await $fetch("/health", { responseType: "text" })).toEqualTypeOf<string>();
+      expectTypeOf(await $fetch("/blob")).toBeUnknown();
+      expectTypeOf(await $fetch("/blob", { responseType: "blob" })).toEqualTypeOf<Blob>();
     }),
   );
 });
