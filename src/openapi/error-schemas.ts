@@ -17,7 +17,8 @@ const ISSUE_PATH_KEY: SchemaObject = {
  *
  * - `ValidationError`: the 400 of a request part failing its schema, or of an unreadable body
  * - `HTTPError`: any other h3 error, such as the 415 of an undeclared media type
- * - `InternalServerError`: the opaque 500 of a handler return failing its response schema
+ * - `InternalServerError`: the opaque 500 of any thrown error that is not an `HTTPError`, such as a
+ *   handler return failing its response schema
  *
  * @example
  * ERROR_SCHEMAS.ValidationError; // { type: "object", properties: { status, statusText, message, data }, ... }

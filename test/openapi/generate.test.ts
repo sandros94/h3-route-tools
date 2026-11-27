@@ -48,6 +48,12 @@ const issueOutput = {
   additionalProperties: false,
 };
 
+const internalError: ResponseObject = {
+  content: {
+    "application/json": { schema: { $ref: "#/components/schemas/InternalServerError" } },
+  },
+};
+
 const ping = defineEndpoint({ handler: () => "pong" });
 const listIssues = defineEndpoint({ method: "GET", handler: () => [] });
 
@@ -97,7 +103,9 @@ describe("document", () => {
     );
     expect(document.paths).toEqual({
       "/health": { get: { responses: { "200": { description: "Up" } } } },
-      "/issues": { get: { summary: "List issues", responses: { default: {} } } },
+      "/issues": {
+        get: { summary: "List issues", responses: { "500": internalError, "default": {} } },
+      },
     });
   });
 
@@ -132,8 +140,8 @@ describe("method resolution", () => {
       { route: "/search", method: "QUERY", handler: ping },
     ]);
     expect(document.paths).toEqual({
-      "/ping": { get: { responses: { default: {} } } },
-      "/search": { query: { responses: { default: {} } } },
+      "/ping": { get: { responses: { "500": internalError, "default": {} } } },
+      "/search": { query: { responses: { "500": internalError, "default": {} } } },
     });
     expect(diagnostics.map(({ code, route, method }) => ({ code, route, method }))).toEqual([
       { code: "missing-response", route: "/ping", method: "GET" },
@@ -199,8 +207,12 @@ describe("method resolution", () => {
       { route: "/cache", method: "purge", handler: ping },
     ]);
     expect(document.paths).toEqual({
-      "/cache": { additionalOperations: { PURGE: { responses: { default: {} } } } },
-      "/tunnel": { additionalOperations: { CONNECT: { responses: { default: {} } } } },
+      "/cache": {
+        additionalOperations: { PURGE: { responses: { "500": internalError, "default": {} } } },
+      },
+      "/tunnel": {
+        additionalOperations: { CONNECT: { responses: { "500": internalError, "default": {} } } },
+      },
     });
   });
 
@@ -803,6 +815,7 @@ describe("responses", () => {
           "application/octet-stream": {},
         },
       },
+      "500": internalError,
     });
     expect(codes(result)).toEqual([]);
   });
@@ -840,7 +853,10 @@ describe("responses", () => {
 
   it("documents a default response when none is declared", async () => {
     const result = await generate([{ route: "/issues", handler: listIssues }]);
-    expect(result.document.paths!["/issues"]!.get!.responses).toEqual({ default: {} });
+    expect(result.document.paths!["/issues"]!.get!.responses).toEqual({
+      "500": internalError,
+      "default": {},
+    });
     expect(result.diagnostics).toEqual([
       {
         code: "missing-response",
@@ -892,6 +908,25 @@ describe("error responses", () => {
     });
   });
 
+  it("documents the 500 h3 answers for a thrown error on every operation", async () => {
+    const declared = defineEndpoint({
+      method: "GET",
+      validate: { response: { 500: Issue } },
+      handler: () => ({ id: 1, title: "a" }),
+    });
+    const { document } = await generate([
+      { route: "/issues", handler: listIssues },
+      { route: "/declared", handler: declared },
+    ]);
+    expect(document.paths!["/issues"]!.get!.responses).toEqual({
+      "500": internalError,
+      "default": {},
+    });
+    expect(document.paths!["/declared"]!.get!.responses!["500"]).toEqual({
+      content: { "application/json": { schema: issueOutput } },
+    });
+  });
+
   it("documents a 400 per validated part only, and none behind onError", async () => {
     const onlyParams = defineEndpoint({
       method: "GET",
@@ -907,8 +942,12 @@ describe("error responses", () => {
       { route: "/a/:id", handler: onlyParams },
       { route: "/b", handler: custom },
     ]);
-    expect(Object.keys(document.paths!["/a/{id}"]!.get!.responses!)).toEqual(["400", "default"]);
-    expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual(["default"]);
+    expect(Object.keys(document.paths!["/a/{id}"]!.get!.responses!)).toEqual([
+      "400",
+      "500",
+      "default",
+    ]);
+    expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual(["500", "default"]);
   });
 
   it("are overridable, and emit only the components still referenced", async () => {
@@ -1054,7 +1093,7 @@ describe("customization layers", () => {
     });
     expect(document.paths!["/issues"]!.get).toEqual({
       operationId: "list",
-      responses: { default: {} },
+      responses: { "500": internalError, "default": {} },
     });
   });
 });

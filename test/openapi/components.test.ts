@@ -118,6 +118,7 @@ describe("components", () => {
     expect(document.components!.schemas).toEqual({
       Address: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
       HTTPError: expect.any(Object),
+      InternalServerError: expect.any(Object),
       User: { type: "object", properties: { address: ref("Address") }, required: ["address"] },
       ValidationError: expect.any(Object),
     });
@@ -525,7 +526,11 @@ describe("components", () => {
       handler: () => null,
     });
     const { document } = await generate([{ route: "/a", handler: endpoint }]);
-    expect(Object.keys(document.components!.schemas!)).toEqual(["HTTPError", "ValidationError"]);
+    expect(Object.keys(document.components!.schemas!)).toEqual([
+      "HTTPError",
+      "InternalServerError",
+      "ValidationError",
+    ]);
   });
 
   it("passes the metadata key to the schema hook", async () => {

@@ -241,7 +241,7 @@ import { defineOpenAPI } from "h3-route-tools/openapi";
 app.register(defineOpenAPI({ info: { title: "API", version: "1.0.0" } }));
 ```
 
-The document is built from each route's schemas — requests from a schema's **input**, responses from its **output** (so a coercion like `v.pipe(v.string(), v.toNumber())` on a param shows as `string`; only the accepted input reaches the wire) — with `400`/`415`/`500` responses added where relevant.
+The document is built from each route's schemas — requests from a schema's **input**, responses from its **output** (so a coercion like `v.pipe(v.string(), v.toNumber())` on a param shows as `string`; only the accepted input reaches the wire) — with `400`/`415` responses added where relevant, and on every operation the `500` h3 answers for a thrown error.
 
 ### Customizing
 

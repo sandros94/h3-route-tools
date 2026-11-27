@@ -869,9 +869,7 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
     errorResponse(documented, { ...parts, status: "400", name: "ValidationError" });
   if (body || stream?.body)
     errorResponse(documented, { ...parts, status: "415", name: "HTTPError" });
-  if (operation.response) {
-    errorResponse(documented, { ...parts, status: "500", name: "InternalServerError" });
-  }
+  errorResponse(documented, { ...parts, status: "500", name: "InternalServerError" });
   if (!operation.response && !stream?.response) {
     documented.default = {};
     parts.pending.push({
