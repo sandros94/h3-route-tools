@@ -80,6 +80,13 @@ const anyJson = defineEndpoint({
   }),
 });
 
+const rawBody = defineEndpoint({
+  handler: async (event) => ({
+    type: event.req.headers.get("content-type"),
+    text: await event.req.text(),
+  }),
+});
+
 const text = defineEndpoint({
   method: "POST",
   validate: { body: { "text/plain": z.string() } },
@@ -103,6 +110,7 @@ const endpoints = defineEndpoints({
   "/any": anyMethod,
   "/headers": echoHeaders,
   "/json": anyJson,
+  "/raw": rawBody,
   "/text": text,
   "/all/**": echoParams,
   "/optional/:id?": echoParams,
@@ -168,17 +176,10 @@ describe("createEndpointFetch", () => {
     });
   });
 
-  it("sends a JSON body with QUERY", async () => {
-    expect(await $fetch("/search", { method: "QUERY", body: { q: "bug" } })).toEqual({
-      method: "QUERY",
-      body: { q: "bug" },
-    });
-  });
-
-  it.each(["POST", "PUT", "PATCH", "DELETE", "QUERY"] as const)(
-    "round-trips every JSON value as the body of %s",
+  it.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
+    "sends an object or array body as JSON with %s, as ofetch does",
     async (method) => {
-      for (const body of ["hi", "", 0, false, null, [], {}, { a: [1, "x"] }]) {
+      for (const body of [[], {}, { a: [1, "x"] }]) {
         expect(await untyped("/json", { method, body })).toEqual({
           type: "application/json",
           body,
@@ -186,6 +187,48 @@ describe("createEndpointFetch", () => {
       }
     },
   );
+
+  it("sends a string body as is with an application/json content type, as ofetch does", async () => {
+    expect(await untyped("/raw", { method: "POST", body: "hi" })).toEqual({
+      type: "application/json",
+      text: "hi",
+    });
+  });
+
+  it("hands a falsy body to fetch untouched, as ofetch does", async () => {
+    expect(await untyped("/raw", { method: "POST", body: 0 })).toEqual({
+      type: "text/plain;charset=UTF-8",
+      text: "0",
+    });
+    expect(await untyped("/raw", { method: "POST", body: null })).toEqual({
+      type: null,
+      text: "",
+    });
+  });
+
+  it("hands a QUERY body to fetch untouched, as ofetch does", async () => {
+    expect(await untyped("/raw", { method: "QUERY", body: { q: "bug" } })).toEqual({
+      type: "text/plain;charset=UTF-8",
+      text: "[object Object]",
+    });
+    expect(await untyped("/raw", { method: "QUERY", body: JSON.stringify({ q: "bug" }) })).toEqual({
+      type: "text/plain;charset=UTF-8",
+      text: '{"q":"bug"}',
+    });
+  });
+
+  it("sends an object body as urlencoded text under that content type, as ofetch does", async () => {
+    expect(
+      await untyped("/raw", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: { url: "https://h3.dev" },
+      }),
+    ).toEqual({
+      type: "application/x-www-form-urlencoded",
+      text: "url=https%3A%2F%2Fh3.dev",
+    });
+  });
 
   it("sends a string body as is under a non-JSON content type", async () => {
     expect(
@@ -487,25 +530,23 @@ describe("createEndpointFetch on a provided $fetch", () => {
     expect(sent).toHaveLength(count);
   });
 
-  it.each(["POST", "PUT", "PATCH", "DELETE", "QUERY"] as const)(
-    "sends every JSON value as JSON with %s on top of the instance",
+  it.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
+    "sends an object body as JSON with %s on top of the instance",
     async (method) => {
-      for (const body of ["hi", "", 0, false, null, [], {}, { a: [1, "x"] }]) {
-        expect(await untypedClient("/json", { method, body })).toEqual({
-          type: "application/json",
-          body,
-        });
-        expect(last().headers.get("x-intercepted")).toBe("yes");
-      }
+      expect(await untypedClient("/json", { method, body: { a: [1, "x"] } })).toEqual({
+        type: "application/json",
+        body: { a: [1, "x"] },
+      });
+      expect(last().headers.get("x-intercepted")).toBe("yes");
     },
   );
 
-  it("sends a QUERY body on top of the instance", async () => {
-    expect(await client("/search", { method: "QUERY", body: { q: "bug" } })).toEqual({
-      method: "QUERY",
-      body: { q: "bug" },
+  it("hands a QUERY body to the instance untouched", async () => {
+    expect(await untypedClient("/raw", { method: "QUERY", body: { q: "bug" } })).toEqual({
+      type: "text/plain;charset=UTF-8",
+      text: "[object Object]",
     });
-    expect(last().url).toBe("http://instance.test/search");
+    expect(last().url).toBe("http://instance.test/raw");
   });
 
   it("merges its own defaults over the instance's, key by key as ofetch create does", async () => {

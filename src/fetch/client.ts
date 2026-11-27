@@ -149,7 +149,7 @@ type ParamsOption<Op, Route, Path> = [Route] extends [Path]
     : { params: Part<Op, "params"> }
   : { params?: never };
 
-/** The media types the client sends a JSON value body as, or that take it. */
+/** The media types ofetch sends a JSON value body as, or that take it. */
 type JsonDefault = "application/json" | "application/*" | "*/*";
 
 /** The media types a body value kind sets on its own: `FormData` and `URLSearchParams`. */
@@ -186,7 +186,8 @@ type BodyField<B> = undefined extends B ? { body?: B } : { body: B };
 
 /**
  * The `body` and `headers` of a call sending `B` as the media type `K`: a JSON value is sent as
- * JSON, a form class sets its own content type, any other media type needs its `content-type`.
+ * ofetch sends it, a form class sets its own content type, any other media type needs its
+ * `content-type`.
  */
 type MediaOption<K, B, Declared> = BodyField<B> &
   (K extends JsonDefault
@@ -575,46 +576,21 @@ function checkPath(path: string): void {
   }
 }
 
-function isJsonValue(value: unknown): boolean {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
-  if (typeof value !== "object") return false;
-  if (Array.isArray(value) || typeof (value as { toJSON?: unknown }).toJSON === "function") {
-    return true;
-  }
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function isJsonType(type: string): boolean {
-  const media = type.split(";")[0]!.trim().toLowerCase();
-  return media === "application/json" || media.endsWith("+json");
-}
-
 /** A headers record without its `undefined` entries, which `Headers` would send as text. */
 function definedHeaders(headers: FetchOptions["headers"]): FetchOptions["headers"] {
   if (!headers || headers instanceof Headers || Array.isArray(headers)) return headers;
   return Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined));
 }
 
-function toFetchOptions(
-  call: FetchOptions,
-  { defaults }: { defaults: FetchOptions },
-): FetchOptions {
-  const init = call.headers ? { ...call, headers: definedHeaders(call.headers) } : call;
-  if (!isJsonValue(init.body)) return init;
-  const headers = new Headers(init.headers);
-  const type = headers.get("content-type") ?? new Headers(defaults.headers).get("content-type");
-  if (type && !isJsonType(type)) return init;
-  if (!type) headers.set("content-type", "application/json");
-  return { ...init, headers, body: JSON.stringify(init.body) };
+function toFetchOptions(call: FetchOptions): FetchOptions {
+  return call.headers ? { ...call, headers: definedHeaders(call.headers) } : call;
 }
 
 /**
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
- * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch. A JSON
- * value body (a string included) is sent as JSON with every method, unless the call sets a
- * non-JSON `content-type`, and a headers record entry whose value is `undefined` is left out. A
- * call with `params` fills its path as a rou3 pattern, by the keys rou3
+ * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch, which
+ * serializes the body by its own rules, and a headers record entry whose value is `undefined` is
+ * left out. A call with `params` fills its path as a rou3 pattern, by the keys rou3
  * reads (`"0"`, `"1"`, ... for unnamed captures, `_` too for a bare `**`), leaving out an optional
  * param, an optional segment or an optional group whose params are all `undefined`. Each `params`
  * segment is percent-encoded, and a call throws a `TypeError` for a pattern rou3 rejects, a `null`
@@ -654,10 +630,7 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
       throw new TypeError("A call takes no `parseResponse`: it changes what the call resolves to");
     }
     if (!params) checkPath(path);
-    return [
-      params ? fillParams(path, { params }) : path,
-      toFetchOptions(init, { defaults }),
-    ] as const;
+    return [params ? fillParams(path, { params }) : path, toFetchOptions(init)] as const;
   };
 
   const call = async (path: string, init?: CallInit) => base(...resolve(path, init));

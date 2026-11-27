@@ -90,8 +90,8 @@ function isLocal(request: string, baseURL: unknown): boolean {
 
 /**
  * A `createUseFetch` add-on sending the composable's requests through the endpoint client: a
- * route pattern with `params`, JSON value bodies and `QUERY` behave as `createEndpointFetch` sends
- * them, and the resolved `params` are part of the key. During SSR a local path is fetched
+ * route pattern is filled with `params` as `createEndpointFetch` fills it, and the resolved
+ * `params` are part of the key. During SSR a local path is fetched
  * in-process with the request headers forwarded, as `useFetch` does. A `$fetch` option is the
  * instance the client builds on. The composable keeps Nuxt's typing of its paths and options,
  * `params` included as {@link EndpointClientOptions} types them.
