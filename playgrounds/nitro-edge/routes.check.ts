@@ -6,7 +6,7 @@ const $fetch = createEndpointFetch({ baseURL: "https://edge.example.com" });
 
 export async function checkRoutes() {
   const hello = await $fetch("/hello", { query: { name: "workerd" } });
-  const item = await $fetch("/items/:id", { params: { id: "1" } });
+  const item = await $fetch("/items/:id", { routerParams: { id: "1" } });
   const saved = await $fetch("/items/2", { method: "PUT", body: { name: "second" } });
 
   // @ts-expect-error `/items/:id` answers GET and PUT only

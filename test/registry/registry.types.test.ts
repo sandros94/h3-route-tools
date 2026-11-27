@@ -22,7 +22,9 @@ describe("createEndpointFetch over the route registry", () => {
   it(
     "types paths, params, bodies and responses of every layer without a type argument",
     typecheck(async () => {
-      expectTypeOf(await $fetch("/issues/:id", { params: { id: 7 } })).toEqualTypeOf<IssueWire>();
+      expectTypeOf(
+        await $fetch("/issues/:id", { routerParams: { id: 7 } }),
+      ).toEqualTypeOf<IssueWire>();
       expectTypeOf(await $fetch("/issues/7")).toEqualTypeOf<IssueWire>();
       expectTypeOf(
         await $fetch("/issues/7", { method: "PATCH", body: { title: "Bug" } }),
@@ -31,7 +33,7 @@ describe("createEndpointFetch over the route registry", () => {
         IssueWire | { message: string } | ErrorWire
       >();
       expectTypeOf(await $fetch("/api/health")).toEqualTypeOf<{ ok: true }>();
-      // @ts-expect-error params are required on a pattern
+      // @ts-expect-error routerParams are required on a pattern
       await $fetch("/issues/:id");
       // @ts-expect-error title is a string
       await $fetch("/issues/7", { method: "PATCH", body: { title: 1 } });

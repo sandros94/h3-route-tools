@@ -12,7 +12,7 @@ console.log(
   all.map((p) => p.id),
 );
 
-const web = await $fetch("/projects/:projectId", { params: { projectId: "web" } });
+const web = await $fetch("/projects/:projectId", { routerParams: { projectId: "web" } });
 console.log("project", web.name, web.labels.length, "labels");
 
 const open = await $fetch("/projects/web/issues", { query: { status: "open" } });
@@ -23,14 +23,14 @@ console.log(
 
 const created = await $fetch("/projects/:projectId/issues", {
   method: "POST",
-  params: { projectId: "web" },
+  routerParams: { projectId: "web" },
   body: { title: "Typed client", priority: "low", labelIds: ["bug"] },
 });
 console.log("created", created.number, created.createdAt);
 
 const closed = await $fetch("/projects/:projectId/issues/:number", {
   method: "PATCH",
-  params: { projectId: "web", number: created.number },
+  routerParams: { projectId: "web", number: created.number },
   headers: { "content-type": "application/merge-patch+json" },
   body: { status: "closed" },
 });

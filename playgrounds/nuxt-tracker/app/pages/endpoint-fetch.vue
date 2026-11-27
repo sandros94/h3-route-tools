@@ -7,11 +7,11 @@ const count = () => {
 };
 
 const { data: issue } = await useEndpointFetch("/api/projects/:id/issues/:number", {
-  params: { id: "web", number },
+  routerParams: { id: "web", number },
   onRequest: count,
 });
 const { data: twin } = await useEndpointFetch("/api/projects/:id/issues/:number", {
-  params: () => ({ id: "web", number: number.value }),
+  routerParams: () => ({ id: "web", number: number.value }),
   onRequest: count,
 });
 

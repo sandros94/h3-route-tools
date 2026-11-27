@@ -4,7 +4,7 @@ const $fetch = createEndpointFetch({ baseURL: "http://localhost:3000" });
 
 export async function checkRoutes() {
   const projects = await $fetch("/projects");
-  const project = await $fetch("/projects/:id", { params: { id: "web" } });
+  const project = await $fetch("/projects/:id", { routerParams: { id: "web" } });
   const issues = await $fetch("/projects/web/issues", { query: { status: "open" } });
   const created = await $fetch("/projects/web/issues", { method: "POST", body: { title: "Bug" } });
 

@@ -19,7 +19,7 @@ type ParamsSource = MaybeRefOrGetter<{
  * The options {@link endpointClient} adds to a `createUseFetch` composable.
  *
  * @example
- * const options: EndpointClientOptions = { params: { id: "web", number } };
+ * const options: EndpointClientOptions = { routerParams: { id: "web", number } };
  */
 export interface EndpointClientOptions {
   /**
@@ -27,7 +27,7 @@ export interface EndpointClientOptions {
    * as a ref or a getter. A change refetches with the new values. The names are not checked
    * against the path, a missing one failing the request.
    */
-  params?: ParamsSource;
+  routerParams?: ParamsSource;
 }
 
 const clients = new WeakMap<FetchInstance, EndpointFetch<EndpointRoutes>>();
@@ -47,7 +47,7 @@ function clientOf(instance: FetchInstance): EndpointFetch<EndpointRoutes> {
  * the network. Use {@link useRequestEndpointFetch} to forward the headers during SSR.
  *
  * @example
- * const issue = await $endpointFetch("/api/projects/:id/issues/:number", { params: { id, number } });
+ * const issue = await $endpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });
  */
 export const $endpointFetch: EndpointFetch<EndpointRoutes> = /* @__PURE__ */ clientOf($fetch);
 
@@ -90,30 +90,29 @@ function isLocal(request: string, baseURL: unknown): boolean {
 
 /**
  * A `createUseFetch` add-on sending the composable's requests through the endpoint client: a
- * route pattern is filled with `params` as `createEndpointFetch` fills it, and the resolved
- * `params` are part of the key. During SSR a local path is fetched
- * in-process with the request headers forwarded, as `useFetch` does. A `$fetch` option is the
- * instance the client builds on. The composable keeps Nuxt's typing of its paths and options,
- * `params` included as {@link EndpointClientOptions} types them.
+ * route pattern is filled with `routerParams` as `createEndpointFetch` fills it, and the resolved
+ * `routerParams` are part of the key. During SSR a local path is fetched in-process with the
+ * request headers forwarded, as `useFetch` does. A `$fetch` option is the instance the client
+ * builds on. The composable keeps Nuxt's typing of its paths and options,
+ * `routerParams` included as {@link EndpointClientOptions} types them.
  *
  * @example
  * export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
- * const { data } = await useLazyEndpointFetch("/api/projects/:id", { params: { id } });
+ * const { data } = await useLazyEndpointFetch("/api/projects/:id", { routerParams: { id } });
  */
 export const endpointClient: UseFetchAddon<EndpointClientOptions> =
   defineUseFetchAddon<EndpointClientOptions>({
     key: (options) => paramsKey(resolveParams(PARAMS.get(options))),
     setup(options) {
-      const { params, $fetch: instance } = options;
-      PARAMS.set(options, params);
-      delete options.params;
+      const { routerParams, $fetch: instance } = options;
+      PARAMS.set(options, routerParams);
       const send = (request: string, init: Record<string, unknown>) => {
         const base: FetchInstance =
           (instance as FetchInstance | undefined) ??
           (isLocal(request, init.baseURL) ? useRequestFetch() : $fetch);
         return clientOf(base)(
           request as never,
-          { ...init, params: resolveParams(params) } as never,
+          { ...init, routerParams: resolveParams(routerParams) } as never,
         );
       };
       options.$fetch = send as unknown as typeof options.$fetch;

@@ -7,11 +7,11 @@ const count = () => {
 };
 
 const { data: product } = await useEndpointFetch("/api/catalog/:sku", {
-  params: { sku },
+  routerParams: { sku },
   onRequest: count,
 });
 const { data: twin } = await useEndpointFetch("/api/catalog/:sku", {
-  params: () => ({ sku: sku.value }),
+  routerParams: () => ({ sku: sku.value }),
   onRequest: count,
 });
 

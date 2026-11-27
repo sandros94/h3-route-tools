@@ -92,7 +92,7 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "type
   experimental?: {
     /**
      * Types the auto-imported `useEndpointFetch` by the endpoint client instead of Nuxt: a route
-     * pattern requires its `params` and refuses unknown ones, `QUERY` is accepted, and
+     * pattern requires its `routerParams` and refuses unknown ones, `QUERY` is accepted, and
      * `error.value.data` is typed by the route's non-2xx responses. A variant built with
      * `createUseFetch` and `endpointClient` keeps Nuxt's typing. Defaults to `false`.
      */

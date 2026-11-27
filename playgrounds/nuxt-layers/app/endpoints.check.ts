@@ -6,7 +6,7 @@ export async function checkLayeredRoutes() {
   const products = await api("/api/catalog", { query: { inStock: "true" } });
   const sku: string | undefined = products[0]?.sku;
 
-  const product = await api("/api/catalog/:sku", { params: { sku: "mug" } });
+  const product = await api("/api/catalog/:sku", { routerParams: { sku: "mug" } });
   const price: number = product.price;
 
   const updated = await api("/api/catalog/mug", { method: "PUT", body: { price: 10, stock: 3 } });
@@ -30,7 +30,7 @@ export async function checkLayeredRoutes() {
   // @ts-expect-error no endpoint answers /api/carts
   await api("/api/carts");
 
-  const reviews = await api("/api/catalog/:sku/reviews", { params: { sku: "mug" } });
+  const reviews = await api("/api/catalog/:sku/reviews", { routerParams: { sku: "mug" } });
   const rating: number | undefined = reviews[0]?.rating;
 
   const review = await api("/api/catalog/tee/reviews", {
@@ -58,11 +58,11 @@ export async function checkStockFetch() {
   const me = await useRequestEndpointFetch()("/api/me");
   const session: string | null = me.session;
 
-  const product = await $endpointFetch("/api/catalog/:sku", { params: { sku: "mug" } });
+  const product = await $endpointFetch("/api/catalog/:sku", { routerParams: { sku: "mug" } });
   const price: number = product.price;
 
   // @ts-expect-error the sku param is required
-  await $endpointFetch("/api/catalog/:sku", { params: {} });
+  await $endpointFetch("/api/catalog/:sku", { routerParams: {} });
 
   // @ts-expect-error no endpoint answers /api/carts
   await useRequestEndpointFetch()("/api/carts");

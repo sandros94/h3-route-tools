@@ -5,7 +5,7 @@ declare const useStrictEndpointFetch: StrictEndpointUseFetch;
 export async function checkStrictComposable() {
   const number = ref(1);
   const { data: issue, error } = await useStrictEndpointFetch("/api/projects/:id/issues/:number", {
-    params: { id: "web", number },
+    routerParams: { id: "web", number },
     query: { expand: "comments" },
   });
   const author: string | undefined = issue.value?.comments[0]?.author;
@@ -16,12 +16,12 @@ export async function checkStrictComposable() {
 
   await useStrictEndpointFetch("/api/projects/:id/issues/:number", {
     // @ts-expect-error number is missing
-    params: { id: "web" },
+    routerParams: { id: "web" },
   });
 
   await useStrictEndpointFetch("/api/projects/:id/issues/:number", {
     // @ts-expect-error slug is not a param of the route
-    params: { id: "web", number, slug: "x" },
+    routerParams: { id: "web", number, slug: "x" },
   });
 
   const { data: patched } = await useStrictEndpointFetch("/api/projects/web/issues/1", {

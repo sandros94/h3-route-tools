@@ -19,12 +19,12 @@ assert.deepEqual(
   ["web", "api"],
 );
 
-const web = await $fetch("/api/projects/:projectId", { params: { projectId: "web" } });
+const web = await $fetch("/api/projects/:projectId", { routerParams: { projectId: "web" } });
 assert.equal(web.key, "WEB");
 
 const created = await $fetch("/api/projects/:projectId/issues", {
   method: "POST",
-  params: { projectId: "web" },
+  routerParams: { projectId: "web" },
   body: { title: "Mounted sub-apps" },
 });
 assert.equal(created.status, "open");
@@ -39,7 +39,7 @@ const asAdmin = { headers: { authorization: "Bearer admin" } };
 const closed = await $fetch("/admin/projects/:projectId/issues/:number/status", {
   ...asAdmin,
   method: "PUT",
-  params: { projectId: "web", number: created.number },
+  routerParams: { projectId: "web", number: created.number },
   body: { status: "closed" },
 });
 assert.equal(closed.status, "closed");

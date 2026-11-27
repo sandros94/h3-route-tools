@@ -15,7 +15,7 @@ assert.deepEqual(
 
 const created = await $fetch("/api/projects/:projectId/issues", {
   method: "POST",
-  params: { projectId: "web" },
+  routerParams: { projectId: "web" },
   body: { title: "Served by nitro" },
 });
 assert.equal(created.title, "Served by nitro");
@@ -23,7 +23,7 @@ assert.ok((await $fetch("/api/projects/web/issues")).some((i) => i.number === cr
 
 const invalid = await $fetch.raw("/api/projects/:projectId/issues", {
   method: "POST",
-  params: { projectId: "web" },
+  routerParams: { projectId: "web" },
   body: { title: "" },
   ignoreResponseError: true,
 });

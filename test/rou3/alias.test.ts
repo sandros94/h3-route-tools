@@ -19,7 +19,7 @@ describe("an alias of h3-route-tools/rou3", () => {
       },
       retry: 0,
     }) as unknown as (path: string, options: object) => Promise<unknown>;
-    await client("/issues/:id", { params: { id: "7" } });
+    await client("/issues/:id", { routerParams: { id: "7" } });
     expect(requested).toEqual(["/issues/7"]);
     expect(calls).toContain("routeToRegExp");
     expect(calls).toContain("splitRoute");

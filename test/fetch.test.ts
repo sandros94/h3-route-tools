@@ -125,11 +125,11 @@ const untyped = $fetch as unknown as (path: string, options?: object) => Promise
 
 describe("createEndpointFetch", () => {
   it("substitutes and encodes params, keeping slashes of a wildcard", async () => {
-    expect(await $fetch("/echo/:id/**:path", { params: { id: "a b", path: "x y/z.txt" } })).toEqual(
-      { id: "a%20b", path: "x%20y/z.txt" },
-    );
     expect(
-      await $fetch("/projects/:id/issues/:number", { params: { id: "web", number: 7 } }),
+      await $fetch("/echo/:id/**:path", { routerParams: { id: "a b", path: "x y/z.txt" } }),
+    ).toEqual({ id: "a%20b", path: "x%20y/z.txt" });
+    expect(
+      await $fetch("/projects/:id/issues/:number", { routerParams: { id: "web", number: 7 } }),
     ).toEqual({ id: "web", number: 7 });
   });
 
@@ -139,7 +139,7 @@ describe("createEndpointFetch", () => {
 
   it("throws on a missing param", async () => {
     await expect(
-      untyped("/projects/:id/issues/:number", { params: { id: "web" } }),
+      untyped("/projects/:id/issues/:number", { routerParams: { id: "web" } }),
     ).rejects.toThrow(TypeError);
   });
 
@@ -153,7 +153,7 @@ describe("createEndpointFetch", () => {
     expect(
       await $fetch("/projects/:id/issues", {
         method: "post",
-        params: { id: "web" },
+        routerParams: { id: "web" },
         headers: { "x-tenant": "acme" },
         body: { title: "Bug" },
       }),
@@ -241,8 +241,8 @@ describe("createEndpointFetch", () => {
   });
 
   it("leaves an undefined optional param out", async () => {
-    expect(await $fetch("/optional/:id?", { params: { id: undefined } })).toEqual({});
-    expect(await $fetch("/optional/:id?", { params: { id: "a" } })).toEqual({ id: "a" });
+    expect(await $fetch("/optional/:id?", { routerParams: { id: undefined } })).toEqual({});
+    expect(await $fetch("/optional/:id?", { routerParams: { id: "a" } })).toEqual({ id: "a" });
   });
 
   it.each([
@@ -250,18 +250,20 @@ describe("createEndpointFetch", () => {
     ["an optional", "/optional/:id?", { id: null }],
     ["a wildcard", "/echo/:id/**:path", { id: "x", path: null }],
   ])("refuses a null value for %s param", async (_kind, path, params) => {
-    await expect(untyped(path, { params })).rejects.toThrow(/^Invalid param '\w+' for '.+': null/);
+    await expect(untyped(path, { routerParams: params })).rejects.toThrow(
+      /^Invalid param '\w+' for '.+': null/,
+    );
   });
 
   it.each([".", "..", ""])("refuses the param value %j", async (id) => {
     await expect(
-      $fetch("/projects/:id/issues/:number", { params: { id, number: 7 } }),
+      $fetch("/projects/:id/issues/:number", { routerParams: { id, number: 7 } }),
     ).rejects.toThrow(TypeError);
   });
 
   it.each(["a/b", "a\\b", "/", "\\"])("refuses the single-segment value %j", async (id) => {
     await expect(
-      $fetch("/projects/:id/issues/:number", { params: { id, number: 7 } }),
+      $fetch("/projects/:id/issues/:number", { routerParams: { id, number: 7 } }),
     ).rejects.toThrow(/Invalid param 'id' for '\/projects\/:id\/issues\/:number': .* separator/);
   });
 
@@ -272,9 +274,9 @@ describe("createEndpointFetch", () => {
   it.each(["a/../b", "./a", "a/.", "a//b", "", "a\\b"])(
     "refuses the wildcard value %j",
     async (path) => {
-      await expect($fetch("/echo/:id/**:path", { params: { id: "x", path } })).rejects.toThrow(
-        TypeError,
-      );
+      await expect(
+        $fetch("/echo/:id/**:path", { routerParams: { id: "x", path } }),
+      ).rejects.toThrow(TypeError);
     },
   );
 
@@ -289,6 +291,13 @@ describe("createEndpointFetch", () => {
     })) as Record<string, string>;
     expect(sent["x-a"]).toBe("1");
     expect(sent["x-b"]).toBe("undefined");
+  });
+
+  it("sends ofetch's params as the query, as ofetch does", async () => {
+    expect(await $fetch("/any", { params: { a: 1 }, query: { b: 2 } })).toEqual({
+      method: "GET",
+      query: { a: "1", b: "2" },
+    });
   });
 
   it("answers any method on a method-less endpoint", async () => {
@@ -345,63 +354,65 @@ describe("createEndpointFetch route patterns", () => {
   const loose = p as unknown as (path: string, options?: object) => Promise<unknown>;
 
   it("fills modifiers, catch-alls and groups as rou3 reads them", async () => {
-    expect(await p("/re/:id(\\d+)", { params: { id: 12 } })).toEqual({ id: "12" });
-    expect(await p("/plus/:rest+", { params: { rest: "a/b" } })).toEqual({ rest: "a/b" });
-    expect(await p("/star/:rest*", { params: { rest: "a/b" } })).toEqual({ rest: "a/b" });
-    expect(await p("/star/:rest*", { params: {} })).toEqual({});
-    expect(await p("/mix/:name.:ext", { params: { name: "a", ext: "tar.gz" } })).toEqual({
+    expect(await p("/re/:id(\\d+)", { routerParams: { id: 12 } })).toEqual({ id: "12" });
+    expect(await p("/plus/:rest+", { routerParams: { rest: "a/b" } })).toEqual({ rest: "a/b" });
+    expect(await p("/star/:rest*", { routerParams: { rest: "a/b" } })).toEqual({ rest: "a/b" });
+    expect(await p("/star/:rest*", { routerParams: {} })).toEqual({});
+    expect(await p("/mix/:name.:ext", { routerParams: { name: "a", ext: "tar.gz" } })).toEqual({
       name: "a",
       ext: "tar.gz",
     });
-    expect(await p("/grp{/:x}?/end", { params: { x: "1" } })).toEqual({ x: "1" });
-    expect(await p("/grp{/:x}?/end", { params: {} })).toEqual({});
-    expect(await p("/book{s}", { params: {} })).toEqual({});
-    expect(await p("/café/:id", { params: { id: "é" } })).toEqual({ id: "%C3%A9" });
+    expect(await p("/grp{/:x}?/end", { routerParams: { x: "1" } })).toEqual({ x: "1" });
+    expect(await p("/grp{/:x}?/end", { routerParams: {} })).toEqual({});
+    expect(await p("/book{s}", { routerParams: {} })).toEqual({});
+    expect(await p("/café/:id", { routerParams: { id: "é" } })).toEqual({ id: "%C3%A9" });
   });
 
   it("fills unnamed captures by the keys rou3 reads them into", async () => {
-    expect(await p("/img/*", { params: { 0: "a/b c" } })).toEqual({ 0: "a/b%20c" });
-    expect(await p("/f/:id/**", { params: { id: "x", 0: "a/b" } })).toEqual({
+    expect(await p("/img/*", { routerParams: { 0: "a/b c" } })).toEqual({ 0: "a/b%20c" });
+    expect(await p("/f/:id/**", { routerParams: { id: "x", 0: "a/b" } })).toEqual({
       id: "x",
       0: "a/b",
       _: "a/b",
     });
-    expect(await p("/f/:id/**", { params: { id: "x", _: "a/b" } })).toEqual({
+    expect(await p("/f/:id/**", { routerParams: { id: "x", _: "a/b" } })).toEqual({
       id: "x",
       0: "a/b",
       _: "a/b",
     });
-    expect(await p("/f/:id/**", { params: { id: "x" } })).toEqual({ id: "x" });
-    expect(await p("/n/(\\d+)/:a", { params: { 0: 7, a: "b" } })).toEqual({ 0: "7", a: "b" });
-    expect(await loose("/md/**.md", { params: { 0: "a/b" } })).toEqual({ 0: "a/b" });
-    await expect(loose("/md/**.md", { params: { _: "a/b" } })).rejects.toThrow(
+    expect(await p("/f/:id/**", { routerParams: { id: "x" } })).toEqual({ id: "x" });
+    expect(await p("/n/(\\d+)/:a", { routerParams: { 0: 7, a: "b" } })).toEqual({ 0: "7", a: "b" });
+    expect(await loose("/md/**.md", { routerParams: { 0: "a/b" } })).toEqual({ 0: "a/b" });
+    await expect(loose("/md/**.md", { routerParams: { _: "a/b" } })).rejects.toThrow(
       /^Missing param '0' for '\/md\/\*\*\.md'/,
     );
   });
 
   it("refuses params the route would read back differently", async () => {
-    await expect(loose("/re/:id(\\d+)", { params: { id: "ab" } })).rejects.toThrow(
+    await expect(loose("/re/:id(\\d+)", { routerParams: { id: "ab" } })).rejects.toThrow(
       /^Invalid params for '\/re\/:id\(\\d\+\)': '\/re\/ab' does not match it/,
     );
-    await expect(loose("/mix/:name.:ext", { params: { name: "a.b", ext: "c" } })).rejects.toThrow(
+    await expect(
+      loose("/mix/:name.:ext", { routerParams: { name: "a.b", ext: "c" } }),
+    ).rejects.toThrow(
       /^Invalid params for '\/mix\/:name\.:ext': '\/mix\/a\.b\.c' reads 'name' as "a"/,
     );
-    await expect(loose("/f/:id/**", { params: { id: "x", 0: "a", _: "b" } })).rejects.toThrow(
+    await expect(loose("/f/:id/**", { routerParams: { id: "x", 0: "a", _: "b" } })).rejects.toThrow(
       TypeError,
     );
-    await expect(loose("/plus/:rest+", { params: {} })).rejects.toThrow(
+    await expect(loose("/plus/:rest+", { routerParams: {} })).rejects.toThrow(
       /^Missing param 'rest' for '\/plus\/:rest\+'/,
     );
   });
 
   it("reads only own params", async () => {
     await expect(
-      loose("/re/:id(\\d+)", { params: Object.create({ id: "1" }) as object }),
+      loose("/re/:id(\\d+)", { routerParams: Object.create({ id: "1" }) as object }),
     ).rejects.toThrow(/^Missing param 'id'/);
   });
 
   it("refuses a pattern rou3 rejects", async () => {
-    await expect(loose("/e/:id?x=:y", { params: { id: "1", y: "2" } })).rejects.toThrow(
+    await expect(loose("/e/:id?x=:y", { routerParams: { id: "1", y: "2" } })).rejects.toThrow(
       /^Invalid route pattern '\/e\/:id\?x=:y': rou3: misplaced/,
     );
   });
@@ -422,7 +433,7 @@ describe("createEndpointFetch HEAD", () => {
   it("resolves a raw HEAD response with its status and headers but no body", async () => {
     const res = await $fetch.raw("/projects/:id/issues/:number", {
       method: "HEAD",
-      params: { id: "web", number: 7 },
+      routerParams: { id: "web", number: 7 },
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
@@ -497,7 +508,7 @@ describe("createEndpointFetch on a provided $fetch", () => {
 
   it("resolves .raw through the instance, status, headers and body included", async () => {
     const res = await client.raw("/projects/:id/issues/:number", {
-      params: { id: "web", number: 7 },
+      routerParams: { id: "web", number: 7 },
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
@@ -516,17 +527,17 @@ describe("createEndpointFetch on a provided $fetch", () => {
   });
 
   it("fills and refuses params on top of the instance", async () => {
-    expect(await client("/echo/:id/**:path", { params: { id: "a b", path: "x y/z.txt" } })).toEqual(
-      { id: "a%20b", path: "x%20y/z.txt" },
-    );
+    expect(
+      await client("/echo/:id/**:path", { routerParams: { id: "a b", path: "x y/z.txt" } }),
+    ).toEqual({ id: "a%20b", path: "x%20y/z.txt" });
     expect(last().url).toBe("http://instance.test/echo/a%20b/x%20y/z.txt");
     const count = sent.length;
     await expect(
-      client("/projects/:id/issues/:number", { params: { id: "a/b", number: 7 } }),
+      client("/projects/:id/issues/:number", { routerParams: { id: "a/b", number: 7 } }),
     ).rejects.toThrow(TypeError);
-    await expect(client("/echo/:id/**:path", { params: { id: "x", path: ".." } })).rejects.toThrow(
-      TypeError,
-    );
+    await expect(
+      client("/echo/:id/**:path", { routerParams: { id: "x", path: ".." } }),
+    ).rejects.toThrow(TypeError);
     expect(sent).toHaveLength(count);
   });
 

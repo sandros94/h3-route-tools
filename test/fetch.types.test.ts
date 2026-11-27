@@ -117,32 +117,32 @@ describe("createEndpointFetch", () => {
     "types a route pattern with its params",
     typecheck(async () => {
       expectTypeOf(
-        await $fetch("/projects/:id/issues", { params: { id: "web" }, query: { limit: 10 } }),
+        await $fetch("/projects/:id/issues", { routerParams: { id: "web" }, query: { limit: 10 } }),
       ).toEqualTypeOf<IssueWire[]>();
       expectTypeOf(
-        await $fetch("/projects/:id/issues/:number", { params: { id: "web", number: 7 } }),
+        await $fetch("/projects/:id/issues/:number", { routerParams: { id: "web", number: 7 } }),
       ).toEqualTypeOf<IssueWire>();
-      // @ts-expect-error params are required on a pattern
+      // @ts-expect-error routerParams are required on a pattern
       await $fetch("/projects/:id/issues/:number");
       // @ts-expect-error 'number' is missing
-      await $fetch("/projects/:id/issues/:number", { params: { id: "web" } });
+      await $fetch("/projects/:id/issues/:number", { routerParams: { id: "web" } });
     }),
   );
 
   it(
     "takes undefined only to leave an optional param out, null never",
     typecheck(async () => {
-      await $fetch("/optional/:id?", { params: { id: undefined } });
+      await $fetch("/optional/:id?", { routerParams: { id: undefined } });
       // @ts-expect-error null is no param value
-      await $fetch("/optional/:id?", { params: { id: null } });
+      await $fetch("/optional/:id?", { routerParams: { id: null } });
       // @ts-expect-error null is no param value
-      await $fetch("/projects/:id/issues/:number", { params: { id: null, number: 7 } });
+      await $fetch("/projects/:id/issues/:number", { routerParams: { id: null, number: 7 } });
       // @ts-expect-error a required param takes no undefined
-      await $fetch("/projects/:id/issues/:number", { params: { id: undefined, number: 7 } });
+      await $fetch("/projects/:id/issues/:number", { routerParams: { id: undefined, number: 7 } });
       // @ts-expect-error null is no param value
-      await $fetch("/files/**:path", { params: { path: null } });
+      await $fetch("/files/**:path", { routerParams: { path: null } });
       // @ts-expect-error null is no param value
-      await $fetch("/projects/:id/issues", { params: { id: null }, query: { limit: 1 } });
+      await $fetch("/projects/:id/issues", { routerParams: { id: null }, query: { limit: 1 } });
     }),
   );
 
@@ -156,8 +156,8 @@ describe("createEndpointFetch", () => {
       expectTypeOf(await $fetch("/files/a/b.txt")).toEqualTypeOf<"file">();
       const number = 7 as number;
       expectTypeOf(await $fetch(`/projects/web/issues/${number}`)).toEqualTypeOf<IssueWire>();
-      // @ts-expect-error params belong to a pattern
-      await $fetch("/projects/web/issues/7", { params: { id: "web" } });
+      // @ts-expect-error routerParams belong to a pattern
+      await $fetch("/projects/web/issues/7", { routerParams: { id: "web" } });
       // @ts-expect-error no route matches
       await $fetch("/nope");
       // @ts-expect-error a named wildcard needs one segment
@@ -174,7 +174,7 @@ describe("createEndpointFetch", () => {
       expectTypeOf(
         await $fetch("/projects/:id/issues", {
           method: "post",
-          params: { id: "web" },
+          routerParams: { id: "web" },
           headers: { "x-tenant": "acme" },
           body: { title: "Bug" },
         }),
@@ -197,6 +197,10 @@ describe("createEndpointFetch", () => {
       await $fetch("/projects/web/issues");
       // @ts-expect-error unknown query key
       await $fetch("/projects/web/issues", { query: { limit: 1, page: 2 } });
+      await $fetch("/projects/web/issues", { query: { limit: 1 }, params: { limit: 2 } });
+      // @ts-expect-error ofetch's `params` is typed like the query
+      await $fetch("/projects/web/issues", { query: { limit: 1 }, params: { page: 2 } });
+      await $fetch("/health", { params: { a: 1 } });
       // @ts-expect-error `x-tenant` is required
       await $fetch("/projects/web/issues", { method: "POST", body: { title: "Bug" } });
       await $fetch("/projects/web/issues", {
@@ -309,7 +313,7 @@ describe("createEndpointFetch HEAD", () => {
       expectTypeOf(
         await $fetch("/projects/:id/issues/:number", {
           method: "head",
-          params: { id: "web", number: 7 },
+          routerParams: { id: "web", number: 7 },
         }),
       ).toEqualTypeOf<undefined>();
       expectTypeOf(
@@ -421,7 +425,7 @@ describe("createEndpointFetch router precedence", () => {
       // @ts-expect-error `/c/search` answers QUERY only
       await p("/c/search", { method: "GET" });
       expectTypeOf(await p("/c/x")).toEqualTypeOf<"sku">();
-      expectTypeOf(await p("/c/:sku", { params: { sku: "search" } })).toEqualTypeOf<"sku">();
+      expectTypeOf(await p("/c/:sku", { routerParams: { sku: "search" } })).toEqualTypeOf<"sku">();
     }),
   );
 
@@ -515,7 +519,7 @@ describe("createEndpointFetch router precedence", () => {
     typecheck(async () => {
       expectTypeOf(await m("/m/x/q", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(
-        await m("/m/:a/q", { method: "HEAD", params: { a: "x" } }),
+        await m("/m/:a/q", { method: "HEAD", routerParams: { a: "x" } }),
       ).toEqualTypeOf<undefined>();
       // @ts-expect-error `/m/old` is registered for GET without an operation
       await m("/m/old", { method: "HEAD" });
@@ -586,7 +590,7 @@ describe("createEndpointFetch over a generated route module", () => {
   it(
     "types method files and method-less files",
     typecheck(async () => {
-      expectTypeOf(await api("/api/projects/:id", { params: { id: 1 } })).toEqualTypeOf<{
+      expectTypeOf(await api("/api/projects/:id", { routerParams: { id: 1 } })).toEqualTypeOf<{
         id: string;
         name: string;
       }>();
@@ -638,23 +642,29 @@ describe("createEndpointFetch rou3 route grammar", () => {
   it(
     "takes the params rou3 reads, unnamed captures included",
     typecheck(async () => {
-      expectTypeOf(await g("/opt/:id?", { params: {} })).toEqualTypeOf<"opt">();
-      expectTypeOf(await g("/opt/:id?", { params: { id: 1 } })).toEqualTypeOf<"opt">();
-      expectTypeOf(await g("/star/:rest*", { params: {} })).toEqualTypeOf<"star">();
+      expectTypeOf(await g("/opt/:id?", { routerParams: {} })).toEqualTypeOf<"opt">();
+      expectTypeOf(await g("/opt/:id?", { routerParams: { id: 1 } })).toEqualTypeOf<"opt">();
+      expectTypeOf(await g("/star/:rest*", { routerParams: {} })).toEqualTypeOf<"star">();
       // @ts-expect-error `rest` is required
-      await g("/plus/:rest+", { params: {} });
-      expectTypeOf(await g("/img/*", { params: { 0: "a/b" } })).toEqualTypeOf<"img">();
-      expectTypeOf(await g("/f/:id/**", { params: { id: "x", 0: "a/b" } })).toEqualTypeOf<"f">();
-      expectTypeOf(await g("/f/:id/**", { params: { id: "x", _: "a/b" } })).toEqualTypeOf<"f">();
-      expectTypeOf(await g("/f/:id/**", { params: { id: "x" } })).toEqualTypeOf<"f">();
-      expectTypeOf(await g("/n/(\\d+)/:a", { params: { 0: 7, a: "b" } })).toEqualTypeOf<"n">();
+      await g("/plus/:rest+", { routerParams: {} });
+      expectTypeOf(await g("/img/*", { routerParams: { 0: "a/b" } })).toEqualTypeOf<"img">();
+      expectTypeOf(
+        await g("/f/:id/**", { routerParams: { id: "x", 0: "a/b" } }),
+      ).toEqualTypeOf<"f">();
+      expectTypeOf(
+        await g("/f/:id/**", { routerParams: { id: "x", _: "a/b" } }),
+      ).toEqualTypeOf<"f">();
+      expectTypeOf(await g("/f/:id/**", { routerParams: { id: "x" } })).toEqualTypeOf<"f">();
+      expectTypeOf(
+        await g("/n/(\\d+)/:a", { routerParams: { 0: 7, a: "b" } }),
+      ).toEqualTypeOf<"n">();
       // @ts-expect-error `0` is required
-      await g("/n/(\\d+)/:a", { params: { a: "b" } });
-      expectTypeOf(await g("/re/:id(\\d+)", { params: { id: 12 } })).toEqualTypeOf<"re">();
-      expectTypeOf(await g("/grp{/:x}?/end", { params: {} })).toEqualTypeOf<"grp">();
+      await g("/n/(\\d+)/:a", { routerParams: { a: "b" } });
+      expectTypeOf(await g("/re/:id(\\d+)", { routerParams: { id: 12 } })).toEqualTypeOf<"re">();
+      expectTypeOf(await g("/grp{/:x}?/end", { routerParams: {} })).toEqualTypeOf<"grp">();
       // @ts-expect-error a pattern with params takes them
       await g("/opt/:id?");
-      expectTypeOf(await g("/book{s}", { params: {} })).toEqualTypeOf<"book">();
+      expectTypeOf(await g("/book{s}", { routerParams: {} })).toEqualTypeOf<"book">();
       // @ts-expect-error a pattern is filled, even without params
       await g("/book{s}");
     }),
@@ -664,10 +674,10 @@ describe("createEndpointFetch rou3 route grammar", () => {
     "takes the params of the full mounted key, its schema typing the keys it declares",
     typecheck(async () => {
       expectTypeOf(
-        await g("/p/:tenant/x/:id", { params: { tenant: "acme", id: 7 } }),
+        await g("/p/:tenant/x/:id", { routerParams: { tenant: "acme", id: 7 } }),
       ).toEqualTypeOf<"by-id">();
       // @ts-expect-error `tenant` is a param of the mounted key
-      await g("/p/:tenant/x/:id", { params: { id: 7 } });
+      await g("/p/:tenant/x/:id", { routerParams: { id: 7 } });
       expectTypeOf(await g("/p/acme/x/7")).toEqualTypeOf<"by-id">();
     }),
   );

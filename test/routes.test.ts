@@ -216,7 +216,7 @@ describe("typed client over a composed app", () => {
     expect(
       await $fetch("/api/projects/:project/issues", {
         method: "POST",
-        params: { project: "web" },
+        routerParams: { project: "web" },
         body: { title: "Bug" },
       }),
     ).toEqual({ id: 2, title: "Bug" });

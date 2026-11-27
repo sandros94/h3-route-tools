@@ -6,7 +6,7 @@ export async function checkRoutes() {
   const projects = await $fetch("/api/projects");
   const created = await $fetch("/api/projects/:projectId/issues", {
     method: "POST",
-    params: { projectId: "web" },
+    routerParams: { projectId: "web" },
     body: { title: "Typed through the sub-app" },
   });
   const stats = await $fetch("/api/admin/stats", { headers: { authorization: "Bearer admin" } });

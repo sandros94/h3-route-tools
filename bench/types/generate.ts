@@ -90,12 +90,12 @@ function calls(i: number): string {
   return `
   await $fetch("${p}", { query: { limit: 10 } });
   await $fetch("${p}", { method: "POST", body: { name: "n", tags: ["a"] } });
-  await $fetch("${p}/:id", { params: { id: "1" } });
-  await $fetch("${p}/:id", { method: "PATCH", params: { id: "1" }, body: { name: "n" } });
-  await $fetch("${p}/:id", { method: "DELETE", params: { id: "1" } });
-  await $fetch("${p}/:id/comments", { params: { id: "1" }, query: { page: 2 } });
-  await $fetch("${p}/:id/attachments", { method: "POST", params: { id: "1" }, headers: { "x-upload-id": "u" }, body: new FormData() });
-  await $fetch("${p}/:id/events/**:path", { params: { id: "1", path: "a/b" } });`;
+  await $fetch("${p}/:id", { routerParams: { id: "1" } });
+  await $fetch("${p}/:id", { method: "PATCH", routerParams: { id: "1" }, body: { name: "n" } });
+  await $fetch("${p}/:id", { method: "DELETE", routerParams: { id: "1" } });
+  await $fetch("${p}/:id/comments", { routerParams: { id: "1" }, query: { page: 2 } });
+  await $fetch("${p}/:id/attachments", { method: "POST", routerParams: { id: "1" }, headers: { "x-upload-id": "u" }, body: new FormData() });
+  await $fetch("${p}/:id/events/**:path", { routerParams: { id: "1", path: "a/b" } });`;
 }
 
 function paths(i: number): string {

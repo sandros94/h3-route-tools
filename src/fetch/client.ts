@@ -124,16 +124,24 @@ type Channel<K extends string, V, Loose> = unknown extends V
     ? { [P in K]?: V }
     : { [P in K]: V };
 
-/** A route path rou3 reads syntax from, which a call fills with `params`, an empty one included. */
+/** The `query` of a call, and ofetch's `params`, its alias, typed alike but optional. */
+type QueryOption<V> = Channel<"query", V, FetchOptions["query"]> & {
+  params?: unknown extends V ? FetchOptions["query"] : V;
+};
+
+/**
+ * A route path rou3 reads syntax from, which a call fills with `routerParams`, an empty one
+ * included.
+ */
 type Pattern = `${string}${":" | "*" | "(" | "{" | "\\"}${string}`;
 
 type ParamsOption<Op, Route, Path> = [Route] extends [Path]
   ? [keyof Part<Op, "params">] extends [never]
     ? Path extends Pattern
-      ? { params: {} }
-      : { params?: never }
-    : { params: Part<Op, "params"> }
-  : { params?: never };
+      ? { routerParams: {} }
+      : { routerParams?: never }
+    : { routerParams: Part<Op, "params"> }
+  : { routerParams?: never };
 
 /** The media types ofetch sends a JSON value body as, or that take it. */
 type JsonDefault = "application/json" | "application/*" | "*/*";
@@ -208,16 +216,12 @@ type BaseOptions = Omit<
 type Flat<T> = { [K in keyof T]: T[K] };
 
 type RouteOptions<Op, Route, Path, M> = MethodOption<M> &
-  Flat<
-    ParamsOption<Op, Route, Path> &
-      Channel<"query", Part<Op, "query">, FetchOptions["query"]> &
-      BodyOption<Op, M>
-  >;
+  Flat<ParamsOption<Op, Route, Path> & QueryOption<Part<Op, "query">> & BodyOption<Op, M>>;
 
 type UnmatchedOptions<Routes, Path extends string> =
   PathMatches<Routes, Path> extends infer List extends unknown[]
     ? List extends []
-      ? Pick<FetchOptions, "method" | "query" | "headers" | "body">
+      ? Pick<FetchOptions, "method" | "query" | "params" | "headers" | "body">
       : MethodsAt<Routes, Path> extends infer A extends string
         ? { method: A | Lowercase<A> }
         : never
@@ -313,8 +317,9 @@ type Reached<Routes, Path extends string, M> = Operation<
 >;
 
 /**
- * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `params` or as a
- * concrete path, then ofetch options whose `method`, `params`, `query`, `headers` and `body` are
+ * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `routerParams` or as a
+ * concrete path, then ofetch options whose `method`, `routerParams`, `query` (and its alias
+ * `params`), `headers` and `body` are
  * typed by the route. A body is typed per declared media type: a JSON value for JSON, a
  * `FormData` or `URLSearchParams` for the form types, and any other media type needs its
  * lowercase `content-type` header. Headers the route does not declare are passed as sent. It resolves to the 2xx response body and throws a `FetchError` otherwise,
@@ -322,7 +327,7 @@ type Reached<Routes, Path extends string, M> = Operation<
  * HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
  *
  * @example
- * const issue = await $fetch("/projects/:id/issues", { method: "POST", params: { id: "web" }, body });
+ * const issue = await $fetch("/projects/:id/issues", { method: "POST", routerParams: { id: "web" }, body });
  * const list = await $fetch("/projects/web/issues", { query: { limit: 10 } });
  */
 export interface EndpointFetch<Routes> {
@@ -385,7 +390,7 @@ type Transport = (
  * const nitro: EndpointFetchOptions = { fetch }; // `import { fetch } from "nitro"`
  * const nuxt: EndpointFetchOptions = { $fetch: useRequestFetch() };
  */
-export type EndpointFetchOptions = Omit<FetchOptions, "method" | "params" | "body" | Typing> &
+export type EndpointFetchOptions = Omit<FetchOptions, "method" | "body" | Typing> &
   ({ fetch?: Transport; $fetch?: never } | { $fetch?: FetchInstance; fetch?: never });
 
 /**
@@ -405,7 +410,7 @@ interface Stringable {
 }
 
 /**
- * The `params` a call fills a route pattern with, by param name: each value is stringified into
+ * The `routerParams` a call fills a route pattern with, by param name: each value is stringified into
  * its segment, and an `undefined` one leaves an optional param out.
  *
  * @example
@@ -413,7 +418,7 @@ interface Stringable {
  */
 export type EndpointPathParams = Readonly<Record<string, Stringable | undefined>>;
 
-type CallInit = FetchOptions & { params?: EndpointPathParams };
+type CallInit = FetchOptions & { routerParams?: EndpointPathParams };
 
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 const SEPARATOR = /[/\\]/;
@@ -557,7 +562,7 @@ function fillParams(pattern: string, { params }: { params: EndpointPathParams })
 function checkPath(path: string): void {
   if (path.split("?")[0]!.split("/").includes("**")) {
     throw new TypeError(
-      `'${path}' has an unnamed wildcard: fill it with params, or call a concrete path`,
+      `'${path}' has an unnamed wildcard: fill it with routerParams, or call a concrete path`,
     );
   }
 }
@@ -565,20 +570,19 @@ function checkPath(path: string): void {
 /**
  * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
  * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch, which
- * sends the body and the headers by its own rules. A call with `params` fills its path as a rou3
- * pattern, by the keys rou3
- * reads (`"0"`, `"1"`, ... for unnamed captures, `_` too for a bare `**`), leaving out an optional
- * param, an optional segment or an optional group whose params are all `undefined`. Each `params`
- * segment is percent-encoded, and a call throws a `TypeError` for a pattern rou3 rejects, a `null`
- * param, a missing required one, a segment that is empty, `.` or `..`, or holds a `/` or `\` (a
- * multi-segment param splits its value on `/` into segments), or a filled path the route would
- * not match or would read other params from, and for a `parseResponse`. It throws a `TypeError`
- * when given both `fetch` and `$fetch`, or an `ignoreResponseError`, `responseType` or
- * `parseResponse` default.
+ * sends the body and the headers by its own rules. A call with `routerParams` fills its path as a
+ * rou3 pattern, by the keys rou3 reads (`"0"`, `"1"`, ... for unnamed captures, `_` too for a bare
+ * `**`), leaving out an optional param, an optional segment or an optional group whose params are
+ * all `undefined`. Each segment filled is percent-encoded, and a call throws a `TypeError` for a
+ * pattern rou3 rejects, a `null` param, a missing required one, a segment that is empty, `.` or
+ * `..`, or holds a `/` or `\` (a multi-segment param splits its value on `/` into segments), or a
+ * filled path the route would not match or would read other params from, and for a
+ * `parseResponse`. It throws a `TypeError` when given both `fetch` and `$fetch`, or an
+ * `ignoreResponseError`, `responseType` or `parseResponse` default.
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });
- * const issues = await $fetch("/projects/:id/issues", { params: { id: "web" } });
+ * const issues = await $fetch("/projects/:id/issues", { routerParams: { id: "web" } });
  * const registered = createEndpointFetch({ $fetch: useRequestFetch() });
  */
 export function createEndpointFetch<Routes = EndpointRoutes>(
@@ -601,12 +605,12 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
         defaults,
         transport && { fetch: async (input, init) => transport(input, init) },
       );
-  const resolve = (path: string, { params, ...init }: CallInit = {}) => {
+  const resolve = (path: string, { routerParams, ...init }: CallInit = {}) => {
     if (Object.hasOwn(init, "parseResponse")) {
       throw new TypeError("A call takes no `parseResponse`: it changes what the call resolves to");
     }
-    if (!params) checkPath(path);
-    return [params ? fillParams(path, { params }) : path, init] as const;
+    if (!routerParams) checkPath(path);
+    return [routerParams ? fillParams(path, { params: routerParams }) : path, init] as const;
   };
 
   const call = async (path: string, init?: CallInit) => base(...resolve(path, init));

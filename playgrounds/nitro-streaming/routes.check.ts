@@ -6,7 +6,7 @@ export async function checkRoutes() {
   const orders = await $fetch("/orders/export", { query: { format: "json" } });
   const found = await $fetch("/orders/search", { method: "QUERY", body: { status: "paid" } });
   const progress = await $fetch.raw("/jobs/:id/progress", {
-    params: { id: "reindex" },
+    routerParams: { id: "reindex" },
     responseType: "stream",
   });
 

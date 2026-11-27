@@ -5,7 +5,7 @@ export async function checkEndpointClient() {
 
   const created = await api("/api/projects/:id/issues", {
     method: "POST",
-    params: { id: "web" },
+    routerParams: { id: "web" },
     body: { title: "Checkout fails", priority: "high" },
   });
   const title: string = created.title;
@@ -27,7 +27,7 @@ export async function checkEndpointClient() {
   await api("/api/nope");
 
   const issue = await api("/api/projects/:id/issues/:number", {
-    params: { id: "web", number: 1 },
+    routerParams: { id: "web", number: 1 },
     query: { expand: "comments" },
   });
   const status: "open" | "in_progress" | "closed" = issue.status;
@@ -66,7 +66,9 @@ export async function checkRequestClient() {
   const me = await api("/api/me");
   const session: string | null = me.session;
 
-  const issue = await api("/api/projects/:id/issues/:number", { params: { id: "web", number: 1 } });
+  const issue = await api("/api/projects/:id/issues/:number", {
+    routerParams: { id: "web", number: 1 },
+  });
   const title: string = issue.title;
 
   // @ts-expect-error a pattern path needs its params
@@ -90,7 +92,7 @@ export async function checkGlobalClient() {
 
   await $endpointFetch("/api/projects/:id/issues/:number", {
     // @ts-expect-error slug is not a param of the route
-    params: { id: "web", slug: 1 },
+    routerParams: { id: "web", slug: 1 },
   });
 
   // @ts-expect-error a plain handler answers no endpoint operation

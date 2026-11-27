@@ -7,7 +7,7 @@ export async function checkRoutes() {
   const me = await $fetch("/me", { headers });
   const notes = await $fetch("/notes", { headers });
   const created = await $fetch("/notes", { method: "POST", headers, body: { title: "groceries" } });
-  const note = await $fetch("/notes/:id", { params: { id: String(created.id) }, headers });
+  const note = await $fetch("/notes/:id", { routerParams: { id: String(created.id) }, headers });
   const renamed = await $fetch(`/notes/${created.id}`, {
     method: "PATCH",
     headers,

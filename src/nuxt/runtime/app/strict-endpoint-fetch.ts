@@ -30,7 +30,7 @@ type ErrorData<P extends string, M extends MethodName> =
     : never;
 
 type Reactive<T> = {
-  [K in keyof T]: K extends "params"
+  [K in keyof T]: K extends "routerParams"
     ? MaybeRefOrGetter<{ [N in keyof T[K]]: MaybeRefOrGetter<T[K][N]> }>
     : T[K] extends (...args: never[]) => unknown
       ? T[K]
@@ -52,8 +52,8 @@ type ComposableOptions<P extends string, M extends MethodName, DataT, PickKeys, 
   Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: M; $fetch?: FetchInstance };
 
 /**
- * `useEndpointFetch` typed by the endpoint client: a route pattern requires its `params` and
- * refuses unknown ones, `QUERY` is accepted, and `error.value.data` is typed by the route's
+ * `useEndpointFetch` typed by the endpoint client: a route pattern requires its `routerParams`
+ * and refuses unknown ones, `QUERY` is accepted, and `error.value.data` is typed by the route's
  * non-2xx responses. Options are the endpoint client's call options, each a value, a ref or a
  * getter, with Nuxt's `useFetch` data options.
  *
@@ -75,10 +75,10 @@ export interface StrictEndpointUseFetch {
 
 /**
  * `useFetch` sending its requests through the endpoint client, typed as
- * {@link StrictEndpointUseFetch}: a route pattern requires its `params`, each a value, a ref or a
- * getter, and refetches when they change.
+ * {@link StrictEndpointUseFetch}: a route pattern requires its `routerParams`, each a value, a ref
+ * or a getter, and refetches when they change.
  *
  * @example
- * const { data } = await useEndpointFetch("/api/projects/:id/issues/:number", { params: { id, number } });
+ * const { data } = await useEndpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });
  */
 export declare const useEndpointFetch: StrictEndpointUseFetch;
