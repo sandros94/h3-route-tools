@@ -351,16 +351,61 @@ describe("parameters", () => {
 
   it("excludes a route with a literal brace, which no request reaches", async () => {
     const result = await generate([
-      { route: "/a/{x}/:id", method: "GET", handler: ping },
+      { route: "/a/\\{x\\}/:id", method: "GET", handler: ping },
       { route: "/b", method: "GET", handler: ping },
     ]);
     expect(Object.keys(result.document.paths!)).toEqual(["/b"]);
     expect(result.diagnostics.find((d) => d.code === "route-template")).toMatchObject({
       severity: "info",
-      route: "/a/{x}/:id",
+      route: "/a/\\{x\\}/:id",
       method: "GET",
       message:
-        "/a/{x}/:id is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode",
+        "/a/\\{x\\}/:id is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode",
+    });
+  });
+
+  it("documents a group as its text and excludes an optional one", async () => {
+    const result = await generate([
+      { route: "/book{s}", method: "GET", handler: ping },
+      { route: "/grp{/:x}?", method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/books"]);
+    expect(result.diagnostics.find((d) => d.code === "route-optional-group")).toEqual({
+      code: "route-optional-group",
+      severity: "warning",
+      route: "/grp{/:x}?",
+      method: "GET",
+      message:
+        "/grp{/:x}? is not documented: its optional group matches paths of several templates, which one path template cannot express",
+    });
+  });
+
+  it("documents routes sharing a template that match other paths, and refuses their collision", async () => {
+    const result = await generate([
+      { route: "/files/:path", method: "GET", handler: ping },
+      { route: "/files/**:path", method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!["/files/{path}"]!)).toEqual(["get"]);
+    expect(codes(result).filter((code) => code !== "missing-response")).toEqual([
+      "path-template-conflict",
+    ]);
+    expect(result.diagnostics.find((d) => d.code === "path-template-conflict")).toMatchObject({
+      route: "/files/**:path",
+      method: "GET",
+      message:
+        "GET /files/**:path is not documented: its template /files/{path} stands for the paths of /files/{path}, which GET /files/:path documents first, while the two routes match different paths",
+    });
+  });
+
+  it("reports a route rou3 reads as an earlier one, trailing slash aside", async () => {
+    const result = await generate([
+      { route: "/a/", method: "GET", handler: ping },
+      { route: "/a", method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/a"]);
+    expect(result.diagnostics.find((d) => d.code === "duplicate-operation")).toMatchObject({
+      route: "/a",
+      method: "GET",
     });
   });
 
@@ -1053,6 +1098,7 @@ describe("diagnostics", () => {
       "undocumented-route": "off",
       "duplicate-operation": "warning",
       "route-template": "info",
+      "route-optional-group": "warning",
       "params-mismatch": "warning",
       "schema-unsupported": "warning",
       "schema-conversion-failed": "error",

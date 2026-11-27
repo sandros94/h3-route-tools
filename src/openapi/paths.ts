@@ -1,3 +1,6 @@
+import { tokenizeRoute } from "../fetch/route-pattern.ts";
+import type { RouteToken } from "../fetch/route-pattern.ts";
+
 /**
  * What a path template loses of a route param: `catch-all` spans several segments, `unnamed` is
  * named after the key h3 reads it from, `optional` may be absent and `pattern` constrains its value.
@@ -23,86 +26,69 @@ export interface OpenAPIPath {
   readonly losses: readonly RouteTemplateLoss[];
 }
 
-const NAME = /^[A-Za-z_]\w*/;
-
 /**
  * Converts a rou3 route into an OpenAPI path template. Unnamed captures are named after the keys
- * of `getRouterParams`: `_` for `**`, `0`, `1`... for `*` and unnamed groups. A literal `{` or `}`
- * is percent-encoded.
+ * of `getRouterParams`: `_` for a bare `**`, else their position among the unnamed captures (`0`,
+ * `1`...). A `{...}` group is documented as its text, a trailing `/` is dropped as rou3 ignores
+ * it, and an escaped `{` or `}` is percent-encoded.
  *
  * @example
  * toOpenAPIPath("/files/**:path"); // { path: "/files/{path}", params: ["path"], losses: [{ kind: "catch-all", param: "path" }] }
  */
 export function toOpenAPIPath(route: string): OpenAPIPath {
-  const { literalBrace: _, ...path } = scanRoute(route);
+  const { literalBrace: _, optionalGroup: __, ...path } = scanRoute(route);
   return path;
 }
 
 /**
- * {@link toOpenAPIPath}, telling whether the route holds a literal `{` or `}`.
+ * {@link toOpenAPIPath}, telling whether the route holds an escaped `{` or `}`, and an optional
+ * `{...}?` group, which matches paths of several templates.
  *
  * @example
- * scanRoute("/a/{x}").literalBrace; // true
+ * scanRoute("/a/\\{x}").literalBrace; // true
  */
-export function scanRoute(route: string): OpenAPIPath & { readonly literalBrace: boolean } {
+export function scanRoute(
+  route: string,
+): OpenAPIPath & { readonly literalBrace: boolean; readonly optionalGroup: boolean } {
   const params: string[] = [];
   const losses: RouteTemplateLoss[] = [];
-  let path = "";
-  let unnamed = 0;
   let literalBrace = false;
-  const literal = (char: string) => {
-    const brace = char === "{" || char === "}";
-    literalBrace ||= brace;
-    path += brace ? encodeURIComponent(char) : char;
+  let optionalGroup = false;
+  const template = (tokens: readonly RouteToken[]): string =>
+    tokens
+      .map((token) => {
+        if (token.kind === "text") {
+          literalBrace ||= /[{}]/.test(token.text);
+          return token.text.replace(/[{}]/g, encodeURIComponent);
+        }
+        if (token.kind === "group") {
+          optionalGroup ||= token.optional;
+          return template(token.tokens);
+        }
+        const param = token.kind === "catch-all" && token.bare ? "_" : token.key;
+        params.push(param);
+        for (const kind of lossesOf(token)) losses.push({ kind, param });
+        return `{${param}}`;
+      })
+      .join("");
+  const path = template(tokenizeRoute(route));
+  return {
+    path: path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path || "/",
+    params,
+    losses,
+    literalBrace,
+    optionalGroup,
   };
-  const capture = (param: string, { kinds }: { kinds: RouteTemplateLoss["kind"][] }) => {
-    params.push(param);
-    for (const kind of kinds) losses.push({ kind, param });
-    path += `{${param}}`;
-  };
-  for (let at = 0; at < route.length;) {
-    const char = route[at]!;
-    if (char === "\\" && at + 1 < route.length) {
-      literal(route[at + 1]!);
-      at += 2;
-    } else if (route.startsWith("**", at)) {
-      const name = route[at + 2] === ":" ? NAME.exec(route.slice(at + 3))?.[0] : undefined;
-      capture(name ?? "_", { kinds: ["catch-all"] });
-      at += 2 + (name ? name.length + 1 : 0);
-    } else if (char === "*") {
-      capture(String(unnamed++), { kinds: ["unnamed"] });
-      at += 1;
-    } else if (char === "(") {
-      const end = groupEnd(route, { start: at });
-      capture(String(unnamed++), { kinds: ["unnamed", "pattern"] });
-      at = end;
-    } else if (char === ":" && NAME.test(route.slice(at + 1))) {
-      const name = NAME.exec(route.slice(at + 1))![0];
-      at += 1 + name.length;
-      const kinds: RouteTemplateLoss["kind"][] = [];
-      if (route[at] === "(") {
-        at = groupEnd(route, { start: at });
-        kinds.push("pattern");
-      }
-      const modifier = route[at];
-      if (modifier === "?") kinds.push("optional");
-      if (modifier === "+" || modifier === "*") kinds.push("catch-all");
-      if (modifier === "?" || modifier === "+" || modifier === "*") at += 1;
-      capture(name, { kinds });
-    } else {
-      literal(char);
-      at += 1;
-    }
-  }
-  return { path, params, losses, literalBrace };
 }
 
-function groupEnd(route: string, { start }: { start: number }): number {
-  let depth = 0;
-  for (let at = start; at < route.length; at++) {
-    if (route[at] === "\\") at++;
-    else if (route[at] === "(") depth++;
-    else if (route[at] === ")" && --depth === 0) return at + 1;
-  }
-  return route.length;
+function lossesOf(
+  token: Extract<RouteToken, { kind: "param" | "catch-all" }>,
+): RouteTemplateLoss["kind"][] {
+  const kinds: RouteTemplateLoss["kind"][] = [];
+  if (!token.named && !(token.kind === "catch-all" && token.bare)) kinds.push("unnamed");
+  if (token.kind === "catch-all") return [...kinds, "catch-all"];
+  if (token.pattern !== undefined) kinds.push("pattern");
+  if (token.modifier === "?") kinds.push("optional");
+  if (token.modifier === "+" || token.modifier === "*") kinds.push("catch-all");
+  return kinds;
 }

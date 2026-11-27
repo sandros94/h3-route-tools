@@ -1,4 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+import { compareRoutes } from "rou3";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, StreamMediaTypes } from "../endpoint.ts";
@@ -293,53 +294,74 @@ interface Claim {
 }
 
 /**
- * Resolves which registration h3 dispatches each (method, path) to: a method registration beats
- * an all-method one whatever their order, and the first of two alike wins. A method registration
- * its endpoint does not answer still claims its slot, since h3 answers it with a 405.
+ * Resolves which registration h3 dispatches each (method, path) to: of two registrations rou3 reads
+ * as one route, a method registration beats an all-method one whatever their order, and the first
+ * of two alike wins. A method registration its endpoint does not answer still claims its slot,
+ * since h3 answers it with a 405. Of two routes sharing a template and a method but matching
+ * other paths, the first is documented.
  */
 function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generator): Claim[] {
   const byMethod = new Map<string, Claim>();
-  const byAll: Claim[] = [];
+  const byAll = new Map<string, Claim>();
+  const pendingAll: Claim[] = [];
   const keyOf = ({ method, path }: Claim) => `${method} ${templateKey(path.path)}`;
-  const shadowed = (claim: Claim, { reason }: { reason: string }) =>
-    generator.report("duplicate-operation", {
-      route: claim.entry.route,
-      method: claim.method,
-      message: `${claim.method} ${claim.entry.route} is never reached: ${reason}`,
-    });
+  const report = (claim: Claim, first: Claim, { reason }: { reason: string }) => {
+    if (compareRoutes(first.entry.route, claim.entry.route) === "equal") {
+      generator.report("duplicate-operation", {
+        route: claim.entry.route,
+        method: claim.method,
+        message: `${claim.method} ${claim.entry.route} is never reached: ${reason}`,
+      });
+    } else {
+      generator.report("path-template-conflict", {
+        route: claim.entry.route,
+        method: claim.method,
+        pointer: toPointer(["paths", first.path.path]),
+        message: `${claim.method} ${claim.entry.route} is not documented: its template ${claim.path.path} stands for the paths of ${first.path.path}, which ${first.method} ${first.entry.route} documents first, while the two routes match different paths`,
+      });
+    }
+  };
   for (const [order, entry] of entries.entries()) {
     const resolved = resolveOperations(entry, generator);
     if (!resolved) continue;
-    const { literalBrace, ...path } = scanRoute(entry.route);
+    const { literalBrace, optionalGroup, ...path } = scanRoute(entry.route);
+    const method = entry.method ? entry.method.toUpperCase() : undefined;
     if (literalBrace) {
       generator.report("route-template", {
         route: entry.route,
-        method: entry.method ? entry.method.toUpperCase() : undefined,
+        method,
         message: `${entry.route} is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode`,
+      });
+      continue;
+    }
+    if (optionalGroup) {
+      generator.report("route-optional-group", {
+        route: entry.route,
+        method,
+        message: `${entry.route} is not documented: its optional group matches paths of several templates, which one path template cannot express`,
       });
       continue;
     }
     for (const [method, operation] of resolved.operations) {
       const claim: Claim = { entry, order, path, method, operation };
-      if (!resolved.explicit) byAll.push(claim);
-      else if (byMethod.has(keyOf(claim)))
-        shadowed(claim, { reason: "h3 matches an earlier registration" });
-      else byMethod.set(keyOf(claim), claim);
+      if (!resolved.explicit) pendingAll.push(claim);
+      else {
+        const first = byMethod.get(keyOf(claim));
+        if (first) report(claim, first, { reason: "h3 matches an earlier registration" });
+        else byMethod.set(keyOf(claim), claim);
+      }
     }
   }
-  const byAllKeys = new Set<string>();
-  const claims = [...byMethod.values()];
-  for (const claim of byAll) {
+  for (const claim of pendingAll) {
     const key = keyOf(claim);
-    if (byMethod.has(key))
-      shadowed(claim, { reason: `h3 matches the ${claim.method} registration first` });
-    else if (byAllKeys.has(key)) shadowed(claim, { reason: "h3 matches an earlier registration" });
-    else {
-      byAllKeys.add(key);
-      claims.push(claim);
-    }
+    const method = byMethod.get(key);
+    const all = byAll.get(key);
+    if (method)
+      report(claim, method, { reason: `h3 matches the ${claim.method} registration first` });
+    else if (all) report(claim, all, { reason: "h3 matches an earlier registration" });
+    else byAll.set(key, claim);
   }
-  return claims.sort((a, b) => a.order - b.order);
+  return [...byMethod.values(), ...byAll.values()].sort((a, b) => a.order - b.order);
 }
 
 function resolveOperations(

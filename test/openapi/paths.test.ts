@@ -29,8 +29,32 @@ describe("toOpenAPIPath", () => {
     expect(toOpenAPIPath("/img/file-*.png")).toEqual({
       path: "/img/file-{0}.png",
       params: ["0"],
-      losses: [{ kind: "unnamed", param: "0" }],
+      losses: [
+        { kind: "unnamed", param: "0" },
+        { kind: "catch-all", param: "0" },
+      ],
     });
+  });
+
+  it("numbers unnamed captures in pattern order, a bare catch-all included", () => {
+    expect(toOpenAPIPath("/**/(\\d+)").params).toEqual(["_", "1"]);
+    expect(toOpenAPIPath("/(\\d+)/*").params).toEqual(["0", "1"]);
+  });
+
+  it("documents a group as its text and a constraint holding parens or braces as one param", () => {
+    expect(toOpenAPIPath("/book{s}/:id")).toEqual({
+      path: "/books/{id}",
+      params: ["id"],
+      losses: [],
+    });
+    expect(toOpenAPIPath("/p/:id(a(b|c))/x").path).toBe("/p/{id}/x");
+    expect(scanRoute("/grp{/:x}?").optionalGroup).toBe(true);
+    expect(scanRoute("/book{s}").optionalGroup).toBe(false);
+  });
+
+  it("drops a trailing slash, which rou3 ignores", () => {
+    expect(toOpenAPIPath("/a/").path).toBe("/a");
+    expect(toOpenAPIPath("/").path).toBe("/");
   });
 
   it("reports multi-segment, optional and constrained params", () => {
@@ -52,8 +76,8 @@ describe("toOpenAPIPath", () => {
     expect(toOpenAPIPath("/time/12\\:30")).toEqual({ path: "/time/12:30", params: [], losses: [] });
   });
 
-  it("percent-encodes literal braces, which scanRoute reports", () => {
-    expect(toOpenAPIPath("/a/{x}/:id")).toEqual({
+  it("percent-encodes escaped braces, which scanRoute reports", () => {
+    expect(toOpenAPIPath("/a/\\{x\\}/:id")).toEqual({
       path: "/a/%7Bx%7D/{id}",
       params: ["id"],
       losses: [],

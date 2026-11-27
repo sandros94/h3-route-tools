@@ -17,6 +17,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `duplicate-operation`: a second registration of a documented operation, which h3 never reaches
  * - `route-template`: a route param a path template cannot express exactly, or a route with a
  *   literal `{` or `}`, not documented
+ * - `route-optional-group`: a route with an optional `{...}?` group, whose paths no single path
+ *   template expresses, not documented
  * - `params-mismatch`: a `validate.params` key the route does not capture
  * - `schema-unsupported`: a schema without JSON Schema, documented as `{}`
  * - `schema-conversion-failed`: a schema whose conversion threw, documented as `{}`
@@ -24,7 +26,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `missing-response`: an operation declaring no response
  * - `component-conflict`: a component name given to different schemas, documented as the first
  * - `component-name-invalid`: a component name OpenAPI rejects, its schema inlined
- * - `path-template-conflict`: a route naming the params of an earlier template differently, not
+ * - `path-template-conflict`: a route naming the params of an earlier template differently, or
+ *   sharing the template and a method with an earlier route that matches other paths, not
  *   documented
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which
@@ -42,6 +45,7 @@ export const DIAGNOSTIC_SEVERITY = {
   "undocumented-route": "off",
   "duplicate-operation": "warning",
   "route-template": "info",
+  "route-optional-group": "warning",
   "params-mismatch": "warning",
   "schema-unsupported": "warning",
   "schema-conversion-failed": "error",
