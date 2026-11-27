@@ -100,6 +100,14 @@ function typecheck(body: () => Promise<void>): () => void {
 
 type IssueWire = { id: number; title: string; createdAt: string };
 
+type HTTPErrorWire = {
+  status: number;
+  statusText?: string;
+  message: string;
+  data?: unknown;
+  unhandled?: boolean;
+};
+
 const $fetch = createEndpointFetch<Routes>({ baseURL: "https://api.example.com" });
 
 describe("createEndpointFetch", () => {
@@ -247,7 +255,7 @@ describe("createEndpointFetch", () => {
           body: { title: "Bug" },
           ignoreResponseError: true,
         }),
-      ).toEqualTypeOf<IssueWire | { message: string } | "">();
+      ).toEqualTypeOf<IssueWire | { message: string } | "" | HTTPErrorWire>();
     }),
   );
 
@@ -264,6 +272,9 @@ describe("createEndpointFetch", () => {
         | EndpointFetchResponse<201, IssueWire>
         | EndpointFetchResponse<404, { message: string }>
         | EndpointFetchResponse<409, "">
+        | EndpointFetchResponse<400, HTTPErrorWire>
+        | EndpointFetchResponse<415, HTTPErrorWire>
+        | EndpointFetchResponse<500, HTTPErrorWire>
       >();
       if (res.status === 404)
         expectTypeOf(res._data).toEqualTypeOf<{ message: string } | undefined>();
@@ -324,7 +335,9 @@ describe("createEndpointFetch HEAD", () => {
       expectTypeOf(
         await $fetch.raw("/events", { method: "HEAD", ignoreResponseError: true }),
       ).toEqualTypeOf<
-        EndpointFetchResponse<200, undefined> | EndpointFetchResponse<404, undefined>
+        | EndpointFetchResponse<200, undefined>
+        | EndpointFetchResponse<404, undefined>
+        | EndpointFetchResponse<500, undefined>
       >();
     }),
   );
@@ -809,6 +822,96 @@ describe("createEndpointFetch request media types", () => {
       // @ts-expect-error an extra header takes no undefined either
       await f("/auth", { headers: { "x-a": "1", "authorization": undefined } });
       await f("/lit", { headers: { "x-mode": null } });
+    }),
+  );
+});
+
+const errors = defineEndpoints({
+  "/plain": defineEndpoint({ method: "GET", handler: () => "plain" as const }),
+  "/query": defineEndpoint({
+    method: "GET",
+    validate: { query: z.object({ q: z.string() }), response: { 200: z.string(), 400: Problem } },
+    handler: () => "",
+  }),
+  "/hooked": defineEndpoint({
+    method: "POST",
+    validate: { body: z.object({ a: z.number() }), onError: () => ({ status: 422 }) },
+    handler: () => "hooked" as const,
+  }),
+  "/missing": defineEndpoint({
+    method: "GET",
+    validate: { response: { 404: Problem } },
+    handler: () => ({ message: "" }),
+  }),
+});
+
+describe("createEndpointFetch implicit statuses", () => {
+  const e = createEndpointFetch<InferRoutes<typeof errors>>();
+
+  it(
+    "receives the errors the runtime answers on its own, a declared status winning",
+    typecheck(async () => {
+      expectTypeOf(await e.raw("/plain", { ignoreResponseError: true })).toEqualTypeOf<
+        EndpointFetchResponse<"default", "plain"> | EndpointFetchResponse<500, HTTPErrorWire>
+      >();
+      expectTypeOf(
+        await e.raw("/query", { query: { q: "" }, ignoreResponseError: true }),
+      ).toEqualTypeOf<
+        | EndpointFetchResponse<200, string>
+        | EndpointFetchResponse<400, { message: string }>
+        | EndpointFetchResponse<500, HTTPErrorWire>
+      >();
+      expectTypeOf(
+        await e.raw("/hooked", { method: "POST", body: { a: 1 }, ignoreResponseError: true }),
+      ).toEqualTypeOf<
+        | EndpointFetchResponse<"default", "hooked">
+        | EndpointFetchResponse<415, HTTPErrorWire>
+        | EndpointFetchResponse<500, HTTPErrorWire>
+      >();
+      expectTypeOf(await e("/plain")).toEqualTypeOf<"plain">();
+    }),
+  );
+
+  it(
+    "resolves a route declaring no 2xx to unknown",
+    typecheck(async () => {
+      expectTypeOf(await e("/missing")).toBeUnknown();
+    }),
+  );
+
+  it(
+    "refuses defaults and options that change what a call resolves to",
+    typecheck(async () => {
+      // @ts-expect-error a default would change every call's typing
+      createEndpointFetch({ ignoreResponseError: true });
+      // @ts-expect-error a default would change every call's typing
+      createEndpointFetch({ responseType: "text" });
+      // @ts-expect-error a default would change every call's typing
+      createEndpointFetch({ parseResponse: (text: string) => text.length });
+      // @ts-expect-error a default would change every call's typing
+      createEndpointFetch({ $fetch: ofetch, ignoreResponseError: true });
+      // @ts-expect-error a parser would change the call's typing
+      await e("/plain", { parseResponse: (text: string) => text.length });
+      expectTypeOf(await e("/plain", { responseType: "text" })).toEqualTypeOf<string>();
+    }),
+  );
+});
+
+interface HeadRoutes {
+  "/x": {
+    "GET": EndpointOperation<typeof sku, "/x", "GET">;
+    "~registered": "GET" | "HEAD";
+  };
+}
+
+describe("createEndpointFetch HEAD registrations", () => {
+  it(
+    "refuses HEAD where the route is registered for HEAD without a HEAD operation",
+    typecheck(async () => {
+      const h = createEndpointFetch<HeadRoutes>();
+      expectTypeOf(await h("/x")).toEqualTypeOf<"sku">();
+      // @ts-expect-error a plain HEAD handler answers HEAD, not the GET endpoint
+      await h("/x", { method: "HEAD" });
     }),
   );
 });

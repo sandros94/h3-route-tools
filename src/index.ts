@@ -54,6 +54,7 @@ export type {
 export type {
   ClientChannel,
   ClientInput,
+  ErrorWire,
   ResponseWire,
   StringQuery,
   TypedFormData,

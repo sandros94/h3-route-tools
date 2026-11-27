@@ -31,6 +31,7 @@ import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
 import type {
   ClientInput,
+  ErrorWire,
   ResponseWire,
   StringQuery,
   TypedFormData,
@@ -497,11 +498,26 @@ type Responses<Op> =
     ? MergeStatuses<SchemaResponses<V, R>, StreamResponses<St>>
     : never;
 
+type Validates<V> = [
+  SchemaOf<V, "params"> | SchemaOf<V, "query"> | SchemaOf<V, "headers"> | SchemaOf<V, "body">,
+] extends [never]
+  ? false
+  : true;
+
+type ImplicitErrors<V, St> = (Validates<V> extends true
+  ? V extends { readonly onError: ValidationErrorHook }
+    ? {}
+    : { 400: ErrorWire }
+  : {}) &
+  ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
+
 /**
  * The wire contract of one operation, as our own client sends and receives it: `params`,
  * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), `body` keyed by
- * its media type, and `response` maps each status (`default` without a response schema) to the
- * body the client receives.
+ * its media type, `response` maps each status (`default` without a response schema) to the
+ * body the client receives, and `errors` the errors the endpoint answers on its own: a `400` for a
+ * request failing its schemas (unless `onError` answers it), a `415` for a body of an undeclared
+ * media type.
  *
  * @example
  * type Get = OperationWire<Operations["GET"]>;
@@ -515,6 +531,7 @@ export type OperationWire<Op> =
         headers: ClientInput<PartInput<V, "headers">, "headers">;
         body: BodyInput<V, St>;
         response: { [S in keyof Responses<Op>]: ResponseWire<Responses<Op>[S]> };
+        errors: ImplicitErrors<V, St>;
       }
     : never;
 

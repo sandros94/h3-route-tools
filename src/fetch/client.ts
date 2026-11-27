@@ -4,6 +4,7 @@ import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseT
 import { routeToRegExp } from "rou3";
 
 import type { MethodName } from "../endpoint.ts";
+import type { ErrorWire } from "../wire.ts";
 import type {
   IsSuccess,
   Matches,
@@ -51,12 +52,15 @@ type Reaching<Routes, Paths, Method> =
 
 /**
  * The operation a route answers `Method` with: its own, the GET one for a HEAD it declares no
- * operation for, else its method-less one.
+ * operation for (none when the route is registered for HEAD, which a HEAD handler answers), else
+ * its method-less one.
  */
 type OperationOf<Methods, Method> = Method extends keyof Methods
   ? Methods[Method]
   : Method extends "HEAD"
-    ? OperationOf<Methods, "GET">
+    ? "HEAD" extends Registered<Methods>
+      ? never
+      : OperationOf<Methods, "GET">
     : "*" extends keyof Methods
       ? Methods["*" & keyof Methods]
       : never;
@@ -203,7 +207,14 @@ type MethodOption<M> = Upper<M> extends "GET" ? { method?: M } : { method: M };
 
 type BaseOptions = Omit<
   FetchOptions,
-  "method" | "params" | "query" | "headers" | "body" | "responseType" | "ignoreResponseError"
+  | "method"
+  | "params"
+  | "query"
+  | "headers"
+  | "body"
+  | "responseType"
+  | "ignoreResponseError"
+  | "parseResponse"
 >;
 
 type Flat<T> = { [K in keyof T]: T[K] };
@@ -264,15 +275,33 @@ type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
         : B
       : MappedResponseType<R>;
 
-type Responses<Op> = Op extends { readonly response: infer Res } ? Res : never;
+type Declared<Op> = Op extends { readonly response: infer Res } ? Res : never;
+
+/**
+ * The error bodies a route answers with on its own: its operation's `errors`, and the `500` h3
+ * answers a throwing handler with.
+ */
+type Implicit<Op> = (Op extends { readonly errors?: infer Errors } ? NonNullable<Errors> : {}) & {
+  500: ErrorWire;
+};
+
+/** The responses a call receives: the declared ones, and with `E` the implicit ones they leave. */
+type Responses<Op, E> = E extends true
+  ? Declared<Op> & Omit<Implicit<Op>, keyof Declared<Op>>
+  : Declared<Op>;
 
 type Received<Op, E> = {
-  [S in keyof Responses<Op>]: E extends true ? S : IsSuccess<S> extends true ? S : never;
-}[keyof Responses<Op>];
+  [S in keyof Responses<Op, E>]: E extends true ? S : IsSuccess<S> extends true ? S : never;
+}[keyof Responses<Op, E>];
 
-type Data<Op, M, R extends ResponseType, E> = {
-  [S in Received<Op, E>]: Body<S, Responses<Op>[S], M, R>;
-}[Received<Op, E>];
+/** The body of each received status, `unknown` for a route declaring no success. */
+type Data<Op, M, R extends ResponseType, E> = [Received<Op, E>] extends [never]
+  ? Upper<M> extends "HEAD"
+    ? undefined
+    : unknown
+  : {
+      [S in Received<Op, E>]: Body<S, Responses<Op, E>[S], M, R>;
+    }[Received<Op, E>];
 
 /**
  * One response of a route as `$fetch.raw` resolves it: an ofetch `FetchResponse` whose `status`
@@ -285,9 +314,11 @@ export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
   readonly status: Status extends number ? Status : number;
 };
 
-type RawData<Op, M, R extends ResponseType, E> = {
-  [S in Received<Op, E>]: EndpointFetchResponse<S, Body<S, Responses<Op>[S], M, R>>;
-}[Received<Op, E>];
+type RawData<Op, M, R extends ResponseType, E> = [Received<Op, E>] extends [never]
+  ? EndpointFetchResponse<number, Data<Op, M, R, E>>
+  : {
+      [S in Received<Op, E>]: EndpointFetchResponse<S, Body<S, Responses<Op, E>[S], M, R>>;
+    }[Received<Op, E>];
 
 type Reached<Routes, Path extends string, M> = Operation<
   Routes,
@@ -342,6 +373,11 @@ export interface EndpointFetch<Routes> {
  */
 export interface EndpointRoutes {}
 
+/** The ofetch options that change what a call resolves to, which its types follow per call. */
+type Typing = "ignoreResponseError" | "responseType" | "parseResponse";
+
+const TYPING: readonly Typing[] = ["ignoreResponseError", "responseType", "parseResponse"];
+
 type Transport = (
   input: Request | URL | string,
   init?: RequestInit,
@@ -353,7 +389,9 @@ type Transport = (
  * on. Over a `$fetch` instance, the client keeps its interceptors, defaults and transport, `.native`
  * is its transport, and each default given here replaces the instance's one of the same key as a
  * whole (`headers` and hooks included), as ofetch's `create` merges them. A call's own `headers`
- * still merge key by key over the defaults.
+ * still merge key by key over the defaults. `ignoreResponseError`, `responseType` and
+ * `parseResponse` are refused as defaults, since they change what each call resolves to: set the
+ * first two per call.
  *
  * @example
  * const remote: EndpointFetchOptions = { baseURL: "https://api.example.com", retry: 0 };
@@ -361,7 +399,7 @@ type Transport = (
  * const nitro: EndpointFetchOptions = { fetch }; // `import { fetch } from "nitro"`
  * const nuxt: EndpointFetchOptions = { $fetch: useRequestFetch() };
  */
-export type EndpointFetchOptions = Omit<FetchOptions, "method" | "params" | "body"> &
+export type EndpointFetchOptions = Omit<FetchOptions, "method" | "params" | "body" | Typing> &
   ({ fetch?: Transport; $fetch?: never } | { $fetch?: FetchInstance; fetch?: never });
 
 /**
@@ -583,8 +621,9 @@ function toFetchOptions(
  * segment is percent-encoded, and a call throws a `TypeError` for a pattern rou3 rejects, a `null`
  * param, a missing required one, a segment that is empty, `.` or `..`, or holds a `/` or `\` (a
  * multi-segment param splits its value on `/` into segments), or a filled path the route would
- * not match or would read other params from. It throws a `TypeError` when given both `fetch` and
- * `$fetch`.
+ * not match or would read other params from, and for a `parseResponse`. It throws a `TypeError`
+ * when given both `fetch` and `$fetch`, or an `ignoreResponseError`, `responseType` or
+ * `parseResponse` default.
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });
@@ -598,6 +637,13 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
   if (transport !== undefined && instance !== undefined) {
     throw new TypeError("createEndpointFetch takes either `fetch` or `$fetch`, not both");
   }
+  for (const key of TYPING) {
+    if (Object.hasOwn(defaults, key)) {
+      throw new TypeError(
+        `createEndpointFetch takes no \`${key}\` default: it changes what each call resolves to`,
+      );
+    }
+  }
   const base = instance
     ? (instance.create(defaults) as $Fetch)
     : ofetch.create(
@@ -605,6 +651,9 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
         transport && { fetch: async (input, init) => transport(input, init) },
       );
   const resolve = (path: string, { params, ...init }: CallInit = {}) => {
+    if (Object.hasOwn(init, "parseResponse")) {
+      throw new TypeError("A call takes no `parseResponse`: it changes what the call resolves to");
+    }
     if (!params) checkPath(path);
     return [
       params ? fillParams(path, { params }) : path,

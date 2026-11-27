@@ -29,7 +29,8 @@ export type RouteResponses = { readonly [status: number]: unknown; readonly defa
 
 /**
  * The client wire of one operation: the `params`, `query`, `headers` and `body` it sends
- * (`unknown` when undeclared) and the response body it receives per status.
+ * (`unknown` when undeclared), the response body it receives per status, and the error bodies
+ * the endpoint answers with on its own per status.
  *
  * @example
  * type Get = Routes["/projects/:id"]["GET"] satisfies RouteOperation;
@@ -40,6 +41,7 @@ export interface RouteOperation {
   headers: unknown;
   body: unknown;
   response: RouteResponses;
+  errors?: RouteResponses;
 }
 
 /**
@@ -81,9 +83,11 @@ export type RouteParams<Path extends string> =
 type HandlerWire<H> = H extends (...args: never[]) => infer R
   ? {
       "*": {
-        [K in keyof RouteOperation]: K extends "response"
+        [K in keyof RouteOperation]-?: K extends "response"
           ? { default: ResponseWire<Awaited<R>> }
-          : unknown;
+          : K extends "errors"
+            ? {}
+            : unknown;
       };
     }
   : never;

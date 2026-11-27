@@ -522,6 +522,25 @@ describe("createEndpointFetch on a provided $fetch", () => {
     expect(last().headers.has("x-instance")).toBe(false);
   });
 
+  it.each(["ignoreResponseError", "responseType", "parseResponse"])(
+    "refuses %s as a default, in both modes",
+    (key) => {
+      const value = key === "parseResponse" ? JSON.parse : key === "responseType" ? "text" : true;
+      expect(() => createEndpointFetch({ [key]: value } as object)).toThrow(
+        new RegExp(`^createEndpointFetch takes no \`${key}\` default`),
+      );
+      expect(() => createEndpointFetch({ $fetch: ofetch, [key]: value } as object)).toThrow(
+        TypeError,
+      );
+    },
+  );
+
+  it("refuses parseResponse on a call", async () => {
+    await expect(untyped("/any", { parseResponse: JSON.parse })).rejects.toThrow(
+      /^A call takes no `parseResponse`/,
+    );
+  });
+
   it("refuses both fetch and $fetch", () => {
     expect(() =>
       createEndpointFetch({ fetch: app.request, $fetch: instance } as unknown as Parameters<

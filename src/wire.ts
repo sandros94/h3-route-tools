@@ -1,4 +1,4 @@
-import type { EventHandlerRequest } from "h3";
+import type { ErrorBody, EventHandlerRequest } from "h3";
 
 import type { Serialize } from "./internal/serialize.ts";
 
@@ -79,6 +79,14 @@ export type ResponseWire<T> = T extends Response
     : T extends void | null
       ? ""
       : Serialize<T>;
+
+/**
+ * The JSON body of an error h3 answers with, as `HTTPError.toJSON` writes it.
+ *
+ * @example
+ * const error: ErrorWire = { status: 415, statusText: "Unsupported Media Type", message: "Unsupported Media Type" };
+ */
+export type ErrorWire = { [K in keyof Omit<ErrorBody, "body">]: ErrorBody[K] };
 
 type RawBody = ReadableStream | Blob | ArrayBuffer | ArrayBufferView;
 

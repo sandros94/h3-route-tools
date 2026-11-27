@@ -314,6 +314,7 @@ describe("generated route modules", () => {
       query: unknown;
       headers: unknown;
       body: unknown;
+      errors: {};
       response: { default: { ok: boolean; at: string } };
     }>();
     expectTypeOf<NitroRoutes["/api/health"]["*"]["response"]>().toEqualTypeOf<{
