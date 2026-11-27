@@ -268,6 +268,14 @@ export type Matches<Node, Segs, Keys extends PathTreeKeys> = Segs extends [
 export type Registered<Methods> = Methods extends { readonly "~registered": infer R } ? R : "*";
 
 /**
+ * The statuses a response has no body for, as fetch and ofetch read them.
+ *
+ * @example
+ * type Empty = NullBodyStatus; // 204 | 205 | 304
+ */
+export type NullBodyStatus = 204 | 205 | 304;
+
+/**
  * `true` for a 2xx status or `default`.
  *
  * @example

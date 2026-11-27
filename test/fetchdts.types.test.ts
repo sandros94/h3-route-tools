@@ -144,7 +144,7 @@ describe("ToFetchdts", () => {
     type Nitro = ToFetchdts<NitroRoutes>;
     expectTypeOf<
       TypedFetchResponseBody<Nitro, "/api/projects/web", "DELETE">
-    >().toEqualTypeOf<"">();
+    >().toEqualTypeOf<undefined>();
     expectTypeOf<TypedFetchErrorBody<Nitro, "/api/projects/web", "GET">>().toEqualTypeOf<{
       message: string;
     }>();

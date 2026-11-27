@@ -4,6 +4,7 @@ import type { UnionToIntersection } from "../internal/types.ts";
 import type {
   IsSuccess,
   Matches,
+  NullBodyStatus,
   OpaqueRoutes,
   NodeRoutes,
   PathTree,
@@ -12,8 +13,13 @@ import type {
   Segments,
 } from "../fetch/paths.ts";
 
+/** The body ofetch resolves a status to: none for a null-body status. */
 type Bodies<R, Success extends boolean> = {
-  [S in keyof R]: IsSuccess<S> extends Success ? R[S] : never;
+  [S in keyof R]: IsSuccess<S> extends Success
+    ? S extends NullBodyStatus
+      ? undefined
+      : R[S]
+    : never;
 }[keyof R];
 
 type Declared<Op, Parts extends string> = {
@@ -105,7 +111,8 @@ type Project<Routes, Root, Tree> = {
 
 /**
  * The fetchdts route tree of a route map, for clients typed by fetchdts such as Nuxt
- * `createUseFetch`. Params become anonymous segments, a body is the union of its media types,
+ * `createUseFetch`. Params become anonymous segments, a body is the union of its media types, a
+ * `204`, `205` or `304` response has no body,
  * `"*"` answers every method the route does
  * not declare, `QUERY` is left out, and 2xx responses become `response` while the others become
  * `errorResponse`. A route lands on the rou3 nodes its modifiers and groups expand into. A method

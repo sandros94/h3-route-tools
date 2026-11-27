@@ -10,6 +10,7 @@ import type {
   Matches,
   OpaqueRoutes,
   NodeRoutes,
+  NullBodyStatus,
   PathTree,
   Registered,
   RouteNodePaths,
@@ -262,8 +263,6 @@ type PathInput<Routes, Path extends string> = Path extends keyof Routes
     : PathMatches<Routes, Path> extends []
       ? keyof Routes & string
       : Path;
-
-type NullBodyStatus = 204 | 205 | 304;
 
 type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
   ? undefined
