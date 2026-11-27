@@ -879,6 +879,7 @@ describe("createEndpointFetch implicit statuses", () => {
         await e.raw("/hooked", { method: "POST", body: { a: 1 }, ignoreResponseError: true }),
       ).toEqualTypeOf<
         | EndpointFetchResponse<"default", "hooked">
+        | EndpointFetchResponse<400, HTTPErrorWire>
         | EndpointFetchResponse<415, HTTPErrorWire>
         | EndpointFetchResponse<500, HTTPErrorWire>
       >();

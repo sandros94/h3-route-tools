@@ -535,11 +535,7 @@ type Validates<V> = [
   ? false
   : true;
 
-type ImplicitErrors<V, St> = (Validates<V> extends true
-  ? V extends { readonly onError: ValidationErrorHook }
-    ? {}
-    : { 400: ErrorWire }
-  : {}) &
+type ImplicitErrors<V, St> = (Validates<V> extends true ? { 400: ErrorWire } : {}) &
   ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
 
 /**
@@ -547,8 +543,8 @@ type ImplicitErrors<V, St> = (Validates<V> extends true
  * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), `body` keyed by
  * its media type, `response` maps each status (`default` without a response schema) to the
  * body the client receives, and `errors` the errors the endpoint answers on its own: a `400` for a
- * request failing its schemas (unless `onError` answers it), a `415` for a body of an undeclared
- * media type.
+ * request failing its schemas or an unreadable body (`onError` set or not), a `415` for a body of
+ * an undeclared media type.
  *
  * @example
  * type Get = OperationWire<Operations["GET"]>;

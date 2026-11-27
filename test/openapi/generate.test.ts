@@ -927,7 +927,7 @@ describe("error responses", () => {
     });
   });
 
-  it("documents a 400 per validated part only, and none behind onError", async () => {
+  it("documents a 400 per validated part only, onError set or not", async () => {
     const onlyParams = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string() }) },
@@ -947,7 +947,7 @@ describe("error responses", () => {
       "500",
       "default",
     ]);
-    expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual(["500", "default"]);
+    expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual(["400", "500", "default"]);
   });
 
   it("are overridable, and emit only the components still referenced", async () => {

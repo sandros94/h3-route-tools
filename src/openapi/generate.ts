@@ -864,8 +864,8 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
       status,
     });
   }
-  const { params, query, headers, body, stream, onError } = operation;
-  if ((params || query || headers || body) && !onError)
+  const { params, query, headers, body, stream } = operation;
+  if (params || query || headers || body)
     errorResponse(documented, { ...parts, status: "400", name: "ValidationError" });
   if (body || stream?.body)
     errorResponse(documented, { ...parts, status: "415", name: "HTTPError" });
