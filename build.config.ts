@@ -18,11 +18,17 @@ export default defineBuildConfig({
     },
     {
       type: "bundle",
-      input: ["./src/nitro/index.ts", "./src/nuxt/index.ts", "./src/cli.ts"],
+      input: ["./src/nitro/index.ts", "./src/nuxt/index.ts"],
       rolldown: {
         platform: "node",
         external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//],
       },
+    },
+    {
+      type: "bundle",
+      input: "./src/cli.ts",
+      dts: false,
+      rolldown: { platform: "node", external: [/^h3-route-tools(\/|$)/] },
     },
     {
       type: "transform",

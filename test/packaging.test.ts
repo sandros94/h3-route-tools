@@ -305,6 +305,23 @@ describe("the h3-route-tools bin", () => {
     const cli = join(outDir, "cli.mjs");
     await access(cli, constants.X_OK);
     expect(await readFile(cli, "utf8")).toMatch(/^#!\/usr\/bin\/env node\n/);
+    expect(await readdir(outDir)).not.toContain("cli.d.mts");
+  });
+
+  it.each(["--help", "-h"])("prints the usage and exits 0 on %s", async (flag) => {
+    const { stdout, stderr } = await exec(process.execPath, [join(outDir, "cli.mjs"), flag]);
+    expect(stdout).toBe("Usage: h3-route-tools nitro prepare [dir]\n");
+    expect(stderr).toBe("");
+  });
+
+  it("fails with a readable message where nitro is not installed", async () => {
+    // the build dir is outside the repo, where `nitro` does not resolve
+    const run = exec(process.execPath, [join(outDir, "cli.mjs"), "nitro", "prepare"]);
+    await expect(run).rejects.toMatchObject({
+      code: 1,
+      stdout: "",
+      stderr: "h3-route-tools nitro prepare needs the `nitro` package: install it\n",
+    });
   });
 
   it.each([[[]], [["nitro"]], [["nitro", "build"]], [["prepare"]]])(

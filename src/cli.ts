@@ -5,17 +5,33 @@
  *   h3-route-tools nitro prepare [dir]   writes the route types of the nitro app in `dir`
  *                                        (the current directory by default), as the
  *                                        `routeTools` options of its config ask
+ *   h3-route-tools --help, -h            prints the usage
  */
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const USAGE = "Usage: h3-route-tools nitro prepare [dir]";
 
-const { positionals } = parseArgs({ allowPositionals: true });
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { help: { type: "boolean", short: "h" } },
+});
 const [scope, command, dir = "."] = positionals;
+
+if (values.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
 
 if (scope !== "nitro" || command !== "prepare") {
   console.error(USAGE);
+  process.exit(1);
+}
+
+try {
+  import.meta.resolve("nitro/builder");
+} catch {
+  console.error("h3-route-tools nitro prepare needs the `nitro` package: install it");
   process.exit(1);
 }
 
