@@ -41,13 +41,15 @@ type CatchAll<Routes, Paths> = Paths extends keyof Routes
   : never;
 
 /**
- * The routes of one rou3 node a request reaches: those registered for `Method`, else those
- * registered for every method.
+ * The routes of one rou3 node a request reaches: those registered for `Method`, those registered
+ * for GET for a HEAD request, else those registered for every method.
  */
 type Reaching<Routes, Paths, Method> =
   Named<Routes, Paths, Method> extends infer Named
     ? [Named] extends [never]
-      ? CatchAll<Routes, Paths>
+      ? Method extends "HEAD"
+        ? Reaching<Routes, Paths, "GET">
+        : CatchAll<Routes, Paths>
       : Named
     : never;
 
@@ -72,35 +74,19 @@ type Answering<Routes, Paths, Method> = Paths extends keyof Routes
     : Paths
   : never;
 
-type Unless<Get, Reached> = [Get] extends [never] ? Reached : never;
-
 /**
- * The routes of the first node in the matching list registered for `Method`. A HEAD request
- * reaches the node h3 and nitro both serve it by: the first node registered for HEAD, else the
- * node a GET request reaches. It reaches `never` when the first node it reaches is registered for
- * every method while a GET request reaches another node, as h3 stops there and nitro serves the
- * GET node, and when that node holds a route the path may or may not match.
+ * The routes of the first node in the matching list a `Method` request reaches, `never` when that
+ * node holds a route the path may or may not match.
  */
-type FirstReaching<Routes, List, Method, Get = never> = List extends [infer Head, ...infer Rest]
+type FirstReaching<Routes, List, Method> = List extends [infer Head, ...infer Rest]
   ? Reaching<Routes, Head, Method> extends infer Reached
-    ? [Extract<Reached, OpaqueRoutes<Routes>>] extends [never]
-      ? FirstReachingAt<Routes, Head, Rest, Method, Get, Reached>
-      : never
+    ? [Reached] extends [never]
+      ? FirstReaching<Routes, Rest, Method>
+      : [Extract<Reached, OpaqueRoutes<Routes>>] extends [never]
+        ? Reached
+        : never
     : never
-  : Get;
-
-type FirstReachingAt<Routes, Head, Rest, Method, Get, Reached> = [Reached] extends [never]
-  ? FirstReaching<
-      Routes,
-      Rest,
-      Method,
-      Method extends "HEAD" ? ([Get] extends [never] ? Named<Routes, Head, "GET"> : Get) : never
-    >
-  : Method extends "HEAD"
-    ? [Named<Routes, Reached, "HEAD">] extends [never]
-      ? Unless<Get | Named<Routes, Head, "GET">, Reached>
-      : Reached
-    : Reached;
+  : never;
 
 type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> };
 
@@ -111,8 +97,8 @@ type PathMatches<Routes, Path extends string> = Originals<
 
 /**
  * The route path a call reaches: the path itself when it is a route answering `Method` (and
- * registered for HEAD itself for a HEAD call), else the route the matching list leads to, `never`
- * when the node reached declares no operation for `Method` (a `405`).
+ * reached by a HEAD call for HEAD), else the route the matching list leads to, `never` when the
+ * node reached declares no operation for `Method` (a `405`).
  */
 type RouteOf<Routes, Path extends string, Method> = [
   Answering<Routes, [Method] extends ["HEAD"] ? Reaching<Routes, Path, Method> : Path, Method>,

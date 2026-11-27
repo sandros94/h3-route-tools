@@ -496,28 +496,29 @@ describe("createEndpointFetch router precedence", () => {
   );
 
   it(
-    "types HEAD by the first key registered for HEAD or every method, else as GET",
+    "types HEAD by the first key registered for HEAD, GET or every method",
     typecheck(async () => {
       expectTypeOf(await m("/m/search", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(await m("/m/x/y", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(await m("/h/s")).toEqualTypeOf<"s">();
+      expectTypeOf(await m("/h/s", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(
-        await m("/h/s", { method: "HEAD", headers: { "x-probe": "1" } }),
+        await m("/h/x", { method: "HEAD", headers: { "x-probe": "1" } }),
       ).toEqualTypeOf<undefined>();
-      // @ts-expect-error `/h/:x` is reached for HEAD before `/h/s`, and requires `x-probe`
-      await m("/h/s", { method: "HEAD" });
+      // @ts-expect-error the HEAD operation of `/h/:x` requires `x-probe`
+      await m("/h/x", { method: "HEAD" });
     }),
   );
 
   it(
-    "refuses HEAD where a key registered for every method is reached before a GET key",
+    "types HEAD by a GET key reached before a key registered for every method",
     typecheck(async () => {
-      // @ts-expect-error h3 serves HEAD by `/m/**:rest`, nitro by `/m/:a/q`
-      await m("/m/x/q", { method: "HEAD" });
-      // @ts-expect-error h3 serves HEAD by `/m/:sku`, nitro by `/m/old`
+      expectTypeOf(await m("/m/x/q", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      expectTypeOf(
+        await m("/m/:a/q", { method: "HEAD", params: { a: "x" } }),
+      ).toEqualTypeOf<undefined>();
+      // @ts-expect-error `/m/old` is registered for GET without an operation
       await m("/m/old", { method: "HEAD" });
-      // @ts-expect-error h3 serves HEAD by `/m/**:rest`, nitro by `/m/:a/q`
-      await m("/m/:a/q", { method: "HEAD", params: { a: "x" } });
     }),
   );
 });
