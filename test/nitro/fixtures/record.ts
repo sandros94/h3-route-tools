@@ -18,11 +18,12 @@ export default defineEndpoints(
       {
         "/decoded/:value": defineEndpoint({
           method: "GET",
+          decodeParams: true,
           handler: (event) => getEndpointInput(event).params.value,
         }),
       },
-      { middleware: [tag("admin")], decodeParams: true },
+      { middleware: [tag("admin")] },
     ),
   },
-  { middleware: [tag("record")], decodeParams: false },
+  { middleware: [tag("record")] },
 );

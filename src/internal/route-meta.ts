@@ -9,34 +9,24 @@ interface DecodeSetting {
   readonly decodeParams?: boolean | undefined;
 }
 
-interface RegisteredDecodeParams {
-  readonly default: boolean | undefined;
-  readonly operations: { readonly [key: string]: boolean | undefined };
-}
+type RegisteredDecodeParams = { readonly [key: string]: boolean | undefined };
 
 type RouteMeta = H3RouteMeta & { readonly [DECODE_PARAMS]?: RegisteredDecodeParams };
 
 type DecodeContext = { [OPERATION_DECODE_PARAMS]?: DecodeSetting };
 
 /**
- * The route meta carrying the `decodeParams` of an endpoint registered by a `defineEndpoints`
- * record: the record's default, and the effective value of each operation (its own, else the
- * record's).
+ * The route meta carrying the `decodeParams` of each operation of an endpoint registered by a
+ * `defineEndpoints` record, for the record middleware running before the endpoint.
  *
  * @example
- * app.all(path, endpoint, { meta: decodeParamsMeta(getEndpointDefinition(endpoint), { decodeParams: false }) });
+ * app.all(path, endpoint, { meta: decodeParamsMeta(getEndpointDefinition(endpoint)) });
  */
-export function decodeParamsMeta(
-  definition: EndpointDefinition | undefined,
-  { decodeParams }: DecodeSetting,
-): H3RouteMeta {
+export function decodeParamsMeta(definition: EndpointDefinition | undefined): H3RouteMeta {
   const operations = Object.entries(definition?.operations ?? {}).map(
-    ([key, operation]) => [key, operation.decodeParams ?? decodeParams] as const,
+    ([key, operation]) => [key, operation.decodeParams] as const,
   );
-  const registered: RegisteredDecodeParams = Object.freeze({
-    default: decodeParams,
-    operations: Object.freeze(Object.fromEntries(operations)),
-  });
+  const registered: RegisteredDecodeParams = Object.freeze(Object.fromEntries(operations));
   return { [DECODE_PARAMS]: registered } satisfies RouteMeta;
 }
 
@@ -57,30 +47,19 @@ export function operationKey<K extends string>(
 }
 
 /**
- * Whether the route params of `event` are read decoded: `decodeParams` when set, else the
- * `decodeParams` default of the record that registered the matched route, else `true`.
- *
- * @example
- * const params = getRouterParams(event, { decode: paramsDecoding(event, operation) });
- */
-export function paramsDecoding(event: H3Event, { decodeParams }: DecodeSetting): boolean {
-  return decodeParams ?? registered(event)?.default ?? true;
-}
-
-/**
- * Whether the route params of `event` are read decoded by the operation answering it: the one
- * bound to the event, else the one of the registered endpoint for the request method, by the
- * rule of {@link paramsDecoding}.
+ * Whether the route params of `event` are read decoded by the operation answering it: the
+ * `decodeParams` of the one bound to the event, else of the registered endpoint's operation for
+ * the request method, else `false`, as h3's `getRouterParams` reads them.
  *
  * @example
  * const params = getRouterParams(event, { decode: endpointParamsDecoding(event) });
  */
 export function endpointParamsDecoding(event: H3Event): boolean {
   const bound = (event.context as DecodeContext)[OPERATION_DECODE_PARAMS];
-  if (bound) return paramsDecoding(event, bound);
-  const operations = registered(event)?.operations ?? {};
+  if (bound) return bound.decodeParams ?? false;
+  const operations = registered(event) ?? {};
   const key = operationKey(operations, event.req.method);
-  return paramsDecoding(event, { decodeParams: key === undefined ? undefined : operations[key] });
+  return (key === undefined ? undefined : operations[key]) ?? false;
 }
 
 /**

@@ -321,7 +321,7 @@ describe("params, query and headers", () => {
       },
     });
     await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b?tag=x&tag=y");
-    expect(validated).toEqual({ params: { name: "a b" }, query: { tag: ["x", "y"] } });
+    expect(validated).toEqual({ params: { name: "a%20b" }, query: { tag: ["x", "y"] } });
   });
 
   it("refuses invalid parts with the same 400 as h3's validated handler", async () => {
@@ -681,11 +681,27 @@ describe("path param decoding", () => {
     };
   }
 
-  it("decodes params once by default, as h3's getRouterParams with decode", async () => {
+  it("validates the raw params by default, as h3's getRouterParams reads them", async () => {
+    const { validated, handler } = capture();
+    let h3: unknown;
+    const ep = defineEndpoint({
+      validate: { params: Name },
+      handler: (event) => {
+        h3 = getRouterParams(event);
+        return handler(event);
+      },
+    });
+    await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b%252e%C3%A9");
+    expect(validated()).toEqual({ params: { name: "a%20b%252e%C3%A9" } });
+    expect(validated()).toEqual({ params: h3 });
+  });
+
+  it("decodes params once with decodeParams: true, as h3's getRouterParams with decode", async () => {
     const { validated, handler } = capture();
     let raw: unknown;
     let h3: unknown;
     const ep = defineEndpoint({
+      decodeParams: true,
       validate: { params: Name },
       handler: (event) => {
         raw = event.context.params;
@@ -701,14 +717,14 @@ describe("path param decoding", () => {
 
   it("keeps encoded path separators encoded", async () => {
     const { validated, handler } = capture();
-    const ep = defineEndpoint({ validate: { params: Name }, handler });
+    const ep = defineEndpoint({ decodeParams: true, validate: { params: Name }, handler });
     await fetchVia(new H3().get("/files/:name", ep), "/files/a%2Fb%5cc%20d");
     expect(validated()).toEqual({ params: { name: "a%2Fb%5cc d" } });
   });
 
   it("refuses a malformed escape as h3 does", async () => {
     const handler = vi.fn<() => null>(() => null);
-    const ep = defineEndpoint({ validate: { params: Name }, handler });
+    const ep = defineEndpoint({ decodeParams: true, validate: { params: Name }, handler });
     const strict = await fetchVia(new H3().get("/files/:name", ep), "/files/%E0");
     expect(strict.status).toBe(400);
     const ours = new H3({ allowMalformedURL: true, silent: true }).get("/files/:name", ep);
@@ -741,23 +757,23 @@ describe("path param decoding", () => {
     const app = new H3()
       .all(
         "/decoded/:name",
-        defineEndpoint({ validate: { params: Name }, get: { handler: decoded.handler } }),
+        defineEndpoint({
+          decodeParams: true,
+          validate: { params: Name },
+          get: { handler: decoded.handler },
+          delete: { handler: decoded.handler },
+        }),
       )
       .all(
         "/raw/:name",
-        defineEndpoint({
-          decodeParams: false,
-          validate: { params: Name },
-          get: { handler: raw.handler },
-          delete: { handler: raw.handler },
-        }),
+        defineEndpoint({ validate: { params: Name }, get: { handler: raw.handler } }),
       );
     await fetchVia(app, "/decoded/a%20b");
     expect(decoded.validated()).toEqual({ params: { name: "a b" } });
+    await fetchVia(app, "/decoded/c%20d", { method: "DELETE" });
+    expect(decoded.validated()).toEqual({ params: { name: "c d" } });
     await fetchVia(app, "/raw/a%20b");
     expect(raw.validated()).toEqual({ params: { name: "a%20b" } });
-    await fetchVia(app, "/raw/c%20d", { method: "DELETE" });
-    expect(raw.validated()).toEqual({ params: { name: "c%20d" } });
   });
 
   it("keeps an embedded endpoint's own setting, else takes the embedding one", async () => {
@@ -819,9 +835,17 @@ describe("getEndpointInput params without a params schema", () => {
     };
   }
 
-  it("decodes them by default, leaving context.params raw and context.validated without them", async () => {
+  it("keeps them raw by default, as h3's getRouterParams reads them", async () => {
+    const { params, read } = reading();
+    const ep = defineEndpoint({ handler: read });
+    await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b");
+    expect(params()).toEqual({ name: "a%20b" });
+  });
+
+  it("decodes them with decodeParams: true, leaving context.params raw and context.validated without them", async () => {
     let context: H3Event["context"] | undefined;
     const ep = defineEndpoint({
+      decodeParams: true,
       handler: (event) => {
         context = event.context;
         return getEndpointInput(event).params;
@@ -840,31 +864,13 @@ describe("getEndpointInput params without a params schema", () => {
     expect(params()).toEqual({ name: "a%20b" });
   });
 
-  it("takes the registering record's decodeParams unless the endpoint sets its own", async () => {
-    const inherited = reading();
-    const own = reading();
-    const app = new H3().register(
-      defineEndpoints(
-        {
-          "/raw/:name": defineEndpoint({ handler: inherited.read }),
-          "/decoded/:name": defineEndpoint({ decodeParams: true, handler: own.read }),
-        },
-        { decodeParams: false },
-      ),
-    );
-    await fetchVia(app, "/raw/a%20b");
-    expect(inherited.params()).toEqual({ name: "a%20b" });
-    await fetchVia(app, "/decoded/a%20b");
-    expect(own.params()).toEqual({ name: "a b" });
-  });
-
   it("applies the multi-form setting and an embedded endpoint's own", async () => {
     const decoded = reading();
     const raw = reading();
     const own = reading();
     const inherited = reading();
     const app = new H3()
-      .all("/decoded/:name", defineEndpoint({ get: { handler: decoded.read } }))
+      .all("/decoded/:name", defineEndpoint({ decodeParams: true, get: { handler: decoded.read } }))
       .all(
         "/raw/:name",
         defineEndpoint({
@@ -895,6 +901,7 @@ describe("getEndpointInput params without a params schema", () => {
       .get(
         "/single/:id",
         defineEndpoint({
+          decodeParams: true,
           validate: { params: z.object({ id: z.string().transform((id) => id.toUpperCase()) }) },
           middleware: [tap("single")],
           handler: (event) => {
@@ -937,17 +944,15 @@ describe("getEndpointInput params without a params schema", () => {
     const handler = () => null;
     const inner = defineEndpoints({
       "/own/:id": defineEndpoint({ decodeParams: true, handler }),
-      "/inherited/:id": defineEndpoint({ handler }),
+      "/unset/:id": defineEndpoint({ handler }),
       "/multi/:id": defineEndpoint({
         get: { handler },
         put: defineEndpoint({ decodeParams: true, handler }),
       }),
     });
-    const app = new H3().register(
-      defineEndpoints({ "/r": inner }, { middleware: [tap], decodeParams: false }),
-    );
+    const app = new H3().register(defineEndpoints({ "/r": inner }, { middleware: [tap] }));
     await fetchVia(app, "/r/own/a%20b");
-    await fetchVia(app, "/r/inherited/a%20b");
+    await fetchVia(app, "/r/unset/a%20b");
     await fetchVia(app, "/r/multi/a%20b");
     await fetchVia(app, "/r/multi/a%20b", { method: "HEAD" });
     await fetchVia(app, "/r/multi/a%20b", { method: "PUT" });
@@ -960,10 +965,10 @@ describe("getEndpointInput params without a params schema", () => {
     ]);
   });
 
-  it("decodes them for a plain h3 handler", async () => {
+  it("keeps them raw for a plain h3 handler", async () => {
     const { params, read } = reading();
     await fetchVia(new H3().get("/files/:name", read), "/files/a%20b");
-    expect(params()).toEqual({ name: "a b" });
+    expect(params()).toEqual({ name: "a%20b" });
   });
 });
 

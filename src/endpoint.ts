@@ -295,7 +295,7 @@ export interface SingleEndpointDef<
   /**
    * Whether `validate.params` receives the route params decoded once, as h3's
    * `getRouterParams(event, { decode: true })` reads them (an encoded `/` or `\` stays encoded).
-   * Defaults to the `decodeParams` of the registering `defineEndpoints` record, else `true`.
+   * Defaults to `false`, the raw params h3's `getRouterParams(event)` reads.
    */
   decodeParams?: boolean;
   validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
@@ -707,8 +707,8 @@ export interface MultiEndpointDef<
   /**
    * Whether the params schema of every method receives the route params decoded once, as h3's
    * `getRouterParams(event, { decode: true })` reads them (an encoded `/` or `\` stays encoded).
-   * An embedded endpoint that sets its own `decodeParams` keeps it. Defaults to the
-   * `decodeParams` of the registering `defineEndpoints` record, else `true`.
+   * An embedded endpoint that sets its own `decodeParams` keeps it. Defaults to `false`, the raw
+   * params h3's `getRouterParams(event)` reads.
    */
   decodeParams?: boolean;
   validate?: { params?: P } & {
@@ -965,11 +965,10 @@ export interface EndpointInput<E extends H3Event = H3Event> {
 /**
  * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and
  * `headers`, h3's values for parts without a schema, and the request. Params without a schema are
- * decoded once, as `getRouterParams(event, { decode: true })` reads them, by the same rule as a
- * params schema receives them: the endpoint's `decodeParams`, else the `decodeParams` of its
- * registering `defineEndpoints` record, else `true`. Endpoint `middleware` runs before validation,
- * so there every part is read this way, unvalidated. For one raw read, call
- * `getRouterParams(event)` in a middleware or the handler.
+ * read by the same rule as a params schema receives them: decoded once with the endpoint's
+ * `decodeParams: true`, as `getRouterParams(event, { decode: true })` reads them, raw otherwise.
+ * Endpoint and record `middleware` run before validation, so there every part is read this way,
+ * unvalidated.
  *
  * @example
  * defineEndpoint({

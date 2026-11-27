@@ -6,14 +6,14 @@ import { bodyKind, bodylessMediaType, matchMediaType } from "./media-type.ts";
 import { gateRequest } from "./request.ts";
 import type { BodyGate } from "./request.ts";
 import { validatedResponse } from "./response.ts";
-import { bindDecodeParams, paramsDecoding } from "./route-meta.ts";
+import { bindDecodeParams } from "./route-meta.ts";
 import { missingContentType, validate } from "./validate.ts";
 
 /**
  * Builds the h3 handler of one operation. Per request it binds the event to the operation's
  * `decodeParams` (see `getEndpointInput`) and runs `middleware`, then gates `method` (`405`, HEAD
  * served by GET, every method when `undefined`) and the body media type (`415`), validates
- * `params` (decoded unless `decodeParams` or the registering record says otherwise), `query` and
+ * `params` (decoded with `decodeParams: true`, raw otherwise as h3 reads them), `query` and
  * `headers` onto `event.context.validated`, makes `event.req` validate the body when read (a
  * request assigned to `event.req` later included), calls the operation's `handler` and validates its return against `validate.response`.
  *
@@ -75,7 +75,7 @@ async function validatedParts(
   const { params, query, headers, onError } = operation;
   const parts: Record<string, unknown> = {};
   if (params) {
-    const data = { ...getRouterParams(event, { decode: paramsDecoding(event, operation) }) };
+    const data = { ...getRouterParams(event, { decode: operation.decodeParams ?? false }) };
     parts.params = await validate(params, { data, source: "params", onError });
   }
   if (query) {

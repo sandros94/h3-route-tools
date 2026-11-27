@@ -133,7 +133,7 @@ describe("defineEndpoints", () => {
   });
 });
 
-describe("defineEndpoints decodeParams", () => {
+describe("defineEndpoints params decoding", () => {
   const Name = z.object({ name: z.string() });
   const named = (def: { decodeParams?: boolean } = {}) =>
     defineEndpoint({
@@ -143,63 +143,31 @@ describe("defineEndpoints decodeParams", () => {
     });
   const read = async (app: H3, path: string) => (await app.request(path)).json();
 
-  it("sets the default of every endpoint of the record", async () => {
-    const app = new H3()
-      .register(defineEndpoints({ "/raw/:name": named() }, { decodeParams: false }))
-      .register(defineEndpoints({ "/decoded/:name": named() }))
-      .all("/plain/:name", named());
-    expect(await read(app, "/raw/a%20b")).toEqual({ name: "a%20b" });
-    expect(await read(app, "/decoded/a%20b")).toEqual({ name: "a b" });
-    expect(await read(app, "/plain/a%20b")).toEqual({ name: "a b" });
-  });
-
-  it("lets the innermost record override the outer ones", async () => {
-    const inner = defineEndpoints({ "/:name": named() }, { decodeParams: true });
-    const unset = defineEndpoints({ "/:name": named() });
+  it("leaves it to each endpoint, raw by default as h3 reads params", async () => {
     const app = new H3().register(
-      defineEndpoints(
-        { "/inner": inner, "/unset": unset, "/outer/:name": named() },
-        { decodeParams: false },
-      ),
+      defineEndpoints({
+        "/raw/:name": named(),
+        "/decoded/:name": named({ decodeParams: true }),
+        "/nested": defineEndpoints({ "/:name": named() }),
+      }),
     );
-    expect(await read(app, "/inner/a%20b")).toEqual({ name: "a b" });
-    expect(await read(app, "/unset/a%20b")).toEqual({ name: "a%20b" });
-    expect(await read(app, "/outer/a%20b")).toEqual({ name: "a%20b" });
-  });
-
-  it("yields to the endpoint's own setting", async () => {
-    const app = new H3()
-      .register(
-        defineEndpoints(
-          { "/decoded/:name": named({ decodeParams: true }) },
-          { decodeParams: false },
-        ),
-      )
-      .register(defineEndpoints({ "/raw/:name": named({ decodeParams: false }) }));
-    expect(await read(app, "/decoded/a%20b")).toEqual({ name: "a b" });
     expect(await read(app, "/raw/a%20b")).toEqual({ name: "a%20b" });
-  });
-
-  it("survives mounting the app as a sub-app", async () => {
-    const sub = new H3().register(defineEndpoints({ "/:name": named() }, { decodeParams: false }));
-    const app = new H3().mount("/sub", sub);
-    expect(await read(app, "/sub/a%20b")).toEqual({ name: "a%20b" });
+    expect(await read(app, "/decoded/a%20b")).toEqual({ name: "a b" });
+    expect(await read(app, "/nested/a%20b")).toEqual({ name: "a%20b" });
   });
 
   it("keeps the endpoint the registered handler", () => {
     const ep = named();
-    const app = new H3().register(defineEndpoints({ "/:name": ep }, { decodeParams: false }));
+    const app = new H3().register(defineEndpoints({ "/:name": ep }));
     expect(app["~routes"].map((route) => route.handler)).toEqual([ep]);
   });
 
-  it("exposes its decodeParams as frozen data", () => {
+  it("exposes its record and middleware as frozen data", () => {
     const ep = named();
-    expect(defineEndpoints({ "/:name": ep }, { decodeParams: false })["~endpoints"]).toEqual({
+    expect(defineEndpoints({ "/:name": ep })["~endpoints"]).toEqual({
       routes: { "/:name": ep },
       middleware: [],
-      decodeParams: false,
     });
-    expect(defineEndpoints({ "/:name": ep })["~endpoints"]).not.toHaveProperty("decodeParams");
   });
 });
 

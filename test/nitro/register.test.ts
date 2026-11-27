@@ -69,7 +69,7 @@ describe("registerHandler", () => {
     return () => import(/* @vite-ignore */ file);
   };
 
-  it("serves the record under the prefix with its middleware and decodeParams", async () => {
+  it("serves the record under the prefix with its middleware", async () => {
     const { default: app } = await (await load("record.ts", { name: "record" }))();
     const get = async (path: string) => {
       const res = await app.request(path);

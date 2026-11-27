@@ -4,7 +4,6 @@ import type { InferRouteParams } from "h3-route-tools/rou3";
 
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
-import { defined } from "./internal/object.ts";
 import { decodeParamsMeta } from "./internal/route-meta.ts";
 import type { UnionToIntersection } from "./internal/types.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
@@ -161,7 +160,7 @@ export type EndpointRecord = { readonly [path: RoutePath]: AnyEndpoint | Endpoin
  * The options of `defineEndpoints`.
  *
  * @example
- * const options: EndpointsOptions = { middleware: [requireAdmin], decodeParams: false };
+ * const options: EndpointsOptions = { middleware: [requireAdmin] };
  */
 export interface EndpointsOptions {
   /**
@@ -170,11 +169,6 @@ export interface EndpointsOptions {
    * that value skips the endpoint's `validate.response`.
    */
   middleware?: Middleware[];
-  /**
-   * The `decodeParams` of every endpoint of the record that sets none, nested records included
-   * unless they set their own.
-   */
-  decodeParams?: boolean;
 }
 
 /**
@@ -182,12 +176,11 @@ export interface EndpointsOptions {
  * and lists are frozen, the endpoints and middleware it was given kept as they are.
  *
  * @example
- * const { routes, middleware, decodeParams } = adminEndpoints["~endpoints"];
+ * const { routes, middleware } = adminEndpoints["~endpoints"];
  */
 export interface EndpointsDefinition<R extends EndpointRecord = EndpointRecord> {
   readonly routes: R;
   readonly middleware: readonly Middleware[];
-  readonly decodeParams?: boolean;
 }
 
 /**
@@ -322,21 +315,17 @@ export type CheckRoutes<R> = {
  */
 export function defineEndpoints<const R extends EndpointRecord>(
   routes: R & CheckRoutes<R>,
-  { middleware = [], decodeParams }: EndpointsOptions = {},
+  { middleware = [] }: EndpointsOptions = {},
 ): EndpointsPlugin<R> {
-  const definition: EndpointsDefinition<R> = Object.freeze(
-    defined({
-      routes: Object.freeze({ ...routes }),
-      middleware: Object.freeze([...middleware]),
-      decodeParams,
-    }),
-  );
+  const definition: EndpointsDefinition<R> = Object.freeze({
+    routes: Object.freeze({ ...routes }),
+    middleware: Object.freeze([...middleware]),
+  });
   const plugin = (app: H3) => {
-    const top = { base: "", middleware: [], decodeParams: undefined };
-    for (const route of flatRoutes(definition, top)) {
+    for (const route of flatRoutes(definition, { base: "", middleware: [] })) {
       app.all(route.path, route.endpoint, {
         middleware: route.middleware,
-        meta: decodeParamsMeta(getEndpointDefinition(route.endpoint), route),
+        meta: decodeParamsMeta(getEndpointDefinition(route.endpoint)),
       });
     }
   };
@@ -352,27 +341,20 @@ interface FlatRoute {
   readonly path: string;
   readonly endpoint: AnyEndpoint;
   readonly middleware: Middleware[];
-  readonly decodeParams: boolean | undefined;
 }
 
 function flatRoutes(
   definition: EndpointsDefinition,
-  {
-    base,
-    middleware,
-    decodeParams: outer,
-  }: { base: string; middleware: readonly Middleware[]; decodeParams: boolean | undefined },
+  { base, middleware }: { base: string; middleware: readonly Middleware[] },
 ): FlatRoute[] {
   const layers = [...middleware, ...definition.middleware];
-  const decodeParams = definition.decodeParams ?? outer;
   return Object.entries(definition.routes).flatMap(([key, value]) => {
     const path = key === "/" ? base || "/" : base + key;
     return Object.hasOwn(value, ENDPOINTS_KEY)
       ? flatRoutes((value as EndpointsPlugin)[ENDPOINTS_KEY], {
           base: path === "/" ? "" : normalizeRoute(path).replace(/\/$/, ""),
           middleware: layers,
-          decodeParams,
         })
-      : [{ path, endpoint: value as AnyEndpoint, middleware: layers, decodeParams }];
+      : [{ path, endpoint: value as AnyEndpoint, middleware: layers }];
   });
 }
