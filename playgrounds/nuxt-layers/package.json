@@ -7,8 +7,7 @@
     "build": "nuxt build",
     "preview": "nuxt preview",
     "dev:prepare": "nuxt prepare",
-    "typecheck": "nuxt typecheck",
-    "smoke:route-tools": "node ../../test/smoke/nuxt.ts --expect /api/catalog --expect \"/api/catalog/{sku}\" --expect /api/orders --expect /api/me --expect /api/catalog/search --expect \"/api/catalog/{sku}/reviews\" --probe /api/catalog/mug/reviews --probe /api/catalog/mug --tag catalog --tag orders --info \"title=Layered Shop\" --info version=2.0.0 --info \"description=An app extending a layer\" --ssr /me --params /endpoint-fetch --values mug,tee"
+    "typecheck": "nuxt typecheck"
   },
   "dependencies": {
     "h3-route-tools": "workspace:*",

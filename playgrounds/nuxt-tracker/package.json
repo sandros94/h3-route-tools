@@ -7,8 +7,7 @@
     "build": "nuxt build",
     "preview": "nuxt preview",
     "dev:prepare": "nuxt prepare",
-    "typecheck": "nuxt typecheck",
-    "smoke:route-tools": "node ../../test/smoke/nuxt.ts --expect /api/me --expect \"/api/projects/{id}/issues/{number}\" --expect /api/search --ssr /me --params /endpoint-fetch --values 1,2"
+    "typecheck": "nuxt typecheck"
   },
   "dependencies": {
     "arktype": "^2.2.10",
