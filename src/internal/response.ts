@@ -4,6 +4,8 @@ import type { H3Event } from "h3";
 
 import type { OperationDefinition } from "../endpoint.ts";
 
+const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
+
 /**
  * Validates a handler return against the `validate.response` schema of the status it responds
  * with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema
@@ -51,12 +53,22 @@ async function validated(
 
 function statusOf(value: unknown, { event }: { event: H3Event }): number {
   if (value instanceof Response) return value.status;
-  const own = value instanceof HTTPResponse ? value.status : undefined;
+  const own = isHTTPResponse(value) ? value.status : undefined;
   return own || event.res.status || 200;
 }
 
 function isResponse(value: unknown): value is Response | HTTPResponse {
-  return value instanceof Response || value instanceof HTTPResponse;
+  return value instanceof Response || isHTTPResponse(value);
+}
+
+/** An `HTTPResponse` of any h3 copy, recognized by the global marker h3 itself checks. */
+function isHTTPResponse(value: unknown): value is HTTPResponse {
+  return (
+    value instanceof HTTPResponse ||
+    (typeof value === "object" &&
+      value !== null &&
+      (value as { [HTTP_RESPONSE]?: unknown })[HTTP_RESPONSE] === true)
+  );
 }
 
 function isBodyless(value: unknown): boolean {

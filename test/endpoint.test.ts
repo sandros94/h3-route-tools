@@ -8,7 +8,8 @@ import {
   noContent,
   readBody,
 } from "h3";
-import type { H3Event, HTTPError, Middleware } from "h3";
+import type { H3Event, HTTPError, HTTPResponse, Middleware } from "h3";
+import { noContent as otherNoContent } from "h3-copy";
 import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -1284,6 +1285,18 @@ describe("response validation", () => {
       method: "DELETE",
       validate: { response: { 200: User, 204: z.undefined() } },
       handler: () => noContent(),
+    });
+    const res = await ep.fetch(request("/", { method: "DELETE" }));
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  it("reads the status of an HTTPResponse from another h3 copy, as h3 does", async () => {
+    const ep = defineEndpoint({
+      method: "DELETE",
+      validate: { response: { 200: User } },
+      // The `#private` field of h3's HTTPResponse type tells the copies apart, its runtime marker does not.
+      handler: () => otherNoContent() as unknown as HTTPResponse,
     });
     const res = await ep.fetch(request("/", { method: "DELETE" }));
     expect(res.status).toBe(204);
