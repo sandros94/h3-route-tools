@@ -1,4 +1,4 @@
-import type { HTTPMethod } from "h3";
+import type { HTTPMethod } from "nitro/h3";
 import type {
   CheckRoutes,
   EndpointOperation,

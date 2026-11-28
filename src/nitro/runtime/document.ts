@@ -1,4 +1,4 @@
-import type { H3Core } from "h3";
+import type { H3Core } from "nitro/h3";
 import {
   formatDiagnostics,
   generateOpenAPIDocument,
