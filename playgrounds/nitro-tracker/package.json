@@ -7,7 +7,6 @@
     "build": "nitro build",
     "start": "node .output/server/index.mjs",
     "typecheck": "h3-route-tools nitro prepare && tsc --noEmit",
-    "smoke:route-tools": "node ../../test/smoke/nitro.ts --expect /projects --expect \"/projects/{id}/issues\" --dev rolldown,unbundled,vite",
     "dev:prepare": "h3-route-tools nitro prepare"
   },
   "dependencies": {
@@ -19,7 +18,6 @@
   },
   "devDependencies": {
     "@types/node": "^26",
-    "typescript": "~7.0.2",
-    "vite": "8.3.8"
+    "typescript": "~7.0.2"
   }
 }

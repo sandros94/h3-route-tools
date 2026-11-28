@@ -1,5 +1,5 @@
-import { HTTPError } from "h3";
-import type { H3Event, Middleware } from "h3";
+import { HTTPError } from "nitro/h3";
+import type { H3Event, Middleware } from "nitro/h3";
 import * as v from "valibot";
 
 export const User = v.object({
@@ -9,7 +9,7 @@ export const User = v.object({
 });
 export type User = v.InferOutput<typeof User>;
 
-declare module "h3" {
+declare module "nitro/h3" {
   interface H3EventContext {
     user?: User;
   }

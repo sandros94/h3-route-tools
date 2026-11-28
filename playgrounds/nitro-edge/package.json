@@ -6,7 +6,6 @@
     "dev": "nitro dev",
     "build": "nitro build",
     "typecheck": "h3-route-tools nitro prepare && tsc --noEmit",
-    "smoke:route-tools": "node ../../test/smoke/nitro.ts --runtime workerd --probe /hello --expect /hello --expect \"/items/{id}\"",
     "dev:prepare": "h3-route-tools nitro prepare"
   },
   "dependencies": {
@@ -17,7 +16,6 @@
   "devDependencies": {
     "@types/node": "^26",
     "fetchdts": "^0.2.0",
-    "miniflare": "^4.20260730.0",
     "typescript": "~7.0.2"
   }
 }

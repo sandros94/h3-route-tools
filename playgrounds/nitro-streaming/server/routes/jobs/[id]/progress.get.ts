@@ -1,4 +1,4 @@
-import { EventStream } from "h3";
+import { EventStream } from "nitro/h3";
 import { defineEndpoint } from "h3-route-tools";
 import * as v from "valibot";
 

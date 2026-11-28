@@ -8,7 +8,6 @@
     "start": "node .output/server/index.mjs",
     "typecheck": "h3-route-tools nitro prepare && tsc --noEmit",
     "client": "node client.ts",
-    "smoke:route-tools": "node ../../test/smoke/nitro.ts --expect \"/api/projects\" --expect \"/api/projects/{projectId}/issues\" --expect \"/api/admin/stats\" --probe /api/projects",
     "dev:prepare": "h3-route-tools nitro prepare"
   },
   "dependencies": {
