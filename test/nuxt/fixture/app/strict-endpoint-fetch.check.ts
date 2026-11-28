@@ -47,6 +47,7 @@ export async function checkStrictEndpointFetch() {
   await useEndpointFetch("/api/catalog/search", { method: "QUERY", body: {} });
 
   const { data: picked } = await useEndpointFetch("/api/catalog/mug", { pick: ["name"] });
+  expectTypeOf(picked.value).toEqualTypeOf<{ name: string } | undefined>();
   // @ts-expect-error the price was not picked
   expectTypeOf<NonNullable<typeof picked.value>>().toHaveProperty("price");
 

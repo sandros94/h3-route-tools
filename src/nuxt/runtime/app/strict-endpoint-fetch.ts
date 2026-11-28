@@ -45,10 +45,13 @@ type OptionArgs<Rest, Extra> = Rest extends [options: infer O]
     ? [options?: Reactive<NonNullable<O>> & Extra]
     : never;
 
-type ComposableOptions<P extends string, M extends MethodName, DataT, PickKeys, DefaultT> = Omit<
-  AsyncDataOptions<Data<P, M>, DataT, PickKeys & KeysOf<DataT>, DefaultT>,
-  "watch"
-> &
+type ComposableOptions<
+  P extends string,
+  M extends MethodName,
+  DataT,
+  PickKeys extends KeysOf<DataT>,
+  DefaultT,
+> = Omit<AsyncDataOptions<Data<P, M>, DataT, PickKeys, DefaultT>, "watch"> &
   Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: M; $fetch?: FetchInstance };
 
 /**
