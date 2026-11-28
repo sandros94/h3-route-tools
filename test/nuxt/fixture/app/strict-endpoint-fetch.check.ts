@@ -1,21 +1,17 @@
 import type { ErrorWire } from "h3-route-tools";
 import { expectTypeOf } from "vitest";
 
-import type { StrictEndpointUseFetch } from "../../../../src/nuxt/runtime/app/strict-endpoint-fetch.ts";
-
-declare const useStrictEndpointFetch: StrictEndpointUseFetch;
-
 type Product = { sku: string; name: string; price: number; stock: number };
 
 export async function checkStrictEndpointFetch() {
   const sku = ref("mug");
 
-  const { data: product } = await useStrictEndpointFetch("/api/catalog/:sku", {
+  const { data: product } = await useEndpointFetch("/api/catalog/:sku", {
     routerParams: { sku },
   });
   expectTypeOf(product.value).toEqualTypeOf<Product | undefined>();
 
-  const { data: reviews } = await useStrictEndpointFetch("/api/catalog/:sku/reviews", {
+  const { data: reviews } = await useEndpointFetch("/api/catalog/:sku/reviews", {
     routerParams: () => ({ sku: sku.value }),
     transform: (list) => list.map(({ rating }) => rating),
     default: () => [],
@@ -23,24 +19,24 @@ export async function checkStrictEndpointFetch() {
   expectTypeOf(reviews.value).toExtend<number[]>();
 
   // @ts-expect-error a pattern path needs its params
-  await useStrictEndpointFetch("/api/catalog/:sku");
+  await useEndpointFetch("/api/catalog/:sku");
 
   // @ts-expect-error id is not a param of the route
-  await useStrictEndpointFetch("/api/catalog/:sku", { routerParams: { sku, id: 1 } });
+  await useEndpointFetch("/api/catalog/:sku", { routerParams: { sku, id: 1 } });
 
-  const { data: updated } = await useStrictEndpointFetch("/api/catalog/mug", {
+  const { data: updated } = await useEndpointFetch("/api/catalog/mug", {
     method: "PUT",
     body: { price: 10, stock: 3 },
   });
   expectTypeOf(updated.value).toEqualTypeOf<Product | undefined>();
 
-  await useStrictEndpointFetch("/api/catalog/mug", {
+  await useEndpointFetch("/api/catalog/mug", {
     method: "PUT",
     // @ts-expect-error the stock is a number
     body: { price: 10, stock: "3" },
   });
 
-  const { data: found, error } = await useStrictEndpointFetch("/api/catalog/search", {
+  const { data: found, error } = await useEndpointFetch("/api/catalog/search", {
     method: "QUERY",
     body: { text: "mug" },
   });
@@ -48,15 +44,15 @@ export async function checkStrictEndpointFetch() {
   expectTypeOf(error.value?.data).toEqualTypeOf<ErrorWire | { message: string } | undefined>();
 
   // @ts-expect-error the text is required
-  await useStrictEndpointFetch("/api/catalog/search", { method: "QUERY", body: {} });
+  await useEndpointFetch("/api/catalog/search", { method: "QUERY", body: {} });
 
-  const { data: picked } = await useStrictEndpointFetch("/api/catalog/mug", { pick: ["name"] });
+  const { data: picked } = await useEndpointFetch("/api/catalog/mug", { pick: ["name"] });
   // @ts-expect-error the price was not picked
   expectTypeOf<NonNullable<typeof picked.value>>().toHaveProperty("price");
 
   // @ts-expect-error a plain handler answers no endpoint operation
-  await useStrictEndpointFetch("/api/health");
+  await useEndpointFetch("/api/health");
 
   // @ts-expect-error no endpoint answers /api/nope
-  await useStrictEndpointFetch("/api/nope");
+  await useEndpointFetch("/api/nope");
 }

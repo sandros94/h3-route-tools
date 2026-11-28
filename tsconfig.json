@@ -25,6 +25,7 @@
     "dist",
     "test/registry",
     "src/nuxt/runtime/app",
+    "test/nuxt/runtime",
     "test/nuxt/fixture",
     "test/nuxt/.tmp"
   ]

@@ -8,6 +8,7 @@ export default defineNuxtConfig({
   },
   routeTools: {
     types: { fetchdts: true, nuxtFetch: true },
+    experimental: { strictEndpointFetch: true },
     openapi: { document: { info: { title: "Fixture", version: "2.0.0" } } },
   },
 });

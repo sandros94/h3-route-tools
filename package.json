@@ -75,7 +75,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:runtimes": "pnpm build && node test/runtime/matrix.mjs",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry && tsc --noEmit -p src/nuxt/runtime/app && nuxt prepare test/nuxt/fixture && tsc -b test/nuxt/fixture",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry && tsc --noEmit -p src/nuxt/runtime/app && tsc --noEmit -p test/nuxt/runtime && nuxt prepare test/nuxt/fixture && tsc -b test/nuxt/fixture",
     "typecheck:playgrounds": "pnpm -r --filter \"./playgrounds/*\" typecheck"
   },
   "dependencies": {
