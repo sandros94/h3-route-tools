@@ -68,14 +68,14 @@
     "bench:types": "node bench/types/bench.ts",
     "build": "obuild",
     "stub": "obuild --stub",
-    "dev:prepare": "obuild --stub && pnpm simple-git-hooks && nuxt prepare test/nuxt/fixture && pnpm -r --filter \"./playgrounds/*\" --if-present run dev:prepare",
+    "dev:prepare": "obuild --stub && pnpm simple-git-hooks && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && nuxt prepare test/nuxt/fixture && pnpm -r --filter \"./playgrounds/*\" --if-present run dev:prepare",
     "lint": "oxlint . && oxfmt --check .",
     "fmt": "oxlint --fix . && oxfmt .",
     "prepack": "pnpm build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:runtimes": "pnpm build && node test/runtime/matrix.mjs",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry && tsc --noEmit -p src/nuxt/runtime/app && tsc --noEmit -p test/nuxt/runtime && nuxt prepare test/nuxt/fixture && tsc -b test/nuxt/fixture",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry && tsc --noEmit -p src/nuxt/runtime/app && tsc --noEmit -p test/nuxt/runtime && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && tsc --noEmit -p test/nitro/fixtures/app && nuxt prepare test/nuxt/fixture && tsc -b test/nuxt/fixture",
     "typecheck:playgrounds": "pnpm -r --filter \"./playgrounds/*\" typecheck"
   },
   "dependencies": {

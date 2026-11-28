@@ -26,6 +26,8 @@
     "test/registry",
     "src/nuxt/runtime/app",
     "test/nuxt/runtime",
+    "test/nitro/fixtures/app",
+    "test/nitro/.tmp",
     "test/nuxt/fixture",
     "test/nuxt/.tmp"
   ]

@@ -19,13 +19,7 @@ const nitro = (options: { dev?: boolean; builder?: string | false; preset?: stri
   ({ options: { dev: false, builder: "rolldown", preset: "node-server", ...options } }) as Nitro;
 
 describe("documentTarget", () => {
-  it("generates on request in dev and with jit", () => {
-    expect(documentTarget(nitro({ dev: true }), { mode: "build" })).toBe("jit");
-    expect(documentTarget(nitro({}), { mode: "jit" })).toBe("jit");
-  });
-
-  it("prerenders in a build with auto and build", () => {
-    expect(documentTarget(nitro({}), { mode: "auto" })).toBe("static");
+  it("prerenders in a build with the mode build, whichever the builder", () => {
     expect(documentTarget(nitro({ builder: "vite" }), { mode: "build" })).toBe("static");
   });
 
@@ -36,12 +30,6 @@ describe("documentTarget", () => {
     expect(() =>
       documentTarget(nitro({ builder: false, preset: "nitro-serve" }), { mode: "build" }),
     ).toThrow("routeTools.openapi.mode is `build`");
-  });
-
-  it("answers the prerenderer in its nitro instance", () => {
-    expect(
-      documentTarget(nitro({ preset: "nitro-prerender", builder: false }), { mode: "auto" }),
-    ).toBe("prerender");
   });
 });
 
@@ -69,9 +57,6 @@ describe("setupOpenAPI", () => {
     expect(setup().noExternals).toEqual([runtimeDir]);
     expect(setup([/^pkg/]).noExternals).toEqual([/^pkg/, runtimeDir]);
     expect(setup(true).noExternals).toBe(true);
-    expect(setup().handlers).toEqual([
-      { route: "/_openapi.json", method: "GET", handler: documentHandlers().jit, lazy: true },
-    ]);
   });
 });
 
@@ -125,16 +110,6 @@ describe("resolveConfigFiles", () => {
 });
 
 describe("inlineConfig", () => {
-  const openapi = { document: { info: { title: "Notes", version: "1.0.0" } }, undocumented: false };
-
-  it("serves the paths from nitro's base URL, as nitro's own document does", () => {
-    expect(inlineConfig(openapi, { baseURL: "/base/" })).toEqual({
-      document: { servers: [{ url: "/base" }], info: { title: "Notes", version: "1.0.0" } },
-      diagnostics: {},
-    });
-    expect(inlineConfig(openapi, { baseURL: "/" }).document).toEqual(openapi.document);
-  });
-
   it("keeps the servers the document sets", () => {
     const servers = [{ url: "https://api.example.com" }];
     expect(

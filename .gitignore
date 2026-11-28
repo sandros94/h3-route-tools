@@ -83,4 +83,6 @@ $RECYCLE.BIN/
 .profile
 
 # Project specific
+test/nitro/.tmp
 test/nuxt/.tmp
+.wrangler

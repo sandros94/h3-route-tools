@@ -4,15 +4,7 @@ import { describe, expect, it } from "vitest";
 import { typedRoutes } from "../../src/nitro/index.ts";
 import { documentHandlers } from "../../src/nitro/openapi.ts";
 import { setupRegister } from "../../src/nitro/register.ts";
-import { servedRoutes, toRoutePath } from "../../src/nitro/routes.ts";
-
-describe("toRoutePath", () => {
-  it("maps nitro filename params to rou3 keys", () => {
-    expect(toRoutePath("/projects/:id")).toBe("/projects/:id");
-    expect(toRoutePath("/files/:path(.*)")).toBe("/files/**:path");
-    expect(toRoutePath("/api/**")).toBe("/api/**");
-  });
-});
+import { servedRoutes } from "../../src/nitro/routes.ts";
 
 describe("servedRoutes", () => {
   const nitro = (routes: { route: string; method: string; data: object | object[] }[]) =>

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { buildNuxt, loadNuxt } from "@nuxt/kit";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { conflictingHandlers } from "../smoke/fixtures/index.ts";
+import { conflictingHandlers } from "../fixtures/conflicting-handlers/index.ts";
 
 const rootDir = fileURLToPath(new URL("./fixture", import.meta.url));
 const buildDir = join(rootDir, ".nuxt/test", randomUUID());
