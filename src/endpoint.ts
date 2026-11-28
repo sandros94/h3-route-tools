@@ -11,7 +11,6 @@ import type {
   Middleware,
   TypedServerRequest,
   defineValidatedHandler,
-  getRequestHeaders,
 } from "h3";
 
 import type {
@@ -935,7 +934,7 @@ export function defineEndpoint(def: object): AnyEndpoint {
 
 type RawParams = NonNullable<H3EventContext["params"]>;
 type RawQuery = NonNullable<EventHandlerRequest["query"]>;
-type RawHeaders = ReturnType<typeof getRequestHeaders>;
+type RawHeaders = Record<string, string>;
 
 type ValidatedOf<E extends H3Event> = E["context"] extends { readonly validated: infer Parts }
   ? Parts

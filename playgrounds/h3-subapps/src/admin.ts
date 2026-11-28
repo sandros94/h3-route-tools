@@ -1,11 +1,11 @@
-import { HTTPError, getRequestHeader } from "h3";
+import { HTTPError } from "h3";
 import type { Middleware } from "h3";
 import { defineEndpoint, defineEndpoints } from "h3-route-tools";
 import { getIssue, getProject, listIssues, listProjects, updateIssue } from "tracker-store";
 import { z } from "zod";
 
 const requireAdmin: Middleware = (event) => {
-  if (getRequestHeader(event, "authorization") !== `Bearer ${process.env.ADMIN_TOKEN ?? "admin"}`) {
+  if (event.req.headers.get("authorization") !== `Bearer ${process.env.ADMIN_TOKEN ?? "admin"}`) {
     throw HTTPError.status(401, "Unauthorized", { message: "Admin token required" });
   }
 };

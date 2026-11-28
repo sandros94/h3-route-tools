@@ -1,4 +1,4 @@
-import { HTTPError, getRequestHeader } from "nitro/h3";
+import { HTTPError } from "nitro/h3";
 import type { Middleware } from "nitro/h3";
 import { defineEndpoint, defineEndpoints } from "h3-route-tools";
 import { createIssue, getProject, listIssues, listProjects } from "tracker-store";
@@ -14,7 +14,7 @@ function requireProject(projectId: string): Project {
 }
 
 const requireAdmin: Middleware = (event) => {
-  if (getRequestHeader(event, "authorization") !== "Bearer admin") {
+  if (event.req.headers.get("authorization") !== "Bearer admin") {
     throw HTTPError.status(401, "Unauthorized", { message: "Admin token required" });
   }
 };
