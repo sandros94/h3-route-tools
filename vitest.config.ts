@@ -1,5 +1,7 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
+const NUXT_FIXTURE = "test/nuxt/*.e2e.test.ts";
+
 export default defineConfig({
   test: {
     projects: [
@@ -7,7 +9,7 @@ export default defineConfig({
         test: {
           name: "h3-route-tools",
           include: ["test/**/*.test.ts"],
-          exclude: [...configDefaults.exclude, "test/rou3/alias.test.ts"],
+          exclude: [...configDefaults.exclude, "test/rou3/alias.test.ts", NUXT_FIXTURE],
         },
       },
       {
@@ -17,6 +19,14 @@ export default defineConfig({
           },
         },
         test: { name: "rou3-alias", include: ["test/rou3/alias.test.ts"] },
+      },
+      {
+        test: {
+          name: "nuxt-fixture",
+          include: [NUXT_FIXTURE],
+          testTimeout: 30_000,
+          hookTimeout: 120_000,
+        },
       },
     ],
     coverage: {

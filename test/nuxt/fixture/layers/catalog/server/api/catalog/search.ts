@@ -1,0 +1,24 @@
+import { HTTPError } from "nitro/h3";
+import { z } from "zod";
+
+import { products } from "../../catalog";
+
+export default defineEndpoint({
+  method: "QUERY",
+  validate: {
+    body: z.object({ text: z.string().min(1) }),
+    response: {
+      200: z.array(z.object({ sku: z.string(), name: z.string() })),
+      404: z.object({ message: z.string() }),
+    },
+  },
+  openapi: { tags: ["catalog"] },
+  handler: async (event) => {
+    const { text } = await event.req.json();
+    const found = products.filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()));
+    if (found.length === 0) {
+      throw HTTPError.status(404, "Not Found", { message: "No product matches" });
+    }
+    return found.map(({ sku, name }) => ({ sku, name }));
+  },
+});

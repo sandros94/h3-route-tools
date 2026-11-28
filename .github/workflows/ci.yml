@@ -43,6 +43,9 @@ jobs:
       - name: Typecheck playgrounds
         run: pnpm typecheck:playgrounds
 
+      - name: Install the test browser
+        run: pnpm exec playwright-core install --with-deps chromium-headless-shell
+
       - name: Test code
         run: pnpm test
 

@@ -1,0 +1,118 @@
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { $fetch, createPage, setup, useTestContext } from "@nuxt/test-utils/e2e";
+import { describe, expect, it } from "vitest";
+
+const GENERATOR_MARKERS = /generateOpenAPIDocument|path-template-conflict/;
+
+function rendered(html: string): Record<string, string | undefined> {
+  return Object.fromEntries(
+    [...html.matchAll(/<p id="([\w-]+)">([^<]*)<\/p>/g)].map(([, id, text]) => [id, text]),
+  );
+}
+
+async function render(path: string, headers: Record<string, string> = {}) {
+  return rendered(await $fetch<string>(path, { headers: { accept: "text/html", ...headers } }));
+}
+
+async function filesMatching(dir: string, pattern: RegExp): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const found: string[] = [];
+  for (const entry of entries) {
+    const path = join(entry.parentPath, entry.name);
+    if (
+      entry.isFile() &&
+      /\.m?js$/.test(entry.name) &&
+      pattern.test(await readFile(path, "utf8"))
+    ) {
+      found.push(path);
+    }
+  }
+  return found;
+}
+
+function nuxtOptions() {
+  return useTestContext().nuxt!.options;
+}
+
+describe("a built app", async () => {
+  await setup({ rootDir: fileURLToPath(new URL("./fixture", import.meta.url)), browser: true });
+
+  it("calls the endpoints in-process during SSR, with the request headers except through $endpointFetch", async () => {
+    const page = await render("/me", { cookie: "session=abc" });
+    expect(page).toEqual({
+      "composable-session": "abc",
+      "composable-network": "false",
+      "request-session": "abc",
+      "request-network": "false",
+      "global-session": "anonymous",
+      "global-network": "false",
+    });
+    expect(await $fetch("/api/me", { headers: { cookie: "session=abc" } })).toEqual({
+      session: "abc",
+      network: true,
+    });
+  });
+
+  it("keys each useEndpointFetch call site by its resolved router params", async () => {
+    const mug = await render("/product?sku=mug");
+    const again = await render("/product?sku=mug");
+    const tee = await render("/product?sku=tee");
+    expect([mug.product, mug.twin, tee.product, tee.twin]).toEqual(["mug", "mug", "tee", "tee"]);
+    const keys = mug.keys!.split(",");
+    expect(new Set(keys).size).toBe(2);
+    expect(again.keys).toBe(mug.keys);
+    expect(tee.keys!.split(",")).not.toContain(keys[0]);
+    expect(tee.keys!.split(",")).not.toContain(keys[1]);
+  });
+
+  it("hydrates useEndpointFetch from the payload and refetches when the router params change", async () => {
+    const served = await render("/product?sku=mug");
+    const page = await createPage("/product?sku=mug");
+    const text = (id: string) => page.textContent(`#${id}`);
+    expect(await text("keys")).toBe(served.keys);
+    expect(await text("requests")).toBe("0");
+    await page.click("#next");
+    await expect.poll(() => text("twin")).toBe("tee");
+    expect(await text("product")).toBe("tee");
+    expect(await text("requests")).toBe("2");
+    await page.close();
+  });
+
+  it("serves the defineEndpoints records a layer registers through its alias", async () => {
+    expect(await $fetch("/api/catalog/mug/reviews")).toEqual([
+      { sku: "mug", rating: 5, text: "Keeps coffee warm" },
+    ]);
+  });
+
+  it("documents the routes and OpenAPI configs of every layer", async () => {
+    const doc = await $fetch<{
+      info: object;
+      tags: { name: string }[];
+      paths: Record<string, unknown>;
+    }>("/_openapi.json");
+    expect(Object.keys(doc.paths).sort()).toEqual([
+      "/api/catalog/search",
+      "/api/catalog/{sku}",
+      "/api/catalog/{sku}/reviews",
+      "/api/me",
+      "/api/orders",
+      "/api/search",
+    ]);
+    expect(doc.info).toEqual({
+      title: "Fixture",
+      version: "2.0.0",
+      description: "An app extending a layer",
+    });
+    expect(doc.tags.map(({ name }) => name).sort()).toEqual(["catalog", "orders"]);
+  });
+
+  it("prerenders the document and leaves the generator out of the server", async () => {
+    const output = nuxtOptions().nitro.output!.dir!;
+    const prerendered = JSON.parse(await readFile(join(output, "public/_openapi.json"), "utf8"));
+    expect(await $fetch("/_openapi.json")).toEqual(prerendered);
+    expect(await filesMatching(join(output, "server"), GENERATOR_MARKERS)).toEqual([]);
+  });
+});

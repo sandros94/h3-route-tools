@@ -20,5 +20,12 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "*.ts"],
-  "exclude": ["node_modules", "dist", "test/registry", "src/nuxt/runtime/app", "test/nuxt/runtime"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test/registry",
+    "src/nuxt/runtime/app",
+    "test/nuxt/fixture",
+    "test/nuxt/.tmp"
+  ]
 }
