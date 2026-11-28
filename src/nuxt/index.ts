@@ -86,7 +86,7 @@ export default defineNuxtModule<ModuleOptions>({
   async setup(raw, nuxt) {
     if (getNitroVersion(nuxt) !== 3) {
       throw new Error(
-        "h3-route-tools/nuxt needs Nuxt on nitro v3: declare `nitro` in the dependencies of the root package.json and install `@nuxt/nitro-v3-server`",
+        "h3-route-tools/nuxt needs Nuxt on nitro v3: declare `nitro` in the dependencies of the root package.json",
       );
     }
     const options = resolveModuleOptions(raw);

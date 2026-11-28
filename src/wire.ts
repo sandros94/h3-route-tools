@@ -3,17 +3,17 @@ import type { ErrorBody, EventHandlerRequest, HTTPResponse } from "h3";
 import type { Serialize } from "./internal/serialize.ts";
 
 /**
- * How a client value reaches the server: the web-standard serializer on the client side and the
- * stock h3 parser on the server side.
+ * How a client value reaches the server: the serializer on the client side and the stock h3
+ * parser on the server side.
  *
- * - `json`: `JSON.stringify`, read back by `JSON.parse`
+ * - `json`: the body as ofetch sends it, read back by `JSON.parse`
  * - `query`: ufo `withQuery`, read back by h3 `getQuery` (repeated keys become an array)
  * - `form-data`: `FormData.append` per entry, read back by h3 `parseFormData`
  * - `urlencoded`: `new URLSearchParams(record)`, read back by h3 `parseURLEncodedBody`
- * - `headers`: `new Headers(record)`, read back as lowercase names, `null` and `undefined` sent as
- *   their text
- * - `path`: `String()` of each param into one path segment, `undefined` leaving an optional param
- *   out and `null` refused
+ * - `headers`: `new Headers(record)`, read back as lowercase names
+ * - `path`: `String()` of each param, percent-encoded into one path segment, read back by h3's
+ *   router (decoded only with the endpoint's `decodeParams`), `undefined` leaving an optional
+ *   param out and `null` refused
  *
  * @example
  * const channel: ClientChannel = "query";
@@ -22,7 +22,7 @@ export type ClientChannel = "json" | "query" | "form-data" | "urlencoded" | "hea
 
 /**
  * Every client value whose serialization on `Channel`, parsed back by h3, is assignable to `I`
- * (a schema's INPUT type). It never rejects a value the server accepts.
+ * (a schema's INPUT type).
  *
  * @example
  * type Query = ClientInput<{ limit: string; tags?: string[] }, "query">;

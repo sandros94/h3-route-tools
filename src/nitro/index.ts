@@ -126,6 +126,7 @@ export default routeTools;
  * Whether the package `name` resolves from h3-route-tools, as the generated declarations importing
  * it through h3-route-tools resolve it.
  *
+ * @internal
  * @example
  * if (!resolvable("fetchdts")) throw new Error("install fetchdts");
  */

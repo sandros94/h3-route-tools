@@ -58,7 +58,7 @@ type ComposableOptions<P extends string, M extends MethodName, DataT, PickKeys, 
  * getter, with Nuxt's `useFetch` data options.
  *
  * @example
- * const { data, error } = await useEndpointFetch("/api/search", { method: "QUERY", body: { q } });
+ * const { data, error } = await useEndpointFetch("/api/projects/:id", { routerParams: { id } });
  */
 export interface StrictEndpointUseFetch {
   <

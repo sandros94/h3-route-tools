@@ -543,7 +543,8 @@ type ImplicitErrors<V, St> = (Validates<V> extends true ? { 400: ErrorWire } : {
  * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), `body` keyed by
  * its media type, `response` maps each status (`default` without a response schema) to the
  * body the client receives, and `errors` the errors the endpoint answers on its own: a `400` for a
- * request failing its schemas or an unreadable body (`onError` set or not), a `415` for a body of
+ * request failing its schemas (the status `onError` returns when it is set) or an unreadable body
+ * (also with `onError`), a `415` for a body of
  * an undeclared media type.
  *
  * @example
