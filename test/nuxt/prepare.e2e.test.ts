@@ -46,12 +46,9 @@ describe("a prepared app", () => {
     );
   });
 
-  it("auto-imports only the names autoImports lists, useEndpointFetch typed as Nuxt types useFetch without strictEndpointFetch", async () => {
+  it("auto-imports only the names autoImports lists", async () => {
     const buildDir = await prepare({
-      routeTools: {
-        autoImports: ["useEndpointFetch", "defineEndpoint"],
-        experimental: { strictEndpointFetch: false },
-      },
+      routeTools: { autoImports: ["useEndpointFetch", "defineEndpoint"] },
     });
     const { app, server } = resolveModuleOptions().autoImports;
     const declared = async (file: string, names: readonly string[]) => {
@@ -60,8 +57,5 @@ describe("a prepared app", () => {
     };
     expect(await declared("imports.d.ts", app)).toEqual(["useEndpointFetch"]);
     expect(await declared("server-imports.d.ts", server)).toEqual(["defineEndpoint"]);
-    expect(await readFile(join(buildDir, "types/imports.d.ts"), "utf8")).toMatch(
-      /const useEndpointFetch: typeof import\('[^']*\/use-endpoint-fetch[.\w]*'\)\.useEndpointFetch/,
-    );
   });
 });

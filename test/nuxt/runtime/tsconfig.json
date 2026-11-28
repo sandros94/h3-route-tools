@@ -1,4 +1,0 @@
-{
-  "extends": "../../../src/nuxt/runtime/app/tsconfig.json",
-  "include": [".", "../../../src/nuxt/runtime/app/virtual.d.ts"]
-}
