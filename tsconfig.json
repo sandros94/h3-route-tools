@@ -28,7 +28,7 @@
     "test/nuxt/runtime",
     "test/nitro/fixtures/app",
     "test/nitro/.tmp",
-    "test/nuxt/fixture",
+    "test/nuxt/fixtures/app",
     "test/nuxt/.tmp"
   ]
 }

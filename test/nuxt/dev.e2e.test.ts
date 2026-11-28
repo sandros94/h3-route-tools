@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { $fetch, setup, useTestContext } from "@nuxt/test-utils/e2e";
 import { afterAll, describe, expect, it } from "vitest";
 
-const fixture = fileURLToPath(new URL("./fixture", import.meta.url));
+const fixture = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const rootDir = fileURLToPath(new URL(`./.tmp/${randomUUID()}`, import.meta.url));
 const added = join(rootDir, "server/api/added/[id].get.ts");
 const generated = new Set([".nuxt", ".output", "node_modules"]);

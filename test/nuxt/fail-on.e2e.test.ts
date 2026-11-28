@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { conflictingHandlers } from "../fixtures/conflicting-handlers/index.ts";
 
-const rootDir = fileURLToPath(new URL("./fixture", import.meta.url));
+const rootDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const buildDir = join(rootDir, ".nuxt/test", randomUUID());
 
 afterAll(() => rm(buildDir, { recursive: true, force: true }));

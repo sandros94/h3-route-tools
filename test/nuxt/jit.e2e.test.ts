@@ -13,7 +13,7 @@ const nuxtConfig: NuxtConfig & { routeTools: ModuleOptions } = {
 };
 
 describe("an app built with the OpenAPI mode jit", async () => {
-  await setup({ rootDir: fileURLToPath(new URL("./fixture", import.meta.url)), nuxtConfig });
+  await setup({ rootDir: fileURLToPath(new URL("./fixtures/app", import.meta.url)), nuxtConfig });
 
   it("generates the document on request instead of prerendering it", async () => {
     const output = useTestContext().nuxt!.options.nitro.output!.dir!;

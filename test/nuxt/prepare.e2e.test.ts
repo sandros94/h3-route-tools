@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { resolveModuleOptions } from "../../src/nuxt/options.ts";
 import type { ModuleOptions } from "../../src/nuxt/options.ts";
 
-const rootDir = fileURLToPath(new URL("./fixture", import.meta.url));
+const rootDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const buildDirs: string[] = [];
 
 afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));

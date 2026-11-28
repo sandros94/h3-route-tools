@@ -38,7 +38,10 @@ function nuxtOptions() {
 }
 
 describe("a built app", async () => {
-  await setup({ rootDir: fileURLToPath(new URL("./fixture", import.meta.url)), browser: true });
+  await setup({
+    rootDir: fileURLToPath(new URL("./fixtures/app", import.meta.url)),
+    browser: true,
+  });
 
   it("calls the endpoints in-process during SSR, with the request headers except through $endpointFetch", async () => {
     const page = await render("/me", { cookie: "session=abc" });

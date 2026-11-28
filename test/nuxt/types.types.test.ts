@@ -12,7 +12,7 @@ import type {
   PreciseServerRoutes,
   RegisteredRoutes,
 } from "../../src/nuxt/types.ts";
-import type { anyMethod, deleteOnly, plain, record, search } from "./fixtures.ts";
+import type { anyMethod, deleteOnly, plain, record, search } from "./fixtures/modules.ts";
 
 describe("MethodlessRoutes", () => {
   it("leaves the methods of method files on the same path to them", () => {
