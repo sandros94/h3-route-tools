@@ -14,7 +14,7 @@ import type {
   SingleEndpointDef,
   StreamMediaTypes,
 } from "./endpoint.ts";
-import { defined } from "./internal/object.ts";
+import { defined } from "./_internal/object.ts";
 
 /**
  * The own property of an endpoint handler that holds its definition.

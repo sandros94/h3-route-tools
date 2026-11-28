@@ -1,6 +1,6 @@
 import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts";
 
-import type { UnionToIntersection } from "../internal/types.ts";
+import type { UnionToIntersection } from "../_internal/types.ts";
 import type {
   IsSuccess,
   NodeRoutes,

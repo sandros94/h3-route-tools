@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 
-import type { Serialize } from "../../src/internal/serialize.ts";
+import type { Serialize } from "../../src/_internal/serialize.ts";
 
 /** Deeply resolves a type to its concrete shape, so nested results compare by structure. */
 type Simplify<T> = T extends unknown[] | Date

@@ -1,4 +1,4 @@
-import { isPlainObject } from "../internal/object.ts";
+import { isPlainObject } from "../_internal/object.ts";
 import { define, equal } from "./merge.ts";
 import { childOf, fromPointer, toPointer } from "./pointer.ts";
 import type { SchemaObject } from "./types.ts";

@@ -3,8 +3,8 @@ import { compareRoutes } from "h3-route-tools/rou3";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, StreamMediaTypes } from "../endpoint.ts";
-import { bodylessMediaType } from "../internal/media-type.ts";
-import { defined, isPlainObject } from "../internal/object.ts";
+import { bodylessMediaType } from "../_internal/media-type.ts";
+import { defined, isPlainObject } from "../_internal/object.ts";
 import {
   COMPONENT_NAME,
   OPENAPI_REF_KEY,

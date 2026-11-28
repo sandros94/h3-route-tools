@@ -1,4 +1,4 @@
-import { isPlainObject } from "../internal/object.ts";
+import { isPlainObject } from "../_internal/object.ts";
 import type { OperationObject, ParameterObject, ReferenceObject } from "./types.ts";
 
 /**

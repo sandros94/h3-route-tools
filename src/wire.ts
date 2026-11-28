@@ -1,6 +1,6 @@
 import type { ErrorBody, EventHandlerRequest, HTTPResponse } from "h3";
 
-import type { Serialize } from "./internal/serialize.ts";
+import type { Serialize } from "./_internal/serialize.ts";
 
 /**
  * How a client value reaches the server: the serializer on the client side and the stock h3

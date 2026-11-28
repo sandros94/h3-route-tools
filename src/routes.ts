@@ -4,8 +4,8 @@ import type { InferRouteParams } from "h3-route-tools/rou3";
 
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
-import { decodeParamsMeta } from "./internal/route-meta.ts";
-import type { UnionToIntersection } from "./internal/types.ts";
+import { decodeParamsMeta } from "./_internal/route-meta.ts";
+import type { UnionToIntersection } from "./_internal/types.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
 
 /**

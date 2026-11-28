@@ -1,4 +1,4 @@
-import { isPlainObject } from "../internal/object.ts";
+import { isPlainObject } from "../_internal/object.ts";
 
 /**
  * Encodes path segments as an RFC 6901 JSON Pointer.

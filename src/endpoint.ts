@@ -21,10 +21,10 @@ import type {
   UnknownKeys,
   ValuesOf,
   Writable,
-} from "./internal/types.ts";
+} from "./_internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
-import { endpointHandler } from "./internal/dispatch.ts";
-import { endpointParamsDecoding } from "./internal/route-meta.ts";
+import { endpointHandler } from "./_internal/dispatch.ts";
+import { endpointParamsDecoding } from "./_internal/route-meta.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
