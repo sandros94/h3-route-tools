@@ -1,0 +1,50 @@
+import { defineEndpoint, getEndpointInput } from "h3-route-tools";
+import { useDatabase } from "nitro/database";
+import { noContent, onRequest } from "nitro/h3";
+import { z } from "zod";
+
+import { ApiError } from "../../../utils/errors.ts";
+import { Link, Target, requireLink, requireOwnLink } from "../../../utils/links.ts";
+
+export default defineEndpoint({
+  openapi: { tags: ["links"] },
+  validate: { params: z.object({ slug: z.string() }) },
+
+  middleware: [
+    onRequest((event) => {
+      event.res.headers.set("cache-control", "private, no-store");
+      event.res.errHeaders.set("cache-control", "private, no-store");
+    }),
+  ],
+
+  get: {
+    openapi: { summary: "A link of the signed-in user" },
+    validate: { response: { 200: Link, 401: ApiError, 403: ApiError, 404: ApiError } },
+    handler: (event) => requireOwnLink(event, getEndpointInput(event).params.slug),
+  },
+  patch: {
+    openapi: { summary: "Point a link of the signed-in user to another URL" },
+    validate: {
+      body: z.object({ target: Target }),
+      response: { 200: Link, 401: ApiError, 403: ApiError, 404: ApiError },
+    },
+    handler: async (event) => {
+      const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
+      const { target } = await event.req.json();
+      await useDatabase().sql`
+        UPDATE links SET target = ${target}, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE id = ${link.id}
+      `;
+      return requireLink(link.slug);
+    },
+  },
+  delete: {
+    openapi: { summary: "Delete a link of the signed-in user and its clicks" },
+    validate: { response: { 204: z.undefined(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    handler: async (event) => {
+      const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
+      await useDatabase().sql`DELETE FROM links WHERE id = ${link.id}`;
+      return noContent();
+    },
+  },
+});

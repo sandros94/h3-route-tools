@@ -138,6 +138,7 @@ describe("components", () => {
           },
         },
       },
+
       handler: () => new ReadableStream(),
     });
     const { document } = await generate([{ route: "/events", handler: endpoint }]);
@@ -280,6 +281,7 @@ describe("components", () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: User, response: User },
+
         handler: () => ({ id: "a" }),
       });
       const { document } = await generate([{ route: "/users", handler: endpoint }]);
@@ -297,6 +299,7 @@ describe("components", () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Users, response: Users },
+
         handler: () => [],
       });
       const { document, diagnostics } = await generate([{ route: "/users", handler: endpoint }]);
@@ -361,6 +364,7 @@ describe("components", () => {
             handler: defineEndpoint({
               method: "GET",
               validate: { response: First },
+
               handler: () => ({ id: "a" }),
             }),
           },
@@ -382,6 +386,7 @@ describe("components", () => {
           handler: defineEndpoint({
             method: "POST",
             validate: { body: First, response: First },
+
             handler: () => ({ id: "a" }),
           }),
         },
@@ -405,6 +410,7 @@ describe("components", () => {
             handler: defineEndpoint({
               method: "POST",
               validate: { body: First, response: First },
+
               handler: () => ({ id: "a" }),
             }),
           },
@@ -424,10 +430,11 @@ describe("components", () => {
     it("are dropped when a layer replaces the conflicting schema", async () => {
       const replaced = defineEndpoint({
         method: "POST",
-        validate: { body: Second },
         openapi: {
           requestBody: { content: { "application/json": { schema: { type: "object" } } } },
         },
+        validate: { body: Second },
+
         handler: () => null,
       });
       const result = await generate([
@@ -470,6 +477,7 @@ describe("components", () => {
           .meta({ openapiRef: "Query" }),
         headers: z.object({ "x-status": Status }),
       },
+
       handler: () => [],
     });
     const { document, diagnostics } = await generate([{ route: "/issues/:id", handler: endpoint }]);
@@ -499,6 +507,7 @@ describe("components", () => {
         body: { "application/jsonl": event },
         response: { 200: { "text/event-stream": event, "application/json": event } },
       },
+
       handler: () => new ReadableStream(),
     });
     const { document } = await generate([{ route: "/events", handler: endpoint }]);
@@ -521,8 +530,9 @@ describe("components", () => {
   it("emits only the components still referenced after the layers", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
-      validate: { body: z.object({ id: z.string() }).meta({ openapiRef: "User" }) },
       openapi: { requestBody: { content: { "application/json": { schema: { type: "object" } } } } },
+      validate: { body: z.object({ id: z.string() }).meta({ openapiRef: "User" }) },
+
       handler: () => null,
     });
     const { document } = await generate([{ route: "/a", handler: endpoint }]);

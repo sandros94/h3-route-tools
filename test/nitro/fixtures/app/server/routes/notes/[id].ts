@@ -1,10 +1,13 @@
 import { defineEndpoint } from "h3-route-tools";
 import * as v from "valibot";
 
-import { NewNote, Note, NoteParams, notes } from "../../lib/notes.ts";
+import { NewNote, Note, notes } from "../../utils/notes.ts";
+
+const NoteParams = v.object({ id: v.pipe(v.string(), v.toNumber(), v.integer()) });
 
 export default defineEndpoint({
   validate: { params: NoteParams },
+
   get: {
     validate: { response: { 200: Note, 404: v.object({ message: v.string() }) } },
     handler: (event) => {

@@ -14,6 +14,7 @@ const echoParams = defineEndpoint({ handler: (event) => getRouterParams(event) }
 
 const issues = defineEndpoint({
   validate: { params: z.object({ id: z.string() }) },
+
   get: {
     validate: {
       query: z.object({ limit: z.coerce.number(), tags: z.array(z.string()).optional() }),
@@ -38,6 +39,7 @@ const issues = defineEndpoint({
 
 const issue = defineEndpoint({
   validate: { params: z.object({ id: z.string(), number: z.coerce.number() }) },
+
   get: { handler: (event) => event.context.validated.params },
   delete: {
     validate: { response: { 204: z.null() } },
@@ -56,6 +58,7 @@ const upload = defineEndpoint({
       "application/x-www-form-urlencoded": z.object({ url: z.string() }),
     },
   },
+
   handler: async (event) => {
     if (event.req.headers.get("content-type")?.startsWith("multipart/form-data")) {
       const form = await event.req.formData();
@@ -68,12 +71,14 @@ const upload = defineEndpoint({
 const search = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }) },
+
   handler: async (event) => ({ method: event.req.method, body: await event.req.json() }),
 });
 
 const anyJson = defineEndpoint({
   method: ["POST", "PUT", "PATCH", "DELETE", "QUERY"],
   validate: { body: z.json() },
+
   handler: async (event) => ({
     type: event.req.headers.get("content-type"),
     body: await event.req.json(),
@@ -90,6 +95,7 @@ const rawBody = defineEndpoint({
 const text = defineEndpoint({
   method: "POST",
   validate: { body: { "text/plain": z.string() } },
+
   handler: (event) => event.req.text(),
 });
 
@@ -449,6 +455,7 @@ describe("createEndpointFetch HEAD", () => {
     const named = (name: string) =>
       defineEndpoint({
         method: "GET",
+
         handler: (event) => {
           event.res.headers.set("x-route", name);
           return name;

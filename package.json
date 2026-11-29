@@ -65,10 +65,9 @@
     }
   },
   "scripts": {
-    "bench:types": "node bench/types/bench.ts",
     "build": "obuild",
     "stub": "obuild --stub",
-    "dev:prepare": "obuild --stub && pnpm simple-git-hooks && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && nuxt prepare test/nuxt/fixtures/app && nuxt prepare test/nuxt/fixtures/defaults && pnpm -r --filter \"./playgrounds/*\" --if-present run dev:prepare",
+    "dev:prepare": "obuild --stub && pnpm simple-git-hooks && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && nuxt prepare test/nuxt/fixtures/app && nuxt prepare test/nuxt/fixtures/defaults",
     "lint": "oxlint . && oxfmt --check .",
     "fmt": "oxlint --fix . && oxfmt .",
     "prepack": "pnpm build",

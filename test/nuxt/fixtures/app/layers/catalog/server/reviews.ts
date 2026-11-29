@@ -1,7 +1,7 @@
 import { defineEndpoint, defineEndpoints } from "h3-route-tools";
 import { z } from "zod";
 
-import { requireProduct } from "./catalog";
+import { requireProduct } from "./utils/catalog";
 
 interface Review {
   sku: string;
@@ -12,8 +12,9 @@ interface Review {
 const reviews: Review[] = [{ sku: "mug", rating: 5, text: "Keeps coffee warm" }];
 
 const productReviews = defineEndpoint({
-  validate: { params: z.object({ sku: z.string().min(1) }) },
   openapi: { tags: ["catalog"] },
+  validate: { params: z.object({ sku: z.string().min(1) }) },
+
   get: {
     handler: (event) => {
       const { sku } = requireProduct(event.context.validated.params.sku);
@@ -31,4 +32,8 @@ const productReviews = defineEndpoint({
   },
 });
 
+/**
+ * Optional product reviews. The layer does not serve them: an app opts in with
+ * `routeTools.register: [{ route: "/api/catalog", handler: "#layers/catalog/server/reviews" }]`.
+ */
 export default defineEndpoints({ "/:sku/reviews": productReviews });

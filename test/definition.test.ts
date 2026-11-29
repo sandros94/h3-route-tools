@@ -58,10 +58,12 @@ describe("single form", () => {
     const definition = getEndpointDefinition(
       defineEndpoint({
         method: "POST",
+        openapi,
         validate: { params: Params, query: Query, headers: Headers, body: Body, onError },
         stream,
+
         middleware: [auth, audit],
-        openapi,
+
         handler,
       }),
     );
@@ -85,6 +87,7 @@ describe("single form", () => {
     const { operations } = getEndpointDefinition(
       defineEndpoint({
         validate: { body: Body, response: Issue },
+
         handler: () => ({ id: 1, title: "" }),
       }),
     );
@@ -98,6 +101,7 @@ describe("single form", () => {
     const { operations } = getEndpointDefinition(
       defineEndpoint({
         validate: { body, response },
+
         handler: () => ({ message: "Not found" }),
       }),
     );
@@ -112,10 +116,12 @@ describe("single form", () => {
     const definition = getEndpointDefinition(
       defineEndpoint({
         method: "POST",
+        openapi,
         validate: { body: Body, response: { 201: Issue } },
         stream: { body: { "application/jsonl": true }, response: { 200: { "text/plain": true } } },
+
         middleware: [auth],
-        openapi,
+
         handler: () => ({ id: 1, title: "" }),
       }),
     );
@@ -167,6 +173,7 @@ describe("multi form", () => {
     const { operations } = getEndpointDefinition(
       defineEndpoint({
         validate: { params: Params },
+
         get: { validate: { query: Query }, handler: get },
         patch: { validate: { body: Body }, handler: () => 2 },
       }),
@@ -189,7 +196,9 @@ describe("multi form", () => {
     const { operations } = getEndpointDefinition(
       defineEndpoint({
         openapi: top,
+
         middleware: [auth],
+
         get: { openapi: own, middleware: [audit], handler: get },
         delete: { handler: remove },
       }),
@@ -207,9 +216,11 @@ describe("embedded endpoints", () => {
   const listOpenapi = { operationId: "listIssues" };
   const listHandler = () => [];
   const list = defineEndpoint({
-    validate: { query: Query, response: z.array(Issue) },
-    middleware: [audit],
     openapi: listOpenapi,
+    validate: { query: Query, response: z.array(Issue) },
+
+    middleware: [audit],
+
     handler: listHandler,
   });
   const read = defineEndpoint({ validate: { params: Params }, handler: () => 1 });
@@ -218,9 +229,11 @@ describe("embedded endpoints", () => {
     const top = { tags: ["issues"] };
     const { operations } = getEndpointDefinition(
       defineEndpoint({
-        validate: { params: Params },
         openapi: top,
+        validate: { params: Params },
+
         middleware: [auth],
+
         get: list,
       }),
     );
@@ -245,6 +258,7 @@ describe("embedded endpoints", () => {
     const both = defineEndpoint({
       method: ["GET", "QUERY"],
       validate: { response: Issue },
+
       handler: () => ({ id: 1, title: "" }),
     });
     const { operations } = getEndpointDefinition(defineEndpoint({ query: both }));
@@ -503,12 +517,14 @@ describe("OpenAPI collection from registered routes", () => {
   const search = defineEndpoint({
     method: ["GET", "QUERY"],
     validate: { query: Query },
+
     handler: () => [],
   });
   const ping = defineEndpoint({ handler: () => "pong" });
   const listIssues = defineEndpoint({ validate: { response: z.array(Issue) }, handler: () => [] });
   const issues = defineEndpoint({
     validate: { params: Params },
+
     get: listIssues,
     post: { validate: { body: Body }, handler: () => null },
   });

@@ -29,6 +29,7 @@ const Problem = z.object({ message: z.string() });
 
 const issues = defineEndpoint({
   validate: { params: ProjectParams },
+
   get: { validate: { query: z.object({ limit: z.coerce.number() }) }, handler: () => [] },
   post: {
     validate: { body: NewIssue, response: { 201: Issue, 404: Problem } },
@@ -38,6 +39,7 @@ const issues = defineEndpoint({
 const search = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
+
   handler: () => [],
 });
 const ping = defineEndpoint({ handler: () => "pong" as const });
@@ -49,6 +51,7 @@ const upload = defineEndpoint({
       "multipart/form-data": z.object({ file: z.file() }),
     },
   },
+
   handler: () => null,
 });
 
@@ -162,10 +165,12 @@ describe("defineEndpoints", () => {
           .object({ id: z.string(), 0: z.string().optional(), _: z.string().optional() })
           .strict(),
       },
+
       handler: () => null,
     });
     const numbered = defineEndpoint({
       validate: { params: z.object({ 0: z.string() }).strict() },
+
       handler: () => null,
     });
     expectTypeOf<
@@ -202,6 +207,7 @@ describe("defineEndpoints", () => {
   it("flags params schema keys that accept no string", () => {
     const numeric = defineEndpoint({
       validate: { params: z.object({ id: z.number() }) },
+
       handler: () => null,
     });
     defineEndpoints({
@@ -333,6 +339,7 @@ describe("inline endpoints", () => {
     const inline = defineEndpoints({
       "/projects/:id/issues": defineEndpoint({
         validate: { params: ProjectParams },
+
         get: { validate: { query: z.object({ limit: z.coerce.number() }) }, handler: () => [] },
         post: {
           validate: { body: NewIssue, response: { 201: Issue, 404: Problem } },
@@ -353,6 +360,7 @@ describe("inline endpoints", () => {
       "/search": defineEndpoint({
         method: "QUERY",
         validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
+
         handler: () => [],
       }),
       "/ping": defineEndpoint({ handler: () => "pong" as const }),
@@ -406,6 +414,7 @@ describe("inline endpoints", () => {
       // @ts-expect-error: 'id' is not a param of '/issues'
       "/issues": defineEndpoint({
         validate: { params: ProjectParams },
+
         get: { handler: () => [] },
       }),
     });
@@ -413,6 +422,7 @@ describe("inline endpoints", () => {
       // @ts-expect-error: path segments are strings
       "/n/:id": defineEndpoint({
         validate: { params: z.object({ id: z.number() }) },
+
         handler: () => null,
       }),
     });

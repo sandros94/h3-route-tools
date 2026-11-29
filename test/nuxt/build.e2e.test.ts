@@ -84,7 +84,7 @@ describe("a built app", async () => {
     await page.close();
   });
 
-  it("serves the defineEndpoints records a layer registers through its alias", async () => {
+  it("serves the defineEndpoints record of a layer the app registers through the layer alias", async () => {
     expect(await $fetch("/api/catalog/mug/reviews")).toEqual([
       { sku: "mug", rating: 5, text: "Keeps coffee warm" },
     ]);

@@ -803,13 +803,15 @@ type MultiOperations<
  * const getIssue = defineEndpoint({
  *   method: "GET",
  *   validate: { params: z.object({ id: z.coerce.number() }), response: Issue },
- *   handler: (event) => findIssue(event.context.validated.params.id),
+ *
+ *   handler: (event) => findIssue(getEndpointInput(event).params.id),
  * });
  *
  * const issue = defineEndpoint({
  *   validate: { params: z.object({ id: z.coerce.number() }) },
- *   get: { handler: (event) => findIssue(event.context.validated.params.id) },
- *   delete: { handler: (event) => removeIssue(event.context.validated.params.id) },
+ *
+ *   get: { handler: (event) => findIssue(getEndpointInput(event).params.id) },
+ *   delete: { handler: (event) => removeIssue(getEndpointInput(event).params.id) },
  * });
  */
 export function defineEndpoint<
@@ -969,6 +971,7 @@ export interface EndpointInput<E extends H3Event = H3Event> {
  * @example
  * defineEndpoint({
  *   validate: { params: IssueParams },
+ *
  *   handler: (event) => {
  *     const { params, query, req } = getEndpointInput(event);
  *     return findIssue(params.id);

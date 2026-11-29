@@ -11,6 +11,7 @@ export const search = {
   default: defineEndpoint({
     method: "GET",
     validate: { query: z.object({ limit: z.coerce.number() }) },
+
     handler: () => ["hit"],
   }),
 };
@@ -19,6 +20,7 @@ export const record = {
   default: defineEndpoints({
     "/:sku/reviews": defineEndpoint({
       method: "GET",
+
       handler: (): { rating: number }[] => [{ rating: 5 }],
     }),
     "/items/:id": defineEndpoint({ method: "GET", handler: () => ({ shadowed: true as const }) }),

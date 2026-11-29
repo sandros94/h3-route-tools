@@ -1,8 +1,8 @@
 <script setup lang="ts">
 const api = useRequestEndpointFetch();
-const { data: composable } = await useEndpointFetch("/api/me");
-const { data: request } = await useAsyncData("me:request", () => api("/api/me"));
-const { data: global } = await useAsyncData("me:global", () => $endpointFetch("/api/me"));
+const { data: composable } = useEndpointFetch("/api/me");
+const { data: request } = useAsyncData("me:request", () => api("/api/me"));
+const { data: global } = useAsyncData("me:global", () => $endpointFetch("/api/me"));
 </script>
 
 <template>

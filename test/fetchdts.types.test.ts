@@ -24,6 +24,7 @@ const Problem = z.object({ message: z.string() });
 
 const issues = defineEndpoint({
   validate: { params: z.object({ id: z.string() }) },
+
   get: {
     validate: { query: z.object({ limit: z.coerce.number() }), response: z.array(Issue) },
     handler: () => [],
@@ -45,11 +46,13 @@ const issues = defineEndpoint({
 const issue = defineEndpoint({
   method: "GET",
   validate: { params: z.object({ id: z.string(), number: z.coerce.number() }), response: Issue },
+
   handler: () => ({ id: 1, title: "", createdAt: new Date() }),
 });
 const search = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }) },
+
   handler: () => [],
 });
 const fallback = defineEndpoint({ handler: () => "any" as const });

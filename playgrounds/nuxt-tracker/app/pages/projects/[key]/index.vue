@@ -1,0 +1,142 @@
+<script setup lang="ts">
+const route = useRoute("projects-key");
+const key = computed(() => route.params.key);
+const { user } = useUserSession();
+
+const { data: users } = useEndpointFetch("/api/users");
+
+const filter = reactive({
+  status: "open" as IssueStatus | "",
+  priority: "" as IssuePriority | "",
+  label: "",
+  assignee: "",
+  q: "",
+});
+const { data: issues, refresh } = useEndpointFetch("/api/projects/:key/issues", {
+  routerParams: { key },
+  query: computed(() => ({
+    status: filter.status || undefined,
+    priority: filter.priority || undefined,
+    label: filter.label || undefined,
+    assignee: filter.assignee || undefined,
+    q: filter.q || undefined,
+  })),
+});
+
+const { data: project, error: failed } = await useEndpointFetch("/api/projects/:key", {
+  routerParams: { key },
+});
+if (failed.value) {
+  throw createError({
+    status: failed.value.status,
+    statusText: failed.value.statusText,
+    fatal: true,
+  });
+}
+
+const error = ref<string>();
+
+async function open(event: SubmitEvent) {
+  const form = event.currentTarget;
+  if (!(form instanceof HTMLFormElement)) return;
+
+  const fields = new FormData(form);
+  const res = await $endpointFetch.raw("/api/projects/:key/issues", {
+    method: "POST",
+    routerParams: { key: key.value },
+    body: {
+      title: String(fields.get("title")),
+      body: String(fields.get("body")),
+      priority: fields.get("priority") as IssuePriority,
+      labels: String(fields.get("labels"))
+        .split(",")
+        .map((label) => label.trim())
+        .filter(Boolean),
+    },
+    ignoreResponseError: true,
+  });
+  if (res.status !== 201) {
+    error.value = res._data?.message;
+    return;
+  }
+  form.reset();
+  error.value = undefined;
+  await refresh();
+}
+
+async function remove() {
+  if (!confirm(`Delete ${key.value} and all its issues?`)) return;
+  await $endpointFetch("/api/projects/:key", {
+    method: "DELETE",
+    routerParams: { key: key.value },
+  });
+  await navigateTo("/");
+}
+</script>
+
+<template>
+  <main v-if="project">
+    <h1>{{ project.key }} · {{ project.name }}</h1>
+    <p>{{ project.description }}</p>
+    <p>
+      Owned by {{ project.owner }}
+      <button v-if="project.owner === user?.username" type="button" @click="remove">
+        Delete project
+      </button>
+    </p>
+
+    <h2>Issues</h2>
+    <form @submit.prevent>
+      <select v-model="filter.status">
+        <option value="">any status</option>
+        <option v-for="status in ISSUE_STATUSES" :key="status" :value="status">
+          {{ status }}
+        </option>
+      </select>
+      <select v-model="filter.priority">
+        <option value="">any priority</option>
+        <option v-for="priority in ISSUE_PRIORITIES" :key="priority" :value="priority">
+          {{ priority }}
+        </option>
+      </select>
+      <select v-model="filter.assignee">
+        <option value="">anyone</option>
+        <option v-for="member in users" :key="member.id" :value="member.username">
+          {{ member.username }}
+        </option>
+      </select>
+      <input v-model.lazy="filter.label" placeholder="Label" />
+      <input v-model.lazy="filter.q" type="search" placeholder="Search" />
+    </form>
+    <ul>
+      <li v-for="issue in issues" :key="issue.number">
+        <NuxtLink :to="`/projects/${project.key}/issues/${issue.number}`">
+          {{ project.key }}-{{ issue.number }} {{ issue.title }}
+        </NuxtLink>
+        ({{ issue.status }}, {{ issue.priority
+        }}<template v-if="issue.assignee"> , {{ issue.assignee }}</template>)
+        <small v-for="label in issue.labels" :key="label"> #{{ label }}</small>
+      </li>
+    </ul>
+    <p v-if="issues?.length === 0">No issues match.</p>
+
+    <h2>New issue</h2>
+    <form @submit.prevent="open">
+      <input name="title" placeholder="Title" required />
+      <textarea name="body" placeholder="Description" />
+      <select name="priority">
+        <option
+          v-for="priority in ISSUE_PRIORITIES"
+          :key="priority"
+          :value="priority"
+          :selected="priority === 'medium'"
+        >
+          {{ priority }}
+        </option>
+      </select>
+      <input name="labels" placeholder="Labels, comma separated" />
+      <button type="submit">Open issue</button>
+      <p v-if="error" class="error">{{ error }}</p>
+    </form>
+  </main>
+</template>

@@ -38,6 +38,7 @@ describe("single form", () => {
   it("types validated parts as schema OUTPUT on context.validated", () => {
     defineEndpoint({
       validate: { params: Params, query: Query, headers: Headers },
+
       handler: (event) => {
         expectTypeOf(event.context.validated).toEqualTypeOf<{
           params: { id: number };
@@ -52,6 +53,7 @@ describe("single form", () => {
   it("only exposes declared parts on context.validated", () => {
     defineEndpoint({
       validate: { query: Query },
+
       handler: (event) => {
         expectTypeOf(event.context.validated).toEqualTypeOf<{
           query: { limit: number; since?: string | undefined };
@@ -73,6 +75,7 @@ describe("single form", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => {
         expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
         return null;
@@ -84,6 +87,7 @@ describe("single form", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => {
         expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
         expectTypeOf(await readBody(event)).toBeUnknown();
@@ -99,6 +103,7 @@ describe("single form", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: Body.optional() },
+
       handler: async (event) => {
         const base: H3Event = event;
         expectTypeOf(await event.req.json()).toEqualTypeOf<
@@ -110,6 +115,7 @@ describe("single form", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: Body.nullable() },
+
       handler: async (event) => {
         const base: H3Event = event;
         expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date } | null>();
@@ -126,6 +132,7 @@ describe("single form", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => {
         expectTypeOf(await event.req.clone().json()).toEqualTypeOf<{ title: string; due: Date }>();
         return null;
@@ -169,6 +176,7 @@ describe("single form", () => {
           return { status: 422, message: "Invalid input" };
         },
       },
+
       handler: () => null,
     });
   });
@@ -187,6 +195,7 @@ describe("validate.body media-type map", () => {
           "multipart/form-data": Form,
         },
       },
+
       handler: async (event) => {
         expectTypeOf(await event.req.json()).toEqualTypeOf<
           { title: string; due: Date } | { title?: string | undefined }
@@ -202,6 +211,7 @@ describe("validate.body media-type map", () => {
     defineEndpoint({
       method: "POST",
       validate: { body: { "multipart/form-data": Form } },
+
       handler: async (event) => {
         expectTypeOf(await event.req.json()).toEqualTypeOf<
           Awaited<ReturnType<H3Event["req"]["json"]>>
@@ -217,6 +227,7 @@ describe("validate.body media-type map", () => {
         method: "POST",
         // @ts-expect-error `json` is not a media type
         validate: { body: { json: Body } },
+
         handler: () => null,
       }),
     ).toThrow(TypeError);
@@ -228,6 +239,7 @@ describe("validate.body media-type map", () => {
         method: "POST",
         // @ts-expect-error a media type key declares no parameters
         validate: { body: { "application/json;charset=utf-8": Body } },
+
         handler: () => null,
       }),
     ).toThrow(TypeError);
@@ -236,6 +248,7 @@ describe("validate.body media-type map", () => {
         method: "POST",
         // @ts-expect-error a media type key has no whitespace
         stream: { body: { "text/plain; charset=utf-8": true } },
+
         handler: () => null,
       }),
     ).toThrow(TypeError);
@@ -247,6 +260,7 @@ describe("validate.body media-type map", () => {
         method: "POST",
         // @ts-expect-error `*` stands only for a whole subtype or for both
         validate: { body: { "application/*+json": Body } },
+
         handler: () => null,
       }),
     ).toThrow(TypeError);
@@ -255,12 +269,14 @@ describe("validate.body media-type map", () => {
         method: "POST",
         // @ts-expect-error `*` stands only for a whole subtype or for both
         stream: { body: { "*/octet-stream": true } },
+
         handler: () => null,
       }),
     ).toThrow(TypeError);
     defineEndpoint({
       method: "POST",
       validate: { body: { "application/*": Body, "*/*": Body } },
+
       handler: () => null,
     });
   });
@@ -270,20 +286,24 @@ describe("handler return", () => {
   it("is checked against the response schema INPUT, keeping literals without `as const`", () => {
     defineEndpoint({
       validate: { response: Issue },
+
       handler: () => ({ id: 1, status: "open", tags: ["a11y"] }),
     });
     defineEndpoint({
       validate: { response: Issue },
+
       handler: async () => ({ id: 1, status: "closed", tags: [] }),
     });
     defineEndpoint({
       validate: { params: Params, response: Issue },
+
       handler(event) {
         return { id: event.context.validated.params.id, status: "open", tags: [] };
       },
     });
     defineEndpoint({
       validate: { response: Issue },
+
       // @ts-expect-error "pending" is not a declared status
       handler: () => ({ id: 1, status: "pending", tags: [] }),
     });
@@ -292,6 +312,7 @@ describe("handler return", () => {
   it("types the response as the schema OUTPUT", () => {
     const ep = defineEndpoint({
       validate: { response: z.object({ at: z.date().transform((d) => d.getTime()) }) },
+
       handler: () => ({ at: new Date() }),
     });
     expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<{ at: number }>();
@@ -300,6 +321,7 @@ describe("handler return", () => {
   it("accepts any declared status INPUT, or a Response, with a status map", () => {
     const ep = defineEndpoint({
       validate: { params: Params, response: { 200: Issue, 404: NotFound } },
+
       handler: (event) => {
         if (event.context.validated.params.id === 0) return { message: "Issue not found" };
         if (event.context.validated.params.id < 0) return new Response(null, { status: 410 });
@@ -311,6 +333,7 @@ describe("handler return", () => {
     >();
     defineEndpoint({
       validate: { response: { 200: Issue, 404: NotFound } },
+
       // @ts-expect-error neither the 200 nor the 404 shape
       handler: () => ({ nope: true }),
     });
@@ -337,6 +360,7 @@ describe("stream slot", () => {
         body: { "application/jsonl": { type: "object" } },
         response: { 200: { "text/event-stream": true } },
       },
+
       handler: () => new ReadableStream(),
     });
   });
@@ -345,10 +369,12 @@ describe("stream slot", () => {
     defineEndpoint({
       validate: { response: { 400: NotFound } },
       stream: { response: { 200: { "text/event-stream": true } } },
+
       handler: () => new ReadableStream(),
     });
     defineEndpoint({
       validate: { response: { 400: NotFound } },
+
       // @ts-expect-error without a streamed status the handler must match the schemas
       handler: () => new ReadableStream(),
     });
@@ -359,6 +385,7 @@ describe("stream slot", () => {
       defineEndpoint({
         // @ts-expect-error `sse` is not a media type
         stream: { response: { 200: { sse: true } } },
+
         handler: () => null,
       }),
     ).toThrow(TypeError);
@@ -369,6 +396,7 @@ describe("multi form", () => {
   it("types each method from its own validate plus the shared params", () => {
     const ep = defineEndpoint({
       validate: { params: Params },
+
       get: {
         validate: { query: Query },
         handler: (event) => {
@@ -401,9 +429,9 @@ describe("multi form", () => {
     const ep = defineEndpoint({
       get: { handler: () => 1 },
       head: { handler: () => 1 },
-      patch: { handler: () => 1 },
       post: { handler: () => 1 },
       put: { handler: () => 1 },
+      patch: { handler: () => 1 },
       delete: { handler: () => 1 },
       connect: { handler: () => 1 },
       options: { handler: () => 1 },
@@ -443,6 +471,7 @@ describe("multi form", () => {
       defineEndpoint({
         // @ts-expect-error only params are shared
         validate: { query: Query },
+
         get: { handler: () => null },
       }),
     ).toThrow(TypeError);
@@ -455,6 +484,7 @@ describe("contextual types", () => {
   it("leave the operations of a multi-form endpoint as declared", () => {
     const bound = defineEndpoint({
       validate: { params: Params },
+
       get: { validate: { query: Query }, handler: () => [] },
       post: {
         validate: { body: Body, response: Issue },
@@ -463,6 +493,7 @@ describe("contextual types", () => {
     });
     const satisfied = defineEndpoint({
       validate: { params: Params },
+
       get: { validate: { query: Query }, handler: () => [] },
       post: {
         validate: { body: Body, response: Issue },
@@ -472,6 +503,7 @@ describe("contextual types", () => {
     const passed = take(
       defineEndpoint({
         validate: { params: Params },
+
         get: { validate: { query: Query }, handler: () => [] },
         post: {
           validate: { body: Body, response: Issue },
@@ -504,15 +536,18 @@ describe("contextual types", () => {
 describe("embedded endpoints", () => {
   const list = defineEndpoint({
     validate: { query: Query, response: z.array(Issue) },
+
     handler: () => [],
   });
   const create = defineEndpoint({
     method: "POST",
     validate: { body: Body },
+
     handler: async (event) => ({ title: (await event.req.json()).title }),
   });
   const read = defineEndpoint({
     validate: { params: Params },
+
     handler: (event) => ({ id: event.context.validated.params.id }),
   });
 
@@ -573,6 +608,7 @@ describe("handler event", () => {
   it("stays an H3Event that every h3 util accepts", () => {
     defineEndpoint({
       validate: { params: Params, query: Query, body: Body },
+
       handler: (event) => {
         const base: H3Event = event;
         setCookie(event, "seen", "1");
@@ -589,6 +625,7 @@ describe("handler event", () => {
     };
     defineEndpoint({
       middleware: [auth],
+
       handler: (event) => {
         expectTypeOf(event.context.user).toEqualTypeOf<
           { id: string; role: "admin" | "member" } | undefined
@@ -598,6 +635,7 @@ describe("handler event", () => {
     });
     defineEndpoint({
       middleware: [auth],
+
       get: {
         middleware: [auth],
         handler: (event) => event.context.user?.role,
@@ -624,6 +662,7 @@ describe("getEndpointInput", () => {
   it("returns the validated parts and the request", () => {
     defineEndpoint({
       validate: { params: Params, headers: Headers, body: Body },
+
       handler: async (event) => {
         const input = getEndpointInput(event);
         expectTypeOf(input.params).toEqualTypeOf<{ id: number }>();
@@ -698,7 +737,7 @@ describe("typos and form mixing", () => {
 describe("decodeParams", () => {
   it("is a boolean on both forms, never inside a method", () => {
     defineEndpoint({ decodeParams: false, handler: () => null });
-    defineEndpoint({ decodeParams: true, validate: { params: Params }, get: { handler: () => 1 } });
+    defineEndpoint({ validate: { params: Params }, decodeParams: true, get: { handler: () => 1 } });
     expect(() =>
       // @ts-expect-error decodeParams is a boolean
       defineEndpoint({ decodeParams: "no", handler: () => null }),
@@ -722,10 +761,12 @@ describe("openapi", () => {
         expectTypeOf(generated).toEqualTypeOf<OperationObject>();
         return { ...generated, deprecated: true };
       },
+
       handler: () => 1,
     });
     defineEndpoint({
       openapi: { tags: ["issues"] },
+
       get: { openapi: { operationId: "getIssue" }, handler: () => 1 },
       patch: {
         openapi: (generated) => {
@@ -740,6 +781,7 @@ describe("openapi", () => {
         expectTypeOf(generated).toEqualTypeOf<OperationObject>();
         return generated;
       },
+
       get: { handler: () => 1 },
     });
     expectTypeOf<OpenAPIOperationOverride>().toEqualTypeOf<
@@ -762,6 +804,7 @@ describe("schema libraries", () => {
         body: v.object({ title: v.string() }),
         response: v.object({ id: v.number(), status: v.picklist(["open", "closed"]) }),
       },
+
       handler: async (event) => {
         expectTypeOf(event.context.validated).toEqualTypeOf<{
           params: { id: number };
@@ -785,6 +828,7 @@ describe("schema libraries", () => {
         body: type({ title: "string" }),
         response: type({ id: "number", status: "'open' | 'closed'" }),
       },
+
       handler: async (event) => {
         expectTypeOf(event.context.validated.params.id).toEqualTypeOf<number>();
         expectTypeOf(event.context.validated.query.status).toEqualTypeOf<

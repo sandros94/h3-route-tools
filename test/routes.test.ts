@@ -11,6 +11,7 @@ const Issue = z.object({ id: z.number(), title: z.string() });
 
 const issues = defineEndpoint({
   validate: { params: z.object({ project: z.string() }) },
+
   get: { handler: (event) => [{ id: 1, title: event.context.validated.params.project }] },
   post: {
     validate: { body: z.object({ title: z.string() }), response: { 201: Issue } },
@@ -89,6 +90,7 @@ describe("defineEndpoints", () => {
           .object({ id: z.string(), 0: z.string().optional(), _: z.string().optional() })
           .strict(),
       },
+
       handler: (event) => event.context.validated.params,
     });
     const app = new H3().register(defineEndpoints({ "/f/:id/**": rest }));

@@ -1,10 +1,11 @@
 import { z } from "zod";
 
-import { requireProduct } from "../../catalog";
+import { requireProduct } from "../../utils/catalog";
 
 export default defineEndpoint({
-  validate: { params: z.object({ sku: z.string().min(1) }) },
   openapi: { tags: ["catalog"] },
+  validate: { params: z.object({ sku: z.string().min(1) }) },
+
   get: { handler: (event) => requireProduct(event.context.validated.params.sku) },
   put: {
     validate: { body: z.object({ price: z.number().positive(), stock: z.number().int().min(0) }) },

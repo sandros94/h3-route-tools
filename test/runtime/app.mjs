@@ -20,6 +20,7 @@ const Item = z.object({ id: z.number().max(10), title: z.string() });
 const readItem = defineEndpoint({
   method: "GET",
   validate: { response: Item },
+
   handler: (event) => ({ id: event.context.validated.params.id, title: "item", secret: "x" }),
 });
 
@@ -34,6 +35,7 @@ export const app = new H3()
     defineEndpoint({
       method: "GET",
       validate: { params: Params, query: Query, headers: Headers },
+
       handler: (event) => {
         const { params, query, headers } = getEndpointInput(event);
         return { params, query, headers, raw: event.context.params };
@@ -45,6 +47,7 @@ export const app = new H3()
     defineEndpoint({
       method: "POST",
       validate: { body: NewIssue },
+
       handler: async (event) => {
         const issue = await event.req.json();
         return {
@@ -63,6 +66,7 @@ export const app = new H3()
     defineEndpoint({
       method: "POST",
       validate: { body: { "multipart/form-data": Upload } },
+
       handler: async (event) => {
         const form = await event.req.formData();
         const file = form.get("file");
@@ -77,6 +81,7 @@ export const app = new H3()
       validate: {
         body: { "application/x-www-form-urlencoded": z.object({ tag: z.array(z.string()) }) },
       },
+
       handler: (event) => readBody(event),
     }),
   )
@@ -85,6 +90,7 @@ export const app = new H3()
     defineEndpoint({
       method: "POST",
       validate: { body: Event },
+
       handler: async (event) => {
         const text = await event.req.text();
         return { hash: await sha256(text), event: await event.req.json() };
@@ -96,6 +102,7 @@ export const app = new H3()
     defineEndpoint({
       method: "POST",
       validate: { body: NewIssue },
+
       handler: async (event) => {
         const clone = event.req.clone();
         return { dueIsDate: (await clone.json()).due instanceof Date, text: await clone.text() };
@@ -107,6 +114,7 @@ export const app = new H3()
     defineEndpoint({
       method: "POST",
       validate: { body: Event },
+
       handler: async (event) => (await event.req.arrayBuffer()).byteLength,
     }),
   )
@@ -114,8 +122,10 @@ export const app = new H3()
     "/limited",
     defineEndpoint({
       method: "POST",
-      middleware: [bodyLimit(8)],
       validate: { body: z.object({ a: z.string() }) },
+
+      middleware: [bodyLimit(8)],
+
       handler: (event) => event.req.json(),
     }),
   )
@@ -124,6 +134,7 @@ export const app = new H3()
     defineEndpoint({
       method: "POST",
       stream: { body: { "application/octet-stream": true } },
+
       handler: async (event) => (await event.req.arrayBuffer()).byteLength,
     }),
   )
@@ -131,6 +142,7 @@ export const app = new H3()
     "/items/:id",
     defineEndpoint({
       validate: { params: Params },
+
       get: readItem,
       patch: { handler: (event) => ({ patched: event.context.validated.params.id }) },
     }),
@@ -141,6 +153,7 @@ export const app = new H3()
       method: "GET",
       validate: { response: Item },
       stream: { response: { 200: { "application/x-ndjson": true } } },
+
       handler: (event) => {
         if (!event.url.searchParams.has("ndjson")) return { id: 99, title: "too big" };
         event.res.headers.set("content-type", "application/x-ndjson");

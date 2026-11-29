@@ -6,11 +6,11 @@ const count = () => {
   if (import.meta.client) requests.value++;
 };
 
-const { data: product } = await useEndpointFetch("/api/catalog/:sku", {
+const { data: product } = useEndpointFetch("/api/catalog/:sku", {
   routerParams: { sku },
   onRequest: count,
 });
-const { data: twin } = await useEndpointFetch("/api/catalog/:sku", {
+const { data: twin } = useEndpointFetch("/api/catalog/:sku", {
   routerParams: () => ({ sku: sku.value }),
   onRequest: count,
 });

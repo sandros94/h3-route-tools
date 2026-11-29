@@ -26,6 +26,7 @@ const Problem = z.object({ message: z.string() });
 
 const issues = defineEndpoint({
   validate: { params: z.object({ id: z.string() }) },
+
   get: {
     validate: {
       query: z.object({ limit: z.coerce.number(), tags: z.array(z.string()).optional() }),
@@ -45,10 +46,12 @@ const issues = defineEndpoint({
 const newIssue = defineEndpoint({
   method: "GET",
   validate: { response: z.object({ template: z.string() }) },
+
   handler: () => ({ template: "" }),
 });
 const issue = defineEndpoint({
   validate: { params: z.object({ id: z.string(), number: z.coerce.number() }) },
+
   get: {
     validate: { response: Issue },
     handler: () => ({ id: 1, title: "", createdAt: new Date() }),
@@ -64,17 +67,20 @@ const upload = defineEndpoint({
     },
     response: { 201: z.object({ size: z.number() }) },
   },
+
   handler: () => ({ size: 0 }),
 });
 const search = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
+
   handler: () => [],
 });
 const events = defineEndpoint({
   method: "GET",
-  stream: { response: { 200: { "text/event-stream": true } } },
   validate: { response: { 404: Problem } },
+  stream: { response: { 200: { "text/event-stream": true } } },
+
   handler: () => new ReadableStream(),
 });
 const files = defineEndpoint({ handler: () => "file" as const });
@@ -617,6 +623,7 @@ const echo = <const T extends string>(value: T) =>
 const byId = defineEndpoint({
   method: "GET",
   validate: { params: z.object({ id: z.coerce.number() }) },
+
   handler: () => "by-id" as const,
 });
 const grammar = defineEndpoints({
@@ -729,11 +736,13 @@ const media = defineEndpoints({
   "/text": defineEndpoint({
     method: "POST",
     validate: { body: { "text/plain": z.string() } },
+
     handler: () => "text" as const,
   }),
   "/patch": defineEndpoint({
     method: "PATCH",
     validate: { body: { "application/merge-patch+json": z.object({ a: z.number() }) } },
+
     handler: () => "patch" as const,
   }),
   "/mixed": defineEndpoint({
@@ -741,26 +750,31 @@ const media = defineEndpoints({
     validate: {
       body: { "application/json": z.object({ a: z.number() }), "text/csv": z.string() },
     },
+
     handler: () => "mixed" as const,
   }),
   "/bin": defineEndpoint({
     method: "POST",
     stream: { body: { "application/octet-stream": true } },
+
     handler: () => "bin" as const,
   }),
   "/form": defineEndpoint({
     method: "POST",
     validate: { body: { "multipart/form-data": z.object({ name: z.string() }) } },
+
     handler: () => "form" as const,
   }),
   "/auth": defineEndpoint({
     method: "GET",
     validate: { headers: z.object({ "x-a": z.string(), "x-b": z.string().optional() }) },
+
     handler: () => "auth" as const,
   }),
   "/lit": defineEndpoint({
     method: "GET",
     validate: { headers: z.object({ "x-mode": z.enum(["null", "on"]) }) },
+
     handler: () => "lit" as const,
   }),
 });
@@ -845,16 +859,19 @@ const errors = defineEndpoints({
   "/query": defineEndpoint({
     method: "GET",
     validate: { query: z.object({ q: z.string() }), response: { 200: z.string(), 400: Problem } },
+
     handler: () => "",
   }),
   "/hooked": defineEndpoint({
     method: "POST",
     validate: { body: z.object({ a: z.number() }), onError: () => ({ status: 422 }) },
+
     handler: () => "hooked" as const,
   }),
   "/missing": defineEndpoint({
     method: "GET",
     validate: { response: { 404: Problem } },
+
     handler: () => ({ message: "" }),
   }),
 });

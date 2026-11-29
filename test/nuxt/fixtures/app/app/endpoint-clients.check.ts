@@ -34,7 +34,7 @@ export async function checkEndpointClients() {
 
 export async function checkComposedEndpointFetch() {
   const useComposedEndpointFetch = createUseFetch({ addons: [importedClient] });
-  const { data } = await useComposedEndpointFetch("/api/catalog/:sku", {
+  const { data } = useComposedEndpointFetch("/api/catalog/:sku", {
     routerParams: { sku: "mug" },
   });
   expectTypeOf(data.value).toEqualTypeOf<Product | undefined>();

@@ -113,7 +113,9 @@ describe("middleware", () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { query: Query },
+
       middleware: [outer, inner],
+
       handler: () => {
         calls.push("handler");
         return "ok";
@@ -156,6 +158,7 @@ describe("content-type gate", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => (await event.req.json()).title,
     });
     const init = json(
@@ -175,6 +178,7 @@ describe("content-type gate", () => {
           "application/merge-patch+json": z.object({ title: z.string() }),
         },
       },
+
       handler: async (event) => {
         const type = event.req.headers.get("content-type");
         return type === "application/merge-patch+json"
@@ -198,6 +202,7 @@ describe("content-type gate", () => {
     const required = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: (event) => event.req.json(),
     });
     expect((await required.fetch(request("/", { method: "POST" }))).status).toBe(400);
@@ -205,6 +210,7 @@ describe("content-type gate", () => {
     const optional = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ title: z.string() }).default({ title: "none" }) },
+
       handler: async (event) => (await event.req.json()).title,
     });
     expect(await (await optional.fetch(request("/", { method: "POST" }))).text()).toBe("none");
@@ -214,6 +220,7 @@ describe("content-type gate", () => {
     const reading = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: (event) => event.req.json(),
     });
     const res = await reading.fetch(
@@ -235,6 +242,7 @@ describe("content-type gate", () => {
       method: "POST",
       validate: { body: Body },
       stream: { body: { "application/octet-stream": true } },
+
       handler: async (event) => new Uint8Array(await event.req.arrayBuffer()).length,
     });
     const bytes = { method: "POST", headers: { "content-type": "application/octet-stream" } };
@@ -251,6 +259,7 @@ describe("content-type gate", () => {
         method: "POST",
         validate: { body: Body },
         stream: { body: { "application/octet-stream": true } },
+
         handler: (event) => event.req[reader](),
       });
       const res = await ep.fetch(
@@ -281,6 +290,7 @@ describe("params, query and headers", () => {
     let context: H3Event["context"] | undefined;
     const ep = defineEndpoint({
       validate: { params: Params, query: Query, headers: Headers },
+
       handler: (event) => {
         context = event.context;
         return null;
@@ -300,6 +310,7 @@ describe("params, query and headers", () => {
     let validated: unknown;
     const ep = defineEndpoint({
       validate: { query: Query },
+
       handler: (event) => {
         validated = event.context.validated;
         return null;
@@ -316,6 +327,7 @@ describe("params, query and headers", () => {
         params: z.object({ name: z.string() }),
         query: z.object({ tag: z.array(z.string()) }),
       },
+
       handler: (event) => {
         validated = event.context.validated;
         return null;
@@ -356,6 +368,7 @@ describe("params, query and headers", () => {
           return { status: 400 };
         },
       },
+
       handler,
     });
     const app = new H3().get("/issues/:id", ep);
@@ -376,6 +389,7 @@ describe("params, query and headers", () => {
           message: `${result._source}: ${result.issues.length} issue`,
         }),
       },
+
       handler: () => null,
     });
     const h3 = defineValidatedHandler({
@@ -404,6 +418,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => {
         const first = await event.req.json();
         const second = await event.req.json();
@@ -423,6 +438,7 @@ describe("body", () => {
     const ours = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: (event) => event.req.json(),
     });
     const h3 = defineValidatedHandler({
@@ -445,6 +461,7 @@ describe("body", () => {
         body: Body,
         onError: (result) => ({ status: 422, message: `${result._source}` }),
       },
+
       handler: (event) => event.req.json(),
     });
     const res = await ep.fetch(request("/", json({ title: 1 })));
@@ -456,6 +473,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: (event) => event.req.json(),
     });
     const res = await ep.fetch(request("/", { ...json(null), body: "{" }));
@@ -468,6 +486,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => ({ text: await event.req.text(), json: await event.req.json() }),
     });
     const res = await ep.fetch(request("/", { ...json(null), body: raw }));
@@ -483,6 +502,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: (event) => readBody(event),
     });
     expect(await (await ep.fetch(request("/", json({ title: "a", due })))).json()).toEqual({
@@ -501,6 +521,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: { "multipart/form-data": Upload } },
+
       handler: async (event) => {
         const form = await event.req.formData();
         const file = form.get("file") as File;
@@ -527,6 +548,7 @@ describe("body", () => {
         validate: {
           body: { "application/x-www-form-urlencoded": z.object({ tag: z.array(z.string()) }) },
         },
+
         handler,
       });
     const post = (body: string) =>
@@ -545,6 +567,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: { "text/plain": z.string() } },
+
       handler: (event) => event.req.json(),
     });
     const res = await ep.fetch(request("/", { method: "POST", body: "{}" }));
@@ -556,6 +579,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => [
         new Uint8Array(await event.req.arrayBuffer()).length,
         (await event.req.bytes()).length,
@@ -571,6 +595,7 @@ describe("body", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => {
         const clone = event.req.clone();
         seen = {
@@ -603,6 +628,7 @@ describe("event.req replaced in the handler", () => {
   const limited = defineEndpoint({
     method: "POST",
     validate: { body: Strict },
+
     handler: async (event) => {
       assertBodySize(event, 64);
       return event.req.json();
@@ -627,6 +653,7 @@ describe("event.req replaced in the handler", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Strict },
+
       handler: (event) => {
         const { url, headers } = event.req;
         const body = JSON.stringify({ n: "evil" });
@@ -646,6 +673,7 @@ describe("req.clone()", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => {
         const body = await event.req.clone().clone().json();
         return { due: body.due instanceof Date, original: (await event.req.json()).title };
@@ -661,6 +689,7 @@ describe("req.clone()", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
+
       handler: async (event) => event.req.clone().text(),
     });
     const res = await ep.fetch(request("/", json({ title: 1, due })));
@@ -687,6 +716,7 @@ describe("path param decoding", () => {
     let h3: unknown;
     const ep = defineEndpoint({
       validate: { params: Name },
+
       handler: (event) => {
         h3 = getRouterParams(event);
         return handler(event);
@@ -702,8 +732,9 @@ describe("path param decoding", () => {
     let raw: unknown;
     let h3: unknown;
     const ep = defineEndpoint({
-      decodeParams: true,
       validate: { params: Name },
+      decodeParams: true,
+
       handler: (event) => {
         raw = event.context.params;
         h3 = getRouterParams(event, { decode: true });
@@ -718,14 +749,14 @@ describe("path param decoding", () => {
 
   it("keeps encoded path separators encoded", async () => {
     const { validated, handler } = capture();
-    const ep = defineEndpoint({ decodeParams: true, validate: { params: Name }, handler });
+    const ep = defineEndpoint({ validate: { params: Name }, decodeParams: true, handler });
     await fetchVia(new H3().get("/files/:name", ep), "/files/a%2Fb%5cc%20d");
     expect(validated()).toEqual({ params: { name: "a%2Fb%5cc d" } });
   });
 
   it("refuses a malformed escape as h3 does", async () => {
     const handler = vi.fn<() => null>(() => null);
-    const ep = defineEndpoint({ decodeParams: true, validate: { params: Name }, handler });
+    const ep = defineEndpoint({ validate: { params: Name }, decodeParams: true, handler });
     const strict = await fetchVia(new H3().get("/files/:name", ep), "/files/%E0");
     expect(strict.status).toBe(400);
     const ours = new H3({ allowMalformedURL: true, silent: true }).get("/files/:name", ep);
@@ -747,7 +778,7 @@ describe("path param decoding", () => {
 
   it("validates the raw params with decodeParams: false", async () => {
     const { validated, handler } = capture();
-    const ep = defineEndpoint({ decodeParams: false, validate: { params: Name }, handler });
+    const ep = defineEndpoint({ validate: { params: Name }, decodeParams: false, handler });
     await fetchVia(new H3().get("/files/:name", ep), "/files/a%20b");
     expect(validated()).toEqual({ params: { name: "a%20b" } });
   });
@@ -759,8 +790,9 @@ describe("path param decoding", () => {
       .all(
         "/decoded/:name",
         defineEndpoint({
-          decodeParams: true,
           validate: { params: Name },
+          decodeParams: true,
+
           get: { handler: decoded.handler },
           delete: { handler: decoded.handler },
         }),
@@ -784,8 +816,9 @@ describe("path param decoding", () => {
     const app = new H3().all(
       "/files/:name",
       defineEndpoint({
-        decodeParams: false,
         validate: { params: Name },
+        decodeParams: false,
+
         get: defineEndpoint({ decodeParams: true, handler: own.handler }),
         put: defineEndpoint({ handler: inherited.handler }),
         delete: { handler: reset.handler },
@@ -806,6 +839,7 @@ describe("getEndpointInput", () => {
     let req: unknown;
     const ep = defineEndpoint({
       validate: { params: Params },
+
       handler: (event) => {
         req = event.req;
         input = getEndpointInput(event);
@@ -847,6 +881,7 @@ describe("getEndpointInput params without a params schema", () => {
     let context: H3Event["context"] | undefined;
     const ep = defineEndpoint({
       decodeParams: true,
+
       handler: (event) => {
         context = event.context;
         return getEndpointInput(event).params;
@@ -876,6 +911,7 @@ describe("getEndpointInput params without a params schema", () => {
         "/raw/:name",
         defineEndpoint({
           decodeParams: false,
+
           get: { handler: raw.read },
           put: defineEndpoint({ decodeParams: true, handler: own.read }),
           delete: defineEndpoint({ handler: inherited.read }),
@@ -902,9 +938,11 @@ describe("getEndpointInput params without a params schema", () => {
       .get(
         "/single/:id",
         defineEndpoint({
-          decodeParams: true,
           validate: { params: z.object({ id: z.string().transform((id) => id.toUpperCase()) }) },
+          decodeParams: true,
+
           middleware: [tap("single")],
+
           handler: (event) => {
             reads.push(["handler", getEndpointInput(event).params]);
             return null;
@@ -915,11 +953,15 @@ describe("getEndpointInput params without a params schema", () => {
         "/multi/:id",
         defineEndpoint({
           decodeParams: false,
+
           middleware: [tap("top")],
+
           get: { middleware: [tap("method")], handler: () => null },
           put: defineEndpoint({
             decodeParams: true,
+
             middleware: [tap("embedded")],
+
             handler: () => null,
           }),
         }),
@@ -1048,6 +1090,7 @@ describe("multi-form dispatch", () => {
       };
     const ep = defineEndpoint({
       middleware: [layer("top")],
+
       get: {
         validate: { query: Query },
         middleware: [layer("get")],
@@ -1072,6 +1115,7 @@ describe("multi-form dispatch", () => {
   it("validates the shared params and each method's own parts", async () => {
     const ep = defineEndpoint({
       validate: { params: Params },
+
       get: { handler: (event) => event.context.validated.params },
       put: {
         validate: { body: Body, onError: () => ({ status: 422 }) },
@@ -1105,8 +1149,10 @@ describe("embedded endpoints", () => {
       };
     const list = defineEndpoint({
       method: "GET",
-      middleware: [layer("list")],
       validate: { query: Query },
+
+      middleware: [layer("list")],
+
       handler: (event) => {
         calls.push("list:handler");
         return event.context.validated.query;
@@ -1114,6 +1160,7 @@ describe("embedded endpoints", () => {
     });
     const ep = defineEndpoint({
       middleware: [layer("top")],
+
       get: list,
       post: { middleware: [layer("post")], handler: () => calls.push("post:handler") },
     });
@@ -1142,6 +1189,7 @@ describe("embedded endpoints", () => {
     const create = defineEndpoint({
       method: "POST",
       validate: { params: Params, body: Body, onError: () => ({ status: 422 }) },
+
       handler: async (event) => ({
         id: event.context.validated.params.id,
         title: (await event.req.json()).title,
@@ -1165,6 +1213,7 @@ describe("embedded endpoints from another copy", () => {
     const read = copy.defineEndpoint({
       method: "GET",
       validate: { query: Query },
+
       handler: (event) => event.context.validated.query,
     });
     const ep = defineEndpoint({ get: read });
@@ -1180,6 +1229,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { response: User },
+
       handler: () => ({ id: 1, name: "ada", password: "secret" }),
     });
     expect(await (await ep.fetch(request("/"))).json()).toEqual({ id: 1, name: "ada" });
@@ -1189,6 +1239,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { response: { 201: Created } },
+
       handler: (event) => {
         const missing = event.url.searchParams.has("missing");
         event.res.status = missing ? 404 : 201;
@@ -1209,6 +1260,7 @@ describe("response validation", () => {
       defineEndpoint({
         method: "GET",
         validate: { response: User, onError },
+
         handler: () => ({ id: 99, name: "ada" }),
       }),
     );
@@ -1225,6 +1277,7 @@ describe("response validation", () => {
       method: "GET",
       validate: { response: { 200: User, 201: User } },
       stream: { response: { 201: { "application/x-ndjson": true } } },
+
       handler: (event) => {
         const status = Number(event.url.searchParams.get("status"));
         return new Response("{}", { status, headers: { "content-type": "application/json" } });
@@ -1260,6 +1313,7 @@ describe("response validation", () => {
       method: "GET",
       validate: { response: { 200: User } },
       stream: { response: { 206: { "application/x-ndjson": true } } },
+
       handler: (event) => {
         event.res.status = Number(event.url.searchParams.get("status"));
         return sources[event.url.searchParams.get("kind") as keyof typeof sources]();
@@ -1284,6 +1338,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "DELETE",
       validate: { response: { 200: User, 204: z.undefined() } },
+
       handler: () => noContent(),
     });
     const res = await ep.fetch(request("/", { method: "DELETE" }));
@@ -1295,6 +1350,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "DELETE",
       validate: { response: { 200: User } },
+
       // The `#private` field of h3's HTTPResponse type tells the copies apart, its runtime marker does not.
       handler: () => otherNoContent() as unknown as HTTPResponse,
     });
@@ -1308,6 +1364,7 @@ describe("response validation", () => {
       defineEndpoint({
         method: "GET",
         validate: { response: { 200: User } },
+
         handler: () => new Response(null),
       }),
     );
@@ -1355,6 +1412,7 @@ describe.each<[string, (key: string) => StandardSchemaV1]>([
         body: schema("title"),
         response: schema("title"),
       },
+
       handler: async (event) => {
         const { title } = (await event.req.json()) as { title: string };
         return { title: title === "sent" ? "bad" : title };
@@ -1399,6 +1457,7 @@ describe.each<[string, (key: string) => StandardSchemaV1]>([
       "/items/:id",
       defineEndpoint({
         validate: { params: schema("id") },
+
         get: {
           validate: { query: schema("q") },
           handler: (event) => event.context.validated,

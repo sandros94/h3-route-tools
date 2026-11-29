@@ -41,6 +41,7 @@ const Problem = z.object({ message: z.string() });
 const createIssue = defineEndpoint({
   method: "POST",
   validate: { params: ProjectParams, body: NewIssue, response: { 201: Issue, 404: Problem } },
+
   handler: () => ({ id: 1, title: "", createdAt: new Date() }),
 });
 
@@ -48,6 +49,7 @@ const ping = defineEndpoint({ handler: () => "pong" as const });
 
 const issues = defineEndpoint({
   validate: { params: ProjectParams },
+
   get: { validate: { query: z.object({ limit: z.coerce.number() }) }, handler: () => [] },
   post: createIssueWithoutParams(),
 });
@@ -56,6 +58,7 @@ function createIssueWithoutParams() {
   return defineEndpoint({
     method: "POST",
     validate: { body: NewIssue, response: { 201: Issue } },
+
     handler: () => ({ id: 1, title: "", createdAt: new Date() }),
   });
 }

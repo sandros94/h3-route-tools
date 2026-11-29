@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildFixture, generatorFiles } from "./harness.ts";
 
-const admin = { headers: { authorization: "Bearer admin" } };
+const admin = { headers: { authorization: "Bearer service-token" } };
 
 async function served(response: Promise<Response>) {
   const res = await response;
@@ -13,6 +13,7 @@ async function served(response: Promise<Response>) {
 }
 
 describe("a built app", async () => {
+  vi.stubEnv("NITRO_ADMIN_TOKEN", "service-token");
   const app = await buildFixture();
   const { buildDir, output } = app.nitro.options;
 
@@ -69,8 +70,6 @@ describe("a built app", async () => {
     expect(await types("route-tools.d.ts")).toContain('RegisteredRoutes<"/api", typeof import(');
     const checks = await types("route-tools.check.ts");
     expect(checks).toContain('satisfies ParamsIssues<"/notes/:id", typeof import(');
-    expect(checks).toContain(
-      'satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import(',
-    );
+    expect(checks).toContain('satisfies RecordIssues<"/api", "./lib/api.ts", typeof import(');
   });
 });

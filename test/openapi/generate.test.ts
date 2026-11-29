@@ -185,6 +185,7 @@ describe("method resolution", () => {
     const getIssue = defineEndpoint({
       method: "GET",
       validate: { response: Issue },
+
       handler: () => ({ id: 1, title: "" }),
     });
     const result = await generate([{ route: "/issues", method: "HEAD", handler: getIssue }]);
@@ -254,6 +255,7 @@ describe("method resolution", () => {
   describe("a method registration beats an all-method one, in any order", () => {
     const multi = defineEndpoint({
       openapi: { summary: "multi" },
+
       get: { handler: () => [] },
       delete: { handler: () => null },
     });
@@ -302,6 +304,7 @@ describe("parameters", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string().describe("Issue id") }) },
+
       handler: () => null,
     });
     const { document } = await generate([
@@ -323,6 +326,7 @@ describe("parameters", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string(), slug: z.string() }) },
+
       handler: () => null,
     });
     const result = await generate([{ route: "/issues/:id", handler: endpoint }]);
@@ -350,6 +354,7 @@ describe("parameters", () => {
     const get = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string() }) },
+
       handler: () => null,
     });
     const post = defineEndpoint({ method: "POST", handler: () => null });
@@ -440,6 +445,7 @@ describe("parameters", () => {
       validate: {
         query: z.object({ filter: z.object({ a: z.string() }).optional(), q: z.string() }),
       },
+
       handler: () => null,
     });
     const { document } = await generate([{ route: "/s", handler: endpoint }]);
@@ -468,6 +474,7 @@ describe("parameters", () => {
           "x-tenant": z.string(),
         }),
       },
+
       handler: () => [],
     });
     const result = await generate([{ route: "/issues", handler: endpoint }]);
@@ -489,6 +496,7 @@ describe("parameters", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { headers: z.record(z.string(), z.string()) },
+
       handler: () => [],
     });
     const result = await generate([{ route: "/issues", handler: endpoint }]);
@@ -510,6 +518,7 @@ describe("parameters", () => {
         query: z.object({ limit: z.number().default(20), q: z.string().describe("Search") }),
         headers: z.object({ "x-tenant": z.string() }),
       },
+
       handler: () => [],
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }]);
@@ -524,6 +533,7 @@ describe("parameters", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { query: z.union([z.object({ a: z.string() }), z.object({ b: z.string() })]) },
+
       handler: () => [],
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }]);
@@ -550,6 +560,7 @@ describe("parameters", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { query: z.object({ status: Status, previous: Status.optional() }) },
+
       handler: () => [],
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }]);
@@ -566,6 +577,7 @@ describe("request body", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: { "application/json": Title, "multipart/form-data": Title } },
+
       handler: () => null,
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }]);
@@ -586,6 +598,7 @@ describe("request body", () => {
       stream: {
         body: { "application/octet-stream": true, "application/x-ndjson": item, "text/csv": item },
       },
+
       handler: () => null,
     });
     const { document } = await generate([{ route: "/import", handler: endpoint }]);
@@ -639,6 +652,7 @@ describe("request body required", () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: schema },
+
         handler: async (event) => (await event.req.json()) ?? null,
       });
       expect(await bodyless(endpoint)).toBe(200);
@@ -651,6 +665,7 @@ describe("request body required", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: Title },
+
       handler: async (event) => event.req.json(),
     });
     expect(await bodyless(endpoint)).toBe(400);
@@ -682,6 +697,7 @@ describe("request body required", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       stream: { body: { "application/octet-stream": true } },
+
       handler: () => null,
     });
     const { document } = await generate([{ route: "/upload", handler: endpoint }]);
@@ -755,7 +771,8 @@ describe("responses", () => {
   it("documents each status in the output direction", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
-      validate: { response: { 200: Issue, 404: type({ message: "string" }), 202: z.string() } },
+      validate: { response: { 200: Issue, 202: z.string(), 404: type({ message: "string" }) } },
+
       handler: () => ({ id: 1, title: "a" }),
     });
     const { document } = await generate([{ route: "/issues/:id", handler: endpoint }]);
@@ -801,6 +818,7 @@ describe("responses", () => {
           },
         },
       },
+
       handler: () => new ReadableStream(),
     });
     const result = await generate([{ route: "/events", handler: endpoint }]);
@@ -828,6 +846,7 @@ describe("responses", () => {
           304: z.string(),
         },
       },
+
       handler: () => "a" as const,
     });
     const { document } = await generate([{ route: "/r", handler: endpoint }]);
@@ -870,6 +889,7 @@ describe("error responses", () => {
   const validated = defineEndpoint({
     method: "POST",
     validate: { query: z.object({ dry: z.string().optional() }), body: Title, response: Issue },
+
     handler: () => ({ id: 1, title: "a" }),
   });
 
@@ -908,6 +928,7 @@ describe("error responses", () => {
     const declared = defineEndpoint({
       method: "GET",
       validate: { response: { 500: Issue } },
+
       handler: () => ({ id: 1, title: "a" }),
     });
     const { document } = await generate([
@@ -927,11 +948,13 @@ describe("error responses", () => {
     const onlyParams = defineEndpoint({
       method: "GET",
       validate: { params: z.object({ id: z.string() }) },
+
       handler: () => null,
     });
     const custom = defineEndpoint({
       method: "GET",
       validate: { query: Title, onError: () => ({ status: 422 }) },
+
       handler: () => null,
     });
     const { document } = await generate([
@@ -949,7 +972,6 @@ describe("error responses", () => {
   it("are overridable, and emit only the components still referenced", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
-      validate: { body: Title, response: Issue },
       openapi: {
         responses: {
           "400": {
@@ -959,6 +981,8 @@ describe("error responses", () => {
           "415": undefined,
         },
       },
+      validate: { body: Title, response: Issue },
+
       handler: () => ({ id: 1, title: "a" }),
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }], {
@@ -983,6 +1007,7 @@ describe("customization layers", () => {
       method: "POST",
       validate: { params: z.object({ id: z.string() }), body: Title, response: { 201: Issue } },
       stream: { response: { 200: { "text/event-stream": { type: "object" } } } },
+
       handler: () => ({ id: 1, title: "a" }),
     });
     const { document } = await generate([{ route: "/issues/:id", handler: endpoint }], {
@@ -1052,10 +1077,12 @@ describe("customization layers", () => {
         summary: `${op.summary} > embedded`,
         tags: [...(op.tags ?? []), "inner"],
       }),
+
       handler: () => [],
     });
     const endpoint = defineEndpoint({
       openapi: { summary: "top", tags: ["top"] },
+
       get: inner,
       post: { openapi: { description: "post" }, handler: () => null },
     });
@@ -1082,6 +1109,7 @@ describe("customization layers", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       openapi: (generated) => ({ operationId: "list", responses: generated.responses }),
+
       handler: () => [],
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }], {
@@ -1099,6 +1127,7 @@ describe("diagnostics", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ at: z.date() }) },
+
       handler: () => null,
     });
     const result = await generate([{ route: "/events", handler: endpoint }]);
@@ -1120,6 +1149,7 @@ describe("diagnostics", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ at: z.date() }) },
+
       handler: () => null,
     });
     const result = await generate([{ route: "/events", handler: endpoint }], {
@@ -1135,6 +1165,7 @@ describe("diagnostics", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: v.object({ title: v.string() }) },
+
       handler: () => null,
     });
     const unsupported = await generate([{ route: "/issues", handler: endpoint }]);
@@ -1162,11 +1193,12 @@ describe("diagnostics", () => {
   it("is silenced by manual input at the reported location", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
-      validate: { body: z.object({ at: z.date() }) },
       openapi: {
         requestBody: { content: { "application/json": { schema: { type: "object" } } } },
         responses: { "204": { description: "Stored" } },
       },
+      validate: { body: z.object({ at: z.date() }) },
+
       handler: () => null,
     });
     expect(codes(await generate([{ route: "/events", handler: endpoint }]))).toEqual([]);
@@ -1179,6 +1211,7 @@ describe("diagnostics", () => {
     const summarized = defineEndpoint({
       method: "GET",
       openapi: { summary: "List" },
+
       handler: () => [],
     });
     const unrelated = await generate([{ route: "/issues", handler: summarized }]);
@@ -1225,11 +1258,13 @@ describe("schema vendors", () => {
     const ark = defineEndpoint({
       method: "POST",
       validate: { body: type({ title: "string" }), response: type({ id: "number" }) },
+
       handler: () => ({ id: 1 }),
     });
     const val = defineEndpoint({
       method: "POST",
       validate: { body: v.object({ title: v.string() }), response: v.object({ id: v.number() }) },
+
       handler: () => ({ id: 1 }),
     });
     const { document, diagnostics } = await generate(
@@ -1269,6 +1304,7 @@ describe("local references", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: z.object({ author: User, reviewer: User }), response: Node },
+
       handler: () => ({ name: "root", children: [] }),
     });
     const { document } = await generate([{ route: "/tree", handler: endpoint }]);
@@ -1314,6 +1350,7 @@ describe("local references", () => {
     const endpoint = defineEndpoint({
       method: "GET",
       validate: { headers: z.object({ "x-filter": Filter }) },
+
       handler: () => [],
     });
     const result = await generate([{ route: "/issues", handler: endpoint }]);

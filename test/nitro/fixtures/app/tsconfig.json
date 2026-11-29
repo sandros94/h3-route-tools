@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["*.ts", "server", "node_modules/.nitro/types"]
+  "include": ["*.ts", "lib", "server", "node_modules/.nitro/types"]
 }

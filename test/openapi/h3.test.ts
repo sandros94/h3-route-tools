@@ -23,6 +23,7 @@ const Issue = z.object({ id: z.number(), title: z.string() });
 const getIssue = defineEndpoint({
   method: "GET",
   validate: { params: z.object({ id: z.string() }), response: Issue },
+
   handler: (event) => ({ id: Number(event.context.validated.params.id), title: "Bug" }),
 });
 const issues = defineEndpoint({

@@ -13,6 +13,7 @@ export const postOnly = {
 export const multi = {
   default: defineEndpoint({
     validate: { params: z.object({ id: z.string() }) },
+
     get: { handler: () => "multi get" as const },
     delete: { handler: () => "multi delete" as const },
   }),
@@ -31,6 +32,7 @@ export const wrongParams = {
   default: defineEndpoint({
     method: "GET",
     validate: { params: z.object({ id: z.string() }) },
+
     handler: () => "wrong" as const,
   }),
 };

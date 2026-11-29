@@ -10,5 +10,6 @@ export default defineEndpoint({
       404: z.object({ message: z.string() }),
     },
   },
+
   handler: () => ({ id: "web", name: "Web" }),
 });

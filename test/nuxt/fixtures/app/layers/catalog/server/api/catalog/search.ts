@@ -1,10 +1,11 @@
 import { HTTPError } from "nitro/h3";
 import { z } from "zod";
 
-import { products } from "../../catalog";
+import { products } from "../../utils/catalog";
 
 export default defineEndpoint({
   method: "QUERY",
+  openapi: { tags: ["catalog"] },
   validate: {
     body: z.object({ text: z.string().min(1) }),
     response: {
@@ -12,7 +13,7 @@ export default defineEndpoint({
       404: z.object({ message: z.string() }),
     },
   },
-  openapi: { tags: ["catalog"] },
+
   handler: async (event) => {
     const { text } = await event.req.json();
     const found = products.filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()));

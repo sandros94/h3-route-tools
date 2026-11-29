@@ -166,6 +166,7 @@ describe("call signature request", () => {
           "multipart/form-data": z.object({ file: z.instanceof(File) }),
         },
       },
+
       handler: () => null,
     });
     expectTypeOf<RequestOf<typeof ep>["body"]>().toEqualTypeOf<
@@ -174,6 +175,7 @@ describe("call signature request", () => {
     const form = defineEndpoint({
       method: "POST",
       validate: { body: { "multipart/form-data": z.object({ file: z.instanceof(File) }) } },
+
       handler: () => null,
     });
     expectTypeOf<RequestOf<typeof form>["body"]>().toBeUnknown();
@@ -209,6 +211,7 @@ describe("call signature request", () => {
   it("stays an h3 EventHandlerWithFetch that every router method accepts", () => {
     const ep = defineEndpoint({
       validate: { query: ZQuery, headers: ZHeaders, body: ZBody, response: Issue },
+
       handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
     });
     expectTypeOf(ep).toExtend<EventHandlerWithFetch<RequestOf<typeof ep>, ResponseOf<typeof ep>>>();
@@ -223,11 +226,13 @@ describe("call signature response", () => {
   it("is the response OUTPUT across statuses, or the handler return", () => {
     const one = defineEndpoint({
       validate: { response: Issue },
+
       handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
     });
     expectTypeOf<ResponseOf<typeof one>>().toEqualTypeOf<z.output<typeof Issue>>();
     const many = defineEndpoint({
       validate: { response: { 200: Issue, 404: NotFound } },
+
       handler: () => ({ message: "Not found" }),
     });
     expectTypeOf<ResponseOf<typeof many>>().toEqualTypeOf<
@@ -241,6 +246,7 @@ describe("call signature response", () => {
     const ep = defineEndpoint({
       validate: { response: { 400: NotFound } },
       stream: { response: { 200: { "text/event-stream": true } } },
+
       handler: () => new ReadableStream(),
     });
     expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<
@@ -253,6 +259,7 @@ describe("stock Nuxt extractors", () => {
   const ep = defineEndpoint({
     method: "POST",
     validate: { query: ZQuery, headers: ZHeaders, body: ZBody, response: Issue },
+
     handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
   });
 
@@ -278,6 +285,7 @@ describe("stock Nuxt extractors", () => {
     const form = defineEndpoint({
       method: "POST",
       validate: { body: { "multipart/form-data": z.object({ file: z.instanceof(File) }) } },
+
       handler: () => null,
     });
     expectTypeOf<RequestBodyOf<typeof form>>().toBeNever();
@@ -300,9 +308,9 @@ describe("wire contract phantom", () => {
   it("types an empty return as the empty body h3 sends for it", () => {
     const empty = defineEndpoint({
       get: { handler: () => {} },
+      post: { validate: { response: { 200: z.null(), 201: Issue } }, handler: () => null },
       put: { handler: async () => undefined },
       delete: { handler: () => null },
-      post: { validate: { response: { 200: z.null(), 201: Issue } }, handler: () => null },
     });
     type W = Wire<typeof empty>;
     expectTypeOf<W["GET"]["response"]>().toEqualTypeOf<{ default: "" }>();
@@ -311,6 +319,7 @@ describe("wire contract phantom", () => {
     expectTypeOf<W["POST"]["response"][200]>().toEqualTypeOf<"">();
     const maybe = defineEndpoint({
       method: "GET",
+
       handler: () => (Math.random() ? { a: 1 } : null),
     });
     expectTypeOf<Wire<typeof maybe>["GET"]["response"]>().toEqualTypeOf<{
@@ -325,6 +334,7 @@ describe("wire contract phantom", () => {
   it("carries the path-channel params, shared params included", () => {
     const ep = defineEndpoint({
       validate: { params: z.object({ id: z.string(), kind: z.enum(["bug", "task"]) }) },
+
       get: { handler: () => null },
     });
     type Params = Wire<typeof ep>["GET"]["params"];
@@ -349,6 +359,7 @@ describe("wire contract phantom", () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { headers: ZHeaders },
+
       handler: () => null,
     });
     type Headers = Wire<typeof ep>["GET"]["headers"];
@@ -368,6 +379,7 @@ describe("wire contract phantom", () => {
           "application/x-www-form-urlencoded": Search,
         },
       },
+
       handler: () => null,
     });
     type Body = Wire<typeof ep>["POST"]["body"];
@@ -398,6 +410,7 @@ describe("wire contract phantom", () => {
       method: "POST",
       validate: { body: { "text/plain": z.string() } },
       stream: { body: { "application/octet-stream": true } },
+
       handler: () => null,
     });
     expectTypeOf<Wire<typeof text>["POST"]["body"]>().toEqualTypeOf<{
@@ -422,6 +435,7 @@ describe("wire contract phantom", () => {
           404: NotFound,
         },
       },
+
       handler: () => ({ message: "Not found" }),
     });
     expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
@@ -435,6 +449,7 @@ describe("wire contract phantom", () => {
     }>();
     const one = defineEndpoint({
       validate: { response: Issue },
+
       handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
     });
     expectTypeOf<Wire<typeof one>["*"]["response"]>().toEqualTypeOf<{
@@ -446,6 +461,7 @@ describe("wire contract phantom", () => {
     const ep = defineEndpoint({
       validate: { response: { 400: NotFound } },
       stream: { response: { 200: { "text/event-stream": true } } },
+
       handler: () => new ReadableStream(),
     });
     expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
@@ -459,6 +475,7 @@ describe("wire contract phantom", () => {
       stream: {
         response: { 200: { "application/json": true }, 206: { "application/x-ndjson": true } },
       },
+
       handler: () => new ReadableStream(),
     });
     expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
@@ -480,6 +497,7 @@ describe("wire contract phantom", () => {
           207: { "text/csv": true, "image/png": true },
         },
       },
+
       handler: () => new ReadableStream(),
     });
     expectTypeOf<Wire<typeof ep>["*"]["response"]>().toEqualTypeOf<{
@@ -517,6 +535,7 @@ describe("wire contract phantom", () => {
   it("types each method of a multi-form endpoint from its own contract", () => {
     const ep = defineEndpoint({
       validate: { params: z.object({ id: z.coerce.number() }) },
+
       get: {
         validate: { response: Issue },
         handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
@@ -570,6 +589,7 @@ describe("schema libraries", () => {
         body: Body,
         response: v.object({ id: v.number(), at: v.date() }),
       },
+
       handler: () => ({ id: 1, at: new Date() }),
     });
     expectTypeOf<RequestQueryOf<typeof ep>>().toEqualTypeOf<{
@@ -593,6 +613,7 @@ describe("schema libraries", () => {
         body: type({ title: "string", due: "string.date.parse" }),
         response: type({ id: "number", at: "Date" }),
       },
+
       handler: () => ({ id: 1, at: new Date() }),
     });
     expectTypeOf<RequestQueryOf<typeof ep>>().toEqualTypeOf<{
