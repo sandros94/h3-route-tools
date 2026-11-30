@@ -13,7 +13,6 @@ export default defineNuxtConfig({
   modules: ["h3-route-tools/nuxt", "nuxt-auth-utils"],
 
   routeTools: {
-    experimental: { strictEndpointFetch: true },
     openapi: { document: { info: { title: "Nuxt Tracker", version: "1.0.0" } } },
   },
 

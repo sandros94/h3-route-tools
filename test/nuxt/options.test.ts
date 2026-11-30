@@ -8,7 +8,6 @@ describe("resolveModuleOptions", () => {
     expect(options.openapi).toBe(false);
     expect(options).not.toHaveProperty("types");
     expect(options).not.toHaveProperty("checks");
-    expect(options.experimental).toEqual({ strictEndpointFetch: false });
     expect(options.autoImports).toEqual({
       app: ["$endpointFetch", "useRequestEndpointFetch", "useEndpointFetch", "endpointClient"],
       server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
@@ -49,27 +48,6 @@ describe("autoImports", () => {
     );
     expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
       "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
-    );
-  });
-});
-
-describe("experimental.strictEndpointFetch", () => {
-  it("refuses a non-boolean and a useEndpointFetch left out of the auto-imports", () => {
-    expect(
-      resolveModuleOptions({ experimental: { strictEndpointFetch: true } }).experimental,
-    ).toEqual({ strictEndpointFetch: true });
-    expect(() =>
-      resolveModuleOptions({
-        experimental: { strictEndpointFetch: "yes" as unknown as boolean },
-      }),
-    ).toThrow("routeTools.experimental.strictEndpointFetch: 'yes' is not a boolean");
-    expect(() =>
-      resolveModuleOptions({
-        autoImports: ["$endpointFetch"],
-        experimental: { strictEndpointFetch: true },
-      }),
-    ).toThrow(
-      "routeTools.experimental.strictEndpointFetch: types the auto-imported useEndpointFetch, which routeTools.autoImports leaves out",
     );
   });
 });

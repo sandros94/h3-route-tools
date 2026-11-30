@@ -34,7 +34,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `test/nitro/fixtures/app/`: the nitro app the nitro module's e2e tests and type probes run against, own `tsconfig.json`, no `package.json`. `test/nitro/fixtures/*.ts`: module shapes for the nitro unit and type tests
 - `test/nitro/harness.ts`: builds, prerenders and serves the nitro fixture in-process through `nitro/builder`
 - `test/nuxt/fixtures/app/`: the Nuxt app (with the `layers/catalog` layer) the Nuxt module's e2e tests and type probes run against, own `tsconfig.json`, no `package.json`. `test/nuxt/fixtures/modules.ts`: module shapes for the Nuxt type tests
-- `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, for the type of the stable auto-imported `useEndpointFetch`, own `tsconfig.json`, no `package.json`
+- `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, for the type of the auto-imported `useEndpointFetch` under the defaults, own `tsconfig.json`, no `package.json`
 - `test/registry/`: type tests for the route registry augmentation, own `tsconfig.json`
 - `test/runtime/`: runtime matrix (node, bun, deno, workerd) run against `dist/`
 - `test/fixtures/`: shared fixtures (nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test)

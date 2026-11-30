@@ -8,7 +8,6 @@ export default defineNuxtConfig({
   },
   routeTools: {
     register: [{ route: "/api/catalog", handler: "#layers/catalog/server/reviews" }],
-    experimental: { strictEndpointFetch: true },
     openapi: { document: { info: { title: "Fixture", version: "2.0.0" } } },
   },
 });

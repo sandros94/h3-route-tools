@@ -1045,3 +1045,62 @@ describe("createEndpointFetch redirects", () => {
     }),
   );
 });
+
+describe("createEndpointFetch template literal paths", () => {
+  const item = defineEndpoint({
+    method: "GET",
+    validate: { params: z.object({ id: z.string() }), response: z.object({ ok: z.boolean() }) },
+
+    handler: () => ({ ok: true }),
+  });
+  const $fetch = createEndpointFetch<InferRoutes<{ "/items/:id/tags": typeof item }>>();
+  const id: string = "a";
+
+  it(
+    "types a path whose holes the route's pattern also fits as a concrete path, without routerParams",
+    typecheck(async () => {
+      expectTypeOf(await $fetch(`/items/${id}/tags`)).toEqualTypeOf<{ ok: boolean }>();
+      expectTypeOf(await $fetch("/items/:id/tags", { routerParams: { id } })).toEqualTypeOf<{
+        ok: boolean;
+      }>();
+    }),
+  );
+});
+
+describe("createEndpointFetch template literal paths reaching a static sibling", () => {
+  const item = defineEndpoint({
+    method: "GET",
+    validate: { params: z.object({ id: z.string() }) },
+
+    handler: () => "item" as const,
+  });
+  const any = defineEndpoint({ handler: () => "search" as const });
+  const query = defineEndpoint({ method: "QUERY", handler: () => "query" as const });
+  const $fetch = createEndpointFetch<
+    InferRoutes<{
+      "/c/search": typeof any;
+      "/q/search": typeof query;
+      "/c/:id": typeof item;
+      "/q/:id": typeof item;
+    }>
+  >();
+  const id: string = "a";
+
+  it(
+    "refuses a hole a static route of the method may also be",
+    typecheck(async () => {
+      // @ts-expect-error `${string}` may be `search`, which the method-less route answers
+      await $fetch(`/c/${id}`);
+      expectTypeOf(await $fetch("/c/mug")).toEqualTypeOf<"item">();
+      expectTypeOf(await $fetch("/c/:id", { routerParams: { id } })).toEqualTypeOf<"item">();
+    }),
+  );
+
+  it(
+    "refuses it also for a static route of another method, which a record registers for every method",
+    typecheck(async () => {
+      // @ts-expect-error `${string}` may be `search`, which answers GET with a 405
+      await $fetch(`/q/${id}`);
+    }),
+  );
+});

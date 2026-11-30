@@ -33,21 +33,21 @@ Nuxt generates the route types of a method file (`orders.post.ts`) itself. It as
 - `useFetch` types its `error` as `NuxtError<unknown>` in every one of Nuxt's `UseFetch` overloads, never by `TypedServerError`.
 - Nuxt's route types carry the error bodies of method files only through the module's augmentation, since the `server:routes` hook reports none.
 
-- **Instead:** `useEndpointFetch` with `experimental.strictEndpointFetch` types `error.value.data` by the route's error responses, and `$endpointFetch.raw` with `ignoreResponseError` types `_data` per status.
+- **Instead:** `useEndpointFetch` types `error.value.data` by the route's error responses, and `$endpointFetch.raw` with `ignoreResponseError` types `_data` per status.
 - **Upstream:** an `errorResponse` entry in Nuxt's `ServerRequestTypes`, written into the route types as `response` is, and `useFetch`'s `error` typed by `TypedServerError`.
 
 ## QUERY through Nuxt's `$fetch` and `useFetch`
 
 Nuxt's typed `$fetch` and `useFetch` accept no `QUERY` method (its method list and fetchdts 0.2.0 both lack it).
 
-- **Instead:** use `$endpointFetch`, `useRequestEndpointFetch`, or `useEndpointFetch` with `experimental.strictEndpointFetch`, which type QUERY. ofetch sends its body as [Body serialization](./ofetch.md#body-serialization) says.
+- **Instead:** use `$endpointFetch`, `useRequestEndpointFetch` or `useEndpointFetch`, which type QUERY. ofetch sends its body as [Body serialization](./ofetch.md#body-serialization) says.
 - **Upstream:** `QUERY` in Nuxt's server route methods, and in fetchdts' `HTTPMethod`, which constrains Nuxt's accessors.
 
 ## `useFetch` options typed by another client
 
-Nuxt's `createUseFetch` types the paths and options of the composable by a fetchdts route tree, the app's own or one passed as `routes`, so it carries the [fetchdts limits](./fetchdts.md). An add-on can add options but not retype them. `experimental.strictEndpointFetch` types the auto-imported `useEndpointFetch` by the endpoint client instead, from a declaration of its own.
+Nuxt's `createUseFetch` types the paths and options of the composable by a fetchdts route tree, the app's own or one passed as `routes`, so it carries the [fetchdts limits](./fetchdts.md). An add-on can add options but not retype them. The auto-imported `useEndpointFetch` is typed by the endpoint client instead, from a declaration of its own, while a composable built with `endpointClient` keeps Nuxt's typing.
 
-- **Instead:** `experimental.strictEndpointFetch`.
+- **Instead:** the auto-imported `useEndpointFetch`.
 - **Upstream:** feedback for Nuxt: a `createUseFetch` signature a module can supply.
 
 ## Nuxt's own route types during `nuxt dev`

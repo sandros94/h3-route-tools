@@ -191,7 +191,7 @@ describe.each([
 
 const RUNTIME = {
   "nitro/runtime": ["document", "jit", "prerender"],
-  "nuxt/runtime/app": ["client", "strict-endpoint-fetch", "use-endpoint-fetch"],
+  "nuxt/runtime/app": ["client", "endpoint-use-fetch", "use-endpoint-fetch"],
 };
 
 describe.each(Object.entries(RUNTIME))("%s", (dir, names) => {

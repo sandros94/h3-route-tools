@@ -3,7 +3,7 @@ import { expectTypeOf } from "vitest";
 
 type Product = { sku: string; name: string; price: number; stock: number };
 
-export async function checkStrictEndpointFetch() {
+export async function checkEndpointUseFetch() {
   const sku = ref("mug");
 
   const { data: product } = useEndpointFetch("/api/catalog/:sku", {
@@ -17,6 +17,16 @@ export async function checkStrictEndpointFetch() {
     default: () => [],
   });
   expectTypeOf(reviews.value).toExtend<number[]>();
+
+  // a getter or a ref of a concrete path, typed by the route it reaches as a string path is
+  const { data: byGetter } = useEndpointFetch(() => `/api/catalog/${sku.value}/reviews`);
+  expectTypeOf(byGetter.value).toEqualTypeOf<Awaited<typeof stringPath>>();
+  const path = computed(() => `/api/catalog/${sku.value}/reviews` as const);
+  const { data: byRef } = useEndpointFetch(path);
+  expectTypeOf(byRef.value).toEqualTypeOf<Awaited<typeof stringPath>>();
+  const stringPath = useEndpointFetch(`/api/catalog/${sku.value}/reviews`).data.value;
+  // @ts-expect-error no endpoint answers the path the getter returns
+  void useEndpointFetch(() => `/api/nope/${sku.value}`);
 
   // @ts-expect-error a pattern path needs its params
   void useEndpointFetch("/api/catalog/:sku");

@@ -105,6 +105,34 @@ type Blocking<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
 
 type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> };
 
+// A segment type holding a single string, not a template with holes (`${string}`)
+type IsLiteral<S extends string> = {} extends Record<S, 1> ? false : true;
+
+/**
+ * The route nodes of the static segments a segment type with holes may also be, under the nodes
+ * the path matches, as rou3 tries a static node before the dynamic one.
+ */
+type HoleNodes<Node, Segs> = Segs extends [infer Head extends string, ...infer Rest]
+  ? | (IsLiteral<Head> extends true
+        ? never
+        : {
+            [K in keyof Node]: K extends `/${infer S}`
+              ? S extends Head
+                ? Matches<Node[K], Rest, ClientKeys>[number]
+                : never
+              : never;
+          }[keyof Node])
+    | (`/${Head}` extends keyof Node ? HoleNodes<Node[`/${Head}`], Rest> : never)
+    | (":" extends keyof Node ? HoleNodes<Node[":"], Rest> : never)
+  : never;
+
+/** The routes a request for one of `Methods` may reach through a hole of `Path` instead. */
+type HoleRoutes<Routes, Path extends string, Methods> = Reaching<
+  Routes,
+  NodeRoutes<Routes, HoleNodes<Tree<Routes>, Segments<Path>>>,
+  Methods
+>;
+
 type PathMatches<Routes, Path extends string> = Originals<
   Routes,
   Matches<Tree<Routes>, Segments<Path>, ClientKeys>
@@ -154,7 +182,8 @@ type QueryOption<V> = Channel<"query", V, FetchOptions["query"]> & {
  */
 type Pattern = `${string}${":" | "*" | "(" | "{" | "\\"}${string}`;
 
-type ParamsOption<Op, Route, Path> = [Route] extends [Path]
+// A call names the route itself, not a concrete path the route's pattern also fits as a type
+type ParamsOption<Op, Route, Path> = [Route, Path] extends [Path, Route]
   ? [keyof Part<Op, "params">] extends [never]
     ? Path extends Pattern
       ? { routerParams: {} }
@@ -276,8 +305,8 @@ type CallArgs<Routes, Path extends string, M, R, E> =
 
 /**
  * The path of a call: a route path, or a concrete path some route matches, refused with a message
- * when it holds a query or a fragment, or when the route a `M` request reaches may or may not
- * match it.
+ * when it holds a query or a fragment, when the route a `M` request reaches may or may not match
+ * it, or when a hole of its type (`${string}`) may also be a static segment of another route.
  */
 type PathInput<Routes, Path extends string, M> = Path extends keyof Routes
   ? Path
@@ -288,7 +317,11 @@ type PathInput<Routes, Path extends string, M> = Path extends keyof Routes
         ? keyof Routes & string
         : Blocking<Routes, List, Lookup<Upper<M>>> extends infer Route extends string
           ? [Route] extends [never]
-            ? Path
+            ? HoleRoutes<Routes, Path, Lookup<Upper<M>>> extends infer Hole extends string
+              ? [Hole] extends [never]
+                ? Path
+                : `'${Path}' may also reach '${Hole}': call the route with routerParams`
+              : Path
             : `'${Path}' may or may not match '${Route}': call the route with routerParams`
           : Path
       : never;

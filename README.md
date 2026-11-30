@@ -361,10 +361,7 @@ export default defineNuxtConfig({
 
 It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared error bodies (400 and up) of every endpoint, method files (`orders.post.ts`) included.
 
-It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
-
-- `autoImports`: `true` (default), `false`, or a list of names.
-- `experimental.strictEndpointFetch`: types the auto-imported `useEndpointFetch` by the endpoint client, so a route pattern requires its `routerParams` and `QUERY` is accepted.
+It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus `autoImports`: `true` (default), `false`, or a list of names.
 
 The server auto-imports `defineEndpoint`, `defineEndpoints` and `getEndpointInput`:
 
@@ -392,10 +389,10 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
 </script>
 ```
 
-- `useEndpointFetch`: `useFetch` sending its requests through the endpoint client. `routerParams` may be values, refs or getters, and a change refetches.
+- `useEndpointFetch`: `useFetch` sending its requests through the endpoint client, and typed by it: a route pattern requires its `routerParams`, `QUERY` is accepted and `error.value.data` is typed by the route's error responses. The path may also be a concrete path, a ref or a getter. `routerParams` may be values, refs or getters, and a change refetches.
 - `$endpointFetch`: the endpoint client over Nuxt's `$fetch`.
 - `useRequestEndpointFetch()`: the endpoint client over `useRequestFetch()`, forwarding the request headers during SSR.
-- `endpointClient`: a `createUseFetch` add-on for your own composables, importable from `h3-route-tools/nuxt/runtime`:
+- `endpointClient`: a `createUseFetch` add-on for your own composables, importable from `h3-route-tools/nuxt/runtime`. Nuxt types those composables, so `routerParams` is not checked there:
 
   ```ts
   // app/composables/useLazyEndpointFetch.ts

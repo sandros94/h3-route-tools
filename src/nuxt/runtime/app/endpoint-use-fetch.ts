@@ -59,15 +59,16 @@ type ComposableOptions<
   Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: M; $fetch?: FetchInstance };
 
 /**
- * `useEndpointFetch` typed by the endpoint client: a route pattern requires its `routerParams`
- * and refuses unknown ones, `QUERY` is accepted, and `error.value.data` is typed by the route's
- * non-2xx responses. Options are the endpoint client's call options, each a value, a ref or a
- * getter, with Nuxt's `useFetch` data options.
+ * `useEndpointFetch` typed by the endpoint client: the path is a route pattern, which requires its
+ * `routerParams` and refuses unknown ones, or a concrete path, also as a ref or a getter. `QUERY`
+ * is accepted, and `error.value.data` is typed by the route's error responses. Options are the
+ * endpoint client's call options, each a value, a ref or a getter, with Nuxt's `useFetch` data
+ * options.
  *
  * @example
  * const { data, error } = await useEndpointFetch("/api/projects/:id", { routerParams: { id } });
  */
-export interface StrictEndpointUseFetch {
+export interface EndpointUseFetch {
   <
     const P extends string,
     const M extends MethodName = "GET",
@@ -75,17 +76,17 @@ export interface StrictEndpointUseFetch {
     PickKeys extends KeysOf<DataT> = KeysOf<DataT>,
     DefaultT = undefined,
   >(
-    path: P extends Args<P, M>[0] ? P : Args<P, M>[0],
+    path: MaybeRefOrGetter<P extends Args<P, M>[0] ? P : Args<P, M>[0]>,
     ...options: OptionArgs<Tail<Args<P, M>>, ComposableOptions<P, M, DataT, PickKeys, DefaultT>>
   ): AsyncData<PickFrom<DataT, PickKeys> | DefaultT, NuxtError<ErrorData<P, M>> | undefined>;
 }
 
 /**
  * `useFetch` sending its requests through the endpoint client, typed as
- * {@link StrictEndpointUseFetch}: a route pattern requires its `routerParams`, each a value, a ref
+ * {@link EndpointUseFetch}: a route pattern requires its `routerParams`, each a value, a ref
  * or a getter, and refetches when they change.
  *
  * @example
  * const { data } = await useEndpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });
  */
-export declare const useEndpointFetch: StrictEndpointUseFetch;
+export declare const useEndpointFetch: EndpointUseFetch;

@@ -63,8 +63,7 @@ const CHECKS = "route-tools/routes.check.ts";
  * the record paths other routes take, auto-imports the endpoint clients in the app
  * (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` and the `endpointClient` add-on
  * of `createUseFetch`) and the endpoint helpers in the server, as `routeTools.autoImports` lists
- * them, types `useEndpointFetch` by the endpoint client with
- * `routeTools.experimental.strictEndpointFetch`, serves the `defineEndpoints` records of
+ * them, `useEndpointFetch` typed by the endpoint client, serves the `defineEndpoints` records of
  * `routeTools.register` under their routes, and serves an OpenAPI document with
  * `routeTools.openapi`. A `register` handler path resolves against the app's root dir as Nuxt
  * resolves the paths of a layer's config, so a layer names its own files through its
@@ -117,7 +116,7 @@ export default defineNuxtModule<ModuleOptions>({
 async function setupImports(
   nuxt: Nuxt,
   {
-    options: { autoImports, experimental },
+    options: { autoImports },
     resolver,
   }: { options: ResolvedModuleOptions; resolver: ReturnType<typeof createResolver> },
 ): Promise<void> {
@@ -129,12 +128,12 @@ async function setupImports(
     useEndpointFetch: composable,
     endpointClient: client,
   };
-  const strict = await resolver.resolvePath("./runtime/app/strict-endpoint-fetch");
+  const typed = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
   addImports(
     autoImports.app.map((name) => ({
       name,
       from: sources[name],
-      ...(name === "useEndpointFetch" && experimental.strictEndpointFetch && { typeFrom: strict }),
+      ...(name === "useEndpointFetch" && { typeFrom: typed }),
     })),
   );
   addServerImports(autoImports.server.map((name) => ({ name, from: "h3-route-tools" })));

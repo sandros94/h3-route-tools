@@ -58,7 +58,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 
 ### Concrete paths that may or may not reach a route
 
-Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing, with a message naming the route. The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
+Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing, with a message naming the route. It refuses as well a path whose type holds a hole (`` `/c/${id}` `` with `id: string`) that may also be a static segment of a route the request reaches first (`/c/search`). The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
 
 ```ts
 await $fetch("/u/:id(\\d+)", { routerParams: { id: 12 } }); // typed
