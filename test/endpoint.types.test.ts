@@ -1,5 +1,14 @@
 import { type } from "arktype";
-import { H3, defineHandler, getQuery, getRouterParam, noContent, readBody, setCookie } from "h3";
+import {
+  H3,
+  defineHandler,
+  getQuery,
+  getRouterParam,
+  noContent,
+  readBody,
+  redirect,
+  setCookie,
+} from "h3";
 import type { H3Event, HTTPMethod, Middleware } from "h3";
 import * as v from "valibot";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -986,5 +995,133 @@ describe("schema libraries", () => {
       id: number;
       status: "open" | "closed";
     }>();
+  });
+});
+
+describe("validate.response headers", () => {
+  type Wire<E extends AnyEndpoint> = NonNullable<E["~endpoint"]["~types"]>["wire"];
+  const Location = z.object({ location: z.string().min(1) });
+  const Item = z.object({ id: z.number() });
+
+  it("types the body of a { headers, body } status as a bare schema", () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: { headers: z.object({ etag: z.string() }), body: Item },
+          302: { headers: Location, body: z.null() },
+        },
+      },
+
+      handler: () => (Math.random() ? { id: 1 } : null),
+    });
+    expectTypeOf<Wire<typeof ep>["GET"]["response"]>().toEqualTypeOf<{
+      200: { id: number };
+      302: "";
+    }>();
+  });
+
+  it("declares no body schema for a status without body, a Response of any body", () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 302: { headers: Location } } },
+
+      handler: () => redirect("/next"),
+    });
+    expectTypeOf<Wire<typeof ep>["GET"]["response"]>().toEqualTypeOf<{ 302: unknown }>();
+    defineEndpoint({
+      validate: { response: { 302: { headers: Location } } },
+
+      // @ts-expect-error a plain value needs a body schema for its status
+      handler: () => null,
+    });
+    const migrating = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: { 200: { headers: z.object({ etag: z.string() }), body: z.unknown() } },
+      },
+
+      handler: () => ({ anything: true }),
+    });
+    expectTypeOf<Wire<typeof migrating>["GET"]["response"]>().toEqualTypeOf<{ 200: unknown }>();
+  });
+
+  it("refuses malformed statuses", () => {
+    expect(() =>
+      defineEndpoint({
+        // @ts-expect-error `headrs` is not a response key
+        validate: { response: { 302: { headrs: Location } } },
+        handler: () => redirect("/next"),
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineEndpoint({
+        // @ts-expect-error a status declares headers or a body
+        validate: { response: { 302: {} } },
+        handler: () => redirect("/next"),
+      }),
+    ).toThrow(TypeError);
+  });
+
+  it("refuses headers schemas that cannot match the sent headers", () => {
+    defineEndpoint({
+      // @ts-expect-error a headers schema takes an object of header names
+      validate: { response: { 302: { headers: z.string() } } },
+      handler: () => redirect("/next"),
+    });
+    defineEndpoint({
+      // @ts-expect-error header names are lowercase
+      validate: { response: { 302: { headers: z.object({ Location: z.string() }) } } },
+      handler: () => redirect("/next"),
+    });
+    defineEndpoint({
+      validate: {
+        // @ts-expect-error content-type is derived from the body
+        response: { 200: { headers: z.object({ "content-type": z.string() }), body: Item } },
+      },
+      handler: () => ({ id: 1 }),
+    });
+    defineEndpoint({
+      // @ts-expect-error a header value is a string
+      validate: { response: { 429: { headers: z.object({ "retry-after": z.number() }) } } },
+      handler: () => new Response(null, { status: 429 }),
+    });
+    defineEndpoint({
+      validate: {
+        // @ts-expect-error set-cookie is a list of strings
+        response: { 200: { headers: z.object({ "set-cookie": z.string() }), body: Item } },
+      },
+      handler: () => ({ id: 1 }),
+    });
+    defineEndpoint({
+      validate: {
+        response: {
+          200: {
+            headers: z.object({
+              "cache-control": z.literal("no-store"),
+              "retry-after": z.coerce.number().optional(),
+              "set-cookie": z.array(z.string()).optional(),
+            }),
+            body: Item,
+          },
+          302: { headers: z.record(z.string(), z.string()) },
+        },
+      },
+      handler: () => ({ id: 1 }),
+    });
+  });
+
+  it("replaces a shared status whole", () => {
+    const ep = defineEndpoint({
+      validate: { response: { 302: { headers: Location, body: z.null() } } },
+
+      get: { validate: { response: { 302: z.null() } }, handler: () => null },
+      post: {
+        validate: { response: { 302: { headers: Location } } },
+        handler: () => redirect("/n"),
+      },
+    });
+    expectTypeOf<Wire<typeof ep>["GET"]["response"]>().toEqualTypeOf<{ 302: "" }>();
+    expectTypeOf<Wire<typeof ep>["POST"]["response"]>().toEqualTypeOf<{ 302: unknown }>();
   });
 });

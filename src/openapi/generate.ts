@@ -33,6 +33,7 @@ import type { OpenAPIPath, RouteTemplate, RouteTemplateLoss } from "./paths.ts";
 import { resolvePointer, toPointer } from "./pointer.ts";
 import type {
   ContentObject,
+  HeaderObject,
   OpenAPIObject,
   OperationObject,
   ParameterObject,
@@ -65,7 +66,8 @@ export type SchemaPart = "params" | "query" | "headers" | "body" | "response";
 
 /**
  * Where a schema passed to the `schema` hook is documented. `vendor` is `undefined` for the
- * JSON Schemas of `stream`, `mediaType` is set for bodies and responses, `status` for responses.
+ * JSON Schemas of `stream`, `mediaType` is set for bodies and responses, `status` for responses and
+ * response headers (part `headers`).
  *
  * @example
  * const context: SchemaHookContext = { route: "/issues", path: "/issues", method: "POST", part: "body", direction: "input", vendor: "zod", mediaType: "application/json" };
@@ -170,6 +172,9 @@ const SEQUENTIAL_MEDIA_TYPES = new Set([
 ]);
 
 const IGNORED_HEADERS = new Set(["accept", "content-type", "authorization"]);
+
+/** The response headers OpenAPI ignores: a Response Object's `Content-Type` header. */
+const IGNORED_RESPONSE_HEADERS = new Set(["content-type"]);
 
 const LOSSES: Record<RouteTemplateLoss["kind"], string> = {
   "catch-all": "spans several segments",
@@ -915,13 +920,19 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
       status,
     });
   }
+  for (const [status, schema] of Object.entries(operation.responseHeaders ?? {})) {
+    const response = documented[status] ?? {};
+    define(documented, { key: status, value: response });
+    const headers = responseHeaders(schema, { ...parts, status });
+    if (Object.keys(headers).length > 0) response.headers = headers;
+  }
   const { params, query, headers, body, stream } = operation;
   if (params || query || headers || body)
     errorResponse(documented, { ...parts, status: "400", name: "ValidationError" });
   if (body || stream?.body)
     errorResponse(documented, { ...parts, status: "415", name: "HTTPError" });
   errorResponse(documented, { ...parts, status: "500", name: "InternalServerError" });
-  if (!operation.response && !stream?.response) {
+  if (!operation.response && !operation.responseHeaders && !stream?.response) {
     documented.default = {};
     parts.pending.push({
       code: "missing-response",
@@ -930,6 +941,66 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
     });
   }
   return sortResponses(documented);
+}
+
+/**
+ * The Header Objects of a response headers schema, one per property, `required` as the schema
+ * requires it. The schema is documented by its INPUT, the headers as they are sent.
+ */
+function responseHeaders(
+  schema: StandardSchemaV1,
+  { status, ...parts }: Parts & { status: string },
+): Record<string, HeaderObject> {
+  const within = ["responses", status, "headers"];
+  const root = documentSchema(schema, { ...parts, part: "headers", within, status });
+  const properties = propertiesOf(root);
+  if (!properties) {
+    parts.pending.push({
+      code: "response-headers-unsupported",
+      within,
+      message: `the response headers schema for ${status} has no properties, which response headers need: it is not documented`,
+    });
+    return {};
+  }
+  const required = isPlainObject(root) && Array.isArray(root.required) ? root.required : [];
+  const documented: Record<string, HeaderObject> = {};
+  for (const [name, property] of Object.entries(properties)) {
+    if (IGNORED_RESPONSE_HEADERS.has(name.toLowerCase())) {
+      parts.pending.push({
+        code: "response-header-ignored",
+        within,
+        message: `response header '${name}' for ${status} is not documented, which OpenAPI ignores for it`,
+      });
+      continue;
+    }
+    const { schema: extracted, unresolved } = extract(property, {
+      ...parts,
+      part: "headers",
+      within,
+      root,
+    });
+    if (unresolved) {
+      parts.pending.push({
+        code: "schema-ref-unresolved",
+        within,
+        message: `the schema of response header '${name}' for ${status} is recursive, which a header cannot reference: it is documented as {}`,
+      });
+    }
+    const base: HeaderObject = required.includes(name) ? { required: true } : {};
+    if (!isPlainObject(extracted)) {
+      define(documented, { key: name, value: { ...base, schema: extracted } });
+      continue;
+    }
+    const { description, ...rest } = extracted;
+    define(documented, {
+      key: name,
+      value:
+        typeof description === "string"
+          ? { description, ...base, schema: rest }
+          : { ...base, schema: extracted },
+    });
+  }
+  return documented;
 }
 
 function errorResponse(

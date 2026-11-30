@@ -64,6 +64,27 @@ export type MediaTypeSchemas = { readonly [mediaType: MediaType]: Schema };
 export type StatusSchemas = { readonly [status: number]: Schema };
 
 /**
+ * One status of `validate.response` with its headers: `headers` validates the headers sent with
+ * the status (lowercase names, `set-cookie` a list), `body` the body as a bare schema does. Without
+ * `body`, the status declares no body schema.
+ *
+ * @example
+ * const found: ResponseDescriptor = { headers: z.object({ location: z.string().min(1) }), body: z.null() };
+ */
+export interface ResponseDescriptor {
+  headers?: Schema;
+  body?: Schema;
+}
+
+/**
+ * Responses keyed by status code: a body schema, or a {@link ResponseDescriptor}.
+ *
+ * @example
+ * const response: StatusResponses = { 200: Issue, 302: { headers: Redirect, body: z.null() } };
+ */
+export type StatusResponses = { readonly [status: number]: Schema | ResponseDescriptor };
+
+/**
  * Maps a failed validation to the error thrown instead of the default 400.
  *
  * @example
@@ -84,7 +105,7 @@ export interface MethodValidate {
   query?: Schema;
   headers?: Schema;
   body?: Schema | MediaTypeSchemas;
-  response?: Schema | StatusSchemas;
+  response?: Schema | StatusResponses;
   onError?: ValidationErrorHook;
 }
 
@@ -224,10 +245,7 @@ type Streamed<St> = St extends { response: infer R }
     : true
   : false;
 
-type ResponseInput<Rs> =
-  | ConstCompatible<InputOf<ValuesOf<StatusMap<Rs>>>>
-  | Response
-  | HTTPResponse;
+type ResponseInput<Rs> = ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>> | Response | HTTPResponse;
 
 /**
  * What a handler may return: the response schema INPUT (any declared status's INPUT, a bare
@@ -245,10 +263,6 @@ export type HandlerReturn<V, St> =
     : V extends { response: infer Rs }
       ? MaybePromise<ResponseInput<Rs>>
       : unknown;
-
-type CheckMap<T, Known, Message extends string> = T extends Schema
-  ? {}
-  : UnknownKeys<T, Known, Message>;
 
 type Parameterized<K> = K extends `${string}${";" | " " | "\t" | "\n" | "\r"}${string}` ? K : never;
 
@@ -274,10 +288,57 @@ type CheckMediaTypes<T> = UnknownKeys<T, MediaType, "is not a media type"> &
     "is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)"
   >;
 
+type Accepts<V, Item> = unknown extends V
+  ? true
+  : [Extract<V, Item>] extends [never]
+    ? false
+    : true;
+
+type LowercaseKeys<I> = {
+  [K in keyof I]: string extends K ? K : K extends Lowercase<K & string> ? K : never;
+}[keyof I];
+
+type HeaderValueKeys<I> = {
+  [K in keyof I]-?: Accepts<I[K], K extends "set-cookie" ? readonly unknown[] : string> extends true
+    ? K
+    : never;
+}[keyof I];
+
+type CheckHeaders<H> = H extends Schema
+  ? InputOf<H> extends infer I
+    ? I extends object
+      ? UnknownKeys<I, LowercaseKeys<I>, "is not lowercase, as Headers names are"> &
+          UnknownKeys<
+            I,
+            Exclude<keyof I, "content-type">,
+            "is not a response header: h3 derives it from the body, and OpenAPI ignores it"
+          > &
+          UnknownKeys<
+            I,
+            HeaderValueKeys<I>,
+            "takes no string, the value of a header (set-cookie takes a list of strings)"
+          >
+      : { "the headers schema takes no object of header names": never }
+    : never
+  : {};
+
+type CheckDescriptor<D> = D extends Schema
+  ? {}
+  : [keyof D] extends [never]
+    ? { "declares neither headers nor body": never }
+    : UnknownKeys<D, keyof ResponseDescriptor, "is not a response key"> &
+        (D extends { headers: infer H } ? { headers: CheckHeaders<H> } : {});
+
 type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &
   (V extends { body: infer B } ? { body: B extends Schema ? {} : CheckMediaTypes<B> } : {}) &
   (V extends { response: infer Rs }
-    ? { response: CheckMap<Rs, number | `${number}`, "is not a status code"> }
+    ? {
+        response: Rs extends Schema
+          ? {}
+          : UnknownKeys<Rs, number | `${number}`, "is not a status code"> & {
+              [S in keyof Rs]: CheckDescriptor<Rs[S]>;
+            };
+      }
     : {});
 
 type CheckStream<St> = UnknownKeys<St, keyof EndpointStream, "is not a stream key"> &
@@ -321,6 +382,19 @@ export interface SingleEndpointDef<
 }
 
 type StatusMap<Rs> = Rs extends Schema ? { 200: Rs } : { [K in keyof Rs as StatusKey<K>]: Rs[K] };
+
+type BodyOf<D> = D extends Schema
+  ? D
+  : D extends { readonly body: infer B extends Schema }
+    ? B
+    : never;
+
+/** The body schema of each status, without the statuses that declare none. */
+type BodyMap<Rs> = {
+  [K in keyof StatusMap<Rs> as [BodyOf<StatusMap<Rs>[K]>] extends [never] ? never : K]: BodyOf<
+    StatusMap<Rs>[K]
+  >;
+};
 
 type MergedResponse<Shared, Own> = Shared extends { readonly response: infer SharedRs }
   ? Own extends { readonly response: infer OwnRs }
@@ -424,6 +498,8 @@ export interface OperationDefinition extends Readonly<
 > {
   readonly body?: MediaTypeSchemas;
   readonly response?: StatusSchemas;
+  /** The response headers schema of each status, validated against the headers sent with it. */
+  readonly responseHeaders?: StatusSchemas;
   readonly stream?: Readonly<EndpointStream>;
   readonly openapi: readonly OpenAPIOperationOverride[];
   readonly middleware: readonly Middleware[];
@@ -506,10 +582,11 @@ type BodyInput<V, St> =
 
 type StatusKey<K> = K extends `${infer N extends number}` ? N : K;
 
+// A status declaring no body schema sends a Response of any body
+type WireBody<D> = [BodyOf<D>] extends [never] ? unknown : OutputOf<BodyOf<D>>;
+
 type SchemaResponses<V, R> = V extends { readonly response: infer Rs }
-  ? Rs extends Schema
-    ? { 200: OutputOf<Rs> }
-    : { [K in keyof Rs as StatusKey<K>]: OutputOf<Rs[K]> }
+  ? { [K in keyof StatusMap<Rs>]: WireBody<StatusMap<Rs>[K]> }
   : { default: Writable<Awaited<R>> };
 
 type StreamResponses<St> = St extends { readonly response: infer R }

@@ -10,16 +10,14 @@ export default defineEndpoint({
   openapi: {
     tags: ["links"],
     summary: "Follow a short link, recording the click",
-    responses: {
-      302: {
-        description: "Redirects to the target of the link",
-        headers: { Location: { schema: { type: "string", format: "uri" } } },
-      },
-    },
+    responses: { 302: { description: "Redirects to the target of the link" } },
   },
   validate: {
     params: z.object({ slug: z.string() }),
-    response: { 302: z.null(), 404: ApiError },
+    response: {
+      302: { headers: z.object({ location: z.url() }), body: z.null() },
+      404: ApiError,
+    },
   },
 
   handler: async (event) => {

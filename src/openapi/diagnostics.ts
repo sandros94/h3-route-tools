@@ -30,6 +30,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which
  *   OpenAPI ignores as a parameter
+ * - `response-headers-unsupported`: a response headers schema without properties, not documented
+ * - `response-header-ignored`: a `content-type` response header, which OpenAPI ignores
  * - `body-probe-failed`: a body schema that threw when validating a body-less request, its request
  *   body documented as required
  * - `record-shadowed`: an operation of a nitro `routeTools.register` record that another nitro
@@ -56,6 +58,8 @@ export const DIAGNOSTIC_SEVERITY = {
   "operation-id-conflict": "error",
   "parameters-unsupported": "warning",
   "header-parameter-ignored": "info",
+  "response-headers-unsupported": "warning",
+  "response-header-ignored": "info",
   "body-probe-failed": "warning",
   "record-shadowed": "warning",
 } as const satisfies Record<string, DiagnosticSeverity | "off">;

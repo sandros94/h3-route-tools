@@ -28,6 +28,8 @@ export type {
   OperationTypes,
   OperationWire,
   SingleEndpointDef,
+  ResponseDescriptor,
+  StatusResponses,
   StatusSchemas,
   StreamMediaTypes,
   ValidatedInput,

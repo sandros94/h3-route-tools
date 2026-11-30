@@ -1677,6 +1677,8 @@ describe("diagnostics", () => {
       "operation-id-conflict": "error",
       "parameters-unsupported": "warning",
       "header-parameter-ignored": "info",
+      "response-headers-unsupported": "warning",
+      "response-header-ignored": "info",
       "body-probe-failed": "warning",
       "record-shadowed": "warning",
     });
@@ -1850,5 +1852,68 @@ describe("local references", () => {
       severity: "warning",
       pointer: "/paths/~1issues/get/parameters",
     });
+  });
+});
+
+describe("response headers", () => {
+  it("documents each header of a status, required as its schema requires it", async () => {
+    const endpoint = defineEndpoint({
+      method: "GET",
+      openapi: { responses: { 302: { description: "To the target" } } },
+      validate: {
+        response: {
+          200: {
+            headers: z.object({
+              "etag": z.string().meta({ description: "The version" }),
+              "retry-after": z.string().optional(),
+            }),
+            body: z.object({ id: z.number() }),
+          },
+          302: { headers: z.object({ location: z.string().min(1) }), body: z.null() },
+        },
+      },
+
+      handler: () => ({ id: 1 }),
+    });
+    const { document } = await generate([{ route: "/item", handler: endpoint }]);
+    const responses = document.paths!["/item"]!.get!.responses as Record<string, ResponseObject>;
+    expect(responses["200"]!.headers).toEqual({
+      "etag": { description: "The version", required: true, schema: { type: "string" } },
+      "retry-after": { schema: { type: "string" } },
+    });
+    expect(responses["302"]).toMatchObject({
+      description: "To the target",
+      headers: { location: { required: true, schema: { type: "string", minLength: 1 } } },
+    });
+  });
+
+  it("leaves out a content-type header and reports a schema without properties", async () => {
+    const endpoint = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: {
+            headers: z.object({ "content-type": z.string(), "etag": z.string() }) as never,
+            body: z.object({ id: z.number() }),
+          },
+          202: { headers: z.record(z.string(), z.string()) },
+        },
+      },
+
+      handler: () => ({ id: 1 }),
+    });
+    const result = await generate([{ route: "/item", handler: endpoint }]);
+    const responses = result.document.paths!["/item"]!.get!.responses as Record<
+      string,
+      ResponseObject
+    >;
+    expect(Object.keys(responses["200"]!.headers!)).toEqual(["etag"]);
+    expect(responses["202"]!.headers).toBeUndefined();
+    expect(result.diagnostics.map(({ code, severity }) => `${severity} ${code}`)).toEqual(
+      expect.arrayContaining([
+        "info response-header-ignored",
+        "warning response-headers-unsupported",
+      ]),
+    );
   });
 });

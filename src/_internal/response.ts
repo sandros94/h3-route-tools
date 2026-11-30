@@ -14,8 +14,10 @@ const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
  * body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a
  * `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included),
  * whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a
- * body for a validated status is refused. An invalid value throws an opaque 500 that keeps the
- * issues in its `data`.
+ * body for a validated status is refused. The headers h3 sends with the return are validated
+ * against the `responseHeaders` schema of the status (see {@link sentHeaders}), whose OUTPUT is
+ * discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps
+ * the issues in its `data`.
  *
  * @example
  * return validatedResponse(await handler(event), { event, operation });
@@ -24,15 +26,34 @@ export async function validatedResponse(
   value: unknown,
   { event, operation }: { event: H3Event; operation: OperationDefinition },
 ): Promise<unknown> {
-  const { response, stream } = operation;
-  if (!response || value instanceof Error || typeof value === "symbol") return value;
+  const { response, responseHeaders } = operation;
+  if (value instanceof Error || typeof value === "symbol") return value;
+  if (!response && !responseHeaders) return value;
   const status = String(statusOf(value, { event }));
+  const body = response ? await validatedBody(value, { event, operation, status }) : value;
+  if (responseHeaders && Object.hasOwn(responseHeaders, status)) {
+    const headers = headerRecord(sentHeaders(value, { event, status }));
+    await validated(responseHeaders[Number(status)]!, { value: headers, status, part: "headers" });
+  }
+  return body;
+}
+
+async function validatedBody(
+  value: unknown,
+  { event, operation, status }: { event: H3Event; operation: OperationDefinition; status: string },
+): Promise<unknown> {
+  const { response, stream } = operation;
+  if (!response) return value;
   const opaque = isResponse(value) ? "a Response" : isStream(value) ? "a stream" : undefined;
   const streamed = stream?.response !== undefined && Object.hasOwn(stream.response, status);
   if (!Object.hasOwn(response, status)) {
     if (opaque || streamed) return value;
+    const headersOnly =
+      operation.responseHeaders && Object.hasOwn(operation.responseHeaders, status);
     throw new TypeError(
-      `defineEndpoint: the handler returned a plain value for status ${status}, which validate.response does not declare: declare the status, or return a Response`,
+      headersOnly
+        ? `defineEndpoint: the handler returned a plain value for status ${status}, which validate.response declares without a body schema: declare its body, or return a Response`
+        : `defineEndpoint: the handler returned a plain value for status ${status}, which validate.response does not declare: declare the status, or return a Response`,
     );
   }
   const schema = response[Number(status)]!;
@@ -50,7 +71,7 @@ export async function validatedResponse(
 
 async function validated(
   schema: StandardSchemaV1,
-  { value, status }: { value: unknown; status: string },
+  { value, status, part = "body" }: { value: unknown; status: string; part?: "body" | "headers" },
 ): Promise<unknown> {
   const result = await schema["~standard"].validate(value);
   if (!result.issues) return result.value;
@@ -58,8 +79,42 @@ async function validated(
     status: 500,
     unhandled: true,
     message: "Response validation failed",
-    data: { status: Number(status), issues: result.issues },
+    data: { status: Number(status), part, issues: result.issues },
   });
+}
+
+/**
+ * The headers h3 sends with a handler return, as `prepareResponse` merges them: a `Response`'s own
+ * headers under `event.res.headers` (`event.res.errHeaders` from status 400), an `HTTPResponse`'s
+ * own headers under `event.res.headers` at any status, and `event.res.headers` for any other value.
+ * A later `set-cookie` is appended, any other header replaced. The `content-type` and
+ * `content-length` h3 derives from a plain value's body are not among them.
+ */
+function sentHeaders(
+  value: unknown,
+  { event, status }: { event: H3Event; status: string },
+): Headers {
+  const own = isResponse(value) ? value.headers : undefined;
+  const merged =
+    value instanceof Response && Number(status) >= 400 ? event.res.errHeaders : event.res.headers;
+  const headers = new Headers(own);
+  for (const [name, entry] of merged) {
+    if (name === "set-cookie") headers.append(name, entry);
+    else headers.set(name, entry);
+  }
+  return headers;
+}
+
+/**
+ * Headers as a record of lowercase names, as `Headers` iterates them: each value combined as the
+ * Fetch standard combines it, but `set-cookie`, which Fetch never combines, a list of every value.
+ */
+function headerRecord(headers: Headers): Record<string, string | string[]> {
+  const record: Record<string, string | string[]> = {};
+  for (const [name, entry] of headers) if (name !== "set-cookie") record[name] = entry;
+  const cookies = headers.getSetCookie();
+  if (cookies.length > 0) record["set-cookie"] = cookies;
+  return record;
 }
 
 function statusOf(value: unknown, { event }: { event: H3Event }): number {

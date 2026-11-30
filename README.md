@@ -83,7 +83,17 @@ export const app = new H3().register(endpoints);
   ```
 
 - `validate.headers` declares lowercase header names, such as `"x-signature"`.
-- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent.
+- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent. A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, `set-cookie` as a list. They are sent as they are. A status without `body` declares no body schema and accepts only a `Response`: `body: z.unknown()` accepts any body while migrating. `z.null()` declares a response without body, a redirect's body included:
+
+  ```ts
+  response: {
+    200: { headers: z.object({ etag: z.string() }), body: Issue },
+    302: { headers: z.object({ location: z.string().min(1) }), body: z.null() },
+  }
+  ```
+
+  The OpenAPI document lists each header, so patch `openapi.responses[status].headers` with the lowercase name.
+
 - In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method.
 - `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
 - The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against the full path. A record whose params schemas require keys its paths do not capture is open: `register()` refuses it until a record nests it under a prefix capturing those keys.
@@ -93,7 +103,7 @@ What a request gets when it does not match:
 - `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.
 - `415` for a body media type the endpoint does not declare, or a body without `content-type`.
 - `405` with an `Allow` header for a method the endpoint does not declare.
-- `500` when the handler returns a value its response schema rejects, or a plain value for a status `validate.response` does not declare. The issues stay on the server.
+- `500` when the handler returns a value or headers its response schemas reject, or a plain value for a status `validate.response` declares no body schema for. The issues stay on the server.
 
 ## Typed client
 

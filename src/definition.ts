@@ -10,6 +10,7 @@ import type {
   MultiEndpointDef,
   OpenAPIOperationOverride,
   OperationDefinition,
+  ResponseDescriptor,
   SharedValidate,
   SingleEndpointDef,
   StatusSchemas,
@@ -90,6 +91,7 @@ const isSharedValidateKey = knownKeys<SharedValidate>({
   response: true,
   onError: true,
 });
+const isResponseKey = knownKeys<ResponseDescriptor>({ headers: true, body: true });
 const isStreamKey = knownKeys<EndpointStream>({ body: true, response: true });
 const isMediaType = (key: string) =>
   /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
@@ -107,7 +109,7 @@ interface Layers {
   readonly params: StandardSchemaV1 | undefined;
   readonly query: StandardSchemaV1 | undefined;
   readonly headers: StandardSchemaV1 | undefined;
-  readonly response: StatusSchemas | undefined;
+  readonly responses: Responses;
   readonly onError: Function | undefined;
   readonly decodeParams: boolean | undefined;
   readonly openapi: readonly OpenAPIOperationOverride[];
@@ -164,7 +166,7 @@ function singleDefinition(def: Raw): EndpointDefinition {
     params: undefined,
     query: undefined,
     headers: undefined,
-    response: undefined,
+    responses: {},
     onError: undefined,
     decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
     openapi: [],
@@ -195,7 +197,7 @@ function multiDefinition(def: Raw): EndpointDefinition {
     params: optionalSchema(validate.params, { at: "validate.params." }),
     query: optionalSchema(validate.query, { at: "validate.query." }),
     headers: optionalSchema(validate.headers, { at: "validate.headers." }),
-    response: responseOf(validate.response, { at: "validate.response." }),
+    responses: responsesOf(validate.response, { at: "validate.response." }),
     onError: optionalFunction(validate.onError, { at: "validate.onError." }),
     decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
     openapi: openapiOf(def.openapi, { at: "openapi." }),
@@ -242,9 +244,9 @@ function operationOf(
         hint: mediaTypeHint,
         bare: "application/json",
       }),
-      response: mergedResponse(
-        layers.response,
-        responseOf(validate.response, { at: `${validateAt}response.` }),
+      ...mergedResponses(
+        layers.responses,
+        responsesOf(validate.response, { at: `${validateAt}response.` }),
       ),
       stream: streamOf(def.stream, { at: `${at}stream.` }),
       onError:
@@ -276,15 +278,60 @@ function methodList(value: unknown, { at }: At): readonly HTTPMethod[] {
   return Object.freeze(methods);
 }
 
-function responseOf(value: unknown, { at }: At): StatusSchemas | undefined {
-  return schemasOf(value, { at, known: isStatus, what: "a status code", bare: "200" });
+/** The body and the headers schemas of `validate.response`, each keyed by status. */
+interface Responses {
+  readonly response?: StatusSchemas;
+  readonly responseHeaders?: StatusSchemas;
 }
 
-function mergedResponse(
-  shared: StatusSchemas | undefined,
-  own: StatusSchemas | undefined,
-): StatusSchemas | undefined {
-  return shared && own ? Object.freeze({ ...shared, ...own }) : (own ?? shared);
+/**
+ * Splits `validate.response` into its body and headers schemas. A status maps to a body schema, or
+ * to a `{ headers, body }` descriptor told apart by `~standard`. A descriptor without `body`
+ * declares no body schema for its status.
+ */
+function responsesOf(value: unknown, { at }: At): Responses {
+  if (value === undefined) return {};
+  if (isSchema(value)) return { response: Object.freeze({ 200: value }) };
+  const statuses = mapOf(value, { at, known: isStatus, what: "a status code", item: descriptor });
+  const response: Record<string, StandardSchemaV1> = {};
+  const responseHeaders: Record<string, StandardSchemaV1> = {};
+  for (const [status, { headers, body }] of Object.entries(statuses)) {
+    if (body) response[status] = body;
+    if (headers) responseHeaders[status] = headers;
+  }
+  return defined({
+    response: Object.freeze(response),
+    responseHeaders:
+      Object.keys(responseHeaders).length > 0 ? Object.freeze(responseHeaders) : undefined,
+  });
+}
+
+function descriptor(value: unknown, { at }: At): ResponseDescriptor {
+  if (isSchema(value)) return { body: value };
+  if (!isObject(value))
+    refuse({ at, reason: "is not a Standard Schema or a { headers, body } object" });
+  checkKeys(value, { at, known: isResponseKey, what: "a response key" });
+  const headers = optionalSchema(value.headers, { at: `${at}headers.` });
+  const body = optionalSchema(value.body, { at: `${at}body.` });
+  if (!headers && !body) refuse({ at, reason: "declares neither headers nor body" });
+  return defined({ headers, body });
+}
+
+/** A method's statuses over the shared ones: a status the method declares replaces the shared one whole. */
+function mergedResponses(shared: Responses, own: Responses): Responses {
+  const owned = new Set([
+    ...Object.keys(own.response ?? {}),
+    ...Object.keys(own.responseHeaders ?? {}),
+  ]);
+  const merged = (base: StatusSchemas | undefined, over: StatusSchemas | undefined) => {
+    if (!base) return over;
+    const kept = Object.entries(base).filter(([status]) => !owned.has(status));
+    return Object.freeze({ ...Object.fromEntries(kept), ...over });
+  };
+  return defined({
+    response: merged(shared.response, own.response),
+    responseHeaders: merged(shared.responseHeaders, own.responseHeaders),
+  });
 }
 
 function schemasOf(

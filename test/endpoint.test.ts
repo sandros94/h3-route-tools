@@ -5,11 +5,13 @@ import {
   defineValidatedHandler,
   getRouterParams,
   getValidatedRouterParams,
+  HTTPResponse,
   noContent,
   redirect,
+  redirectBack,
   readBody,
 } from "h3";
-import type { H3Event, HTTPError, HTTPResponse, Middleware } from "h3";
+import type { H3Event, HTTPError, Middleware } from "h3";
 import { noContent as otherNoContent } from "h3-copy";
 import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
@@ -1510,5 +1512,141 @@ describe.each<[string, (key: string) => StandardSchemaV1]>([
     const post = await fetchVia(multi, "/items/ok", json({ title: "ok" }));
     expect(await post.json()).toEqual({ title: "ok" });
     expect((await fetchVia(multi, "/items/ok", json({ title: "bad" }))).status).toBe(400);
+  });
+});
+
+describe("response headers validation", () => {
+  const Location = z.object({ location: z.string().min(1) });
+  const Item = z.object({ id: z.number() });
+
+  it("validates the Location of every redirect form", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 302: { headers: Location, body: z.null() } } },
+
+      handler: (event) => {
+        switch (event.url.searchParams.get("kind")) {
+          case "h3":
+            return redirect("/next");
+          case "back":
+            return redirectBack(event, { fallback: "/next" });
+          case "fetch":
+            return Response.redirect("http://localhost/next", 302);
+          case "empty":
+            event.res.headers.set("location", "");
+            return new Response(null, { status: 302 });
+          case "unlocated":
+            return noContent(302);
+        }
+        event.res.status = 302;
+        event.res.headers.set("location", "/next");
+        return null;
+      },
+    });
+    const { app, errors } = capturing(ep);
+    for (const kind of ["h3", "back", "fetch", "plain"]) {
+      expect((await fetchVia(app, `/?kind=${kind}`)).status).toBe(302);
+    }
+    for (const kind of ["empty", "unlocated"]) {
+      expect((await fetchVia(app, `/?kind=${kind}`)).status).toBe(500);
+    }
+    expect(errors.map(({ data }) => (data as { part: string }).part)).toEqual([
+      "headers",
+      "headers",
+    ]);
+  });
+
+  it("validates the headers a plain value is sent with, without changing them", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: {
+            headers: z.object({ etag: z.string().transform((etag) => etag.toUpperCase()) }),
+            body: Item,
+          },
+        },
+      },
+
+      handler: (event) => {
+        if (event.url.searchParams.has("tagged")) event.res.headers.set("etag", '"v1"');
+        return { id: 1 };
+      },
+    });
+    const tagged = await ep.fetch(request("/?tagged"));
+    expect([tagged.status, tagged.headers.get("etag")]).toEqual([200, '"v1"']);
+    expect((await ep.fetch(request("/"))).status).toBe(500);
+  });
+
+  it("validates set-cookie as the list of cookies sent", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: { headers: z.object({ "set-cookie": z.array(z.string()).length(2) }), body: Item },
+        },
+      },
+
+      handler: (event) => {
+        event.res.headers.append("set-cookie", "a=1");
+        event.res.headers.append("set-cookie", "b=2");
+        return { id: 1 };
+      },
+    });
+    expect((await ep.fetch(request("/"))).headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+  });
+
+  it("reads a Response from status 400 with event.res.errHeaders, as h3 sends it", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          429: { headers: z.object({ "retry-after": z.coerce.number().int().positive() }) },
+        },
+      },
+
+      handler: (event) => {
+        const kind = event.url.searchParams.get("kind");
+        if (kind === "err") event.res.errHeaders.set("retry-after", "120");
+        else event.res.headers.set("retry-after", "120");
+        return kind === "http"
+          ? new HTTPResponse(null, { status: 429 })
+          : new Response(null, { status: 429 });
+      },
+    });
+    const { app } = capturing(ep);
+    expect((await fetchVia(app, "/?kind=err")).status).toBe(429);
+    expect((await fetchVia(app, "/?kind=http")).status).toBe(429);
+    expect((await fetchVia(app, "/?kind=res")).status).toBe(500);
+  });
+
+  it("refuses a plain value for a status declaring headers without a body", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: { headers: z.object({ etag: z.string() }) } } },
+
+      handler: (event) => {
+        event.res.headers.set("etag", '"v1"');
+        return (
+          event.url.searchParams.has("plain") ? { id: 1 } : Response.json({ id: 1 })
+        ) as Response;
+      },
+    });
+    const { app, errors } = capturing(ep);
+    expect((await fetchVia(app, "/")).status).toBe(200);
+    expect((await fetchVia(app, "/?plain")).status).toBe(500);
+    expect(errors[0]?.message).toMatch(/declares without a body schema: declare its body/);
+  });
+
+  it("replaces a shared status whole with the method's own", async () => {
+    const ep = defineEndpoint({
+      validate: { response: { 302: { headers: Location, body: z.null() } } },
+
+      get: { validate: { response: { 302: z.null() } }, handler: () => noContent(302) },
+      post: { handler: () => noContent(302) },
+    });
+    const { app } = capturing(ep);
+    expect((await fetchVia(app, "/")).status).toBe(302);
+    expect((await fetchVia(app, "/", { method: "POST" })).status).toBe(500);
   });
 });
