@@ -15,7 +15,6 @@ const rootDir = fileURLToPath(new URL("..", import.meta.url));
 const srcDir = join(rootDir, "src") + sep;
 const openapiSrc = join(srcDir, "openapi") + sep;
 const fetchSrc = join(srcDir, "fetch") + sep;
-const rou3Src = join(srcDir, "rou3") + sep;
 const nitroSrc = join(srcDir, "nitro") + sep;
 const nuxtSrc = join(srcDir, "nuxt") + sep;
 
@@ -99,7 +98,6 @@ describe("package exports", () => {
       "./fetch",
       "./fetchdts",
       "./openapi",
-      "./rou3",
       "./nitro",
       "./nuxt",
       "./nuxt/runtime",
@@ -122,26 +120,6 @@ describe.each(["index.mjs", "fetch/index.mjs"])("%s", (entry) => {
     const modules = closure(entry).flatMap((chunk) => chunk.moduleIds);
     expect(modules.filter((id) => id.startsWith(openapiSrc))).toEqual([]);
   });
-});
-
-describe("rou3/index.mjs", () => {
-  it("is emitted as an entry chunk", () => {
-    expect(chunks.get("rou3/index.mjs")?.isEntry).toBe(true);
-  });
-
-  it("is the only entry bundling the rou3 fork", () => {
-    const bundling = [...chunks.values()]
-      .filter((chunk) => chunk.moduleIds.some((id) => id.startsWith(rou3Src)))
-      .map((chunk) => chunk.fileName);
-    expect(bundling).toEqual(["rou3/index.mjs"]);
-  });
-
-  it.each(["fetch/index.mjs", "openapi/index.mjs"])(
-    "is imported by %s through its subpath",
-    (entry) => {
-      expect(closure(entry).flatMap((chunk) => chunk.imports)).toContain("h3-route-tools/rou3");
-    },
-  );
 });
 
 describe("fetch/index.mjs", () => {
@@ -239,11 +217,10 @@ async function moduleCode(): Promise<Map<string, string>> {
 }
 
 describe("nitro/runtime/document.mjs", () => {
-  it("reads routes through the h3-route-tools/rou3 subpath, never rou3 itself", async () => {
+  it("reads routes through rou3 itself", async () => {
     const source = await readFile(join(outDir, "nitro/runtime/document.mjs"), "utf8");
-    expect(source).toMatch(/from "h3-route-tools\/rou3"/);
+    expect(source).toMatch(/from "rou3"/);
     expect(source).toMatch(/from "h3-route-tools\/openapi"/);
-    expect(source).not.toMatch(/from "rou3"/);
   });
 });
 

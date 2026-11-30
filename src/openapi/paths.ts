@@ -1,6 +1,4 @@
-import { encodeLiteral } from "h3-route-tools/rou3";
-
-import { readRoute } from "../fetch/route-pattern.ts";
+import { encodeLiteral, readRoute } from "../fetch/route-pattern.ts";
 import type { RouteCapture, RoutePiece, RouteSegment } from "../fetch/route-pattern.ts";
 
 /**

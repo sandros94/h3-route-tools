@@ -1,6 +1,6 @@
 import { normalizeRoute } from "h3";
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
-import type { InferRouteParams } from "h3-route-tools/rou3";
+import type { InferRouteParams } from "rou3";
 
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";

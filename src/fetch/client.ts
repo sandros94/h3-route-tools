@@ -1,7 +1,8 @@
 import type { HTTPMethod } from "h3";
 import { ofetch } from "ofetch";
 import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
-import { encodeLiteral, routeToRegExp } from "h3-route-tools/rou3";
+import { addRoute, createRouter, findRoute } from "rou3";
+import type { RouterContext } from "rou3";
 
 import type { MethodName } from "../endpoint.ts";
 import type { ErrorWire } from "../wire.ts";
@@ -17,7 +18,7 @@ import type {
   RouteNodePaths,
   Segments,
 } from "./paths.ts";
-import { readRoute } from "./route-pattern.ts";
+import { encodeLiteral, readRoute } from "./route-pattern.ts";
 import type { RouteCapture, RouteSegment } from "./route-pattern.ts";
 
 interface ClientKeys {
@@ -483,9 +484,11 @@ type CallInit = FetchOptions & { routerParams?: EndpointPathParams };
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 const SEPARATOR = /[/\\]/;
 
-function routeRegExp(pattern: string): RegExp {
+function routerOf(pattern: string): RouterContext<true> {
   try {
-    return routeToRegExp(pattern);
+    const router = createRouter<true>();
+    addRoute(router, "", pattern, true);
+    return router;
   } catch (error) {
     throw new TypeError(
       `Invalid route pattern '${pattern}': ${error instanceof Error ? error.message : String(error)}`,
@@ -595,25 +598,25 @@ function fillSegment(pieces: RouteSegment, fill: Fill): string | undefined {
   return path;
 }
 
-function groupKey(name: string): string {
-  return /^_\d+$/.test(name) ? name.slice(1) : name;
-}
-
 function fillParams(pattern: string, { params }: { params: EndpointPathParams }): string {
-  const regexp = routeRegExp(pattern);
+  const router = routerOf(pattern);
   const fill: Fill = { pattern, params, filled: new Map() };
-  const segments = variantOf(readRoute(pattern).variants, fill)
+  const variant = variantOf(readRoute(pattern).variants, fill);
+  const aliased = capturesOf(variant).find((capture) => capture.alias)?.key;
+  const segments = variant
     .map((pieces) => fillSegment(pieces, fill))
     .filter((segment) => segment !== undefined);
   const path = `/${segments.join("/")}`;
-  const match = regexp.exec(path);
+  const match = findRoute(router, "", path);
   if (!match) {
     throw new TypeError(`Invalid params for '${pattern}': '${path}' does not match it`);
   }
-  for (const [name, read] of Object.entries(match.groups ?? {})) {
-    const key = groupKey(name);
+  const reads = new Map(Object.entries(match.params ?? {}));
+  if (!fill.filled.has("_") && reads.get("_") === reads.get(aliased ?? "")) reads.delete("_");
+  for (const key of new Set([...reads.keys(), ...fill.filled.keys()])) {
+    const read = reads.get(key);
     const expected = fill.filled.get(key);
-    if (read !== expected && !(read === undefined && expected === undefined)) {
+    if (read !== expected && !(!read && expected === undefined)) {
       throw new TypeError(
         `Invalid params for '${pattern}': '${path}' reads '${key}' as ${JSON.stringify(read)}, not ${JSON.stringify(expected)}`,
       );

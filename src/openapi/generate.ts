@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { compareRoutes } from "h3-route-tools/rou3";
+import { compareRoutes } from "rou3";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, RawMediaTypes } from "../endpoint.ts";

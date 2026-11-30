@@ -47,10 +47,6 @@
       "types": "./dist/openapi/index.d.mts",
       "import": "./dist/openapi/index.mjs"
     },
-    "./rou3": {
-      "types": "./dist/rou3/index.d.mts",
-      "import": "./dist/rou3/index.mjs"
-    },
     "./nitro": {
       "types": "./dist/nitro/index.d.mts",
       "import": "./dist/nitro/index.mjs"
@@ -80,7 +76,8 @@
   "dependencies": {
     "@standard-schema/spec": "^1.1.0",
     "exsolve": "^1.2.0",
-    "pathe": "^2.0.3"
+    "pathe": "^2.0.3",
+    "rou3": "^1.0.0"
   },
   "devDependencies": {
     "@hyperjump/json-schema": "^1.18.1",
@@ -105,7 +102,6 @@
     "oxlint-tsgolint": "~7.0.2008",
     "playwright-core": "1.65.1",
     "rolldown": "^1.3.3",
-    "rou3": "^1.0.0",
     "simple-git-hooks": "^2.14.0",
     "typescript": "~7.0.2",
     "valibot": "^1.5.0",

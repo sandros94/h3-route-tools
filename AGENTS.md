@@ -25,20 +25,19 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `src/fetch/` (`h3-route-tools/fetch`): typed client (`createEndpointFetch`), path filling
 - `src/fetchdts/` (`h3-route-tools/fetchdts`): projection of routes to fetchdts types
 - `src/openapi/` (`h3-route-tools/openapi`): OpenAPI document generation
-- `src/rou3/` (`h3-route-tools/rou3`): verbatim rou3 fork (see Generated and vendored code)
 - `src/nitro/` (`h3-route-tools/nitro`): nitro module (`routeTools` options, typegen, `register` records, OpenAPI). `src/nitro/runtime/`: the document handlers nitro bundles (`jit`, `prerender`)
 - `src/nuxt/` (`h3-route-tools/nuxt`): Nuxt module built on the nitro module, typing Nuxt's own `$fetch` and `useFetch` (request type extractors, a `ServerRoutes` augmentation)
 - `src/nuxt/runtime/app/` (`h3-route-tools/nuxt/runtime`, entry `client.ts`): app-side endpoint clients (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch`, `endpointClient`), own `tsconfig.json`
 - `src/cli.ts`: the `h3-route-tools` bin (`h3-route-tools nitro prepare [dir]` writes the route types of a nitro app)
 - `src/_internal/`: shared internals, not exported as a subpath
-- `test/`: vitest suites, mirroring `src/` (`test/openapi/`, `test/_internal/`, `test/rou3/`, `test/nitro/`, `test/nuxt/`)
+- `test/`: vitest suites, mirroring `src/` (`test/openapi/`, `test/_internal/`, `test/nitro/`, `test/nuxt/`)
 - `test/nitro/fixtures/app/`: the nitro app the nitro module's e2e tests and type probes run against, own `tsconfig.json`, no `package.json`. `test/nitro/fixtures/*.ts`: module shapes for the nitro unit and type tests
 - `test/nitro/harness.ts`: builds, prerenders and serves the nitro fixture in-process through `nitro/builder`
 - `test/nuxt/fixtures/app/`: the Nuxt app (with the `layers/catalog` layer) the Nuxt module's e2e tests and type probes run against, own `tsconfig.json`, no `package.json`. `test/nuxt/fixtures/modules.ts`: module shapes for the Nuxt type tests
 - `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, for the type of the stable auto-imported `useEndpointFetch`, own `tsconfig.json`, no `package.json`
 - `test/registry/`: type tests for the route registry augmentation, own `tsconfig.json`
 - `test/runtime/`: runtime matrix (node, bun, deno, workerd) run against `dist/`
-- `test/fixtures/`: shared fixtures (rou3 alias, nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test)
+- `test/fixtures/`: shared fixtures (nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test)
 - `docs/limitations/`: known limitations, an `index.md` (with the library's own design limits under "Our choices") and one page per upstream
 - `playgrounds/h3-*`: example h3 apps (pnpm workspace packages), used for typecheck
 - `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`) typing Nuxt's own `useFetch` and `$fetch`, without the endpoint clients, used for typecheck
@@ -48,7 +47,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 Notes:
 
 - Public subpaths are declared in `package.json` `exports` and in `build.config.ts` `entries`. Keep both in sync. The nitro, Nuxt and CLI entries are a separate node bundle that keeps `h3-route-tools/*` external, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file.
-- `src/` imports `h3-route-tools/rou3` through the package self-reference. The build keeps it external, so a bundler alias can swap it library-wide.
+- `src/fetch/route-pattern.ts` reads the expansions of a route on rou3's public API (rou3 is a dependency, kept external by the build).
 
 ## Commands
 
@@ -58,7 +57,7 @@ Notes:
 - Build: `pnpm build` (obuild, `dist/`). `pnpm stub` for a stub build.
 - Lint and format: `pnpm lint` (oxlint + `oxfmt --check`), `pnpm fmt` to fix.
 - Typecheck: `pnpm typecheck` (root project, then `test/registry` and `src/nuxt/runtime/app`, then the bin (`node dist/cli.mjs nitro prepare`) and `tsc` of `test/nitro/fixtures/app`, then `nuxt prepare` and `tsc -b` of `test/nuxt/fixtures/app` and `test/nuxt/fixtures/defaults`).
-- Tests: `pnpm test` (vitest projects: `h3-route-tools`, every `test/**/*.test.ts` but the alias and e2e tests, `rou3-alias`, `nitro-fixture`, the `test/nitro/*.e2e.test.ts`, and `nuxt-fixture`, the `test/nuxt/*.e2e.test.ts`). `pnpm test:coverage` for coverage of `src/`.
+- Tests: `pnpm test` (vitest projects: `h3-route-tools`, every `test/**/*.test.ts` but the e2e tests, `nitro-fixture`, the `test/nitro/*.e2e.test.ts`, and `nuxt-fixture`, the `test/nuxt/*.e2e.test.ts`). `pnpm test:coverage` for coverage of `src/`.
 - The Nuxt browser tests need Chromium: `pnpm exec playwright-core install chromium-headless-shell`.
 - Runtime matrix: `pnpm test:runtimes` (builds, then `test/runtime/matrix.mjs` runs the requests of `test/runtime/suite.mjs` on node, bun, deno, workerd via miniflare). Bun and Deno come from PATH or `~/.bun/bin`, `~/.deno/bin`.
 - Playground typecheck: `pnpm typecheck:playgrounds`. Single playground: `pnpm -C playgrounds/<name> typecheck`.
@@ -72,7 +71,7 @@ Notes:
 - The nitro and Nuxt fixtures use `*.check.ts` files: type-level assertions checked by their `typecheck`. The fixtures' probes use `expectTypeOf` and `@ts-expect-error` with a reason. The nitro fixture's probes sit at its root, the Nuxt fixture's in `app/` or `server/`, which picks the `.nuxt` tsconfig checking them.
 - nitro module e2e tests: `test/nitro/*.e2e.test.ts`, run with `test/nitro/harness.ts` against `test/nitro/fixtures/app/`, each app with its own build and output dirs in the gitignored `test/nitro/.tmp/`. Config variants are config overrides of the fixture. Dev tests run on a copy of the fixture in `test/nitro/.tmp/`.
 - Nuxt module e2e tests: `test/nuxt/*.e2e.test.ts`, run with `@nuxt/test-utils/e2e` (`setup`, `$fetch`, `createPage`) or `@nuxt/kit` (`loadNuxt`, `buildNuxt`) against `test/nuxt/fixtures/app/`. Config variants are `nuxtConfig` overrides of the fixture. Dev tests run on a copy of the fixture in the gitignored `test/nuxt/.tmp/`.
-- `test/rou3/drift.test.ts` compares the fork against the installed `rou3`. `test/rou3/alias.test.ts` runs in its own vitest project with `h3-route-tools/rou3` aliased.
+- `test/fetch.route-pattern.test.ts` checks the route reader against the installed `rou3`, on listed patterns and a generated corpus.
 - `test/packaging.test.ts` builds with `build.config.ts` into a temp dir and checks chunk boundaries between subpaths.
 - OpenAPI output is validated with `test/openapi/oas-validator.ts` (also used by the nitro build and workerd e2e tests).
 
@@ -82,7 +81,7 @@ Notes:
 - Relative imports carry the `.ts` extension. Type-only imports use separate `import type` statements.
 - Formatting: oxfmt (`.oxfmtrc.json`: 2 spaces, double quotes, semicolons, trailing commas). Linting: oxlint, type-aware (`.oxlintrc.json`).
 - JSDoc on exported API: describes usage, usually with an `@example`. Script and harness files start with a block comment documenting how to run them and their flags.
-- Endpoint definitions order their keys `method`, `openapi`, `validate`, `stream`, `decodeParams`, then `middleware`, then `handler` or the methods (`get`, `head`, `post`, `put`, `patch`, `delete`, then the rest), with an empty line between those three groups. A method object keeps the same order without empty lines. Inside `validate`: `params`, `query`, `headers`, `body`, `response` (statuses ascending), `onError`.
+- Endpoint definitions order their keys `method`, `openapi`, `validate`, `raw`, `decodeParams`, then `middleware`, then `handler` or the methods (`get`, `head`, `post`, `put`, `patch`, `delete`, then the rest), with an empty line between those three groups. A method object keeps the same order without empty lines. Inside `validate`: `params`, `query`, `headers`, `body`, `response` (statuses ascending), `onError`.
 
 ## Generated and vendored code
 

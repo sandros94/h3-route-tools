@@ -10,21 +10,8 @@ export default defineConfig({
         test: {
           name: "h3-route-tools",
           include: ["test/**/*.test.ts"],
-          exclude: [
-            ...configDefaults.exclude,
-            "test/rou3/alias.test.ts",
-            NITRO_FIXTURE,
-            NUXT_FIXTURE,
-          ],
+          exclude: [...configDefaults.exclude, NITRO_FIXTURE, NUXT_FIXTURE],
         },
-      },
-      {
-        resolve: {
-          alias: {
-            "h3-route-tools/rou3": new URL("test/fixtures/rou3-alias.ts", import.meta.url).pathname,
-          },
-        },
-        test: { name: "rou3-alias", include: ["test/rou3/alias.test.ts"] },
       },
       {
         test: {

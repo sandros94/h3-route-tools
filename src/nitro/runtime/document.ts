@@ -15,7 +15,7 @@ import type {
   OpenAPIObject,
   OpenAPIRouteEntry,
 } from "h3-route-tools/openapi";
-import { compareRoutes, routeToRegExp } from "h3-route-tools/rou3";
+import { compareRoutes, routeToRegExp } from "rou3";
 
 import type { OpenAPIConfig, OpenAPIDocumentPatch } from "h3-route-tools/nitro";
 

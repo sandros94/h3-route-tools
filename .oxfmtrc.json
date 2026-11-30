@@ -22,8 +22,6 @@
     "**/playwright-report/**",
     "**/test-results/**",
     "**/.pgdata/**",
-    "**/drizzle/**",
-    "src/rou3/**",
-    "!src/rou3/index.ts"
+    "**/drizzle/**"
   ]
 }

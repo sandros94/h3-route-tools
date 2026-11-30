@@ -353,6 +353,9 @@ describe("createEndpointFetch route patterns", () => {
     "/café/:id": echoParams,
     "/md/**.md": echoParams,
     "/catch/:path(.*)": echoParams,
+    "/under/:_0/:b": echoParams,
+    "/two/:x?/{:y}?": echoParams,
+    "/mid/*/end": echoParams,
   });
   const p = createEndpointFetch<InferRoutes<typeof patterns>>({
     fetch: new H3().register(patterns).request,
@@ -417,6 +420,23 @@ describe("createEndpointFetch route patterns", () => {
     await expect(loose("/plus/:rest+", { routerParams: {} })).rejects.toThrow(
       /^Missing param 'rest' for '\/plus\/:rest\+'/,
     );
+    // the router reads one segment after the static ones as `y`, the later optional param
+    await expect(loose("/two/:x?/{:y}?", { routerParams: { x: "v" } })).rejects.toThrow(
+      /^Invalid params for '\/two\/:x\?\/\{:y\}\?': '\/two\/v' reads 'y' as "v", not undefined/,
+    );
+    expect(await loose("/two/:x?/{:y}?", { routerParams: { y: "v" } })).toEqual({ y: "v" });
+  });
+
+  it("fills a param named like an unnamed capture", async () => {
+    expect(await loose("/under/:_0/:b", { routerParams: { _0: "a", b: "c" } })).toEqual({
+      _0: "a",
+      b: "c",
+    });
+  });
+
+  it("requires a catch-all before more segments, as rou3 matches it", async () => {
+    expect(await loose("/mid/*/end", { routerParams: { 0: "a/b" } })).toEqual({ 0: "a/b" });
+    await expect(loose("/mid/*/end", { routerParams: {} })).rejects.toThrow(/^Missing param '0'/);
   });
 
   it("reads only own params", async () => {

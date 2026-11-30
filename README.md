@@ -404,10 +404,6 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
   export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
   ```
 
-## rou3
-
-`h3-route-tools/rou3` is a verbatim copy of rou3's route parsing code, which the client and the OpenAPI generator read routes with. Alias it in the bundler to swap the parser library-wide. See [the limitations](./docs/limitations/rou3.md#h3-route-toolsrou3-is-a-fork-of-rou3s-parsing-code).
-
 ## Limitations
 
 What the library cannot type or document, and why, is listed in [docs/limitations](./docs/limitations/index.md).
