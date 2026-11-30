@@ -27,8 +27,8 @@ export type OpenAPIConfig = Omit<Partial<OpenAPIGeneratorConfig>, "document"> & 
 };
 
 /**
- * Declares the OpenAPI config file, `server/openapi.config.ts` by default, for the options a
- * nitro config cannot hold, such as functions.
+ * Declares an OpenAPI config file, the `openapi.config` of a scan dir (`server/openapi.config.ts`
+ * for the app), for the options a nitro config cannot hold, such as functions.
  *
  * @example
  * // server/openapi.config.ts

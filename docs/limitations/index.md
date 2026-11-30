@@ -93,7 +93,7 @@ The module looks for `openapi.config` files in the scan dirs when it is set up. 
 
 ### An h3 app exported from a route file is documented, not typed
 
-A route file whose default export is an h3 app is documented with the app routes its nitro route reaches, but its routes are typed as registered only, without operations: an `H3` instance carries no route types.
+A route file whose default export is an h3 app is documented with the app routes its nitro route reaches, but its nitro route is typed as registered only, without operations: an `H3` instance carries no route types.
 
 - **Instead:** export a `defineEndpoints` record and serve it with `routeTools.register`.
 

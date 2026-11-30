@@ -9,8 +9,8 @@ const REQUEST_TYPES = "h3-route-tools/nuxt";
 /**
  * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes`
  * augmentation of the paths of the files without a method suffix and of the routes of the
- * `routeTools.register` records the files leave, each module imported relative to `from`. Returns the templates
- * of its own to regenerate after a rescan.
+ * `routeTools.register` records the files leave, each module imported relative to `from`. Returns
+ * the templates of its own to regenerate after a rescan.
  *
  * @example
  * const templates = setupNuxtFetch(nuxt, { routes: () => typedRoutes(useNitro()), records: () => registeredRecords(useNitro()), from });

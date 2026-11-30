@@ -80,10 +80,11 @@ type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
 
 /**
  * The paths of the rou3 nodes a route lands on, in rou3 syntax: a `{...}?` group with and without
- * its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name`
- * and without its segment, and `*` and `:name(.*)` (nitro's `[...name]`) as `**`. A segment matched from the end of the path, after a
- * catch-all, or one rou3 matches by a regex (a constraint, an unnamed capture, several captures or
- * a `*` in one segment) leaves the rest of the route a catch-all.
+ * its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name` and
+ * without its segment, and `*` and `:name(.*)` (nitro's `[...name]`) as `**`. A segment matched
+ * from the end of the path, after a catch-all, or one rou3 matches by a regex (a constraint, an
+ * unnamed capture, several captures or a `*` in one segment) leaves the rest of the route a
+ * catch-all.
  *
  * @example
  * type Nodes = RouteNodes<"/a/:id?">; // "/a" | "/a/:id"

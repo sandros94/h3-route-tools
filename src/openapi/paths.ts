@@ -5,7 +5,8 @@ import type { RouteCapture, RoutePiece, RouteSegment } from "../fetch/route-patt
 
 /**
  * What a path template loses of a route param: `catch-all` spans several segments, `unnamed` is
- * named after the key h3 reads it from, `optional` may be absent and `pattern` constrains its value.
+ * named after the key h3 reads it from, `optional` may be absent and `pattern` constrains its
+ * value.
  *
  * @example
  * const loss: RouteTemplateLoss = { kind: "catch-all", param: "path" };

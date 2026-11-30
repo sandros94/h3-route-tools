@@ -7,13 +7,13 @@ import type { OperationDefinition } from "../endpoint.ts";
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 
 /**
- * Validates a handler return against the `validate.response` schema of the status it responds
- * with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema
- * OUTPUT. Errors pass through, as does anything for a `stream.response` status and a `Response`
- * or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
+ * Validates a handler return against the `validate.response` schema of the status it responds with
+ * (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT.
+ * Errors pass through, as does anything for a `stream.response` status and a `Response` or a stream
+ * for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
  * body (h3's `noContent()` included) is validated as `undefined` and sent as is, while a stream or
- * a `Response` with a body for a validated status is refused. An invalid value throws an opaque
- * 500 that keeps the issues in its `data`.
+ * a `Response` with a body for a validated status is refused. An invalid value throws an opaque 500
+ * that keeps the issues in its `data`.
  *
  * @example
  * return validatedResponse(await handler(event), { event, operation });

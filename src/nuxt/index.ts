@@ -59,14 +59,15 @@ const CHECKS = "route-tools/routes.check.ts";
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key. It registers the
  * endpoint routes of every layer for `createEndpointFetch()`, types Nuxt's `$fetch` and `useFetch`
- * from the endpoint definitions, checks their params schemas, the methods of their method files
- * and the record paths other routes take, auto-imports the endpoint clients in the app (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` and the
- * `endpointClient` add-on of `createUseFetch`) and the endpoint helpers in the server, as
- * `routeTools.autoImports` lists them, types `useEndpointFetch` by the endpoint client with
+ * from the endpoint definitions, checks their params schemas, the methods of their method files and
+ * the record paths other routes take, auto-imports the endpoint clients in the app
+ * (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` and the `endpointClient` add-on
+ * of `createUseFetch`) and the endpoint helpers in the server, as `routeTools.autoImports` lists
+ * them, types `useEndpointFetch` by the endpoint client with
  * `routeTools.experimental.strictEndpointFetch`, serves the `defineEndpoints` records of
  * `routeTools.register` under their routes, and serves an OpenAPI document with
- * `routeTools.openapi`. A `register` handler path resolves against the app's root
- * dir as Nuxt resolves the paths of a layer's config, so a layer names its own files through its
+ * `routeTools.openapi`. A `register` handler path resolves against the app's root dir as Nuxt
+ * resolves the paths of a layer's config, so a layer names its own files through its
  * `#layers/<name>` alias.
  *
  * @example

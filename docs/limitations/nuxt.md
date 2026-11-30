@@ -6,7 +6,7 @@ Describes Nuxt 4.7.0 and vue-tsc 3.3.14.
 
 Nuxt types each handler file once per method it is registered for, and a file without a method suffix as one type for every method, through extractors that receive the handler but no method. The module passes its own extractors, so a method file's endpoint is typed as it accepts its query and body. Files without a method suffix and the routes of `register` records are typed by the module's `ServerRoutes` augmentation instead, each method on its own, since one type for every method cannot describe a multi-method endpoint. Two gaps remain:
 
-- A plain h3 handler falls back to Nuxt's stock extractors, whose body extractor drops `FormData` and `URLSearchParams` from a body union, so a form-only body is untyped.
+- A plain h3 handler in a method file falls back to Nuxt's stock extractors, whose body extractor drops `FormData` and `URLSearchParams` from a body union, so a form-only body is untyped.
 - Nuxt offers path completions in `$fetch` and `useFetch` only for the routes it generates types for itself, so the paths of files without a method suffix and of `register` records are typed but not completed.
 
 - **Instead:** write those paths out, or use `$endpointFetch`, whose path argument completes every route pattern.

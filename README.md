@@ -225,7 +225,7 @@ The `routeTools` options:
   - `failOn`: `error` (default), `warn` or `never`, fails a build that writes a static document.
 - `register`: serves `defineEndpoints` records under a route prefix.
 
-`defineOpenAPIConfig` declares the options a nitro config cannot hold, such as functions, in an `openapi.config` file of a scan dir, `server/openapi.config.ts` for the app. Each config file merges over the ones of later scan dirs, and over the inline options, the `diagnostics` code by code:
+`defineOpenAPIConfig` declares the options a nitro config cannot hold, such as functions, in an `openapi.config` file of a scan dir, `server/openapi.config.ts` for the app. Each config file merges over the ones of later scan dirs, and over the inline options, the `diagnostics` code by code and `jsonSchema` and `libraryOptions` vendor by vendor:
 
 ```ts
 import { toStandardJsonSchema } from "@valibot/to-json-schema";

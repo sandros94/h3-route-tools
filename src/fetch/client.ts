@@ -353,12 +353,12 @@ type Reached<Routes, Path extends string, M> = Operation<
 /**
  * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `routerParams` or as a
  * concrete path, then ofetch options whose `method`, `routerParams`, `query` (and its alias
- * `params`), `headers` and `body` are
- * typed by the route. A body is typed per declared media type: a JSON value for JSON, a
- * `FormData` or `URLSearchParams` for the form types, and any other media type needs its
- * lowercase `content-type` header. Headers the route does not declare are passed as sent. It resolves to the 2xx response body and throws a `FetchError` otherwise,
- * unless `ignoreResponseError` is set. A HEAD call is typed by the operation the route answers
- * HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
+ * `params`), `headers` and `body` are typed by the route. A body is typed per declared media type:
+ * a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types, and any other media
+ * type needs its lowercase `content-type` header. Headers the route does not declare are passed as
+ * sent. It resolves to the 2xx response body and throws a `FetchError` otherwise, unless
+ * `ignoreResponseError` is set. A HEAD call is typed by the operation the route answers HEAD with,
+ * the GET one unless it declares its own, and resolves to `undefined`.
  *
  * @example
  * const issue = await $fetch("/projects/:id/issues", { method: "POST", routerParams: { id: "web" }, body });
@@ -411,10 +411,10 @@ type Transport = (
 /**
  * Options of {@link createEndpointFetch}: ofetch defaults for every call, plus either the raw
  * `fetch` it sends requests with (`globalThis.fetch` by default) or the `$fetch` instance it builds
- * on. Over a `$fetch` instance, the client keeps its interceptors, defaults and transport, `.native`
- * is its transport, and each default given here replaces the instance's one of the same key as a
- * whole (`headers` and hooks included), as ofetch's `create` merges them. A call's own `headers`
- * still merge key by key over the defaults. `ignoreResponseError`, `responseType` and
+ * on. Over a `$fetch` instance, the client keeps its interceptors, defaults and transport,
+ * `.native` is its transport, and each default given here replaces the instance's one of the same
+ * key as a whole (`headers` and hooks included), as ofetch's `create` merges them. A call's own
+ * `headers` still merge key by key over the defaults. `ignoreResponseError`, `responseType` and
  * `parseResponse` are refused as defaults, since they change what each call resolves to: set the
  * first two per call.
  *
@@ -444,8 +444,8 @@ interface Stringable {
 }
 
 /**
- * The `routerParams` a call fills a route pattern with, by param name: each value is stringified into
- * its segment, and an `undefined` one leaves an optional param out.
+ * The `routerParams` a call fills a route pattern with, by param name: each value is stringified
+ * into its segment, and an `undefined` one leaves an optional param out.
  *
  * @example
  * const params: EndpointPathParams = { id: "web", number: 7, path: undefined };
@@ -525,7 +525,10 @@ function given(capture: RouteCapture, { params }: Fill): boolean {
   );
 }
 
-/** The route of the pattern a fill takes: the shortest holding every param given and needing none missing. */
+/**
+ * The route of the pattern a fill takes: the shortest holding every param given and needing none
+ * missing.
+ */
 function variantOf(
   variants: readonly (readonly RouteSegment[])[],
   fill: Fill,

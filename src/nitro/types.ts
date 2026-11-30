@@ -420,10 +420,11 @@ type MethodIssue<Path extends string, Method extends string, Operations> =
 /**
  * `unknown` when the endpoint of a method file (`notes.get.ts`) answers the method nitro registers
  * the file for, and declares no operation for a method nitro never routes to it, else an object
- * whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET
- * file. An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file
- * whose endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD operation in a GET file passes
- * next to a HEAD file of the same path, which nitro routes HEAD to instead.
+ * whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET file.
+ * An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file whose
+ * endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD
+ * operation in a GET file passes next to a HEAD file of the same path, which nitro routes HEAD to
+ * instead.
  *
  * @example
  * undefined as unknown satisfies MethodIssues<"/notes", "GET", typeof import("./server/routes/notes/index.get.ts")>;

@@ -1,6 +1,6 @@
 # nitro
 
-Describes nitro 3.0.261103-rc.
+Describes nitro 3.0.261103-rc, the published release, and nitro-nightly 3.0.1-20261125-025754-925c1355, which the library is tested against.
 
 ## Types do not follow route changes in `vite dev`
 
