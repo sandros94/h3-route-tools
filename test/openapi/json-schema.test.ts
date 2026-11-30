@@ -46,17 +46,32 @@ describe("convertSchema", () => {
     });
   });
 
-  it("reports a schema without JSON Schema, unless the converter handles it", () => {
+  it("reports a schema without JSON Schema, unless the converter of its vendor handles it", () => {
     const schema = v.object({ id: v.string() });
+    const valibot = (s: unknown) => toStandardJsonSchema(s as v.GenericSchema);
     expect(convertSchema(schema, { direction: "input" })).toEqual({ error: "unsupported" });
-    expect(
-      convertSchema(schema, {
-        direction: "input",
-        converter: (s) => toStandardJsonSchema(s as v.GenericSchema),
-      }),
-    ).toEqual({
+    expect(convertSchema(schema, { direction: "input", converters: { zod: valibot } })).toEqual({
+      error: "unsupported",
+    });
+    expect(convertSchema(schema, { direction: "input", converters: { valibot } })).toEqual({
       schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     });
+    expect(
+      convertSchema(schema, { direction: "input", converters: { valibot: () => undefined } }),
+    ).toEqual({ error: "unsupported" });
+  });
+
+  it("converts through the converter of a vendor before its native support", () => {
+    const replaced = convertSchema(Issue, {
+      direction: "input",
+      converters: { zod: () => toStandardJsonSchema(v.string()) },
+    });
+    expect(replaced).toEqual({ schema: { type: "string" } });
+    const native = convertSchema(Issue, {
+      direction: "input",
+      converters: { zod: () => undefined },
+    });
+    expect(native).toEqual(convertSchema(Issue, { direction: "input" }));
   });
 
   it("reports a conversion that throws, with its cause", () => {
@@ -64,12 +79,25 @@ describe("convertSchema", () => {
     expect(result).toEqual({ error: "failed", cause: expect.any(Error) });
   });
 
+  it("reports a converter that throws as a failed conversion", () => {
+    const cause = new Error("no converter yet");
+    const result = convertSchema(v.string(), {
+      direction: "input",
+      converters: {
+        valibot: () => {
+          throw cause;
+        },
+      },
+    });
+    expect(result).toEqual({ error: "failed", cause });
+  });
+
   it("passes the library options of the schema vendor only", () => {
-    const converter = (s: unknown) => toStandardJsonSchema(s as v.GenericSchema);
+    const valibot = (s: unknown) => toStandardJsonSchema(s as v.GenericSchema);
     expect(
       convertSchema(v.date(), {
         direction: "input",
-        converter,
+        converters: { valibot },
         libraryOptions: { valibot: { errorMode: "ignore" }, zod: { unrepresentable: "throw" } },
       }),
     ).toEqual({ schema: {} });

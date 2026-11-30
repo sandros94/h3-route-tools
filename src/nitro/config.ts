@@ -16,8 +16,8 @@ export type OpenAPIDocumentPatch = OpenAPIPatch<OpenAPIBaseDocument>;
 /**
  * The generator options of the OpenAPI config file, all optional: `document` is a partial
  * document merged over the inline `routeTools.openapi.document`, `diagnostics` over the
- * severities the inline options set, and `hooks`, `jsonSchema` and `libraryOptions` are taken as
- * they are.
+ * severities the inline options set, `jsonSchema` and `libraryOptions` over the ones of the
+ * config files of later scan dirs vendor by vendor, and `hooks` are taken as they are.
  *
  * @example
  * const config: OpenAPIConfig = { document: { tags: [{ name: "catalog" }] } };
@@ -33,7 +33,7 @@ export type OpenAPIConfig = Omit<Partial<OpenAPIGeneratorConfig>, "document"> & 
  * @example
  * // server/openapi.config.ts
  * export default defineOpenAPIConfig({
- *   jsonSchema: (schema) => (schema["~standard"].vendor === "valibot" ? toStandardJsonSchema(schema) : undefined),
+ *   jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) },
  * });
  */
 export function defineOpenAPIConfig(config: OpenAPIConfig): OpenAPIConfig {

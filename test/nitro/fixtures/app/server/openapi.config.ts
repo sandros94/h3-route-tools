@@ -4,8 +4,5 @@ import { defineOpenAPIConfig } from "h3-route-tools/nitro";
 
 export default defineOpenAPIConfig({
   document: { info: { description: "The nitro module fixture" } },
-  jsonSchema: (schema) =>
-    schema["~standard"].vendor === "valibot"
-      ? toStandardJsonSchema(schema as GenericSchema)
-      : undefined,
+  jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) },
 });

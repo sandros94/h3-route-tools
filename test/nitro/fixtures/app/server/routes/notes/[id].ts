@@ -9,6 +9,7 @@ export default defineEndpoint({
   validate: { params: NoteParams },
 
   get: {
+    openapi: { operationId: "getNote" },
     validate: { response: { 200: Note, 404: v.object({ message: v.string() }) } },
     handler: (event) => {
       const note = notes.find(({ id }) => id === event.context.validated.params.id);
@@ -18,6 +19,7 @@ export default defineEndpoint({
     },
   },
   patch: {
+    openapi: { operationId: "updateNote" },
     validate: { body: NewNote, response: Note },
     handler: async (event) => ({
       id: event.context.validated.params.id,

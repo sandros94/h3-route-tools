@@ -90,7 +90,8 @@ export interface PrerenderedDocument extends DocumentBuild {
 /**
  * Merges the config files over the inline options, each file over the ones after it (`files` is
  * highest priority first): `document` through `mergeObject`, then over {@link DEFAULT_DOCUMENT}
- * for what no source sets, `diagnostics` key by key, the other options replaced as a whole.
+ * for what no source sets, `diagnostics` key by key, `jsonSchema` and `libraryOptions` vendor by
+ * vendor, and `hooks` replaced as a whole.
  *
  * @example
  * const config = resolveConfig(inline, { files: [appConfig, layerConfig] });
@@ -105,10 +106,17 @@ export function resolveConfig(
       ...file,
       document: file.document ? mergeObject(merged.document ?? {}, file.document) : merged.document,
       diagnostics: { ...merged.diagnostics, ...file.diagnostics },
+      jsonSchema: byVendor(merged.jsonSchema, file.jsonSchema),
+      libraryOptions: byVendor(merged.libraryOptions, file.libraryOptions),
     }),
     { document: inline.document, diagnostics: inline.diagnostics },
   );
-  return { ...merged, document: mergeObject(DEFAULT_DOCUMENT, document ?? {}) };
+  const set = Object.entries(merged).filter(([, value]) => value !== undefined);
+  return { ...Object.fromEntries(set), document: mergeObject(DEFAULT_DOCUMENT, document ?? {}) };
+}
+
+function byVendor<T extends object>(later: T | undefined, earlier: T | undefined): T | undefined {
+  return later && earlier ? { ...later, ...earlier } : (earlier ?? later);
 }
 
 /**

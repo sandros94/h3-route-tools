@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { openAPIErrors, operationIds } from "../openapi/oas-validator.ts";
 import { buildFixture, generatorFiles } from "./harness.ts";
 
 const admin = { headers: { authorization: "Bearer service-token" } };
@@ -62,6 +63,8 @@ describe("a built app", async () => {
     expect(document.paths["/notes"].get.responses[200].content["application/json"]).toMatchObject({
       schema: { type: "array" },
     });
+    expect(openAPIErrors(document)).toEqual([]);
+    expect(operationIds(document)).toEqual(["getNote", "updateNote"]);
     expect(await generatorFiles(output.serverDir)).toEqual([]);
   });
 

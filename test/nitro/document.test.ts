@@ -109,7 +109,7 @@ describe("loadEntries", () => {
 
 describe("resolveConfig", () => {
   it("merges the config file over the inline options, tags concatenated as mergeObject does", () => {
-    const jsonSchema = () => undefined;
+    const jsonSchema = { valibot: () => undefined };
     const config = resolveConfig(
       {
         document: { info: { title: "Inline", version: "1.0.0" }, tags: [{ name: "a" }] },
@@ -154,9 +154,9 @@ describe("resolveConfig", () => {
     ).toEqual({ info: { title: "Nitro Server Routes", version: "1.0.0" } });
   });
 
-  it("merges each config file over the ones after it", () => {
-    const layerSchema = () => undefined;
-    const appSchema = () => undefined;
+  it("merges each config file over the ones after it, converters and library options vendor by vendor", () => {
+    const layerSchema = { valibot: () => undefined };
+    const appSchema = { arktype: () => undefined };
     const libraryOptions = { zod: { unrepresentable: "any" } } as const;
     const config = resolveConfig(
       { document: { info: { title: "Inline", version: "1.0.0" } }, diagnostics: {} },
@@ -179,7 +179,7 @@ describe("resolveConfig", () => {
     expect(config).toEqual({
       document: { info: { title: "App", version: "1.0.0" }, tags: [{ name: "layer" }] },
       diagnostics: { "missing-response": "warning", "undocumented-route": "warning" },
-      jsonSchema: appSchema,
+      jsonSchema: { ...layerSchema, ...appSchema },
       libraryOptions,
     });
   });

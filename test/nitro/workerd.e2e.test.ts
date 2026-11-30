@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { openAPIErrors, operationIds } from "../openapi/oas-validator.ts";
 import { buildApp, createFixture, generatorFiles } from "./harness.ts";
 
 describe("an app built for workerd with the OpenAPI mode jit", async () => {
@@ -33,6 +34,8 @@ describe("an app built for workerd with the OpenAPI mode jit", async () => {
   it("generates the document on request and serves the registered records", async () => {
     const document = (await (await fetch("/_openapi.json")).json()) as { paths: object };
     expect(Object.keys(document.paths)).toContain("/api/projects");
+    expect(openAPIErrors(document)).toEqual([]);
+    expect(operationIds(document)).toEqual(["getNote", "updateNote"]);
     expect(await (await fetch("/api/projects")).text()).toBe('[{"id":"web"}]');
   });
 });

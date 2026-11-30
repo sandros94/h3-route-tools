@@ -36,10 +36,9 @@ async function generate(
   return result;
 }
 
-const valibot: OpenAPIGeneratorConfig["jsonSchema"] = (schema) =>
-  schema["~standard"].vendor === "valibot"
-    ? toStandardJsonSchema(schema as v.GenericSchema)
-    : undefined;
+const valibot: OpenAPIGeneratorConfig["jsonSchema"] = {
+  valibot: (schema) => toStandardJsonSchema(schema as v.GenericSchema),
+};
 
 const userBody = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
 

@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import { type } from "arktype";
-import { defineHandler } from "h3";
+import { H3, defineHandler } from "h3";
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import type { AnyEndpoint, OpenAPIOperationOverride } from "../../src/index.ts";
 import { DIAGNOSTIC_SEVERITY, generateOpenAPIDocument } from "../../src/openapi/index.ts";
 import type {
   GeneratedOpenAPIDocument,
+  JSONSchemaConverter,
   OpenAPIGeneratorConfig,
   OpenAPIRouteEntry,
   ResponseObject,
@@ -379,35 +380,152 @@ describe("parameters", () => {
     ]);
   });
 
-  it("excludes a route with a literal brace, which no request reaches", async () => {
-    const result = await generate([
-      { route: "/a/\\{x\\}/:id", method: "GET", handler: ping },
-      { route: "/b", method: "GET", handler: ping },
+  it("documents a route with a literal brace by its percent-encoded template, as requests reach it", async () => {
+    const app = new H3().get("/a/\\{x\\}/:id", () => "braced");
+    expect(await (await app.request("/a/%7Bx%7D/1")).text()).toBe("braced");
+    const result = await generate([{ route: "/a/\\{x\\}/:id", method: "GET", handler: ping }]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/a/%7Bx%7D/{id}"]);
+    expect(result.document.paths!["/a/%7Bx%7D/{id}"]!.get!.parameters).toEqual([
+      { name: "id", in: "path", required: true, schema: { type: "string" } },
     ]);
-    expect(Object.keys(result.document.paths!)).toEqual(["/b"]);
-    expect(result.diagnostics.find((d) => d.code === "route-template")).toMatchObject({
-      severity: "info",
-      route: "/a/\\{x\\}/:id",
-      method: "GET",
-      message:
-        "/a/\\{x\\}/:id is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode",
-    });
+    expect(codes(result)).toEqual(["missing-response"]);
   });
 
-  it("documents a group as its text and excludes an optional one", async () => {
+  it("documents a group as its text and each expansion of an optional one", async () => {
     const result = await generate([
       { route: "/book{s}", method: "GET", handler: ping },
       { route: "/grp{/:x}?", method: "GET", handler: ping },
+      { route: "/page{s}?", method: "GET", handler: ping },
     ]);
-    expect(Object.keys(result.document.paths!)).toEqual(["/books"]);
-    expect(result.diagnostics.find((d) => d.code === "route-optional-group")).toEqual({
-      code: "route-optional-group",
-      severity: "warning",
-      route: "/grp{/:x}?",
+    expect(Object.keys(result.document.paths!)).toEqual([
+      "/books",
+      "/grp",
+      "/grp/{x}",
+      "/page",
+      "/pages",
+    ]);
+    expect(result.document.paths!["/grp"]!.get!.parameters).toBeUndefined();
+    expect(result.document.paths!["/grp/{x}"]!.get!.parameters).toEqual([
+      { name: "x", in: "path", required: true, schema: { type: "string" } },
+    ]);
+    expect(codes(result).filter((code) => code !== "missing-response")).toEqual([]);
+  });
+
+  it("documents each expansion of an optional param, its param required where it is present", async () => {
+    const endpoint = defineEndpoint({
       method: "GET",
-      message:
-        "/grp{/:x}? is not documented: its optional group matches paths of several templates, which one path template cannot express",
+      validate: { params: z.object({ x: z.string().optional() }), response: z.string() },
+
+      handler: () => "",
     });
+    const result = await generate([{ route: "/opt/:x?", handler: endpoint }]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/opt", "/opt/{x}"]);
+    expect(result.document.paths!["/opt"]!.get!.parameters).toBeUndefined();
+    expect(result.document.paths!["/opt/{x}"]!.get!.parameters).toEqual([
+      { name: "x", in: "path", required: true, schema: { type: "string" } },
+    ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("documents the expansions of several optional params once per template, the first kept", async () => {
+    const result = await generate([{ route: "/two/:a?/:b?", method: "GET", handler: ping }]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/two", "/two/{a}", "/two/{a}/{b}"]);
+    expect(codes(result).filter((code) => code !== "missing-response")).toEqual([]);
+  });
+
+  it("reports a multi-segment optional param on its expansion, and a zero-width match in one node", async () => {
+    const result = await generate([
+      { route: "/mul/:rest*", method: "GET", handler: ping },
+      { route: "/wild/**", method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/mul", "/mul/{rest}", "/wild/{_}"]);
+    expect(result.diagnostics.filter((d) => d.code === "route-template")).toEqual([
+      {
+        code: "route-template",
+        severity: "info",
+        route: "/mul/:rest*",
+        message: "/mul/:rest* is documented as /mul/{rest}, where 'rest' spans several segments",
+      },
+      {
+        code: "route-template",
+        severity: "info",
+        route: "/wild/**",
+        message: "/wild/** is documented as /wild/{_}, where '_' spans several segments",
+      },
+    ]);
+  });
+
+  it("claims each expansion of an optional route, as h3 matches it", async () => {
+    const summarized = (summary: string) =>
+      defineEndpoint({ method: "GET", openapi: { summary }, handler: () => summary });
+    const runtime = async (routes: [string, string][]) => {
+      const app = new H3();
+      for (const [route, body] of routes) app.get(route, () => body);
+      return Promise.all(["/opt", "/opt/1"].map(async (path) => (await app.request(path)).text()));
+    };
+    const summaries = (result: GeneratedOpenAPIDocument) =>
+      Object.fromEntries(
+        Object.entries(result.document.paths!).map(([path, item]) => [path, item.get!.summary]),
+      );
+
+    expect(
+      await runtime([
+        ["/opt/:x?", "A"],
+        ["/opt", "B"],
+      ]),
+    ).toEqual(["A", "A"]);
+    const first = await generate([
+      { route: "/opt/:x?", handler: summarized("A") },
+      { route: "/opt", handler: summarized("B") },
+    ]);
+    expect(summaries(first)).toEqual({ "/opt": "A", "/opt/{x}": "A" });
+    expect(first.diagnostics.filter((d) => d.code === "duplicate-operation")).toEqual([
+      {
+        code: "duplicate-operation",
+        severity: "warning",
+        route: "/opt",
+        method: "GET",
+        message: "GET /opt is never reached: h3 matches an earlier registration",
+      },
+    ]);
+
+    expect(
+      await runtime([
+        ["/opt", "B"],
+        ["/opt/:x?", "A"],
+      ]),
+    ).toEqual(["B", "A"]);
+    const last = await generate([
+      { route: "/opt", handler: summarized("B") },
+      { route: "/opt/:x?", handler: summarized("A") },
+    ]);
+    expect(summaries(last)).toEqual({ "/opt": "B", "/opt/{x}": "A" });
+    expect(last.diagnostics.filter((d) => d.code === "duplicate-operation")).toEqual([
+      {
+        code: "duplicate-operation",
+        severity: "warning",
+        route: "/opt/:x?",
+        method: "GET",
+        message: "GET /opt/:x? is never reached at /opt: h3 matches an earlier registration",
+      },
+    ]);
+  });
+
+  it("compares the expansions of an optional route holding an unnamed `(.*)` group", async () => {
+    const route = "/x/:id(\\d+)(.*){/y}?";
+    const result = await generate([
+      { route, method: "GET", handler: ping },
+      { route, method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/x/{id}{0}", "/x/{id}{0}/y"]);
+    expect(result.diagnostics.filter((d) => d.code === "duplicate-operation")).toMatchObject([
+      {
+        message: `GET ${route} is never reached at /x/{id}{0}/y: h3 matches an earlier registration`,
+      },
+      {
+        message: `GET ${route} is never reached at /x/{id}{0}: h3 matches an earlier registration`,
+      },
+    ]);
   });
 
   it("documents routes sharing a template that match other paths, and refuses their collision", async () => {
@@ -632,10 +750,9 @@ describe("request body", () => {
 });
 
 describe("request body required", () => {
-  const valibot: OpenAPIGeneratorConfig["jsonSchema"] = (schema) =>
-    schema["~standard"].vendor === "valibot"
-      ? toStandardJsonSchema(schema as v.GenericSchema)
-      : undefined;
+  const valibot: OpenAPIGeneratorConfig["jsonSchema"] = {
+    valibot: (schema) => toStandardJsonSchema(schema as v.GenericSchema),
+  };
 
   async function requestBodyOf(
     validate: { body: StandardSchemaV1 | Record<`${string}/${string}`, StandardSchemaV1> },
@@ -1175,6 +1292,93 @@ describe("customization layers", () => {
   });
 });
 
+describe("operationId", () => {
+  const named = (operationId: string) =>
+    defineEndpoint({ method: "GET", openapi: { operationId }, handler: () => "" });
+
+  it("keeps the first of two operations sharing an operationId, as OpenAPI requires it unique", async () => {
+    const result = await generate([
+      { route: "/a", handler: named("list") },
+      { route: "/b", handler: named("list") },
+      { route: "/c", handler: named("other") },
+    ]);
+    expect(result.document.paths!["/a"]!.get!.operationId).toBe("list");
+    expect(result.document.paths!["/b"]!.get).not.toHaveProperty("operationId");
+    expect(result.document.paths!["/c"]!.get!.operationId).toBe("other");
+    expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toEqual([
+      {
+        code: "operation-id-conflict",
+        severity: "error",
+        route: "/b",
+        method: "GET",
+        pointer: "/paths/~1b/get",
+        message:
+          "GET /b is documented without its operationId 'list', which GET /a documents first",
+      },
+    ]);
+  });
+
+  it("reports an endpoint operationId shared by its methods", async () => {
+    const endpoint = defineEndpoint({
+      openapi: { operationId: "issue" },
+
+      get: { handler: () => "" },
+      post: { handler: () => "" },
+    });
+    const result = await generate([{ route: "/issues", handler: endpoint }]);
+    expect(result.document.paths!["/issues"]!.get!.operationId).toBe("issue");
+    expect(result.document.paths!["/issues"]!.post).not.toHaveProperty("operationId");
+    expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toMatchObject([
+      { route: "/issues", method: "POST", pointer: "/paths/~1issues/post" },
+    ]);
+  });
+
+  it("reports a GET operation documented again as its HEAD", async () => {
+    const getIssues = named("getIssues");
+    const result = await generate([
+      { route: "/issues", method: "GET", handler: getIssues },
+      { route: "/issues", method: "HEAD", handler: getIssues },
+    ]);
+    expect(result.document.paths!["/issues"]!.get!.operationId).toBe("getIssues");
+    expect(result.document.paths!["/issues"]!.head).not.toHaveProperty("operationId");
+    expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toMatchObject([
+      {
+        method: "HEAD",
+        message:
+          "HEAD /issues is documented without its operationId 'getIssues', which GET /issues documents first",
+      },
+    ]);
+  });
+
+  it("reports an operationId on the expansions of an optional route, the fullest keeping it", async () => {
+    const result = await generate([{ route: "/opt/:x?", handler: named("opt") }]);
+    expect(result.document.paths!["/opt/{x}"]!.get!.operationId).toBe("opt");
+    expect(result.document.paths!["/opt"]!.get).not.toHaveProperty("operationId");
+    expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toMatchObject([
+      { route: "/opt/:x?", method: "GET", pointer: "/paths/~1opt/get" },
+    ]);
+  });
+
+  it("checks the operationIds a hook or a function layer sets", async () => {
+    const replaced = defineEndpoint({
+      method: "GET",
+      openapi: (generated) => ({ ...generated, operationId: "hooked" }),
+
+      handler: () => "",
+    });
+    const result = await generate(
+      [
+        { route: "/a", handler: listIssues },
+        { route: "/b", handler: replaced },
+      ],
+      { hooks: { operation: (op) => ({ ...op, operationId: "hooked" }) } },
+    );
+    expect(result.document.paths!["/a"]!.get!.operationId).toBe("hooked");
+    expect(result.document.paths!["/b"]!.get).not.toHaveProperty("operationId");
+    expect(codes(result)).toContain("operation-id-conflict");
+  });
+});
+
 describe("diagnostics", () => {
   it("emits a placeholder when a converter throws", async () => {
     const endpoint = defineEndpoint({
@@ -1195,6 +1399,30 @@ describe("diagnostics", () => {
       method: "POST",
       pointer: "/paths/~1events/post/requestBody/content/application~1json/schema",
       message: expect.stringContaining("Date cannot be represented"),
+    });
+  });
+
+  it("emits a placeholder when a jsonSchema converter throws", async () => {
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate: { body: v.object({ title: v.string() }) },
+
+      handler: () => null,
+    });
+    const result = await generate([{ route: "/issues", handler: endpoint }], {
+      jsonSchema: {
+        valibot: () => {
+          throw new Error("no converter yet");
+        },
+      },
+    });
+    expect(result.document.paths!["/issues"]!.post!.requestBody).toMatchObject({
+      content: { "application/json": { schema: {} } },
+    });
+    expect(result.diagnostics.find((d) => d.code === "schema-conversion-failed")).toMatchObject({
+      severity: "error",
+      pointer: "/paths/~1issues/post/requestBody/content/application~1json/schema",
+      message: "the body schema of application/json (valibot) failed to convert: no converter yet",
     });
   });
 
@@ -1231,10 +1459,7 @@ describe("diagnostics", () => {
     });
 
     const converted = await generate([{ route: "/issues", handler: endpoint }], {
-      jsonSchema: (schema) =>
-        schema["~standard"].vendor === "valibot"
-          ? toStandardJsonSchema(schema as v.GenericSchema)
-          : undefined,
+      jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as v.GenericSchema) },
     });
     expect(converted.document.paths!["/issues"]!.post!.requestBody).toEqual({
       required: true,
@@ -1290,7 +1515,6 @@ describe("diagnostics", () => {
       "undocumented-route": "off",
       "duplicate-operation": "warning",
       "route-template": "info",
-      "route-optional-group": "warning",
       "params-mismatch": "warning",
       "schema-unsupported": "warning",
       "schema-conversion-failed": "error",
@@ -1299,6 +1523,7 @@ describe("diagnostics", () => {
       "component-conflict": "error",
       "component-name-invalid": "error",
       "path-template-conflict": "error",
+      "operation-id-conflict": "error",
       "parameters-unsupported": "warning",
       "header-parameter-ignored": "info",
       "body-probe-failed": "warning",
@@ -1325,7 +1550,7 @@ describe("schema vendors", () => {
         { route: "/ark", handler: ark },
         { route: "/val", handler: val },
       ],
-      { jsonSchema: (schema) => toStandardJsonSchema(schema as v.GenericSchema) },
+      { jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as v.GenericSchema) } },
     );
     for (const path of ["/ark", "/val"]) {
       const post = document.paths![path]!.post!;
@@ -1341,6 +1566,68 @@ describe("schema vendors", () => {
         },
       });
     }
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("lets the converter of a vendor take over its schemas, native ones included", async () => {
+    const Draft = type({ title: "string", done: "boolean = false" });
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate: { body: Draft, response: Draft },
+
+      handler: () => ({ title: "", done: false }),
+    });
+    const arktype: JSONSchemaConverter = (schema) => {
+      const ark = schema as typeof Draft;
+      const standard = ark["~standard"];
+      return {
+        "~standard": {
+          ...standard,
+          jsonSchema: { ...standard.jsonSchema, input: () => ({ ...ark.toJsonSchema() }) },
+        },
+      };
+    };
+    const { document, diagnostics } = await generate([{ route: "/drafts", handler: endpoint }], {
+      jsonSchema: { arktype },
+    });
+    const post = document.paths!["/drafts"]!.post!;
+    expect(post.requestBody).toMatchObject({
+      content: {
+        "application/json": {
+          schema: {
+            properties: { done: { type: "boolean", default: false } },
+            required: ["title"],
+          },
+        },
+      },
+    });
+    expect(post.responses!["200"]).toMatchObject({
+      content: { "application/json": { schema: { required: ["done", "title"] } } },
+    });
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("converts natively when the converter of a vendor returns undefined", async () => {
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate: { body: Title, response: Issue },
+
+      handler: () => ({ id: 1, title: "" }),
+    });
+    const seen: string[] = [];
+    const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }], {
+      jsonSchema: {
+        zod: (schema) => {
+          seen.push(schema["~standard"].vendor);
+          return undefined;
+        },
+      },
+    });
+    expect(seen).toEqual(["zod", "zod"]);
+    expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
+      required: true,
+      content: { "application/json": { schema: titleInput } },
+    });
     expect(diagnostics).toEqual([]);
   });
 });

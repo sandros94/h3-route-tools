@@ -23,13 +23,13 @@ import { ERROR_SCHEMAS } from "./error-schemas.ts";
 import type { ErrorSchemaName } from "./error-schemas.ts";
 import { convertSchema } from "./json-schema.ts";
 import type {
-  JSONSchemaConverter,
   JSONSchemaDocument,
+  VendorJSONSchemaConverters,
   VendorLibraryOptions,
 } from "./json-schema.ts";
 import { define, equal, mergeObject, mergeOperation } from "./merge.ts";
-import { scanRoute } from "./paths.ts";
-import type { OpenAPIPath, RouteTemplateLoss } from "./paths.ts";
+import { scanRoute, templateKey } from "./paths.ts";
+import type { OpenAPIPath, RouteTemplate, RouteTemplateLoss } from "./paths.ts";
 import { resolvePointer, toPointer } from "./pointer.ts";
 import type {
   ContentObject,
@@ -115,17 +115,22 @@ export interface OpenAPIHooks {
 export type OpenAPIBaseDocument = Omit<OpenAPIObject, "openapi">;
 
 /**
- * Options of {@link generateOpenAPIDocument}. `jsonSchema` converts the schemas without native
- * Standard JSON Schema support, `libraryOptions` are passed to the converter of each vendor and
- * `diagnostics` overrides the severity of diagnostic codes.
+ * Options of {@link generateOpenAPIDocument}. `jsonSchema` holds a converter for each vendor
+ * (`~standard.vendor`) whose schemas it converts, natively convertible ones included, the native
+ * conversion used where a converter returns `undefined`. `libraryOptions` are passed to the
+ * converter of each vendor and `diagnostics` overrides the severity of diagnostic codes.
  *
  * @example
- * const config: OpenAPIGeneratorConfig = { document: { info: { title: "Tracker", version: "1.0.0" } }, diagnostics: { "missing-response": "off" } };
+ * const config: OpenAPIGeneratorConfig = {
+ *   document: { info: { title: "Tracker", version: "1.0.0" } },
+ *   jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) },
+ *   diagnostics: { "missing-response": "off" },
+ * };
  */
 export interface OpenAPIGeneratorConfig {
   document: OpenAPIBaseDocument;
   hooks?: OpenAPIHooks;
-  jsonSchema?: JSONSchemaConverter;
+  jsonSchema?: VendorJSONSchemaConverters;
   libraryOptions?: VendorLibraryOptions;
   diagnostics?: DiagnosticConfig;
 }
@@ -182,6 +187,8 @@ interface Generator {
 interface Site {
   readonly route: string;
   readonly path: OpenAPIPath;
+  /** The params the route captures in any of its templates. */
+  readonly captures: readonly string[];
   readonly method: string;
   /** Segments of the operation location, from the document root. */
   readonly at: readonly string[];
@@ -217,7 +224,9 @@ interface Origin {
  * A response schema of strings (and `null`) is documented as `text/plain`, and one of `null` only,
  * a `204`, `205` or `304` and every HEAD response without content, as h3 and fetch send them. A
  * HEAD registration of an endpoint answering GET documents its GET operation, as the endpoint
- * answers HEAD with it. An object-valued query param is documented as JSON, as the client sends
+ * answers HEAD with it. A route is documented at the template of each route its optional syntax
+ * expands into, as rou3 adds them. An object-valued query param is documented as JSON, as the
+ * client sends it. Of two operations sharing an `operationId`, the later one is documented without
  * it. A diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
@@ -242,7 +251,7 @@ export async function generateOpenAPIDocument(
   const claimed: { entry: OpenAPIRouteEntry; site: Site; operation: OperationDefinition }[] = [];
   const templates = new Map<string, Claim>();
   for (const claim of resolveClaims(entries, generator)) {
-    const { entry, path, method, operation } = claim;
+    const { entry, path, captures, method, operation } = claim;
     if (!operation) continue;
     const first = templates.get(templateKey(path.path));
     if (!first) templates.set(templateKey(path.path), claim);
@@ -255,7 +264,13 @@ export async function generateOpenAPIDocument(
       });
       continue;
     }
-    const site: Site = { route: entry.route, path, method, at: operationAt(path.path, { method }) };
+    const site: Site = {
+      route: entry.route,
+      path,
+      captures,
+      method,
+      at: operationAt(path.path, { method }),
+    };
     claimed.push({ entry, site, operation });
   }
   const probes = await probeBodies(claimed.map(({ operation }) => operation));
@@ -274,11 +289,12 @@ export async function generateOpenAPIDocument(
     });
   }
   const paths = new Map<string, Map<string, OperationObject>>();
-  const reported = new Set<OpenAPIRouteEntry>();
+  const reported = new Set<string>();
+  const ids = new Map<string, Site>();
   for (const { entry, site, operation, built } of operations) {
     const { path, method } = site;
-    if (path.losses.length > 0 && !reported.has(entry)) {
-      reported.add(entry);
+    if (path.losses.length > 0 && !reported.has(`${entry.route} ${path.path}`)) {
+      reported.add(`${entry.route} ${path.path}`);
       generator.report("route-template", {
         route: entry.route,
         message: `${entry.route} is documented as ${path.path}, where ${path.losses
@@ -288,7 +304,22 @@ export async function generateOpenAPIDocument(
     }
     const item = paths.get(path.path) ?? new Map<string, OperationObject>();
     paths.set(path.path, item);
-    item.set(method, customize(built, { site, operation, generator }));
+    const customized = customize(built, { site, operation, generator });
+    const id = customized.operationId;
+    const first = id === undefined ? undefined : ids.get(id);
+    if (id !== undefined && !first) ids.set(id, site);
+    if (!first) {
+      item.set(method, customized);
+      continue;
+    }
+    generator.report("operation-id-conflict", {
+      route: entry.route,
+      method,
+      pointer: toPointer(site.at),
+      message: `${method} ${path.path} is documented without its operationId '${id}', which ${first.method} ${first.path.path} documents first`,
+    });
+    const { operationId: _, ...documented } = customized;
+    item.set(method, documented);
   }
   return { document: assemble(paths, { base: config.document, schemas }), diagnostics };
 }
@@ -296,7 +327,9 @@ export async function generateOpenAPIDocument(
 interface Claim {
   readonly entry: OpenAPIRouteEntry;
   readonly order: number;
-  readonly path: OpenAPIPath;
+  readonly path: RouteTemplate;
+  /** The params the route captures in any of its templates. */
+  readonly captures: readonly string[];
   readonly method: string;
   /** `undefined` for a method registration its endpoint does not answer. */
   readonly operation: OperationDefinition | undefined;
@@ -307,7 +340,7 @@ interface Claim {
  * as one route, a method registration beats an all-method one whatever their order, and the first
  * of two alike wins. A method registration its endpoint does not answer still claims its slot,
  * since h3 answers it with a 405. Of two routes sharing a template and a method but matching
- * other paths, the first is documented.
+ * other paths, the first is documented. Each template of a route claims its own slot.
  */
 function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generator): Claim[] {
   const byMethod = new Map<string, Claim>();
@@ -315,11 +348,12 @@ function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generat
   const pendingAll: Claim[] = [];
   const keyOf = ({ method, path }: Claim) => `${method} ${templateKey(path.path)}`;
   const report = (claim: Claim, first: Claim, { reason }: { reason: string }) => {
-    if (compareRoutes(first.entry.route, claim.entry.route) === "equal") {
+    if (compareRoutes(first.path.route, claim.path.route) === "equal") {
+      const at = claim.path.route === claim.entry.route ? "" : ` at ${claim.path.path}`;
       generator.report("duplicate-operation", {
         route: claim.entry.route,
         method: claim.method,
-        message: `${claim.method} ${claim.entry.route} is never reached: ${reason}`,
+        message: `${claim.method} ${claim.entry.route} is never reached${at}: ${reason}`,
       });
     } else {
       generator.report("path-template-conflict", {
@@ -333,31 +367,16 @@ function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generat
   for (const [order, entry] of entries.entries()) {
     const resolved = resolveOperations(entry, generator);
     if (!resolved) continue;
-    const { literalBrace, optionalGroup, ...path } = scanRoute(entry.route);
-    const method = entry.method ? entry.method.toUpperCase() : undefined;
-    if (literalBrace) {
-      generator.report("route-template", {
-        route: entry.route,
-        method,
-        message: `${entry.route} is not documented: a path template cannot hold a literal '{' or '}', which request URLs percent-encode`,
-      });
-      continue;
-    }
-    if (optionalGroup) {
-      generator.report("route-optional-group", {
-        route: entry.route,
-        method,
-        message: `${entry.route} is not documented: its optional group matches paths of several templates, which one path template cannot express`,
-      });
-      continue;
-    }
-    for (const [method, operation] of resolved.operations) {
-      const claim: Claim = { entry, order, path, method, operation };
-      if (!resolved.explicit) pendingAll.push(claim);
-      else {
-        const first = byMethod.get(keyOf(claim));
-        if (first) report(claim, first, { reason: "h3 matches an earlier registration" });
-        else byMethod.set(keyOf(claim), claim);
+    const { templates, captures } = scanRoute(entry.route);
+    for (const path of templates) {
+      for (const [method, operation] of resolved.operations) {
+        const claim: Claim = { entry, order, path, captures, method, operation };
+        if (!resolved.explicit) pendingAll.push(claim);
+        else {
+          const first = byMethod.get(keyOf(claim));
+          if (first) report(claim, first, { reason: "h3 matches an earlier registration" });
+          else byMethod.set(keyOf(claim), claim);
+        }
       }
     }
   }
@@ -413,10 +432,6 @@ function resolveOperations(
     return undefined;
   }
   return { explicit: false, operations: definition.method.map((m) => [m, operations[m]]) };
-}
-
-function templateKey(path: string): string {
-  return path.replace(/\{[^}]*\}/g, "{}");
 }
 
 function operationAt(path: string, { method }: { method: string }): readonly string[] {
@@ -499,7 +514,7 @@ function convert(
   const vendor = schema["~standard"].vendor;
   const result = convertSchema(schema, {
     direction,
-    converter: config.jsonSchema,
+    converters: config.jsonSchema,
     libraryOptions: config.libraryOptions,
   });
   if ("schema" in result) return { json: result.schema, direction, vendor };
@@ -512,7 +527,7 @@ function convert(
       result.error === "unsupported"
         ? {
             code: "schema-unsupported",
-            message: `${name} has no JSON Schema: convert it with the jsonSchema option`,
+            message: `${name} has no JSON Schema: convert it with a jsonSchema converter for ${vendor}`,
           }
         : {
             code: "schema-conversion-failed",
@@ -605,7 +620,7 @@ function pathParameters(operation: OperationDefinition, parts: Parts): Parameter
     : undefined;
   const properties = propertiesOf(root);
   for (const name of Object.keys(properties ?? {})) {
-    if (site.path.params.includes(name)) continue;
+    if (site.captures.includes(name)) continue;
     pending.push({
       code: "params-mismatch",
       within,

@@ -32,48 +32,85 @@ export interface OpenAPIPath {
  * Converts a rou3 route into an OpenAPI path template. Unnamed captures are named after the keys
  * of `getRouterParams`: `_` for a bare `**`, else their position among the unnamed captures (`0`,
  * `1`...). A `{...}` group is documented as its text, a trailing `/` is dropped as rou3 ignores
- * it, and literal text is percent-encoded as rou3 matches it.
+ * it, and literal text is percent-encoded as rou3 matches it. A route whose optional syntax
+ * expands into several routes is templated as its fullest one, a param the others lack reported
+ * as `optional`.
  *
  * @example
  * toOpenAPIPath("/files/**:path"); // { path: "/files/{path}", params: ["path"], losses: [{ kind: "catch-all", param: "path" }] }
  */
 export function toOpenAPIPath(route: string): OpenAPIPath {
-  const { literalBrace: _, optionalGroup: __, ...path } = scanRoute(route);
-  return path;
+  const { variants } = readRoute(route);
+  const [segments = []] = variants;
+  return templateOf(segments, {
+    optional: (capture) =>
+      capture.optional || variants.some((variant) => !captures(variant, capture.key)),
+  });
 }
 
 /**
- * {@link toOpenAPIPath}, telling whether the route holds an escaped `{` or `}`, and an optional
- * `{...}?` group, which matches paths of several templates.
+ * A path template of a route, with the route it stands for: the route itself, or the expansion
+ * of its optional syntax as rou3 adds it.
  *
  * @example
- * scanRoute("/a/\\{x\\}").literalBrace; // true
+ * const [full, bare] = scanRoute("/opt/:x?").templates; // full.route: "/opt/:x", bare.route: "/opt"
  */
-export function scanRoute(
-  route: string,
-): OpenAPIPath & { readonly literalBrace: boolean; readonly optionalGroup: boolean } {
-  const { variants, optionalGroup } = readRoute(route);
-  const [segments = []] = variants;
+export interface RouteTemplate extends OpenAPIPath {
+  readonly route: string;
+}
+
+/**
+ * The path templates of a rou3 route, one for each route its optional syntax expands into
+ * (`:name?`, `:name*`, `{...}?`), fullest first, as {@link toOpenAPIPath} templates them. Of two
+ * expansions sharing a template, the first is kept, as rou3 matches it. `captures` lists the
+ * params of every template.
+ *
+ * @example
+ * scanRoute("/opt/:x?").templates.map(({ path }) => path); // ["/opt/{x}", "/opt"]
+ */
+export function scanRoute(route: string): {
+  readonly templates: readonly RouteTemplate[];
+  readonly captures: readonly string[];
+} {
+  const { variants, routes } = readRoute(route);
+  const templates = new Map<string, RouteTemplate>();
+  for (const [index, segments] of variants.entries()) {
+    const template = templateOf(segments, { optional: (capture) => capture.optional });
+    const key = templateKey(template.path);
+    if (templates.has(key)) continue;
+    templates.set(key, { ...template, route: variants.length === 1 ? route : routes[index]! });
+  }
+  const all = [...templates.values()];
+  return { templates: all, captures: [...new Set(all.flatMap(({ params }) => params))] };
+}
+
+/**
+ * A path template with its param names left out, the same for two templates of the same paths.
+ *
+ * @example
+ * templateKey("/issues/{id}"); // "/issues/{}"
+ */
+export function templateKey(path: string): string {
+  return path.replace(/\{[^}]*\}/g, "{}");
+}
+
+function templateOf(
+  segments: readonly RouteSegment[],
+  { optional }: { optional: (capture: RouteCapture) => boolean },
+): OpenAPIPath {
   const params: string[] = [];
   const losses: RouteTemplateLoss[] = [];
-  let literalBrace = false;
   const template = (piece: RoutePiece): string => {
-    if (piece.kind === "text") {
-      literalBrace ||= /[{}]/.test(piece.text);
-      return encodeLiteral(piece.text);
-    }
+    if (piece.kind === "text") return encodeLiteral(piece.text);
     const param = piece.alias ?? piece.key;
     params.push(param);
-    const optional = piece.optional || variants.some((variant) => !captures(variant, piece.key));
-    for (const kind of lossesOf(piece, { optional })) losses.push({ kind, param });
+    for (const kind of lossesOf(piece, { optional: optional(piece) })) losses.push({ kind, param });
     return `{${param}}`;
   };
   return {
     path: `/${segments.map((pieces) => pieces.map(template).join("")).join("/")}`,
     params,
     losses,
-    literalBrace,
-    optionalGroup,
   };
 }
 

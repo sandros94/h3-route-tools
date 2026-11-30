@@ -38,6 +38,7 @@ export type {
   JSONSchemaConverter,
   JSONSchemaDocument,
   SchemaConversion,
+  VendorJSONSchemaConverters,
   VendorLibraryOptions,
 } from "./json-schema.ts";
 

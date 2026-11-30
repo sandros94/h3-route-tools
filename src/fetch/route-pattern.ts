@@ -54,13 +54,15 @@ export type RouteSegment = readonly RoutePiece[];
 /**
  * A route pattern as rou3 adds it: the routes its optional syntax expands into, fullest first,
  * each as its segments, and whether an optional `{...}?` group is among the expansions.
+ * `routes` holds, at the same index, a pattern matching the paths of each variant, param names
+ * aside.
  *
  * @example
  * const reading: RouteReading = readRoute("/a/:x?"); // variants: "/a/:x", "/a"
  */
 export interface RouteReading {
   readonly variants: readonly (readonly RouteSegment[])[];
-  readonly optionalGroup: boolean;
+  readonly routes: readonly string[];
 }
 
 const same: Unnamed = (index) => index;
@@ -77,15 +79,15 @@ export function readRoute(route: string): RouteReading {
   const input = absolutePattern(route);
   checkConstraints(input);
   const [path, unnamed = same] = starGroups(dotSegments(input));
-  const reading = { optionalGroup: false };
+  const reading = { routes: [] as string[] };
   const variants = expand(path, { input, unnamed, reading });
-  return { variants, optionalGroup: reading.optionalGroup };
+  return { variants, routes: reading.routes };
 }
 
 interface Expansion {
   readonly input: string;
   readonly unnamed: Unnamed;
-  readonly reading: { optionalGroup: boolean };
+  readonly reading: { routes: string[] };
 }
 
 function expand(path: string, expansion: Expansion): RouteSegment[][] {
@@ -93,7 +95,6 @@ function expand(path: string, expansion: Expansion): RouteSegment[][] {
   if (groups) {
     const [full, without] = groups;
     if (without === undefined) return expand(full!, expansion);
-    expansion.reading.optionalGroup = true;
     const unnamed = /[*(]/.test(path)
       ? skipGroup(path, expansion.input, expansion.unnamed)
       : expansion.unnamed;
@@ -103,6 +104,8 @@ function expand(path: string, expansion: Expansion): RouteSegment[][] {
   const modified = expandModifiers(segments, expansion.input);
   if (modified) return modified.flatMap((variant) => expand(variant, expansion));
   const counter = { next: 0 };
+  // `starGroups` marks a `(.*)` it reads as a `*` with U+FFFF, a char no pattern may hold
+  expansion.reading.routes.push(path.replaceAll("\uFFFF*", "(.*)"));
   return [segments.map((segment) => readSegment(segment, expansion.unnamed, counter))];
 }
 

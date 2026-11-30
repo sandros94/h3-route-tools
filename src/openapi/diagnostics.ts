@@ -7,18 +7,14 @@
 export type DiagnosticSeverity = "error" | "warning" | "info";
 
 /**
- * The default severity of every diagnostic code, `off` for codes reported only when enabled. The
- * set of codes only grows.
+ * The default severity of every diagnostic code, `off` for codes reported only when enabled.
  *
  * - `method-unresolved`: an all-method registration of an endpoint answering every method
  * - `method-not-answered`: a registration for a method its endpoint does not answer
  * - `definition-version`: an endpoint of an incompatible h3-route-tools version
  * - `undocumented-route`: a plain h3 handler
  * - `duplicate-operation`: a second registration of a documented operation, which h3 never reaches
- * - `route-template`: a route param a path template cannot express exactly, or a route with a
- *   literal `{` or `}`, not documented
- * - `route-optional-group`: a route with an optional `{...}?` group, whose paths no single path
- *   template expresses, not documented
+ * - `route-template`: a route param a path template cannot express exactly
  * - `params-mismatch`: a `validate.params` key the route does not capture
  * - `schema-unsupported`: a schema without JSON Schema, documented as `{}`
  * - `schema-conversion-failed`: a schema whose conversion threw, documented as `{}`
@@ -29,6 +25,7 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `path-template-conflict`: a route naming the params of an earlier template differently, or
  *   sharing the template and a method with an earlier route that matches other paths, not
  *   documented
+ * - `operation-id-conflict`: an `operationId` an earlier operation already documents, left out
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which
  *   OpenAPI ignores as a parameter
@@ -45,7 +42,6 @@ export const DIAGNOSTIC_SEVERITY = {
   "undocumented-route": "off",
   "duplicate-operation": "warning",
   "route-template": "info",
-  "route-optional-group": "warning",
   "params-mismatch": "warning",
   "schema-unsupported": "warning",
   "schema-conversion-failed": "error",
@@ -54,6 +50,7 @@ export const DIAGNOSTIC_SEVERITY = {
   "component-conflict": "error",
   "component-name-invalid": "error",
   "path-template-conflict": "error",
+  "operation-id-conflict": "error",
   "parameters-unsupported": "warning",
   "header-parameter-ignored": "info",
   "body-probe-failed": "warning",

@@ -9,14 +9,22 @@ import type { StandardJSONSchemaV1, StandardTypedV1 } from "@standard-schema/spe
 export type JSONSchemaDocument = Record<string, unknown>;
 
 /**
- * Turns a schema without native JSON Schema support into a Standard JSON Schema, or `undefined`
- * when it cannot.
+ * Turns a schema into a Standard JSON Schema, or `undefined` to leave it to the native support of
+ * the schema.
  *
  * @example
- * const converter: JSONSchemaConverter = (schema) =>
- *   schema["~standard"].vendor === "valibot" ? toStandardJsonSchema(schema) : undefined;
+ * const converter: JSONSchemaConverter = (schema) => toStandardJsonSchema(schema as GenericSchema);
  */
 export type JSONSchemaConverter = (schema: StandardTypedV1) => StandardJSONSchemaV1 | undefined;
+
+/**
+ * The JSON Schema converter of each vendor, keyed by `~standard.vendor`. A listed vendor's
+ * converter receives every schema of that vendor, natively convertible ones included.
+ *
+ * @example
+ * const converters: VendorJSONSchemaConverters = { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) };
+ */
+export type VendorJSONSchemaConverters = { readonly [vendor: string]: JSONSchemaConverter };
 
 /**
  * Library options passed to the JSON Schema converter of each vendor, keyed by
@@ -35,14 +43,14 @@ export type VendorLibraryOptions = Readonly<Record<string, Readonly<Record<strin
  */
 export interface ConvertSchemaOptions {
   direction: "input" | "output";
-  converter?: JSONSchemaConverter;
+  converters?: VendorJSONSchemaConverters;
   libraryOptions?: VendorLibraryOptions;
 }
 
 /**
  * The outcome of {@link convertSchema}: the JSON Schema, or why there is none. `unsupported`
- * means neither the schema nor the converter provides JSON Schema, `failed` that the conversion
- * threw `cause`.
+ * means neither the converter nor the schema provides JSON Schema, `failed` that the converter or
+ * the conversion threw `cause`.
  *
  * @example
  * const result = convertSchema(Issue, { direction: "output" });
@@ -68,21 +76,24 @@ export function hasJSONSchema<T extends StandardTypedV1>(
 }
 
 /**
- * Converts a schema to a JSON Schema 2020-12 of the given direction, through its native Standard
- * JSON Schema support or else through `converter`. The `$schema` of the 2020-12 dialect is
- * dropped, since it is the default of OpenAPI 3.2.
+ * Converts a schema to a JSON Schema 2020-12 of the given direction, through the converter of its
+ * vendor in `converters`, else through its native Standard JSON Schema support. The `$schema` of
+ * the 2020-12 dialect is dropped, since it is the default of OpenAPI 3.2.
  *
  * @example
  * const result = convertSchema(Issue, { direction: "output", libraryOptions: { zod: { unrepresentable: "any" } } });
  */
 export function convertSchema(
   schema: StandardTypedV1,
-  { direction, converter, libraryOptions }: ConvertSchemaOptions,
+  { direction, converters, libraryOptions }: ConvertSchemaOptions,
 ): SchemaConversion {
-  const standard = hasJSONSchema(schema) ? schema : converter?.(schema);
-  if (!standard) return { error: "unsupported" };
-  const options = libraryOptions?.[schema["~standard"].vendor];
+  const { vendor } = schema["~standard"];
+  const converter =
+    converters && Object.hasOwn(converters, vendor) ? converters[vendor] : undefined;
+  const options = libraryOptions?.[vendor];
   try {
+    const standard = converter?.(schema) ?? (hasJSONSchema(schema) ? schema : undefined);
+    if (!standard) return { error: "unsupported" };
     const { $schema, ...converted } = standard["~standard"].jsonSchema[direction]({
       target: "draft-2020-12",
       ...(options && { libraryOptions: options }),
