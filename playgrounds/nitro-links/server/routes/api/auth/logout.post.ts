@@ -6,7 +6,7 @@ import { useUserSession } from "../../../utils/session.ts";
 
 export default defineEndpoint({
   openapi: { tags: ["auth"], summary: "Sign out" },
-  validate: { response: { 204: z.undefined() } },
+  validate: { response: { 204: z.null() } },
 
   handler: async (event) => {
     const session = await useUserSession(event);

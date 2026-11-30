@@ -40,7 +40,7 @@ export default defineEndpoint({
   },
   delete: {
     openapi: { summary: "Delete a link of the signed-in user and its clicks" },
-    validate: { response: { 204: z.undefined(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
     handler: async (event) => {
       const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
       await useDatabase().sql`DELETE FROM links WHERE id = ${link.id}`;

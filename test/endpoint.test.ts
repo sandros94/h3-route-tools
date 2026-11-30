@@ -1327,13 +1327,25 @@ describe("response validation", () => {
   it("accepts h3's noContent() for a declared 204 whose schema accepts no body", async () => {
     const ep = defineEndpoint({
       method: "DELETE",
-      validate: { response: { 200: User, 204: z.undefined() } },
+      validate: { response: { 200: User, 204: z.null() } },
 
       handler: () => noContent(),
     });
     const res = await ep.fetch(request("/", { method: "DELETE" }));
     expect(res.status).toBe(204);
     expect(await res.text()).toBe("");
+  });
+
+  it("validates a Response without body as null, as Fetch reads its body", async () => {
+    const ep = (schema: StandardSchemaV1) =>
+      defineEndpoint({
+        method: "POST",
+        validate: { response: { 202: schema } },
+
+        handler: () => new Response(null, { status: 202 }),
+      });
+    expect((await ep(z.null()).fetch(request("/", { method: "POST" }))).status).toBe(202);
+    expect((await ep(z.undefined()).fetch(request("/", { method: "POST" }))).status).toBe(500);
   });
 
   it("reads the status of an HTTPResponse from another h3 copy, as h3 does", async () => {

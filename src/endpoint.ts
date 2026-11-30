@@ -234,7 +234,7 @@ type ResponseInput<Rs> =
  * schema declaring status 200), a `Response` or h3 `HTTPResponse` for a status without a schema or
  * without a body, or anything without a response schema or with a streamed status. The INPUT is
  * validated at runtime and its OUTPUT is sent. A plain value for an undeclared status is refused,
- * and a `Response` without body is validated as `undefined`.
+ * and a `Response` without body is validated as `null`.
  *
  * @example
  * type Return = HandlerReturn<{ response: typeof Issue }, {}>;

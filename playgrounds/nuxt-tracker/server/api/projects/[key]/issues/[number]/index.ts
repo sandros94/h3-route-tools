@@ -44,7 +44,7 @@ export default defineEndpoint({
   },
   delete: {
     openapi: { summary: "Delete an issue, as the owner of its project" },
-    validate: { response: { 204: z.undefined(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
     handler: async (event) => {
       const { key, number } = getEndpointInput(event).params;
       const project = await requireOwnProject(event, key);

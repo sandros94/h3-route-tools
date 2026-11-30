@@ -36,7 +36,7 @@ export default defineEndpoint({
   },
   delete: {
     openapi: { summary: "Delete a project and its issues, as its owner" },
-    validate: { response: { 204: z.undefined(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
     handler: async (event) => {
       const project = await requireOwnProject(event, getEndpointInput(event).params.key);
       await useDatabase().sql`DELETE FROM projects WHERE id = ${project.id}`;

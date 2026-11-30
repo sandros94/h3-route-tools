@@ -11,7 +11,7 @@ const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
  * (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT.
  * Errors pass through, as does anything for a `stream.response` status and a `Response` or a stream
  * for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
- * body (h3's `noContent()` included) is validated as `undefined` and sent as is, while a stream or
+ * body (h3's `noContent()` included) is validated as `null` and sent as is, while a stream or
  * a `Response` with a body for a validated status is refused. An invalid value throws an opaque 500
  * that keeps the issues in its `data`.
  *
@@ -36,7 +36,7 @@ export async function validatedResponse(
   const schema = response[Number(status)]!;
   if (opaque) {
     if (streamed) return value;
-    if (isBodyless(value)) return validated(schema, { value: undefined, status }).then(() => value);
+    if (isBodyless(value)) return validated(schema, { value: null, status }).then(() => value);
     throw new TypeError(
       `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under stream.response`,
     );
