@@ -1,7 +1,7 @@
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import type {
   EndpointFetch,
-  EndpointPathParams,
+  EndpointRouterParams,
   EndpointRoutes,
   FetchInstance,
 } from "h3-route-tools/fetch";
@@ -12,7 +12,7 @@ import { toValue } from "vue";
 import type { MaybeRefOrGetter } from "vue";
 
 type ParamsSource = MaybeRefOrGetter<{
-  readonly [N in keyof EndpointPathParams]: MaybeRefOrGetter<EndpointPathParams[N]>;
+  readonly [N in keyof EndpointRouterParams]: MaybeRefOrGetter<EndpointRouterParams[N]>;
 }>;
 
 /**
@@ -60,10 +60,10 @@ export function useRequestEndpointFetch(): EndpointFetch<EndpointRoutes> {
 
 const PARAMS = new WeakMap<object, ParamsSource | undefined>();
 
-function resolveParams(source: ParamsSource | undefined): EndpointPathParams | undefined {
+function resolveParams(source: ParamsSource | undefined): EndpointRouterParams | undefined {
   const params = toValue(source);
   if (!params) return undefined;
-  const resolved: Record<string, EndpointPathParams[string]> = {};
+  const resolved: Record<string, EndpointRouterParams[string]> = {};
   for (const [name, value] of Object.entries(params)) {
     const unwrapped = toValue(value);
     if (unwrapped !== undefined) resolved[name] = unwrapped;
@@ -71,7 +71,7 @@ function resolveParams(source: ParamsSource | undefined): EndpointPathParams | u
   return resolved;
 }
 
-function paramsKey(params: EndpointPathParams | undefined): Record<string, string> | null {
+function paramsKey(params: EndpointRouterParams | undefined): Record<string, string> | null {
   if (!params) return null;
   return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)]));
 }

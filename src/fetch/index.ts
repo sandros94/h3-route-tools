@@ -3,7 +3,7 @@ export type {
   EndpointFetch,
   EndpointFetchOptions,
   EndpointFetchResponse,
-  EndpointPathParams,
+  EndpointRouterParams,
   EndpointRoutes,
   FetchInstance,
 } from "./client.ts";

@@ -16,7 +16,7 @@ import { createEndpointFetch } from "../src/fetch/index.ts";
 import type {
   EndpointFetch,
   EndpointFetchResponse,
-  EndpointPathParams,
+  EndpointRouterParams,
   EndpointRoutes,
 } from "../src/fetch/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
@@ -586,11 +586,17 @@ describe("createEndpointFetch options", () => {
   );
 });
 
-describe("EndpointPathParams", () => {
+describe("EndpointRouterParams", () => {
   it("takes a stringable value or undefined by param name, never null", () => {
-    expectTypeOf<{ id: string; number: number; path: undefined }>().toExtend<EndpointPathParams>();
-    expectTypeOf<EndpointPathParams[string]>().toEqualTypeOf<{ toString(): string } | undefined>();
-    expectTypeOf<{ id: null }>().not.toExtend<EndpointPathParams>();
+    expectTypeOf<{
+      id: string;
+      number: number;
+      path: undefined;
+    }>().toExtend<EndpointRouterParams>();
+    expectTypeOf<EndpointRouterParams[string]>().toEqualTypeOf<
+      { toString(): string } | undefined
+    >();
+    expectTypeOf<{ id: null }>().not.toExtend<EndpointRouterParams>();
   });
 });
 

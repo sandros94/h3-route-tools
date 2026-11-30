@@ -473,11 +473,11 @@ interface Stringable {
  * The `routerParams` a call fills a route pattern with, by param name. Each value is stringified into its segment, and `undefined` leaves an optional param out.
  *
  * @example
- * const params: EndpointPathParams = { id: "web", number: 7, path: undefined };
+ * const params: EndpointRouterParams = { id: "web", number: 7, path: undefined };
  */
-export type EndpointPathParams = Readonly<Record<string, Stringable | undefined>>;
+export type EndpointRouterParams = Readonly<Record<string, Stringable | undefined>>;
 
-type CallInit = FetchOptions & { routerParams?: EndpointPathParams };
+type CallInit = FetchOptions & { routerParams?: EndpointRouterParams };
 
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 const SEPARATOR = /[/\\]/;
@@ -496,12 +496,12 @@ function routerOf(pattern: string): RouterContext<true> {
 
 interface Fill {
   readonly pattern: string;
-  readonly params: EndpointPathParams;
+  readonly params: EndpointRouterParams;
   /** The encoded value of each capture filled, by key. */
   readonly filled: Map<string, string>;
 }
 
-function own(params: EndpointPathParams, key: string): Stringable | undefined {
+function own(params: EndpointRouterParams, key: string): Stringable | undefined {
   return Object.hasOwn(params, key) ? params[key] : undefined;
 }
 
@@ -595,7 +595,7 @@ function fillSegment(pieces: RouteSegment, fill: Fill): string | undefined {
   return path;
 }
 
-function fillParams(pattern: string, { params }: { params: EndpointPathParams }): string {
+function fillParams(pattern: string, { params }: { params: EndpointRouterParams }): string {
   const router = routerOf(pattern);
   const fill: Fill = { pattern, params, filled: new Map() };
   const variant = variantOf(readRoute(pattern).variants, fill);
