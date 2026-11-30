@@ -9,9 +9,7 @@ import type { UnionToIntersection } from "./_internal/types.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
 
 /**
- * A route path in rou3 syntax: `:name` matches one segment, `**` the rest of the path and
- * `**:name` the rest of the path as a named param. nitro filenames map as `[id]` to `:id`,
- * `[...slug]` to `:slug(.*)`, which also matches the bare prefix, and `[...]` to `**`.
+ * A route path in rou3 syntax. `:name` matches one segment, `**` the rest of the path, and `**:name` the rest of the path as a named param. nitro file names map `[id]` to `:id`, `[...slug]` to `:slug(.*)`, which also matches the bare prefix, and `[...]` to `**`.
  *
  * @example
  * const path: RoutePath = "/projects/:id/files/**:path";
@@ -19,7 +17,7 @@ import type { ClientInput, ResponseWire } from "./wire.ts";
 export type RoutePath = `/${string}`;
 
 /**
- * Response bodies of one operation keyed by status, or by `default` for an untyped status.
+ * The response bodies of one operation keyed by status, or by `default` for an untyped status.
  *
  * @example
  * const responses: RouteResponses = { 200: { id: 1 }, 404: { message: "Not found" } };
@@ -27,9 +25,7 @@ export type RoutePath = `/${string}`;
 export type RouteResponses = { readonly [status: number]: unknown; readonly default?: unknown };
 
 /**
- * The client wire of one operation: the `params`, `query`, `headers` and `body` it sends
- * (`unknown` when undeclared), the response body it receives per status, and the error bodies
- * the endpoint answers with on its own per status.
+ * The client wire of one operation: the `params`, `query`, `headers` and `body` it sends, `unknown` when undeclared. It also holds the response body it receives per status, and the error bodies the endpoint answers with on its own per status.
  *
  * @example
  * type Get = Routes["/projects/:id"]["GET"] satisfies RouteOperation;
@@ -44,12 +40,9 @@ export interface RouteOperation {
 }
 
 /**
- * The operations of one route keyed by method, or by `"*"` for an endpoint answering every method.
- * A method key wins over `"*"` for that method. `"~registered"` lists the methods the route is
- * registered for, every method without it (as `defineEndpoints` registers its paths). A request
- * with a registered method stops at the route, which answers the methods it declares no operation
- * for with a `405`, while a request with another method falls through to the next route matching
- * its path.
+ * The operations of one route keyed by method, or by `"*"` for an endpoint answering every method. A method key wins over `"*"` for that method.
+ *
+ * `"~registered"` lists the methods the route is registered for, every method without it, as `defineEndpoints` registers its paths. A request with a registered method stops at the route, which answers a `405` for a method it declares no operation for. A request with another method falls through to the next route matching its path.
  *
  * @example
  * type Project = Routes["/projects/:id"]; // { GET: RouteOperation; DELETE: RouteOperation }
@@ -60,8 +53,7 @@ export type RouteMethods = { readonly [M in HTTPMethod | "*"]?: RouteOperation }
 };
 
 /**
- * Every route of an app keyed by its path in rou3 syntax, the model both `defineEndpoints` records
- * and generated route modules produce.
+ * Every route of an app keyed by its path in rou3 syntax. `defineEndpoints` records and generated route modules both produce it.
  *
  * @example
  * type Routes = InferRoutes<typeof endpoints> satisfies RouteMap;
@@ -69,7 +61,7 @@ export type RouteMethods = { readonly [M in HTTPMethod | "*"]?: RouteOperation }
 export type RouteMap = { readonly [path: RoutePath]: RouteMethods };
 
 /**
- * The named params of a route path, each a `string` (`string | undefined` when optional).
+ * The named params of a route path, each a `string`, or `string | undefined` when optional.
  *
  * @example
  * type Params = RouteParams<"/projects/:id/files/**:path">; // { id: string; path: string }
@@ -120,9 +112,7 @@ type OnPath<Op, Path extends string> = {
 };
 
 /**
- * The operations of an endpoint (or a plain h3 handler) registered on `Path`, with the params rou3
- * reads from `Path` (unnamed captures included), each typed by the endpoint's params schema where
- * it declares it.
+ * The operations of an endpoint, or a plain h3 handler, registered on `Path`. Each takes the params rou3 reads from `Path`, unnamed captures included, typed by the endpoint's params schema where it declares them.
  *
  * @example
  * type Issues = EndpointRoute<typeof import("./server/api/issues").default, "/api/issues">;
@@ -132,9 +122,7 @@ export type EndpointRoute<E, Path extends string> = {
 };
 
 /**
- * The key of the operation that answers `Method` among the operation keys `Operations`: the
- * method's own, GET for a HEAD without its own, else `"*"`, `never` when none answers, as an
- * endpoint dispatches a request.
+ * The key of the operation that answers `Method` among the keys `Operations`, as an endpoint dispatches a request. That is the method's own, GET for a HEAD without its own, else `"*"`, and `never` when none answers.
  *
  * @internal
  * @example
@@ -153,8 +141,7 @@ export type OperationKey<Operations, Method> = Method extends Operations
       : never;
 
 /**
- * The operation an endpoint (or a plain h3 handler) answers for `Method` on `Path`, by its
- * {@link OperationKey}, `never` when it answers none.
+ * The operation an endpoint, or a plain h3 handler, answers for `Method` on `Path`, by its {@link OperationKey}. `never` when it answers none.
  *
  * @example
  * type GetIssue = EndpointOperation<typeof import("./server/api/issues/[id].get").default, "/api/issues/:id", "GET">;
@@ -169,8 +156,7 @@ export type EndpointOperation<E, Path extends string, Method extends HTTPMethod>
     : never;
 
 /**
- * A `{ "/path": endpoint }` record as `defineEndpoints` takes it. A `defineEndpoints` record as
- * value, an open one included, registers its own record under the path as prefix.
+ * A `{ "/path": endpoint }` record as `defineEndpoints` takes it. A `defineEndpoints` record as a value, an open one included, registers its own record under the path as prefix.
  *
  * @example
  * const record = { "/issues": listIssues, "/admin": adminEndpoints } satisfies EndpointRecord;
@@ -187,16 +173,13 @@ export type EndpointRecord = {
  */
 export interface EndpointsOptions {
   /**
-   * Runs before every endpoint of the record, nested records included, outermost first. A
-   * middleware that returns a value answers instead of the endpoint, as h3 middleware does, and
-   * that value skips the endpoint's `validate.response`.
+   * Runs before every endpoint of the record, nested records included, outermost first. A middleware that returns a value answers instead of the endpoint, as h3 middleware does, and its value skips the endpoint's `validate.response`.
    */
   middleware?: Middleware[];
 }
 
 /**
- * What a `defineEndpoints` plugin exposes under its `~endpoints` key, as plain data whose record
- * and lists are frozen, the endpoints and middleware it was given kept as they are.
+ * What a `defineEndpoints` plugin exposes under its `~endpoints` key, as frozen plain data. The endpoints and middleware it was given are kept as they are.
  *
  * @example
  * const { routes, middleware } = adminEndpoints["~endpoints"];
@@ -219,9 +202,7 @@ export interface EndpointsPlugin<R extends EndpointRecord = EndpointRecord> exte
 declare const NEEDS: unique symbol;
 
 /**
- * A `defineEndpoints` record whose params schemas require `Needs`, keys no path of the record
- * captures, as a record nested under a param prefix receives the params of its full path. h3's
- * `register()` refuses it: nest it in a record under a prefix capturing those keys.
+ * A `defineEndpoints` record whose params schemas require `Needs`, keys no path of the record captures. A record nested under a param prefix receives the params of its full path, which can capture them. h3's `register()` refuses it: nest it in a record under a prefix capturing those keys.
  *
  * @internal
  * @example
@@ -282,8 +263,7 @@ type Leaves<R, Base extends string> = {
 type FlatRoutes<R, Base extends string> = Leaves<R, Base> & NestedRoutes<R, Base>;
 
 /**
- * The route map of a `defineEndpoints` plugin or record, nested records keyed by their full path.
- * Maps of several plugins compose with `&`.
+ * The route map of a `defineEndpoints` plugin or record, nested records keyed by their full path. Maps of several plugins compose with `&`.
  *
  * @example
  * type Routes = InferRoutes<typeof endpoints>; // { "/issues": ...; "/admin/stats": ... }
@@ -292,8 +272,7 @@ type FlatRoutes<R, Base extends string> = Leaves<R, Base> & NestedRoutes<R, Base
 export type InferRoutes<T> = FlatRoutes<RecordOf<T>, "">;
 
 /**
- * A route map under `Prefix`, as a `defineEndpoints` record nests a plugin under its path: a
- * trailing `/` of the prefix is dropped and the nested `/` path becomes the prefix itself.
+ * A route map under `Prefix`, as a `defineEndpoints` record nests a plugin under its path. A trailing `/` of the prefix is dropped, and the nested `/` path becomes the prefix itself.
  *
  * @example
  * type Routes = PrefixRoutes<"/api", InferRoutes<typeof api>>; // { "/api/issues": ...; "/api": ... }
@@ -340,12 +319,9 @@ type NestedIssue<R, Base extends string> = RoutePath extends keyof R
     }[keyof R & string];
 
 /**
- * `unknown` for each path whose endpoints' params schemas fit the params of their path in the
- * record, else an object whose required keys name each mismatch: a param of the path missing from
- * the schema, or a schema key that accepts no string. A nested `defineEndpoints` record is checked
- * by the full paths of its endpoints in the record. A schema may declare the keys rou3 reads for
- * unnamed captures (`"0"`, `"1"`, ... and the `_` of a bare `**`), as `getRouterParams` returns
- * them, and keys the path does not capture, which {@link RecordNeeds} lists when required.
+ * `unknown` for each path whose endpoints' params schemas fit the params of their path in the record. Otherwise, an object whose required keys name each mismatch: a param missing from the schema, or a schema key that accepts no string.
+ *
+ * A nested `defineEndpoints` record is checked by the full paths of its endpoints in the record. A schema may declare the keys rou3 reads for unnamed captures, `"0"`, `"1"` and so on, and the `_` of a bare `**`. It may also declare keys the path does not capture, which {@link RecordNeeds} lists when required.
  *
  * @internal
  * @example
@@ -364,9 +340,7 @@ type EndpointNeeds<Path extends string, E> = {
 }[keyof WireOf<E>];
 
 /**
- * The params schema keys a record's endpoints require, nested records included, that their full
- * path in the record does not capture, as `defineEndpoints` registers them. `never` for a record
- * whose paths capture every required key.
+ * The params schema keys a record's endpoints require, nested records included, that their full path in the record does not capture. `never` for a record whose paths capture every required key.
  *
  * @internal
  * @example
@@ -382,12 +356,9 @@ export type RecordNeeds<R, Base extends string = ""> = RoutePath extends keyof R
     }[keyof R & string];
 
 /**
- * Registers a `{ "/path": endpoint }` record on an h3 app, each path checked against its
- * endpoint's params schema. Every method of a path reaches its endpoint, which answers undeclared
- * methods with `405`. A nested `defineEndpoints` record registers under its path as prefix, its
- * endpoints receiving the params of their full path. A record whose params schemas require keys
- * its paths do not capture is an {@link OpenEndpoints} record, to nest under a prefix capturing
- * them.
+ * Registers a `{ "/path": endpoint }` record on an h3 app, each path checked against its endpoint's params schema. Every method of a path reaches its endpoint, which answers undeclared methods with `405`.
+ *
+ * A nested `defineEndpoints` record registers under its path as prefix, and its endpoints receive the params of their full path. A record whose params schemas require keys its paths do not capture is an {@link OpenEndpoints} record. Nest it under a prefix capturing them.
  *
  * @example
  * const admin = defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] });

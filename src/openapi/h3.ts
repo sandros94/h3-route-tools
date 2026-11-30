@@ -7,9 +7,7 @@ import { generateOpenAPIDocument } from "./generate.ts";
 import type { OpenAPIGeneratorConfig, OpenAPIRouteEntry } from "./generate.ts";
 
 /**
- * The route registrations of an h3 app in registration order, as {@link generateOpenAPIDocument}
- * documents them. A sub-app mounted with `app.mount` is included under its base, with the routes
- * it had when it was mounted. Reads the internal `app["~routes"]` table of h3.
+ * Lists the route registrations of an h3 app in registration order, as {@link generateOpenAPIDocument} takes them. A sub-app mounted with `app.mount` is listed under its base, with the routes it had when it was mounted. It reads h3's internal `app["~routes"]` table.
  *
  * @example
  * // openapi.build.ts, run before bundling the server that serves the file
@@ -25,8 +23,7 @@ export function getRouteEntries(app: H3Core): OpenAPIRouteEntry[] {
 }
 
 /**
- * Options of {@link defineOpenAPIHandler}: the generator options, and `onDiagnostics`, called with
- * the diagnostics of each build in place of logging its warnings and errors with `console.warn`.
+ * The options of {@link defineOpenAPIHandler}: the generator options, plus `onDiagnostics`. `onDiagnostics` receives the diagnostics of each build, instead of the handler logging warnings and errors with `console.warn`.
  *
  * @example
  * const config: OpenAPIHandlerConfig = { document: { info: { title: "Tracker", version: "1.0.0" } }, onDiagnostics: (diagnostics) => logger.warn(diagnostics) };
@@ -36,10 +33,9 @@ export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
 }
 
 /**
- * An h3 handler serving the OpenAPI document of the app it is registered on, as JSON with
- * `cache-control: no-cache` unless a middleware sets another. The document is generated on the
- * first request, shared by the requests arriving while it builds, and generated again whenever the
- * route table of the app changes or a build fails. A UI is a page loading it.
+ * Creates an h3 handler serving the OpenAPI document of the app it is registered on, as JSON. It sends `cache-control: no-cache`, unless a middleware sets another.
+ *
+ * The document is generated on the first request and shared by the requests arriving while it builds. It is generated again whenever the app's route table changes or a build fails. To add a UI, serve a page that loads the document.
  *
  * @example
  * app.get("/_openapi.json", defineOpenAPIHandler({ document: { info: { title: "Tracker", version: "1.0.0" } } }));

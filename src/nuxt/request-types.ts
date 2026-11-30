@@ -20,11 +20,9 @@ type Part<Handler, K extends string> =
   Operation<Handler> extends infer Op ? (Op extends { [P in K]: infer V } ? V : never) : never;
 
 /**
- * The body a handler accepts: the request body of an endpoint as its client sends it, JSON,
- * form data or a stream, or else what Nuxt reads from the handler.
+ * The body a handler accepts: an endpoint's request body as its client sends it, as JSON, form data or a stream. For any other handler, it is what Nuxt reads from it.
  *
- * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next
- * to GET. The generated checks refuse every other operation nitro never routes to a method file.
+ * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next to GET. The generated checks refuse every other operation nitro never routes to a method file.
  *
  * @example
  * type Body = RequestBodyOf<typeof import("./server/api/upload.post.ts").default>;
@@ -34,11 +32,9 @@ export type RequestBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
   : Part<Handler, "body">;
 
 /**
- * The query a handler accepts: an endpoint's query as its client sends it, numbers and booleans
- * included, or else what Nuxt reads from the handler.
+ * The query a handler accepts: an endpoint's query as its client sends it, numbers and booleans included. For any other handler, it is what Nuxt reads from it.
  *
- * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next
- * to GET. The generated checks refuse every other operation nitro never routes to a method file.
+ * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next to GET. The generated checks refuse every other operation nitro never routes to a method file.
  *
  * @example
  * type Query = RequestQueryOf<typeof import("./server/api/search.get.ts").default>;
@@ -48,11 +44,9 @@ export type RequestQueryOf<Handler> = [EndpointOf<Handler>] extends [never]
   : Part<Handler, "query">;
 
 /**
- * The headers a handler accepts: an endpoint's headers as its client sends them, or else what
- * Nuxt reads from the handler.
+ * The headers a handler accepts: an endpoint's headers as its client sends them. For any other handler, it is what Nuxt reads from it.
  *
- * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next
- * to GET. The generated checks refuse every other operation nitro never routes to a method file.
+ * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next to GET. The generated checks refuse every other operation nitro never routes to a method file.
  *
  * @example
  * type Headers = RequestHeadersOf<typeof import("./server/api/me.get.ts").default>;
@@ -62,12 +56,9 @@ export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
   : Part<Handler, "headers">;
 
 /**
- * The body of a handler's resolved response: the response bodies of an endpoint below status 400
- * as its client receives them, `unknown` for an endpoint declaring a redirect, or else what Nuxt
- * reads from the handler.
+ * The body of a handler's resolved response: an endpoint's response bodies below status 400, as its client receives them. It is `unknown` for an endpoint declaring a redirect. For any other handler, it is what Nuxt reads from it.
  *
- * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next
- * to GET. The generated checks refuse every other operation nitro never routes to a method file.
+ * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next to GET. The generated checks refuse every other operation nitro never routes to a method file.
  *
  * @example
  * type Issue = ResponseBodyOf<typeof import("./server/api/issues.post.ts").default>;

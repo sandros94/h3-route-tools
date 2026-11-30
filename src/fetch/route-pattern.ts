@@ -1,8 +1,7 @@
 import { routeNodeKeys } from "rou3";
 
 /**
- * A capture of a route pattern, keyed as rou3 reads it: by its name, else by its position among
- * the unnamed captures (`"0"`, `"1"`, ...). A bare `**` is also read as `_`, its `alias`.
+ * A capture of a route pattern, keyed as rou3 reads it: by its name, else by its position among the unnamed captures (`"0"`, `"1"`, ...). A bare `**` is also read as `_`, its `alias`.
  *
  * @example
  * const capture: RouteCapture = { kind: "capture", key: "id", named: true, multi: false, optional: false, segment: true };
@@ -39,9 +38,7 @@ export type RoutePiece = { readonly kind: "text"; readonly text: string } | Rout
 export type RouteSegment = readonly RoutePiece[];
 
 /**
- * A route pattern as rou3 adds it: the routes its optional syntax expands into, fullest first,
- * each as its segments. `routes` holds, at the same index, a pattern matching the paths of each
- * variant.
+ * A route pattern as rou3 adds it: the routes its optional syntax expands into, fullest first, each as its segments. `routes` holds, at the same index, a pattern matching the paths of each variant.
  *
  * @example
  * const reading: RouteReading = readRoute("/a/:x?"); // variants: "/a/:x", "/a"
@@ -52,8 +49,7 @@ export interface RouteReading {
 }
 
 /**
- * Percent-encodes literal route text as rou3 keys it: the URL path percent-encode set as UTF-8
- * `%XX`, a lone surrogate as U+FFFD, a `%` kept.
+ * Percent-encodes literal route text as rou3 keys it: the URL path percent-encode set as UTF-8 `%XX`, a lone surrogate as U+FFFD, a `%` kept.
  *
  * @example
  * encodeLiteral("café"); // "caf%C3%A9"
@@ -87,9 +83,7 @@ const NAME = /^[A-Za-z_]\w*/;
 const DOT = /^(?:\.|%2e)(\.|%2e)?$/i;
 
 /**
- * Reads a route pattern as rou3's `addRoute` does: resolves its dot segments, expands its groups
- * and modifiers, and keys its captures. It throws rou3's error for a pattern rou3 rejects, and a
- * `TypeError` for a pattern it reads into other nodes than the installed rou3 inserts.
+ * Reads a route pattern as rou3's `addRoute` does: resolves its dot segments, expands its groups and modifiers, and keys its captures. It throws rou3's error for a pattern rou3 rejects, and a `TypeError` for a pattern it reads into other nodes than the installed rou3 inserts.
  *
  * @example
  * readRoute("/files/:id/**").variants; // [[text "files"], [capture "id"], [capture "0", alias "_"]]
@@ -272,8 +266,7 @@ function expandModifiers(segments: readonly Token[][]): Token[][][] {
 }
 
 /**
- * Reads a segment, numbering its unnamed captures over the pattern, a `**` taking a `:name` aside.
- * A whole-segment catch-all may match no segment when it is a bare `**`, or a `*` ending the route.
+ * Reads a segment, numbering its unnamed captures over the pattern, a `**` taking a `:name` aside. A whole-segment catch-all may match no segment when it is a bare `**`, or a `*` ending the route.
  */
 function readSegment(
   tokens: readonly Token[],

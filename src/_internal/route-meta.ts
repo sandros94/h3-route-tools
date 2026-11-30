@@ -16,8 +16,7 @@ type RouteMeta = H3RouteMeta & { readonly [DECODE_PARAMS]?: RegisteredDecodePara
 type DecodeContext = { [OPERATION_DECODE_PARAMS]?: DecodeSetting };
 
 /**
- * The route meta carrying the `decodeParams` of each operation of an endpoint registered by a
- * `defineEndpoints` record, for the record middleware running before the endpoint.
+ * The route meta carrying the `decodeParams` of each operation of an endpoint registered by a `defineEndpoints` record, for the record middleware running before the endpoint.
  *
  * @example
  * app.all(path, endpoint, { meta: decodeParamsMeta(getEndpointDefinition(endpoint)) });
@@ -31,8 +30,7 @@ export function decodeParamsMeta(definition: EndpointDefinition | undefined): H3
 }
 
 /**
- * The key of the operation that answers `method` among `operations`: the method's own, GET for a
- * HEAD without its own, else `"*"`, `undefined` when none answers.
+ * The key of the operation that answers `method` among `operations`: the method's own, GET for a HEAD without its own, else `"*"`, `undefined` when none answers.
  *
  * @example
  * const operation = definition.operations[operationKey(definition.operations, event.req.method)];
@@ -47,9 +45,7 @@ export function operationKey<K extends string>(
 }
 
 /**
- * Whether the route params of `event` are read decoded by the operation answering it: the
- * `decodeParams` of the one bound to the event, else of the registered endpoint's operation for
- * the request method, else `false`, as h3's `getRouterParams` reads them.
+ * Whether the route params of `event` are read decoded by the operation answering it: the `decodeParams` of the one bound to the event, else of the registered endpoint's operation for the request method, else `false`, as h3's `getRouterParams` reads them.
  *
  * @example
  * const params = getRouterParams(event, { decode: endpointParamsDecoding(event) });
@@ -63,8 +59,7 @@ export function endpointParamsDecoding(event: H3Event): boolean {
 }
 
 /**
- * Marks `event` as answered by an operation with this own `decodeParams`, for readers that only
- * hold the event.
+ * Marks `event` as answered by an operation with this own `decodeParams`, for readers that only hold the event.
  *
  * @example
  * bindDecodeParams(event, operation);

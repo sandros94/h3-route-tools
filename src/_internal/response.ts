@@ -7,17 +7,7 @@ import type { OperationDefinition } from "../endpoint.ts";
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 
 /**
- * Validates a handler return against the `validate.response` schema of the status it responds with
- * (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT.
- * Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream
- * for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
- * body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a
- * `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included),
- * whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a
- * body for a validated status is refused. The headers h3 sends with the return are validated
- * against the `responseHeaders` schema of the status (see {@link sentHeaders}), whose OUTPUT is
- * discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps
- * the issues in its `data`.
+ * Validates a handler return against the `validate.response` schema of the status it responds with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT. Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included), whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a body for a validated status is refused. The headers h3 sends with the return are validated against the `responseHeaders` schema of the status (see {@link sentHeaders}), whose OUTPUT is discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps the issues in its `data`.
  *
  * @example
  * return validatedResponse(await handler(event), { event, operation });
@@ -84,11 +74,7 @@ async function validated(
 }
 
 /**
- * The headers h3 sends with a handler return, as `prepareResponse` merges them: a `Response`'s own
- * headers under `event.res.headers` (`event.res.errHeaders` from status 400), an `HTTPResponse`'s
- * own headers under `event.res.headers` at any status, and `event.res.headers` for any other value.
- * A later `set-cookie` is appended, any other header replaced. The `content-type` and
- * `content-length` h3 derives from a plain value's body are not among them.
+ * The headers h3 sends with a handler return, as `prepareResponse` merges them: a `Response`'s own headers under `event.res.headers` (`event.res.errHeaders` from status 400), an `HTTPResponse`'s own headers under `event.res.headers` at any status, and `event.res.headers` for any other value. A later `set-cookie` is appended, any other header replaced. The `content-type` and `content-length` h3 derives from a plain value's body are not among them.
  */
 function sentHeaders(
   value: unknown,
@@ -106,8 +92,7 @@ function sentHeaders(
 }
 
 /**
- * Headers as a record of lowercase names, as `Headers` iterates them: each value combined as the
- * Fetch standard combines it, but `set-cookie`, which Fetch never combines, a list of every value.
+ * Headers as a record of lowercase names, as `Headers` iterates them: each value combined as the Fetch standard combines it, but `set-cookie`, which Fetch never combines, a list of every value.
  */
 function headerRecord(headers: Headers): Record<string, string | string[]> {
   const record: Record<string, string | string[]> = {};

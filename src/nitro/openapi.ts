@@ -16,9 +16,7 @@ const CONFIG_MODULE = "#route-tools/openapi-config";
 const CONFIG_EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
 
 /**
- * The handler files serving the document, in the `runtime` dir next to this module and with its
- * extension: `jit` generates it on request, `prerender` answers the prerenderer with the document
- * and its diagnostics.
+ * The handler files serving the document, in the `runtime` dir next to this module and with its extension: `jit` generates it on request, `prerender` answers the prerenderer with the document and its diagnostics.
  *
  * @example
  * const exclude = Object.values(documentHandlers());
@@ -31,9 +29,7 @@ export function documentHandlers(): { readonly jit: string; readonly prerender: 
 }
 
 /**
- * How this nitro instance serves the document: `jit` registers the generating handler, `static`
- * prerenders the file during the build, and `prerender` is the prerenderer of such a build. Throws
- * when `mode` is `build` and nitro runs without a build.
+ * How this nitro instance serves the document: `jit` registers the generating handler, `static` prerenders the file during the build, and `prerender` is the prerenderer of such a build. Throws when `mode` is `build` and nitro runs without a build.
  *
  * @example
  * documentTarget(nitro, { mode: "auto" }); // "static" in `nitro build`, "jit" in `nitro serve`
@@ -54,9 +50,7 @@ export function documentTarget(
 }
 
 /**
- * Serves the OpenAPI document of the endpoints on `openapi.route` from this nitro instance, as
- * {@link documentTarget} decides, its handlers bundled through `noExternals` since they import
- * the virtual modules of the build. A static build fails when `openapi.failOn` says so.
+ * Serves the OpenAPI document of the endpoints on `openapi.route` from this nitro instance, as {@link documentTarget} decides, its handlers bundled through `noExternals` since they import the virtual modules of the build. A static build fails when `openapi.failOn` says so.
  *
  * @example
  * setupOpenAPI(nitro, resolveOptions(nitro.options.routeTools).openapi);
@@ -94,8 +88,7 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
 }
 
 /**
- * The OpenAPI config files, highest priority first: each `openapi.config` that exists in the scan
- * dirs, in their order (the server dir first, the root dir without scan dirs).
+ * The OpenAPI config files, highest priority first: each `openapi.config` that exists in the scan dirs, in their order (the server dir first, the root dir without scan dirs).
  *
  * @example
  * const files = resolveConfigFiles(nitro);
@@ -110,8 +103,7 @@ export function resolveConfigFiles(nitro: Nitro): string[] {
 }
 
 /**
- * Whether a build fails under `failOn`: load failures and error diagnostics fail `error` and
- * `warn`, warnings fail `warn`.
+ * Whether a build fails under `failOn`: load failures and error diagnostics fail `error` and `warn`, warnings fail `warn`.
  *
  * @example
  * if (fails(build, { failOn: "error" })) throw new Error("OpenAPI document has errors");
@@ -178,8 +170,7 @@ function renderLoaders(
 }
 
 /**
- * The generator options of the nitro config: the document served from nitro's `baseURL`, as
- * nitro's own OpenAPI document is, through a `servers` entry unless the document sets its own.
+ * The generator options of the nitro config: the document served from nitro's `baseURL`, as nitro's own OpenAPI document is, through a `servers` entry unless the document sets its own.
  *
  * @example
  * inlineConfig(openapi, { baseURL: "/base/" }).document.servers; // [{ url: "/base" }]

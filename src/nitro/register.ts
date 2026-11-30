@@ -12,9 +12,7 @@ import type { RegisterEntry } from "./options.ts";
 const EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
 
 /**
- * A record of `routeTools.register` with its handler resolved: `specifier` is what the generated
- * modules import, an absolute path or a package specifier, and `module` the virtual handler
- * serving it.
+ * A record of `routeTools.register` with its handler resolved: `specifier` is what the generated modules import, an absolute path or a package specifier, and `module` the virtual handler serving it.
  *
  * @example
  * const record: RegisteredRecord = {
@@ -32,10 +30,7 @@ export interface RegisteredRecord {
 }
 
 /**
- * Resolves the handlers of `routeTools.register` entries, after nitro's `alias`: a path starting
- * with `./` or `../` against `rootDir` and an absolute path as is, both with or without their
- * extension, and anything else as a package specifier from `rootDir`. Throws when a handler does
- * not resolve.
+ * Resolves the handlers of `routeTools.register` entries, after nitro's `alias`: a path starting with `./` or `../` against `rootDir` and an absolute path as is, both with or without their extension, and anything else as a package specifier from `rootDir`. Throws when a handler does not resolve.
  *
  * @example
  * const records = resolveRecords(register, { rootDir: nitro.options.rootDir, alias: nitro.options.alias });
@@ -91,10 +86,7 @@ export function registerRoute({ route }: Pick<RegisteredRecord, "route">): strin
 }
 
 /**
- * The module of the h3 app serving a record under its prefix, which throws when the module's
- * default export is not a `defineEndpoints` record. Its `app` export holds the record under its
- * prefix, as the generated types and the OpenAPI document describe it, and its default export
- * mounts that app under nitro's `base` URL, where nitro's router serves the prefix.
+ * The module of the h3 app serving a record under its prefix, which throws when the module's default export is not a `defineEndpoints` record. Its `app` export holds the record under its prefix, as the generated types and the OpenAPI document describe it, and its default export mounts that app under nitro's `base` URL, where nitro's router serves the prefix.
  *
  * @example
  * nitro.options.virtual[record.module] = () => registerHandler(record, { base: nitro.options.baseURL });

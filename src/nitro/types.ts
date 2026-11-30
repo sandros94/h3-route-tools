@@ -12,8 +12,7 @@ import type {
 import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch";
 
 /**
- * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a
- * file without a method suffix), each as the type of its module.
+ * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a file without a method suffix), each as the type of its module.
  *
  * @example
  * type Files = { "/notes": { GET: typeof import("./server/routes/notes/index.get.ts") } };
@@ -23,8 +22,7 @@ export type RouteFiles = { readonly [path: string]: { readonly [method: string]:
 type IsAny<T> = [0] extends [1 & T] ? true : false;
 
 /**
- * The default export of a handler module, `unknown` when the module has none or when the module
- * or its default export is `any`, which is the type of an import TypeScript resolves no types for.
+ * The default export of a handler module, `unknown` when the module has none or when the module or its default export is `any`, which is the type of an import TypeScript resolves no types for.
  *
  * @example
  * type Handler = HandlerOf<typeof import("./server/routes/notes/index.get.ts")>;
@@ -54,9 +52,7 @@ export type EndpointOf<Handler> =
 type ModuleEndpoint<Module> = EndpointOf<HandlerOf<Module>>;
 
 /**
- * The handler of a module the route map types, as `EndpointRoute` types a handler: an endpoint by
- * its operations, a plain handler by its return for every method. `never` for a module without
- * types or whose default export is no handler.
+ * The handler of a module the route map types, as `EndpointRoute` types a handler: an endpoint by its operations, a plain handler by its return for every method. `never` for a module without types or whose default export is no handler.
  */
 type ModuleHandler<Module> =
   HandlerOf<Module> extends (...args: never[]) => unknown ? HandlerOf<Module> : never;
@@ -78,8 +74,7 @@ type MethodFiles<Path extends string, Methods> = {
 };
 
 /**
- * The methods nitro serves by the method files of a path, before its file without a method
- * suffix and the registered routes of the path: the method of each file, and HEAD by a GET file.
+ * The methods nitro serves by the method files of a path, before its file without a method suffix and the registered routes of the path: the method of each file, and HEAD by a GET file.
  *
  * @internal
  * @example
@@ -133,9 +128,7 @@ type Remaining<Files, Path, Methods> = Path extends keyof Files & string
   : Methods;
 
 /**
- * The routes of the registered records nitro serves next to an app's handler files: a record
- * route a file without a method suffix serves the path of is left out, and one sharing its path
- * with method files keeps the methods they leave.
+ * The routes of the registered records nitro serves next to an app's handler files: a record route a file without a method suffix serves the path of is left out, and one sharing its path with method files keeps the methods they leave.
  *
  * @example
  * type Served = UnshadowedRoutes<
@@ -166,16 +159,11 @@ type MergeRoutes<A, B> = {
 };
 
 /**
- * The route map of an app's handler files and of the records it registers, as
- * `createEndpointFetch` takes it. Each file is typed as `EndpointRoute` types its handler: an
- * endpoint by its operations, a plain handler by its return for every method. A method file
- * registers the path for its method and contributes the operation its handler answers it with
- * (see `EndpointOperation`, a HEAD file's endpoint answering by its GET operation when it
- * declares no HEAD one), none when its endpoint answers it with a `405` or the module has no
- * types. A file without a method suffix registers the path for every method and contributes the
- * operations of its handler. A registered route keeps its registration and its operations,
- * nothing when a file without a method suffix serves the path. Both answer only the methods no
- * method file of the path serves, HEAD served by the GET file when there is one.
+ * The route map of an app's handler files and of the records it registers, as `createEndpointFetch` takes it. Each file is typed as `EndpointRoute` types its handler: an endpoint by its operations, a plain handler by its return for every method.
+ *
+ * A method file registers the path for its method. It contributes the operation its handler answers the method with, as `EndpointOperation` reads it, so a HEAD file's endpoint without a HEAD operation answers by its GET one. It contributes none when its endpoint answers the method with a `405`, or the module has no types.
+ *
+ * A file without a method suffix registers the path for every method and contributes the operations of its handler. A registered route keeps its registration and its operations, and has none when a file without a method suffix serves the path. Both answer only the methods no method file of the path serves, HEAD served by the GET file when there is one.
  *
  * @example
  * type Routes = NitroRoutes<
@@ -194,9 +182,7 @@ type RecordOf<Module> =
     : never;
 
 /**
- * The routes of a module registered with `routeTools.register`, mounted under `Route` as nitro
- * serves them: those of its default export when it is a `defineEndpoints` record, an open one
- * included, each with the params of its full path, else none.
+ * The routes of a module registered with `routeTools.register`, mounted under `Route` as nitro serves them: those of its default export when it is a `defineEndpoints` record, an open one included, each with the params of its full path, else none.
  *
  * @example
  * type Api = RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>;
@@ -206,10 +192,7 @@ export type RegisteredRoutes<Route extends RoutePath, Module> = [RecordOf<Module
   : InferRoutes<{ [K in Route]: RecordOf<Module> }>;
 
 /**
- * `unknown` when the default export of a module registered with `routeTools.register` is a
- * `defineEndpoints` record whose params schemas fit the full paths of their endpoints under
- * `Route`, else an object whose keys name the module and each mismatch: a key a schema requires
- * that no path captures, or one of the checks of `RouteIssues` on the full paths.
+ * `unknown` when the default export of a module registered with `routeTools.register` is a `defineEndpoints` record whose params schemas fit the full paths of their endpoints under `Route`, else an object whose keys name the module and each mismatch: a key a schema requires that no path captures, or one of the checks of `RouteIssues` on the full paths.
  *
  * @example
  * undefined as unknown satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import("./server/lib/api.ts")>;
@@ -250,9 +233,7 @@ type NeedsCheck<Path extends string, Needs extends string> = [Needs] extends [ne
   : { [K in `params schema key '${Needs}' is not a param of '${Path}'`]: never };
 
 /**
- * `unknown` when the `validate.params` schema of a handler module's endpoint matches the params
- * of `Path`, else an object whose keys name each mismatch: a param of `Path` missing from the
- * schema, a schema key that accepts no string, or a schema key `Path` does not capture.
+ * `unknown` when the `validate.params` schema of a handler module's endpoint matches the params of `Path`, else an object whose keys name each mismatch: a param of `Path` missing from the schema, a schema key that accepts no string, or a schema key `Path` does not capture.
  *
  * @example
  * undefined as unknown satisfies ParamsIssues<"/notes/:id", typeof import("./server/routes/notes/[id].ts")>;
@@ -294,9 +275,7 @@ type Covers<F, P> = F extends [infer FH extends string, ...infer FR]
     : false;
 
 /**
- * How rou3 ranks a route ending in a catch-all against the record's bare `**` on the same node: a
- * bare `**` ties with it, a `**:name` (or `:name+`, which rou3 adds as one) outranks it on one
- * segment or more, a `*` or a `:name(.*)` outranks it on every path.
+ * How rou3 ranks a route ending in a catch-all against the record's bare `**` on the same node: a bare `**` ties with it, a `**:name` (or `:name+`, which rou3 adds as one) outranks it on one segment or more, a `*` or a `:name(.*)` outranks it on every path.
  */
 type CatchAll<F extends string> = F extends `${string}/**`
   ? "bare"
@@ -305,12 +284,7 @@ type CatchAll<F extends string> = F extends `${string}/**`
     : "any";
 
 /**
- * Whether nitro's router serves every path of the record path `P` by the route `F`, both as node
- * segments, before the route of the record, which is the wildcard of the node its prefix `N`
- * lands on: `F` walks the prefix on the same nodes, then sits below it, or on it but off its
- * wildcard, and matches every path of `P`, or ends on that wildcard and outranks the record there
- * (`K`, see {@link CatchAll}). A bare `**` there takes the methods it is registered for, which
- * {@link FileShadows} narrows.
+ * Whether nitro's router serves every path of the record path `P` by the route `F`, both as node segments, before the route of the record, which is the wildcard of the node its prefix `N` lands on: `F` walks the prefix on the same nodes, then sits below it, or on it but off its wildcard, and matches every path of `P`, or ends on that wildcard and outranks the record there (`K`, see {@link CatchAll}). A bare `**` there takes the methods it is registered for, which {@link FileShadows} narrows.
  */
 type Takes<F, P, N extends unknown[], K> = N extends [unknown, ...infer NR]
   ? F extends [infer FH extends string, ...infer FR]
@@ -467,18 +441,7 @@ type Shadows<Prefix extends string, Routes, Files, Records extends string> =
   | CatchAllTies<Prefix, Files, Records, Segments<Prefix>>;
 
 /**
- * `unknown` when nitro serves every path of a module registered with `routeTools.register` under
- * `Route` by the record, else an object whose keys name each record path and method another
- * nitro route serves first: a route of `Files`, which maps each path to the methods it is
- * registered for (`""` for every method), a GET route serving HEAD too, or the route of a record
- * registered under one of the prefixes of `Records`. A route takes a record path when it walks the
- * record's prefix on the same rou3 nodes and either matches every path of the record path off the
- * record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the
- * routes of one node. A route for every method ending in a bare `**` on that catch-all, or a
- * record on it, ties with the record, nitro serving the one registered first, and is named too.
- * Under a prefix with params, a route with a static segment for a param of the prefix takes only
- * some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of
- * the same path as a record path is left to {@link UnshadowedRoutes}.
+ * `unknown` when nitro serves every path of a module registered with `routeTools.register` under `Route` by the record, else an object whose keys name each record path and method another nitro route serves first: a route of `Files`, which maps each path to the methods it is registered for (`""` for every method), a GET route serving HEAD too, or the route of a record registered under one of the prefixes of `Records`. A route takes a record path when it walks the record's prefix on the same rou3 nodes and either matches every path of the record path off the record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the routes of one node. A route for every method ending in a bare `**` on that catch-all, or a record on it, ties with the record, nitro serving the one registered first, and is named too. Under a prefix with params, a route with a static segment for a param of the prefix takes only some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of the same path as a record path is left to {@link UnshadowedRoutes}.
  *
  * @example
  * undefined as unknown satisfies ShadowIssues<"/api", typeof import("./server/lib/api.ts"), { "/api/:id": "GET" }, never>;
@@ -503,13 +466,7 @@ type MethodIssue<Path extends string, Method extends string, Operations> =
       : never);
 
 /**
- * `unknown` when the endpoint of a method file (`notes.get.ts`) answers the method nitro registers
- * the file for, and declares no operation for a method nitro never routes to it, else an object
- * whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET file.
- * An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file whose
- * endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD
- * operation in a GET file passes next to a HEAD file of the same path, which nitro routes HEAD to
- * instead.
+ * `unknown` when the endpoint of a method file (`notes.get.ts`) answers the method nitro registers the file for, and declares no operation for a method nitro never routes to it, else an object whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET file. An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file whose endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD operation in a GET file passes next to a HEAD file of the same path, which nitro routes HEAD to instead.
  *
  * @example
  * undefined as unknown satisfies MethodIssues<"/notes", "GET", typeof import("./server/routes/notes/index.get.ts")>;

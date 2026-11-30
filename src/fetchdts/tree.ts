@@ -77,13 +77,15 @@ type Project<Routes, Tree> = {
 };
 
 /**
- * The fetchdts route tree of a route map, for clients typed by fetchdts such as Nuxt
- * `createUseFetch`. Params become anonymous segments, a body is the union of its media types, a
- * `204`, `205` or `304` response and every response of a HEAD operation have no body, `"*"`
- * answers every method the route does not declare but HEAD, which fetchdts answers by GET,
- * `QUERY` is left out, and 2xx responses become `response` while the others become
- * `errorResponse`. A route lands on the rou3 nodes its modifiers and groups expand into, and
- * fetchdts matches a path against them by its own rules.
+ * The fetchdts route tree of a route map, for clients typed by fetchdts such as Nuxt's `createUseFetch`.
+ *
+ * - Params become anonymous segments, and a body is the union of its media types.
+ * - A `204`, `205` or `304` response and every response of a HEAD operation have no body.
+ * - `"*"` answers every method the route does not declare, but HEAD, which fetchdts answers by GET.
+ * - `QUERY` is left out.
+ * - Responses below status 400 become `response`, the others `errorResponse`. An operation declaring a redirect has both typed as `unknown`.
+ *
+ * A route lands on the rou3 nodes its modifiers and groups expand into, and fetchdts matches a path against them by its own rules.
  *
  * @example
  * type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;

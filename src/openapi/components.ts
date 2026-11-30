@@ -4,12 +4,9 @@ import { childOf, fromPointer, toPointer } from "./pointer.ts";
 import type { SchemaObject } from "./types.ts";
 
 /**
- * The JSON Schema metadata key naming the component a schema is documented as: the schema is
- * documented once under `components.schemas` and referenced wherever it is used. When its input
- * and output differ, it is documented as `<Name>Input` and `<Name>Output`. Set the key with the
- * metadata API of the schema library, after any transform, except with valibot, which drops a key
- * set after `v.transform` from the input. Arktype declares the key through `ArkEnv.meta`, sury and
- * vine through their JSON Schema type.
+ * The JSON Schema metadata key naming the component a schema is documented as. The schema is documented once under `components.schemas` and referenced wherever it is used. When its input and output differ, it is documented as `<Name>Input` and `<Name>Output`.
+ *
+ * Set the key with the schema library's metadata API, after any transform. With valibot, set it before `v.transform`, since valibot drops a key set after it from the input. ArkType declares the key through `ArkEnv.meta`, and sury and vine through their JSON Schema type.
  *
  * @example
  * const User = z.object({ id: z.string() }).meta({ [OPENAPI_REF_KEY]: "User" });
@@ -72,9 +69,7 @@ export interface ComponentCollection<O> {
 }
 
 /**
- * Options of {@link extractComponents}. `at` is the JSON Pointer the schema is placed at, or
- * `undefined` for a schema whose local references are inlined. `root` is the schema its local
- * references resolve from, the schema itself by default.
+ * Options of {@link extractComponents}. `at` is the JSON Pointer the schema is placed at, or `undefined` for a schema whose local references are inlined. `root` is the schema its local references resolve from, the schema itself by default.
  *
  * @example
  * const options: ExtractComponentsOptions<string> = { collection, direction: "input", origin: "/users", at: "/paths/~1users/post/requestBody/content/application~1json/schema" };
@@ -88,8 +83,7 @@ export interface ExtractComponentsOptions<O> {
 }
 
 /**
- * The outcome of {@link extractComponents}. `invalid` lists the names inlined because OpenAPI
- * rejects them, `unresolved` reports a recursive local reference inlined as `{}`.
+ * The outcome of {@link extractComponents}. `invalid` lists the names inlined because OpenAPI rejects them, `unresolved` reports a recursive local reference inlined as `{}`.
  *
  * @example
  * const { schema, invalid, unresolved }: ExtractedSchema = extractComponents(json, options);
@@ -101,9 +95,7 @@ export interface ExtractedSchema {
 }
 
 /**
- * A component name claimed by schemas that differ, the first claim winning, or by a manual
- * schema (`first` unset). `split` names the claim of the two whose name was split into `name`,
- * the conflicting one (`origin`) or the first one.
+ * A component name claimed by schemas that differ, the first claim winning, or by a manual schema (`first` unset). `split` names the claim of the two whose name was split into `name`, the conflicting one (`origin`) or the first one.
  *
  * @example
  * const conflict: ComponentConflict<string> = { name: "User", origin: "/b", first: "/a" };
@@ -120,8 +112,7 @@ export interface ComponentConflict<O> {
 }
 
 /**
- * The outcome of {@link resolveComponents}: the generated component bodies by name, and the
- * conflicting claims.
+ * The outcome of {@link resolveComponents}: the generated component bodies by name, and the conflicting claims.
  *
  * @example
  * const { schemas, conflicts }: ResolvedComponents<string> = resolveComponents(collection, { manual: [] });
@@ -176,10 +167,7 @@ interface State<O> {
 }
 
 /**
- * Copies a schema, replacing each subschema marked with {@link OPENAPI_REF_KEY} with a reference
- * to its component and claiming the component body in `collection`. Local references (`#`,
- * `#/$defs/...`) follow their target: to its component when it is marked, else to where the
- * definition is carried, next to the schema or inside the component referring to it.
+ * Copies a schema, replacing each subschema marked with {@link OPENAPI_REF_KEY} with a reference to its component and claiming the component body in `collection`. Local references (`#`, `#/$defs/...`) follow their target: to its component when it is marked, else to where the definition is carried, next to the schema or inside the component referring to it.
  *
  * @example
  * const { schema } = extractComponents(json, { collection, direction: "input", origin, at: "/paths/~1users/post/requestBody/content/application~1json/schema" });
@@ -210,10 +198,7 @@ export function extractComponents<O>(
 }
 
 /**
- * Names the claimed components and completes their references. A name whose first input and
- * first output bodies differ, or refer to a name that does, splits into `<Name>Input` and
- * `<Name>Output`. The first claim of a name wins, and a later different one is a conflict. A
- * `manual` name is never generated, split or in conflict.
+ * Names the claimed components and completes their references. A name whose first input and first output bodies differ, or refer to a name that does, splits into `<Name>Input` and `<Name>Output`. The first claim of a name wins, and a later different one is a conflict. A `manual` name is never generated, split or in conflict.
  *
  * @example
  * const { schemas, conflicts } = resolveComponents(collection, { manual: Object.keys(base.components?.schemas ?? {}) });

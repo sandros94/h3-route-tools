@@ -22,10 +22,7 @@ export function typesFiles({ buildDir }: { buildDir: string }): {
 }
 
 /**
- * The declarations registering the routes and the registered records with `EndpointRoutes`,
- * imported relative to `from`. `typesModule` is the module exporting `NitroRoutes` and
- * `RegisteredRoutes` as `h3-route-tools/nitro` does, itself by default, which the header names as
- * the generator.
+ * The declarations registering the routes and the registered records with `EndpointRoutes`, imported relative to `from`. `typesModule` is the module exporting `NitroRoutes` and `RegisteredRoutes` as `h3-route-tools/nitro` does, itself by default, which the header names as the generator.
  *
  * @example
  * const source = renderDeclarations(routes, { from: dirname(file), records });
@@ -52,15 +49,14 @@ export function renderDeclarations(
 }
 
 /**
- * A module `tsc` reports errors in. It checks the `validate.params` schema of every route's
- * endpoint against its path, that the endpoint of every method file answers its method and
- * nothing nitro never routes to it, that the default export of every registered record's module
- * is a `defineEndpoints` record, and that no other route nitro serves takes a path of a record.
- * Each module is imported once, as a type alias. The import of a module that is not a TypeScript
- * source is left to TypeScript, which types it or leaves it untyped as it does in a declaration
- * file, its import errors ignored. `undefined` when it checks nothing. `typesModule` is the module
- * exporting `ParamsIssues`, `MethodIssues`, `RecordIssues` and `ShadowIssues` as
- * `h3-route-tools/nitro` does, itself by default, which the header names as the generator.
+ * Renders a module `tsc` reports errors in, or `undefined` when it checks nothing. It checks that:
+ *
+ * - the `validate.params` schema of every route's endpoint fits its path
+ * - the endpoint of every method file answers its method, and declares nothing nitro never routes to it
+ * - the default export of every registered record's module is a `defineEndpoints` record
+ * - no other route nitro serves takes a path of a record
+ *
+ * Each module is imported once, as a type alias. TypeScript types the import of a non-TypeScript module, or leaves it untyped as in a declaration file, its import errors ignored. `typesModule` exports `ParamsIssues`, `MethodIssues`, `RecordIssues` and `ShadowIssues`, as `h3-route-tools/nitro` does, which is the default. The header names it as the generator.
  *
  * @example
  * const source = renderChecks(routes, { from: dirname(file), records });
@@ -111,9 +107,7 @@ export function renderChecks(
 }
 
 /**
- * Writes the generated types for the routes and the registered records, rewriting a file only
- * when its content changes and removing a file that is no longer generated. Resolves to the files
- * it changed.
+ * Writes the generated types for the routes and the registered records, rewriting a file only when its content changes and removing a file that is no longer generated. Resolves to the files it changed.
  *
  * @example
  * await writeTypes(servedRoutes(nitro), { buildDir: nitro.options.buildDir, records });
@@ -135,9 +129,7 @@ export async function writeTypes(
 }
 
 /**
- * The `RouteFiles` type literal of the routes, each handler module imported relative to `from`,
- * the first file of a path and method winning. A handler module TypeScript resolves no types for
- * registers its route without an operation.
+ * The `RouteFiles` type literal of the routes, each handler module imported relative to `from`, the first file of a path and method winning. A handler module TypeScript resolves no types for registers its route without an operation.
  *
  * @example
  * const files = renderRouteFiles(routes, { from: dirname(file) }); // `{ "/notes": { "GET": typeof import("../notes.get.ts"); }; }`

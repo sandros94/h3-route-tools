@@ -14,10 +14,7 @@ export function parseMediaType(contentType: string | null | undefined): string |
 }
 
 /**
- * Picks the declared media type (or range) that applies to an incoming `Content-Type`: an exact
- * key first, then a `type/*` range, then the match-all range. Both sides are compared as h3's
- * `requireContentType` compares them, without parameters and case-insensitively. Returns the key
- * as declared, or `undefined`.
+ * Picks the declared media type (or range) that applies to an incoming `Content-Type`: an exact key first, then a `type/*` range, then the match-all range. Both sides are compared as h3's `requireContentType` compares them, without parameters and case-insensitively. Returns the key as declared, or `undefined`.
  *
  * @example
  * matchMediaType(["application/*", "application/json"], { against: "application/json" }); // "application/json"
@@ -51,8 +48,7 @@ function specificity(range: string, { type }: { type: string }): number {
 export type BodyKind = "json" | "urlencoded" | "form-data" | "text";
 
 /**
- * The {@link BodyKind} of a parsed media type: JSON for `application/json` and `+json` types, the
- * form kinds for the two form media types, text otherwise.
+ * The {@link BodyKind} of a parsed media type: JSON for `application/json` and `+json` types, the form kinds for the two form media types, text otherwise.
  *
  * @example
  * bodyKind("application/merge-patch+json"); // "json"
@@ -65,8 +61,7 @@ export function bodyKind(type: string): BodyKind {
 }
 
 /**
- * The declared media type whose schema validates a request without `Content-Type`: the one JSON
- * falls under, else the first declared one.
+ * The declared media type whose schema validates a request without `Content-Type`: the one JSON falls under, else the first declared one.
  *
  * @example
  * bodylessMediaType({ "multipart/form-data": Upload, "application/json": Issue }); // "application/json"

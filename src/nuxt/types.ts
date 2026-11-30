@@ -39,10 +39,7 @@ type MethodlessRoute<Path extends string, Methods> = BehindFiles<
 >;
 
 /**
- * The routes of the handler files without a method suffix, each method of their handler on its
- * own and behind the method files of the same path: an endpoint's operations, or a plain
- * handler's response for every method. HEAD is left to GET unless the handler declares its own,
- * and to a GET file of the path when there is one.
+ * The routes of the handler files without a method suffix, each method of their handler on its own and behind the method files of the same path: an endpoint's operations, or a plain handler's response for every method. HEAD is left to GET unless the handler declares its own, and to a GET file of the path when there is one.
  *
  * @example
  * type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof import("./server/api/items/[id].ts") } }>;
@@ -87,11 +84,7 @@ type RecordRoutes<Files extends RouteFiles, Unshadowed> = {
 };
 
 /**
- * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of
- * `routeTools.register` records nitro serves next to the files, and of the error response bodies
- * (400 and up) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route
- * holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest
- * to the route types Nuxt generates for it.
+ * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
  *
  * @example
  * declare module "@nuxt/schema" {

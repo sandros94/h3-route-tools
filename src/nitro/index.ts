@@ -45,8 +45,7 @@ declare module "nitro/types" {
 }
 
 /**
- * The handlers this module serves: the OpenAPI document handlers and the virtual modules of the
- * registered records.
+ * The handlers this module serves: the OpenAPI document handlers and the virtual modules of the registered records.
  *
  * @example
  * const own = new Set(moduleHandlers(nitro));
@@ -69,8 +68,7 @@ export function typedRoutes(nitro: Nitro): ServedRoute[] {
 }
 
 /**
- * Writes the generated types of the routes nitro serves and the records it registers to `types/`
- * in nitro's build dir. Resolves to the files it changed.
+ * Writes the generated types of the routes nitro serves and the records it registers to `types/` in nitro's build dir. Resolves to the files it changed.
  *
  * @example
  * const nitro = await createNitro({ rootDir, dev: false });
@@ -85,9 +83,7 @@ export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
 }
 
 /**
- * The part of the nitro module that serves: the `defineEndpoints` records of `routeTools.register`
- * under their routes and, with `routeTools.openapi`, the OpenAPI document. It writes no route
- * types, for a host framework that generates them itself, as the Nuxt module does.
+ * The serving part of the nitro module. It serves the `defineEndpoints` records of `routeTools.register` under their routes and, with `routeTools.openapi`, the OpenAPI document. It writes no route types, for a host framework that generates them itself, as the Nuxt module does.
  *
  * @internal
  * @example
@@ -102,10 +98,7 @@ function serve(nitro: Nitro): void {
 }
 
 /**
- * The nitro module of h3-route-tools, configured by the `routeTools` config key. It serves the
- * `defineEndpoints` records of `routeTools.register` under their routes, writes the route types
- * after every scan nitro reports through a build hook, and serves an OpenAPI document with
- * `routeTools.openapi`.
+ * The nitro module of h3-route-tools, configured by the `routeTools` config key. It serves the `defineEndpoints` records of `routeTools.register` under their routes, writes the route types after every scan nitro reports through a build hook, and serves an OpenAPI document with `routeTools.openapi`.
  *
  * @example
  * export default defineConfig({

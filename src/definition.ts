@@ -127,11 +127,7 @@ interface KeyCheck extends At {
 }
 
 /**
- * Reads the definition of an endpoint, or `undefined` for anything else (plain h3 handlers and
- * endpoints of an incompatible h3-route-tools version included). An endpoint typed by this
- * version reads as its own definition, never `undefined`: one of another version carries another
- * `version` and so is no {@link AnyEndpoint}. A value typed `any` or cast to an endpoint can still
- * read as `undefined`.
+ * Reads the definition of an endpoint. Returns `undefined` for anything else, such as a plain h3 handler or an endpoint of an incompatible h3-route-tools version. A value typed `any`, or cast to an endpoint, can still read as `undefined`.
  *
  * @example
  * const definition = getEndpointDefinition(route.handler);
@@ -148,8 +144,7 @@ export function getEndpointDefinition(handler: unknown): EndpointDefinition | un
 }
 
 /**
- * Normalizes a `defineEndpoint` definition into plain data whose records and lists are frozen,
- * refusing malformed ones.
+ * Normalizes a `defineEndpoint` definition into frozen plain data. Throws a `TypeError` for a malformed definition.
  *
  * @example
  * const definition = buildEndpointDefinition({ method: "GET", handler: () => "ok" });
@@ -285,9 +280,7 @@ interface Responses {
 }
 
 /**
- * Splits `validate.response` into its body and headers schemas. A status maps to a body schema, or
- * to a `{ headers, body }` descriptor told apart by `~standard`. A descriptor without `body`
- * declares no body schema for its status.
+ * Splits `validate.response` into its body and headers schemas. A status maps to a body schema, or to a `{ headers, body }` descriptor told apart by `~standard`. A descriptor without `body` declares no body schema for its status.
  */
 function responsesOf(value: unknown, { at }: At): Responses {
   if (value === undefined) return {};

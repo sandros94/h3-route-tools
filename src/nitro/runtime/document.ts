@@ -20,9 +20,7 @@ import { compareRoutes, routeToRegExp } from "rou3";
 import type { OpenAPIConfig, OpenAPIDocumentPatch } from "h3-route-tools/nitro";
 
 /**
- * A route nitro serves and the import of its handler module. `base` is nitro's base URL without
- * its trailing slash for a route file, which an h3 app the module exports reads in the request
- * path. `record` is the prefix of the `routeTools.register` record the route serves.
+ * A route nitro serves and the import of its handler module. `base` is nitro's base URL without its trailing slash for a route file, which an h3 app the module exports reads in the request path. `record` is the prefix of the `routeTools.register` record the route serves.
  *
  * @example
  * const loader: RouteLoader = { route: "/notes", method: "GET", base: "/base", load: () => import("./notes.get.ts") };
@@ -36,9 +34,7 @@ export interface RouteLoader {
 }
 
 /**
- * An operation of a `routeTools.register` record that another nitro route serves first: the
- * record path, the method (`""` for an endpoint answering every method), the prefix of the record
- * and the nitro route serving it.
+ * An operation of a `routeTools.register` record that another nitro route serves first: the record path, the method (`""` for an endpoint answering every method), the prefix of the record and the nitro route serving it.
  *
  * @example
  * const shadowed: ShadowedOperation = { route: "/api/projects", method: "GET", record: "/api", by: { route: "/api/:id", method: "GET" } };
@@ -106,10 +102,12 @@ export interface PrerenderedDocument extends DocumentBuild {
 }
 
 /**
- * Merges the config files over the inline options, each file over the ones after it (`files` is
- * highest priority first): `document` through `mergeObject`, then over {@link DEFAULT_DOCUMENT}
- * for what no source sets, `diagnostics` key by key, `jsonSchema` and `libraryOptions` vendor by
- * vendor, and `hooks` replaced as a whole.
+ * Merges the config files over the inline options, each file over the ones after it, as `files` lists them highest priority first:
+ *
+ * - `document` through `mergeObject`, then over {@link DEFAULT_DOCUMENT} for what no source sets
+ * - `diagnostics` key by key
+ * - `jsonSchema` and `libraryOptions` vendor by vendor
+ * - `hooks` replaced as a whole
  *
  * @example
  * const config = resolveConfig(inline, { files: [appConfig, layerConfig] });
@@ -138,13 +136,11 @@ function byVendor<T extends object>(later: T | undefined, earlier: T | undefined
 }
 
 /**
- * Imports every handler module and returns its route entries. A module exporting an h3 app, as a
- * sub-app does, contributes the app routes the nitro route reaches, each for the methods both
- * register, under a `base` the routes under it with `base` left out, as the document's `servers`
- * entry holds it. A module that fails to import is reported instead. The operations of a record
- * that another nitro route serves first are left out and listed as `shadowed`: a route sitting
- * under the record's prefix, off the wildcard the record is served by, that matches every path of
- * a record path for a method it is registered for, as rou3 matches them.
+ * Imports every handler module and returns its route entries. A module that fails to import is reported instead.
+ *
+ * A module exporting an h3 app, as a sub-app does, contributes the app routes the nitro route reaches. Each is listed for the methods both register, with the `base` left out of its path, as the document's `servers` entry holds it.
+ *
+ * The operations of a record that another nitro route serves first are left out and listed as `shadowed`. That is a route under the record's prefix that matches every path of a record path for a method it is registered for, as rou3 matches them. On the record's own catch-all node, a route takes the paths where it outranks the record, as rou3 ranks the routes of one node.
  *
  * @example
  * const { entries, failures, shadowed } = await loadEntries(routes);
@@ -181,10 +177,7 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
 }
 
 /**
- * The nitro routes rou3 serves before the route of a record for the paths under its prefix: each
- * route whose paths the record's route matches, off the catch-all the record's route lands on, or
- * on it and outranking the record's bare `**` there. A bare `**` for every method ties with it,
- * nitro serving the one registered first, and is left out.
+ * The nitro routes rou3 serves before the route of a record for the paths under its prefix: each route whose paths the record's route matches, off the catch-all the record's route lands on, or on it and outranking the record's bare `**` there. A bare `**` for every method ties with it, nitro serving the one registered first, and is left out.
  */
 function shadowingRoutes(loader: RouteLoader, routes: readonly RouteLoader[]): RouteLoader[] {
   const wildcard = loader.route.replace(/\*\*$/, "**:_");
@@ -242,8 +235,7 @@ function serves(
 }
 
 /**
- * The GET routes nitro also serves HEAD by, as its router copies them for HEAD: the first GET
- * route of each pattern no HEAD route has.
+ * The GET routes nitro also serves HEAD by, as its router copies them for HEAD: the first GET route of each pattern no HEAD route has.
  */
 function headRoutes(routes: readonly RouteLoader[]): Set<RouteLoader> {
   const handled = new Set(
@@ -259,8 +251,7 @@ function headRoutes(routes: readonly RouteLoader[]): Set<RouteLoader> {
 }
 
 /**
- * Generates the document of the entries, the `shadowed` record operations reported as
- * `record-shadowed`.
+ * Generates the document of the entries, the `shadowed` record operations reported as `record-shadowed`.
  *
  * @example
  * const build = await buildDocument(entries, { config, failures, shadowed });
@@ -294,8 +285,7 @@ export async function buildDocument(
 }
 
 /**
- * The failures and the warning and error diagnostics of a build, one per line, or `undefined`
- * when there are none.
+ * The failures and the warning and error diagnostics of a build, one per line, or `undefined` when there are none.
  *
  * @example
  * const report = formatReport(build);

@@ -7,9 +7,10 @@ import type {
 } from "h3-route-tools/nitro";
 
 /**
- * Where `nuxt build` serves the OpenAPI document from, `nuxt dev` always generating it on
- * request: `build` prerenders a static file during the build, `jit` ships the generator and
- * builds the document on the first request.
+ * Where `nuxt build` serves the OpenAPI document from. `nuxt dev` always generates it on request.
+ *
+ * - `build`: prerenders a static file during the build.
+ * - `jit`: ships the generator and builds the document on the first request.
  *
  * @example
  * const mode: NuxtOpenAPIMode = "jit";
@@ -17,8 +18,7 @@ import type {
 export type NuxtOpenAPIMode = Exclude<OpenAPIMode, "auto">;
 
 /**
- * The OpenAPI options of the `routeTools` config key, as the nitro module takes them except for
- * `mode`.
+ * The OpenAPI options of the `routeTools` config key, as the nitro module takes them, `mode` aside.
  *
  * @example
  * const openapi: NuxtOpenAPIOptions = { document: { info: { title: "Tracker", version: "1.0.0" } } };
@@ -54,8 +54,7 @@ export type AppImportName = (typeof APP_IMPORTS)[number];
 export type ServerImportName = (typeof SERVER_IMPORTS)[number];
 
 /**
- * A name the module auto-imports: an endpoint client of the app or an endpoint helper of the
- * server.
+ * A name the module auto-imports: an endpoint client of the app or an endpoint helper of the server.
  *
  * @example
  * const names: AutoImportName[] = ["$endpointFetch", "defineEndpoint"];
@@ -75,9 +74,7 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
   /** Serves an OpenAPI document of the endpoints. Defaults to `false`. */
   openapi?: false | NuxtOpenAPIOptions;
   /**
-   * The names to auto-import, `true` for all of them and `false` for none. The app names left out
-   * stay importable from `h3-route-tools/nuxt/runtime`, `useEndpointFetch` aside, and the server
-   * names from `h3-route-tools`. Defaults to `true`.
+   * The names to auto-import, `true` for all of them and `false` for none. Defaults to `true`. The app names left out stay importable from `h3-route-tools/nuxt/runtime`, `useEndpointFetch` aside, and the server names from `h3-route-tools`.
    */
   autoImports?: boolean | AutoImportName[];
 }
@@ -138,8 +135,7 @@ function resolveAutoImports(autoImports: unknown): ResolvedModuleOptions["autoIm
 }
 
 /**
- * The `routeTools` options of the nitro module the Nuxt module installs for the registered
- * records and the OpenAPI document.
+ * The `routeTools` options of the nitro module the Nuxt module installs for the registered records and the OpenAPI document.
  *
  * @example
  * nuxt.options.nitro.routeTools = nitroOptions(resolveModuleOptions(options));

@@ -11,10 +11,8 @@ type ServerRequest = H3Event["req"];
 /**
  * How a request body is validated, one of:
  *
- * - a schema gate: the schema of the matched media type, its {@link BodyKind} (`undefined` for a
- *   request without `Content-Type`) and the declared media types, which a `415` lists
- * - a raw gate (`kind: "raw"`) for a media type declared under `raw.body`: the request
- *   media type and the media types with a schema, which the `415` of a parsing reader lists
+ * - a schema gate: the schema of the matched media type, its {@link BodyKind} (`undefined` for a request without `Content-Type`) and the declared media types, which a `415` lists
+ * - a raw gate (`kind: "raw"`) for a media type declared under `raw.body`: the request media type and the media types with a schema, which the `415` of a parsing reader lists
  *
  * @example
  * const gate: BodyGate = { schema: Issue, kind: "json", declared: ["application/json"], onError };
@@ -38,9 +36,7 @@ type ParsingReaders = Pick<Readers, "json" | "text" | "formData">;
 const decoder = new TextDecoder();
 
 /**
- * Makes `event.req` validate its body by `gate`: the request and every request later assigned to
- * `event.req` (as h3's `assertBodySize` assigns its size-limited one) are wrapped by
- * {@link validatedRequest}.
+ * Makes `event.req` validate its body by `gate`: the request and every request later assigned to `event.req` (as h3's `assertBodySize` assigns its size-limited one) are wrapped by {@link validatedRequest}.
  *
  * @example
  * gateRequest(event, { schema: Issue, kind: "json", declared, onError });

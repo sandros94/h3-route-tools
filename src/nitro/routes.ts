@@ -3,9 +3,7 @@ import type { RoutePath } from "h3-route-tools";
 import type { Nitro, NitroEventHandler } from "nitro/types";
 
 /**
- * A route nitro serves from a handler file: its path in rou3 syntax as nitro registers it
- * (`[...name]` stays `:name(.*)`, which also matches the bare prefix), the registered method
- * (uppercase, `""` for every method) and the absolute path of the handler file.
+ * A route nitro serves from a handler file: its path in rou3 syntax as nitro registers it (`[...name]` stays `:name(.*)`, which also matches the bare prefix), the registered method (uppercase, `""` for every method) and the absolute path of the handler file.
  *
  * @example
  * const route: ServedRoute = { route: "/notes/:id", method: "GET", handler: "/app/server/routes/notes/[id].get.ts" };
@@ -17,9 +15,7 @@ export interface ServedRoute {
 }
 
 /**
- * The routes nitro serves for its environment, in the order it registers them, as its synced
- * route table holds them after a scan. Nitro internals under `/_nitro`, the renderer, handlers
- * served only while prerendering and the handler files listed in `exclude` are left out.
+ * The routes nitro serves for its environment, in the order it registers them, as its synced route table holds them after a scan. Nitro internals under `/_nitro`, the renderer, handlers served only while prerendering and the handler files listed in `exclude` are left out.
  *
  * @example
  * const routes = servedRoutes(nitro, { exclude: [documentHandler] });

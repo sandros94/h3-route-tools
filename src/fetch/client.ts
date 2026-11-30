@@ -43,8 +43,7 @@ type CatchAll<Routes, Paths> = Paths extends keyof Routes
   : never;
 
 /**
- * The routes of one rou3 node a request reaches: those registered for one of `Methods`, else
- * those registered for every method.
+ * The routes of one rou3 node a request reaches: those registered for one of `Methods`, else those registered for every method.
  */
 type Reaching<Routes, Paths, Methods> =
   Named<Routes, Paths, Methods> extends infer Named
@@ -57,9 +56,7 @@ type Reaching<Routes, Paths, Methods> =
 type Lookup<Method> = [Method] extends ["HEAD"] ? "HEAD" | "GET" : Method;
 
 /**
- * The operation a route answers `Method` with: its own, the GET one for a HEAD it declares no
- * operation for (none when the route is registered for HEAD, which a HEAD handler answers), else
- * its method-less one.
+ * The operation a route answers `Method` with: its own, the GET one for a HEAD it declares no operation for (none when the route is registered for HEAD, which a HEAD handler answers), else its method-less one.
  */
 type OperationOf<Methods, Method> = Method extends keyof Methods
   ? Methods[Method]
@@ -78,8 +75,7 @@ type Answering<Routes, Paths, Method> = Paths extends keyof Routes
   : never;
 
 /**
- * The routes of the first node in the matching list a request for one of `Methods` reaches,
- * `never` when that node holds a route the path may or may not match.
+ * The routes of the first node in the matching list a request for one of `Methods` reaches, `never` when that node holds a route the path may or may not match.
  */
 type FirstReaching<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
   ? Reaching<Routes, Head, Methods> extends infer Found
@@ -92,8 +88,7 @@ type FirstReaching<Routes, List, Methods> = List extends [infer Head, ...infer R
   : never;
 
 /**
- * The routes the path may or may not match in the first node of the matching list a request for
- * one of `Methods` reaches, `never` when that node holds none.
+ * The routes the path may or may not match in the first node of the matching list a request for one of `Methods` reaches, `never` when that node holds none.
  */
 type Blocking<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
   ? Reaching<Routes, Head, Methods> extends infer Found
@@ -109,8 +104,7 @@ type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> 
 type IsLiteral<S extends string> = {} extends Record<S, 1> ? false : true;
 
 /**
- * The route nodes of the static segments a segment type with holes may also be, under the nodes
- * the path matches, as rou3 tries a static node before the dynamic one.
+ * The route nodes of the static segments a segment type with holes may also be, under the nodes the path matches, as rou3 tries a static node before the dynamic one.
  */
 type HoleNodes<Node, Segs> = Segs extends [infer Head extends string, ...infer Rest]
   ? | (IsLiteral<Head> extends true
@@ -139,9 +133,7 @@ type PathMatches<Routes, Path extends string> = Originals<
 >;
 
 /**
- * The route path a call reaches: the path itself when it is a route answering `Method` (and
- * reached by a HEAD call for HEAD), else the route the matching list leads to, `never` when the
- * node reached declares no operation for `Method` (a `405`).
+ * The route path a call reaches: the path itself when it is a route answering `Method` (and reached by a HEAD call for HEAD), else the route the matching list leads to, `never` when the node reached declares no operation for `Method` (a `405`).
  */
 type RouteOf<Routes, Path extends string, Method> = [
   Answering<
@@ -177,8 +169,7 @@ type QueryOption<V> = Channel<"query", V, FetchOptions["query"]> & {
 };
 
 /**
- * A route path rou3 reads syntax from, which a call fills with `routerParams`, an empty one
- * included.
+ * A route path rou3 reads syntax from, which a call fills with `routerParams`, an empty one included.
  */
 type Pattern = `${string}${":" | "*" | "(" | "{" | "\\"}${string}`;
 
@@ -202,15 +193,12 @@ type ContentType<K> = K extends `${infer Type}/*`
   : (K & string) | `${K & string};${string}`;
 
 /**
- * Headers a route does not declare, which reach it as sent: any value but `null` and `undefined`
- * (sent as their text), `null` too when a declared literal takes it.
+ * Headers a route does not declare, which reach it as sent: any value but `null` and `undefined` (sent as their text), `null` too when a declared literal takes it.
  */
 type OpenHeaders<H> = { readonly [name: string]: {} | Extract<H[keyof H], null> };
 
 /**
- * The `headers` of a call: an open record typing the declared headers and `Extra`, required when
- * either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types
- * any header).
+ * The `headers` of a call: an open record typing the declared headers and `Extra`, required when either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types any header).
  */
 type HeadersOption<Declared, Extra> = (
   unknown extends Declared ? Extra : Declared & Extra
@@ -227,9 +215,7 @@ type HeadersOption<Declared, Extra> = (
 type BodyField<B> = undefined extends B ? { body?: B } : { body: B };
 
 /**
- * The `body` and `headers` of a call sending `B` as the media type `K`: a JSON value is sent as
- * ofetch sends it, a form class sets its own content type, any other media type needs its
- * `content-type`.
+ * The `body` and `headers` of a call sending `B` as the media type `K`: a JSON value is sent as ofetch sends it, a form class sets its own content type, any other media type needs its `content-type`.
  */
 type MediaOption<K, B, Declared> = BodyField<B> &
   (K extends JsonDefault
@@ -269,8 +255,7 @@ type RouteOptions<Op, Route, Path, M> = MethodOption<M> &
 type LooseOptions = Pick<FetchOptions, "method" | "query" | "params" | "headers" | "body">;
 
 /**
- * The options of a call reaching no operation: ofetch's own for a path no route matches or one a
- * route may or may not match, which {@link PathInput} refuses, else a `method` the path answers.
+ * The options of a call reaching no operation: ofetch's own for a path no route matches or one a route may or may not match, which {@link PathInput} refuses, else a `method` the path answers.
  */
 type UnmatchedOptions<Routes, Path extends string, M> =
   PathMatches<Routes, Path> extends infer List extends unknown[]
@@ -304,9 +289,7 @@ type CallArgs<Routes, Path extends string, M, R, E> =
     : [options: CallOptions<Routes, Path, M, R, E>];
 
 /**
- * The path of a call: a route path, or a concrete path some route matches, refused with a message
- * when it holds a query or a fragment, when the route a `M` request reaches may or may not match
- * it, or when a hole of its type (`${string}`) may also be a static segment of another route.
+ * The path of a call: a route path, or a concrete path some route matches, refused with a message when it holds a query or a fragment, when the route a `M` request reaches may or may not match it, or when a hole of its type (`${string}`) may also be a static segment of another route.
  */
 type PathInput<Routes, Path extends string, M> = Path extends keyof Routes
   ? Path
@@ -339,8 +322,7 @@ type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
 type Declared<Op> = Op extends { readonly response: infer Res } ? Res : never;
 
 /**
- * The error bodies a route answers with on its own: its operation's `errors`, and the `500` h3
- * answers a throwing handler with.
+ * The error bodies a route answers with on its own: its operation's `errors`, and the `500` h3 answers a throwing handler with.
  */
 type Implicit<Op> = (Op extends { readonly errors?: infer Errors } ? NonNullable<Errors> : {}) & {
   500: ErrorWire;
@@ -365,8 +347,7 @@ type Data<Op, M, R extends ResponseType, E> = [Received<Op, E>] extends [never]
     }[Received<Op, E>];
 
 /**
- * One response of a route as `$fetch.raw` resolves it: an ofetch `FetchResponse` whose `status`
- * and `_data` are typed together.
+ * One response of a route as `$fetch.raw` resolves it: an ofetch `FetchResponse` whose `status` and `_data` are typed together.
  *
  * @example
  * const res: EndpointFetchResponse<201, Issue> = await $fetch.raw("/issues", { method: "POST", body });
@@ -378,10 +359,7 @@ export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
 type Unredirected = { readonly redirected: false };
 
 /**
- * The responses of an operation declaring a redirect status, told apart by Fetch's `redirected`.
- * One not redirected is the operation's own: a declared status, or the redirect itself where the
- * transport does not follow it (`0` for a browser's opaque redirect). A redirected one is the
- * target's, of any status and body.
+ * The responses of an operation declaring a redirect status, told apart by Fetch's `redirected`. One not redirected is the operation's own: a declared status, or the redirect itself where the transport does not follow it (`0` for a browser's opaque redirect). A redirected one is the target's, of any status and body.
  */
 type RedirectingRaw<Op, M, R extends ResponseType, E, Rd> =
   | {
@@ -409,16 +387,11 @@ type Reached<Routes, Path extends string, M> = Operation<
 >;
 
 /**
- * A `$fetch` typed by a route map: a route path, as its rou3 pattern with `routerParams` or as a
- * concrete path, then ofetch options whose `method`, `routerParams`, `query` (and its alias
- * `params`), `headers` and `body` are typed by the route. A body is typed per declared media type:
- * a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types, and any other media
- * type needs its lowercase `content-type` header. Headers the route does not declare are passed as
- * sent. It resolves to the response body below status 400 and throws a `FetchError` from 400 up,
- * unless `ignoreResponseError` is set. An operation declaring a redirect resolves to `unknown`, the
- * redirect itself or its target's response, which `raw` tells apart by `redirected`. A HEAD call
- * is typed by the operation the route answers HEAD with, the GET one unless it declares its own,
- * and resolves to `undefined`.
+ * A `$fetch` typed by a route map. Call it with a route path, as its rou3 pattern with `routerParams` or as a concrete path, then ofetch options. The route types `method`, `routerParams`, `query` and its alias `params`, `headers` and `body`.
+ *
+ * A body is typed per declared media type: a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types. Any other media type needs its lowercase `content-type` header. Headers the route does not declare are passed as sent.
+ *
+ * A call resolves to the response body below status 400 and throws a `FetchError` from 400 up, unless `ignoreResponseError` is set. An operation declaring a redirect resolves to `unknown`: the redirect itself or its target's response, which `raw` tells apart by `redirected`. A HEAD call is typed by the operation the route answers HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
  *
  * @example
  * const issue = await $fetch("/projects/:id/issues", { method: "POST", routerParams: { id: "web" }, body });
@@ -447,9 +420,7 @@ export interface EndpointFetch<Routes> {
 }
 
 /**
- * The routes a client created without a type argument is typed by, keyed by route path with
- * `RouteMap` values. It starts empty and merges every augmentation, each generated route module or
- * app layer adding its own routes.
+ * The routes a client created without a type argument is typed by, keyed by route path with `RouteMap` values. It starts empty and merges every augmentation, so each generated route module or app layer adds its own routes.
  *
  * @example
  * declare module "h3-route-tools/fetch" {
@@ -469,14 +440,11 @@ type Transport = (
 ) => Response | Promise<Response>;
 
 /**
- * Options of {@link createEndpointFetch}: ofetch defaults for every call, plus either the raw
- * `fetch` it sends requests with (`globalThis.fetch` by default) or the `$fetch` instance it builds
- * on. Over a `$fetch` instance, the client keeps its interceptors, defaults and transport,
- * `.native` is its transport, and each default given here replaces the instance's one of the same
- * key as a whole (`headers` and hooks included), as ofetch's `create` merges them. A call's own
- * `headers` still merge key by key over the defaults. `ignoreResponseError`, `responseType` and
- * `parseResponse` are refused as defaults, since they change what each call resolves to: set the
- * first two per call.
+ * The options of {@link createEndpointFetch}: ofetch defaults for every call, plus either `fetch` or `$fetch`. `fetch` is the raw function requests are sent with, `globalThis.fetch` by default. `$fetch` is an instance to build on.
+ *
+ * Over a `$fetch` instance, the client keeps its interceptors, defaults and transport, and `.native` is its transport. Each default given here replaces the instance's default of the same key as a whole, `headers` and hooks included, as ofetch's `create` merges them. A call's own `headers` still merge key by key over the defaults.
+ *
+ * `ignoreResponseError`, `responseType` and `parseResponse` are refused as defaults, since they change what each call resolves to. Set the first two per call instead.
  *
  * @example
  * const remote: EndpointFetchOptions = { baseURL: "https://api.example.com", retry: 0 };
@@ -488,9 +456,7 @@ export type EndpointFetchOptions = Omit<FetchOptions, "method" | "body" | Typing
   ({ fetch?: Transport; $fetch?: never } | { $fetch?: FetchInstance; fetch?: never });
 
 /**
- * A `$fetch` instance {@link createEndpointFetch} builds on: ofetch's `$fetch`, or an instance
- * typed by its app such as Nuxt's `useRequestFetch()`, whose `create` makes another one. The
- * client sends its requests through the ofetch instance `create` makes.
+ * A `$fetch` instance {@link createEndpointFetch} builds on. That is ofetch's `$fetch`, or an instance typed by its app, such as Nuxt's `useRequestFetch()`, whose `create` makes another one. The client sends its requests through the instance `create` makes.
  *
  * @example
  * const instance: FetchInstance = ofetch.create({ baseURL: "/api" });
@@ -504,8 +470,7 @@ interface Stringable {
 }
 
 /**
- * The `routerParams` a call fills a route pattern with, by param name: each value is stringified
- * into its segment, and an `undefined` one leaves an optional param out.
+ * The `routerParams` a call fills a route pattern with, by param name. Each value is stringified into its segment, and `undefined` leaves an optional param out.
  *
  * @example
  * const params: EndpointPathParams = { id: "web", number: 7, path: undefined };
@@ -588,8 +553,7 @@ function given(capture: RouteCapture, { params }: Fill): boolean {
 }
 
 /**
- * The route of the pattern a fill takes: the shortest holding every param given and needing none
- * missing.
+ * The route of the pattern a fill takes: the shortest holding every param given and needing none missing.
  */
 function variantOf(
   variants: readonly (readonly RouteSegment[])[],
@@ -674,17 +638,20 @@ function checkPath(path: string): void {
 }
 
 /**
- * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares
- * it, or by {@link EndpointRoutes} without a type argument. Requests go through ofetch, which
- * sends the body and the headers by its own rules. A call with `routerParams` fills its path as a
- * rou3 pattern, by the keys rou3 reads (`"0"`, `"1"`, ... for unnamed captures, `_` too for a bare
- * `**`), leaving out an optional param, an optional segment or an optional group whose params are
- * all `undefined`. Each segment filled is percent-encoded, and a call throws a `TypeError` for a
- * pattern rou3 rejects, a `null` param, a missing required one, a segment that is empty, `.` or
- * `..`, or holds a `/` or `\` (a multi-segment param splits its value on `/` into segments), or a
- * filled path the route would not match or would read other params from, and for a
- * `parseResponse`. It throws a `TypeError` when given both `fetch` and `$fetch`, or an
- * `ignoreResponseError`, `responseType` or `parseResponse` default.
+ * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules.
+ *
+ * A call with `routerParams` fills its path as a rou3 pattern, by the keys rou3 reads. Unnamed captures take `"0"`, `"1"` and so on, and a bare `**` takes `_` too. An optional param, segment or group whose params are all `undefined` is left out. Each filled segment is percent-encoded.
+ *
+ * A call throws a `TypeError` for:
+ *
+ * - a pattern rou3 rejects
+ * - a `null` param, or a missing required one
+ * - a segment that is empty, `.` or `..`, or holds a `/` or `\`. A multi-segment param splits its value on `/` first.
+ * - a filled path holding a dot segment, which URL parsing resolves away
+ * - a filled path the route would not match, or would read other params from
+ * - a `parseResponse`
+ *
+ * Creating the client throws a `TypeError` when given both `fetch` and `$fetch`, or an `ignoreResponseError`, `responseType` or `parseResponse` default.
  *
  * @example
  * const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ baseURL: "/api" });

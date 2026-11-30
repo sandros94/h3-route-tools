@@ -3,17 +3,14 @@ import type { ErrorBody, EventHandlerRequest, HTTPResponse } from "h3";
 import type { Serialize } from "./_internal/serialize.ts";
 
 /**
- * How a client value reaches the server: the serializer on the client side and the stock h3
- * parser on the server side.
+ * How a client value reaches the server, by channel:
  *
- * - `json`: the body as ofetch sends it, read back by `JSON.parse`
- * - `query`: ufo `withQuery`, read back by h3 `getQuery` (repeated keys become an array)
- * - `form-data`: `FormData.append` per entry, read back by h3 `parseFormData`
- * - `urlencoded`: `new URLSearchParams(record)`, read back by h3 `parseURLEncodedBody`
- * - `headers`: `new Headers(record)`, read back as lowercase names
- * - `path`: `String()` of each param, percent-encoded into one path segment, read back by h3's
- *   router (decoded only with the endpoint's `decodeParams`), `undefined` leaving an optional
- *   param out and `null` refused
+ * - `json`: sent as ofetch sends a body, read back with `JSON.parse`.
+ * - `query`: sent with ufo's `withQuery`, read back with h3's `getQuery`. Repeated keys become an array.
+ * - `form-data`: appended to a `FormData` entry by entry, read back with h3's `parseFormData`.
+ * - `urlencoded`: sent as `new URLSearchParams(record)`, read back with h3's `parseURLEncodedBody`.
+ * - `headers`: sent as `new Headers(record)`, read back with lowercase names.
+ * - `path`: each param stringified and percent-encoded into one segment, read back by h3's router. It is decoded only with the endpoint's `decodeParams`. `undefined` leaves an optional param out, and `null` is refused.
  *
  * @example
  * const channel: ClientChannel = "query";
@@ -21,8 +18,7 @@ import type { Serialize } from "./_internal/serialize.ts";
 export type ClientChannel = "json" | "query" | "form-data" | "urlencoded" | "headers" | "path";
 
 /**
- * Every client value whose serialization on `Channel`, parsed back by h3, is assignable to `I`
- * (a schema's INPUT type).
+ * The client values `I` accepts once sent on `Channel` and parsed back by h3. `I` is a schema's INPUT type.
  *
  * @example
  * type Query = ClientInput<{ limit: string; tags?: string[] }, "query">;
@@ -43,8 +39,7 @@ export type ClientInput<I, Channel extends ClientChannel> = unknown extends I
             : { [K in keyof I]: TextValue<I[K]> };
 
 /**
- * A `FormData` whose entries are described by `Entries`. A plain `FormData` is accepted too,
- * with unchecked contents.
+ * A `FormData` typed by its `Entries`. A plain `FormData` is accepted too, unchecked.
  *
  * @example
  * const body: TypedFormData<{ file: Blob }> = new FormData();
@@ -54,8 +49,7 @@ export interface TypedFormData<Entries> extends FormData {
 }
 
 /**
- * A `URLSearchParams` whose entries are described by `Entries`. A plain `URLSearchParams` is
- * accepted too, with unchecked contents.
+ * A `URLSearchParams` typed by its `Entries`. A plain `URLSearchParams` is accepted too, unchecked.
  *
  * @example
  * const body: TypedSearchParams<{ q: string }> = new URLSearchParams({ q: "h3" });
@@ -65,10 +59,7 @@ export interface TypedSearchParams<Entries> extends URLSearchParams {
 }
 
 /**
- * A response body as the client receives it: JSON-serialized, `unknown` for a `Response`, an h3
- * `HTTPResponse` (`html()`, `redirect()`, `noContent()`) and raw bytes (sent without a media type
- * types can read, which ofetch parses as JSON when it is JSON or absent), and the empty text h3
- * sends for `undefined`, `null` and `void`.
+ * A response body as the client receives it, JSON-serialized. A `Response`, an h3 `HTTPResponse` (`html()`, `redirect()`, `noContent()`) or raw bytes give `unknown`. `undefined`, `null` and `void` give the empty text h3 sends.
  *
  * @example
  * type Body = ResponseWire<{ at: Date }>; // { at: string }
@@ -81,7 +72,7 @@ export type ResponseWire<T> = T extends Response | HTTPResponse | RawBody
     : Serialize<T>;
 
 /**
- * The JSON body of an error h3 answers with, as `HTTPError.toJSON` writes it.
+ * The JSON body of an h3 error response, as `HTTPError.toJSON` writes it.
  *
  * @example
  * const error: ErrorWire = { status: 415, statusText: "Unsupported Media Type", message: "Unsupported Media Type" };
@@ -139,9 +130,7 @@ type Repeated<T, V> = [V] extends [never]
     : never;
 
 /**
- * Any number of values, for an optional input that takes a scalar and an array. TS never assigns
- * a `V[]` to the union of the empty, single and repeated tuples, so the scalar-or-array case needs
- * its own member.
+ * Any number of values, for an optional input that takes a scalar and an array. TS never assigns a `V[]` to the union of the empty, single and repeated tuples, so the scalar-or-array case needs its own member.
  */
 type AnyLength<Scalar, V> = [Scalar] extends [never]
   ? never
@@ -205,8 +194,7 @@ type PathValue<T> =
   | (undefined extends T ? undefined : never);
 
 /**
- * A header value: `null` and `undefined` reach the server as the text `"null"` and `"undefined"`,
- * so they stand for a schema's literal of that text only.
+ * A header value: `null` and `undefined` reach the server as the text `"null"` and `"undefined"`, so they stand for a schema's literal of that text only.
  */
 type HeaderValue<T> = unknown extends T
   ? unknown
@@ -224,8 +212,7 @@ type TextValue<T> = unknown extends T
     : TextScalar<Extract<T, string>>;
 
 /**
- * The string-only query a stock client reads: the strings and string arrays of the exact query
- * input, with a coercing input narrowed by its output (`${number}` for a number).
+ * The string-only query a stock client sends: the strings and string arrays of the query input. A coercing input is narrowed by its output, such as `${number}` for a number.
  *
  * @example
  * type Query = StringQuery<{ limit?: unknown }, { limit: number }>; // { limit?: `${number}` }

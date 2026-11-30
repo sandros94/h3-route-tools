@@ -7,10 +7,7 @@ const SERVER_ROUTES = "route-tools/server-routes.d.ts";
 const REQUEST_TYPES = "h3-route-tools/nuxt";
 
 /**
- * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes`
- * augmentation of the paths of the files without a method suffix and of the routes of the
- * `routeTools.register` records the files leave, each module imported relative to `from`. Returns
- * the templates of its own to regenerate after a rescan.
+ * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes` augmentation of the paths of the files without a method suffix and of the routes of the `routeTools.register` records the files leave, each module imported relative to `from`. Returns the templates of its own to regenerate after a rescan.
  *
  * @example
  * const templates = setupNuxtFetch(nuxt, { routes: () => typedRoutes(useNitro()), records: () => registeredRecords(useNitro()), from });
@@ -35,10 +32,7 @@ export function setupNuxtFetch(
 }
 
 /**
- * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it reads
- * the handler files through the extractors of `h3-route-tools/nuxt`, takes out the handlers of
- * this module, listed by `own`, and takes out the files without a method suffix, which the
- * augmentation of {@link setupNuxtFetch} types instead.
+ * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it reads the handler files through the extractors of `h3-route-tools/nuxt`, takes out the handlers of this module, listed by `own`, and takes out the files without a method suffix, which the augmentation of {@link setupNuxtFetch} types instead.
  *
  * @example
  * setupServerRoutes(nuxt, { routes: () => typedRoutes(useNitro()), own: () => moduleHandlers(useNitro()) });
@@ -68,8 +62,7 @@ export function setupServerRoutes(
 }
 
 /**
- * The entries of Nuxt's `server:routes` list it can type: the handlers in `own` left out, and the
- * files without a method suffix in `methodless` too, by their path with forward slashes.
+ * The entries of Nuxt's `server:routes` list it can type: the handlers in `own` left out, and the files without a method suffix in `methodless` too, by their path with forward slashes.
  *
  * @example
  * const kept = keptServerRoutes(entries, { own: new Set([documentHandler]), methodless: new Set([itemHandler]) });
@@ -86,9 +79,7 @@ export function keptServerRoutes<Entry extends ServerRouteHandler>(
 }
 
 /**
- * The `ServerRoutes` augmentation typing the paths of the handler files without a method suffix
- * and the routes of the registered `records` the files leave, every route file and record module
- * imported relative to `from`.
+ * The `ServerRoutes` augmentation typing the paths of the handler files without a method suffix and the routes of the registered `records` the files leave, every route file and record module imported relative to `from`.
  *
  * @example
  * const source = renderServerRoutes(routes, { from: join(nuxt.options.buildDir, "route-tools"), records });

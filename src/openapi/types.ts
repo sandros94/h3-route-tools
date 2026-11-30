@@ -112,8 +112,7 @@ export interface EncodingObject extends SpecificationExtensions {
 }
 
 /**
- * The schema and examples of one media type. `itemSchema` describes each item of a sequential
- * media type such as `text/event-stream` or `application/jsonl`.
+ * The schema and examples of one media type. `itemSchema` describes each item of a sequential media type such as `text/event-stream` or `application/jsonl`.
  *
  * @example
  * const sse: MediaTypeObject = { itemSchema: { type: "object", properties: { data: { type: "string" } } } };

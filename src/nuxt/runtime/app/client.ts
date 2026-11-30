@@ -23,9 +23,7 @@ type ParamsSource = MaybeRefOrGetter<{
  */
 export interface EndpointClientOptions {
   /**
-   * The values of the request path's params, each a value, a ref or a getter, or the whole record
-   * as a ref or a getter. A change refetches with the new values. The names are not checked
-   * against the path, a missing one failing the request.
+   * The values of the request path's params: each a value, a ref or a getter, or the whole record as a ref or a getter. A change refetches with the new values. The names are not checked against the path, and a missing one fails the request.
    */
   routerParams?: ParamsSource;
 }
@@ -42,9 +40,7 @@ function clientOf(instance: FetchInstance): EndpointFetch<EndpointRoutes> {
 }
 
 /**
- * An endpoint client over Nuxt's `$fetch`, typed by the app's endpoints. During SSR it calls the
- * endpoints in-process without forwarding the request headers, in the browser it fetches them over
- * the network. Use {@link useRequestEndpointFetch} to forward the headers during SSR.
+ * The endpoint client over Nuxt's `$fetch`, typed by the app's endpoints. During SSR, it calls the endpoints in-process without forwarding the request headers. In the browser, it fetches them over the network. Use {@link useRequestEndpointFetch} to forward the headers during SSR.
  *
  * @example
  * const issue = await $endpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });
@@ -52,10 +48,7 @@ function clientOf(instance: FetchInstance): EndpointFetch<EndpointRoutes> {
 export const $endpointFetch: EndpointFetch<EndpointRoutes> = /* @__PURE__ */ clientOf($fetch);
 
 /**
- * The endpoint client over `useRequestFetch()`, typed by the app's endpoints: during SSR it calls
- * the endpoints in-process with the request headers and cookies forwarded, in the browser it
- * fetches them over the network. Call it where `useRequestFetch` can be called, such as a
- * component setup, then use the client inside `useAsyncData`.
+ * Returns the endpoint client over `useRequestFetch()`, typed by the app's endpoints. During SSR, it calls the endpoints in-process with the request headers and cookies forwarded. In the browser, it fetches them over the network. Call it where `useRequestFetch` can be called, such as a component setup, then use the client inside `useAsyncData`.
  *
  * @example
  * const api = useRequestEndpointFetch();
@@ -89,12 +82,9 @@ function isLocal(request: string, baseURL: unknown): boolean {
 }
 
 /**
- * A `createUseFetch` add-on sending the composable's requests through the endpoint client: a
- * route pattern is filled with `routerParams` as `createEndpointFetch` fills it, and the resolved
- * `routerParams` are part of the key. During SSR a local path is fetched in-process with the
- * request headers forwarded, as `useFetch` does. A `$fetch` option is the instance the client
- * builds on. The composable keeps Nuxt's typing of its paths and options,
- * `routerParams` included as {@link EndpointClientOptions} types them.
+ * A `createUseFetch` add-on sending the composable's requests through the endpoint client. A route pattern is filled with `routerParams` as `createEndpointFetch` fills it, and the resolved `routerParams` are part of the key. During SSR, a local path is fetched in-process with the request headers forwarded, as `useFetch` does. A `$fetch` option is the instance the client builds on.
+ *
+ * Nuxt keeps typing the composable's paths and options, `routerParams` included as {@link EndpointClientOptions} types them.
  *
  * @example
  * export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });

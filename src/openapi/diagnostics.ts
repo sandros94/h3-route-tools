@@ -7,7 +7,7 @@
 export type DiagnosticSeverity = "error" | "warning" | "info";
 
 /**
- * The default severity of every diagnostic code, `off` for codes reported only when enabled.
+ * The default severity of every diagnostic code, `off` for the codes reported only when enabled:
  *
  * - `method-unresolved`: an all-method registration of an endpoint answering every method
  * - `method-not-answered`: a registration for a method its endpoint does not answer
@@ -22,20 +22,14 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `missing-response`: an operation declaring no response
  * - `component-conflict`: a component name given to different schemas, documented as the first
  * - `component-name-invalid`: a component name OpenAPI rejects, its schema inlined
- * - `path-template-conflict`: a route naming the params of an earlier template differently, or
- *   sharing the template and a method with an earlier route that matches other paths, not
- *   documented
- * - `operation-id-conflict`: an `operationId` an operation of the base document or an earlier
- *   generated one already documents, left out
+ * - `path-template-conflict`: a route naming the params of an earlier template differently, or sharing the template and a method with an earlier route that matches other paths. It is not documented.
+ * - `operation-id-conflict`: an `operationId` the base document or an earlier generated operation already documents, left out
  * - `parameters-unsupported`: a headers schema without properties, not documented
- * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which
- *   OpenAPI ignores as a parameter
+ * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which OpenAPI ignores as a parameter
  * - `response-headers-unsupported`: a response headers schema without properties, not documented
  * - `response-header-ignored`: a `content-type` response header, which OpenAPI ignores
- * - `body-probe-failed`: a body schema that threw when validating a body-less request, its request
- *   body documented as required
- * - `record-shadowed`: an operation of a nitro `routeTools.register` record that another nitro
- *   route serves first, not documented, reported by `h3-route-tools/nitro`
+ * - `body-probe-failed`: a body schema that threw when validating a request without body, its request body documented as required
+ * - `record-shadowed`: an operation of a nitro `routeTools.register` record that another nitro route serves first. It is not documented, and only `h3-route-tools/nitro` reports it.
  *
  * @example
  * DIAGNOSTIC_SEVERITY["missing-response"]; // "info"
@@ -73,8 +67,7 @@ export const DIAGNOSTIC_SEVERITY = {
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_SEVERITY;
 
 /**
- * Something the generator could not document exactly. `pointer` is the RFC 6901 JSON Pointer of
- * the affected location in the document.
+ * Something the generator could not document exactly. `pointer` is the RFC 6901 JSON Pointer of the affected location in the document.
  *
  * @example
  * const diagnostic: Diagnostic = { code: "missing-response", severity: "info", route: "/issues", method: "GET", pointer: "/paths/~1issues/get/responses", message: "GET /issues declares no response" };
@@ -97,8 +90,7 @@ export interface Diagnostic {
 export type DiagnosticConfig = { readonly [C in DiagnosticCode]?: DiagnosticSeverity | "off" };
 
 /**
- * Formats diagnostics one per line, as `<severity> <code> <message>`, with the location of the
- * document they affect.
+ * Formats diagnostics one per line, as `<severity> <code> <message>`, with the document location they affect.
  *
  * @example
  * if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));

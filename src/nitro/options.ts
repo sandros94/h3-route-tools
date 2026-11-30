@@ -3,9 +3,7 @@ import type { DiagnosticConfig } from "h3-route-tools/openapi";
 import type { OpenAPIDocumentPatch } from "./config.ts";
 
 /**
- * Which diagnostics fail a `nitro build` that writes a static document: `error` fails on
- * error-level diagnostics, `warn` on warnings too, `never` on none. Handlers that fail to load
- * count as errors.
+ * Which diagnostics fail a `nitro build` that writes a static document. `error` fails on error diagnostics, `warn` on warnings too, and `never` on none. Handlers that fail to load count as errors.
  *
  * @example
  * const failOn: FailOn = "warn";
@@ -13,10 +11,11 @@ import type { OpenAPIDocumentPatch } from "./config.ts";
 export type FailOn = "error" | "warn" | "never";
 
 /**
- * Where the OpenAPI document is generated outside of `nitro dev`, which always generates it on
- * request. `build` prerenders a static file during `nitro build`. `jit` ships the generator and
- * builds the document on the first request, `nitro serve` included. `auto` is `build` for
- * `nitro build` and `jit` for `nitro serve`, which runs the sources without a build.
+ * Where the OpenAPI document is generated outside `nitro dev`, which always generates it on request:
+ *
+ * - `build`: prerenders a static file during `nitro build`.
+ * - `jit`: ships the generator and builds the document on the first request, `nitro serve` included.
+ * - `auto`: `build` for `nitro build`, and `jit` for `nitro serve`, which runs the sources without a build.
  *
  * @example
  * const mode: OpenAPIMode = "jit";
@@ -39,14 +38,11 @@ export interface RouteToolsOpenAPIOptions {
   /** Defaults to `auto`. */
   mode?: OpenAPIMode;
   /**
-   * The JSON base document the generated paths are added to, partial like the `document` of a
-   * config file, which merges over it. An `info.title` or `info.version` that no source sets is
-   * the one of nitro's own OpenAPI document.
+   * The JSON base document the generated paths are added to. It is partial like the `document` of a config file, which merges over it. An `info.title` or `info.version` that no source sets comes from nitro's own OpenAPI document.
    */
   document?: OpenAPIDocumentPatch;
   /**
-   * The severity of each diagnostic code, `off` to drop it, which the `diagnostics` of a config
-   * file override code by code.
+   * The severity of each diagnostic code, `off` to drop it. The `diagnostics` of a config file override it code by code.
    */
   diagnostics?: DiagnosticConfig;
   /** Defaults to `error`. */
@@ -63,8 +59,7 @@ export interface RegisterEntry {
   /** The route prefix the record's paths are served under, such as `/api`. */
   route: string;
   /**
-   * The module whose default export is the record: a path relative to the root dir (starting
-   * with `./` or `../`), an absolute path, or a package specifier, after nitro's `alias`.
+   * The module whose default export is the record: a path relative to the root dir (starting with `./` or `../`), an absolute path, or a package specifier, after nitro's `alias`.
    */
   handler: string;
 }
@@ -82,10 +77,9 @@ export interface RouteToolsOptions {
   /** Serves an OpenAPI document of the endpoints. Defaults to `false`. */
   openapi?: false | RouteToolsOpenAPIOptions;
   /**
-   * Serves each `defineEndpoints` record under its route, every path of the record mounted under
-   * the prefix, its endpoints receiving the params of their full path. File routes under the
-   * prefix still answer their own methods, and a record path another route takes is a type error
-   * in the generated checks. The routes are typed and documented with the file routes.
+   * Serves each `defineEndpoints` record under its route, every path of the record mounted under the prefix. Its endpoints receive the params of their full path.
+   *
+   * File routes under the prefix still answer their own methods. A record path another route takes is a type error in the generated checks. The records are typed and documented with the file routes.
    */
   register?: RegisterEntry[];
 }

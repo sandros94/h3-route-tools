@@ -59,11 +59,7 @@ type ComposableOptions<
   Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: M; $fetch?: FetchInstance };
 
 /**
- * `useEndpointFetch` typed by the endpoint client: the path is a route pattern, which requires its
- * `routerParams` and refuses unknown ones, or a concrete path, also as a ref or a getter. `QUERY`
- * is accepted, and `error.value.data` is typed by the route's error responses. Options are the
- * endpoint client's call options, each a value, a ref or a getter, with Nuxt's `useFetch` data
- * options.
+ * `useEndpointFetch` typed by the endpoint client. The path is a route pattern, which requires its `routerParams` and refuses unknown ones, or a concrete path, also as a ref or a getter. `QUERY` is accepted, and `error.value.data` is typed by the route's error responses. The options are the endpoint client's call options, each a value, a ref or a getter, with Nuxt's `useFetch` data options.
  *
  * @example
  * const { data, error } = await useEndpointFetch("/api/projects/:id", { routerParams: { id } });
@@ -82,9 +78,7 @@ export interface EndpointUseFetch {
 }
 
 /**
- * `useFetch` sending its requests through the endpoint client, typed as
- * {@link EndpointUseFetch}: a route pattern requires its `routerParams`, each a value, a ref
- * or a getter, and refetches when they change.
+ * `useFetch` sending its requests through the endpoint client, typed as {@link EndpointUseFetch}. A route pattern requires its `routerParams`, each a value, a ref or a getter, and refetches when they change.
  *
  * @example
  * const { data } = await useEndpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });

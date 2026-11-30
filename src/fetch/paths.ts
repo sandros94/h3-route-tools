@@ -80,12 +80,7 @@ type OpaqueSegments<Segs> = Segs extends [infer Head extends string, ...infer Re
 type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
 
 /**
- * The paths of the rou3 nodes a route lands on, in rou3 syntax: a `{...}?` group with and without
- * its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name` and
- * without its segment, and `*` and `:name(.*)` (nitro's `[...name]`) as `**`. A segment matched
- * from the end of the path, after a catch-all, or one rou3 matches by a regex (a constraint, an
- * unnamed capture, several captures or a `*` in one segment) leaves the rest of the route a
- * catch-all.
+ * The paths of the rou3 nodes a route lands on, in rou3 syntax: a `{...}?` group with and without its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name` and without its segment, and `*` and `:name(.*)` (nitro's `[...name]`) as `**`. A segment matched from the end of the path, after a catch-all, or one rou3 matches by a regex (a constraint, an unnamed capture, several captures or a `*` in one segment) leaves the rest of the route a catch-all.
  *
  * @internal
  * @example
@@ -100,9 +95,7 @@ export type RouteNodes<Path extends string> = Path extends `${string}${Special}$
   : Path;
 
 /**
- * `true` for a route some path may or may not reach, as types cannot tell: one matched by a regex
- * (a constraint, an unnamed capture, several captures or a `*` in one segment), or with segments
- * after a catch-all, which rou3 matches from the end of the path.
+ * `true` for a route a concrete path may or may not reach, since types cannot tell. That is a route rou3 matches by a regex (a constraint, an unnamed capture, several captures or a `*` in one segment), or one with segments after a catch-all, which rou3 matches from the end of the path.
  *
  * @internal
  * @example
@@ -142,8 +135,7 @@ type Expanding<Routes> = {
 }[keyof Routes & string];
 
 /**
- * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those
- * nodes, see {@link RouteNodes}. Routes sharing a node share its key.
+ * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those nodes, see {@link RouteNodes}. Routes sharing a node share its key.
  *
  * @example
  * type Nodes = RouteNodeMap<{ "/a/:id?": R; "/b": R }>; // { "/a": "/a/:id?"; "/a/:id": "/a/:id?" }
@@ -214,8 +206,7 @@ type Group<Paths extends string, Depth extends unknown[], Keys extends PathTreeK
 };
 
 /**
- * The rou3 paths of a route map as a tree of segments: a static segment is keyed `/segment`, the
- * others by `Keys`, and a leaf holds the paths ending there.
+ * The rou3 paths of a route map as a tree of segments: a static segment is keyed `/segment`, the others by `Keys`, and a leaf holds the paths ending there.
  *
  * @example
  * type T = PathTree<"/a" | "/a/:id", Keys>; // { "/a": { "": "/a"; ":": { "": "/a/:id" } } }
@@ -238,9 +229,7 @@ type LeafOf<Node, Keys extends PathTreeKeys> = Keys["leaf"] extends keyof Node
   : never;
 
 /**
- * The route paths of a {@link PathTree} matching concrete segments, one entry per tree node in
- * the order rou3 tries them: static before dynamic before wildcard, segment by segment, deeper
- * nodes of a branch before the next branch.
+ * The route paths of a {@link PathTree} matching concrete segments, one entry per tree node in the order rou3 tries them: static before dynamic before wildcard, segment by segment, deeper nodes of a branch before the next branch.
  *
  * @example
  * type M = Matches<PathTree<"/a/b" | "/a/:id", Keys>, ["a", "b"], Keys>; // ["/a/b", "/a/:id"]
@@ -263,8 +252,7 @@ export type Matches<Node, Segs, Keys extends PathTreeKeys> = Segs extends [
     ];
 
 /**
- * The methods a route of a route map is registered for: its `"~registered"` methods, else `"*"`
- * for every method.
+ * The methods a route of a route map is registered for: its `"~registered"` methods, else `"*"` for every method.
  *
  * @example
  * type R = Registered<{ GET: RouteOperation; "~registered": "GET" | "PUT" }>; // "GET" | "PUT"
@@ -280,10 +268,7 @@ export type Registered<Methods> = Methods extends { readonly "~registered": infe
 export type NullBodyStatus = 204 | 205 | 304;
 
 /**
- * The redirect statuses of the Fetch standard, which fetch follows by default: a call resolves
- * to the response of the redirect target instead, or to the redirect itself without `Location`,
- * with `redirect: "manual"` (an opaque redirect in browsers) or with a transport that does not
- * follow redirects.
+ * The redirect statuses fetch follows by default, as the Fetch standard lists them. A call resolves to the target's response, or to the redirect itself without `Location`, with `redirect: "manual"`, or over a transport that does not follow redirects. A browser gives an opaque redirect for `redirect: "manual"`.
  *
  * @internal
  * @example
@@ -292,7 +277,7 @@ export type NullBodyStatus = 204 | 205 | 304;
 export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
 
 /**
- * `true` for a status ofetch resolves a call with instead of throwing (below 400), or `default`.
+ * `true` for `default` and a status below 400, which ofetch resolves a call with instead of throwing.
  *
  * @internal
  * @example

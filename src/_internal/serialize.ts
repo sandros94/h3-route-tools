@@ -1,9 +1,7 @@
 /**
  * The type a value becomes after a JSON round-trip (`JSON.stringify`, then `JSON.parse`).
  *
- * Follows `JSON.stringify` semantics: `toJSON()` (e.g. `Date`) yields its return type, `undefined`,
- * function and symbol properties are dropped, `Map`/`Set` become `{}`, and tuples keep their arity
- * with non-JSON members turned into `null`. Applying it twice yields the same type.
+ * Follows `JSON.stringify` semantics: `toJSON()` (e.g. `Date`) yields its return type, `undefined`, function and symbol properties are dropped, `Map`/`Set` become `{}`, and tuples keep their arity with non-JSON members turned into `null`. Applying it twice yields the same type.
  *
  * @example
  * type Wire = Serialize<{ at: Date; run: () => void }>; // { at: string }

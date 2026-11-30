@@ -40,7 +40,7 @@ import type {
 type Schema = StandardSchemaV1;
 
 /**
- * A media type or media-type range, as used for body and raw keys, without parameters.
+ * A media type or range without parameters, as `body` and `raw` keys take it.
  *
  * @example
  * const type: MediaType = "application/merge-patch+json";
@@ -64,10 +64,9 @@ export type MediaTypeSchemas = { readonly [mediaType: MediaType]: Schema };
 export type StatusSchemas = { readonly [status: number]: Schema };
 
 /**
- * One status of `validate.response` with its headers: `headers` validates the headers sent with
- * the status (lowercase names, `set-cookie` a list), `body` the body as a bare schema does. Without
- * `body`, the status declares no body schema and takes a `Response`, a `ReadableStream` or a `Blob`,
- * not a plain value. `body: z.unknown()` takes any body, `body: z.never()` none.
+ * One status of `validate.response` with headers. `headers` validates the headers sent with the status, by lowercase name, with `set-cookie` as a list. `body` validates the body as a bare schema does.
+ *
+ * Without `body`, the status takes a `Response`, a `ReadableStream` or a `Blob`, never a plain value. Use `body: z.unknown()` to accept any body, or `body: z.never()` to accept none.
  *
  * @example
  * const found: ResponseDescriptor = { headers: z.object({ location: z.string().min(1) }), body: z.null() };
@@ -78,7 +77,7 @@ export interface ResponseDescriptor {
 }
 
 /**
- * Responses keyed by status code: a body schema, or a {@link ResponseDescriptor}.
+ * Responses keyed by status code: a body schema or a {@link ResponseDescriptor}.
  *
  * @example
  * const response: StatusResponses = { 200: Issue, 302: { headers: Redirect, body: z.null() } };
@@ -86,7 +85,7 @@ export interface ResponseDescriptor {
 export type StatusResponses = { readonly [status: number]: Schema | ResponseDescriptor };
 
 /**
- * Maps a failed validation to the error thrown instead of the default 400.
+ * Maps a failed validation to the error to throw instead of the default `400`.
  *
  * @example
  * const onError: ValidationErrorHook = (result) => ({ status: 422, message: result.issues[0]?.message });
@@ -96,8 +95,7 @@ export type ValidationErrorHook = NonNullable<
 >;
 
 /**
- * Schemas of one method in a multi-method endpoint. A bare `body` schema means `application/json`,
- * a bare `response` schema means status 200.
+ * The schemas of one method in a multi-method endpoint. A bare `body` schema means `application/json`, and a bare `response` schema means status `200`.
  *
  * @example
  * const validate: MethodValidate = { query: ListQuery, response: { 200: IssueList, 400: Problem } };
@@ -111,7 +109,7 @@ export interface MethodValidate {
 }
 
 /**
- * Schemas of a single-form endpoint: {@link MethodValidate} plus the route `params`.
+ * The schemas of a single-form endpoint: {@link MethodValidate} plus the route `params`.
  *
  * @example
  * const validate: EndpointValidate = { params: IssueParams, body: NewIssue, response: Issue };
@@ -121,9 +119,7 @@ export interface EndpointValidate extends MethodValidate {
 }
 
 /**
- * Schemas every method of a multi-method endpoint shares: {@link EndpointValidate} without `body`.
- * A method's own `query`, `headers` or `onError` replaces the shared one, and its `response`
- * statuses replace the shared ones of the same status. A bare `response` schema means status 200.
+ * The schemas every method of a multi-method endpoint shares: {@link EndpointValidate} without `body`. A method's own `query`, `headers` or `onError` replaces the shared one. Its `response` statuses replace the shared statuses they repeat. A bare `response` schema means status `200`.
  *
  * @example
  * const validate: SharedValidate = { params: IssueParams, response: { 404: NotFound } };
@@ -131,8 +127,7 @@ export interface EndpointValidate extends MethodValidate {
 export type SharedValidate = Omit<EndpointValidate, "body">;
 
 /**
- * The media types of a raw body, each `true` or a JSON Schema documenting it: one item of a
- * sequential media type (`application/x-ndjson`, `text/event-stream`, ...), else the whole body.
+ * The media types of a raw body, each `true` or a JSON Schema documenting it. For a sequential media type, such as `application/x-ndjson` or `text/event-stream`, the schema documents one item. For any other, it documents the whole body.
  *
  * @example
  * const media: RawMediaTypes = { "application/x-ndjson": z.toJSONSchema(Click), "application/pdf": true };
@@ -140,9 +135,7 @@ export type SharedValidate = Omit<EndpointValidate, "body">;
 export type RawMediaTypes = { readonly [mediaType: MediaType]: true | JSONSchemaDocument };
 
 /**
- * The request bodies and response statuses sent raw, by media type, never validated. A raw request
- * body is read with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and a raw status takes a
- * `Response` or a stream from the handler.
+ * The request bodies and response statuses sent raw, by media type, never validated. Read a raw request body with `arrayBuffer()`, `bytes()`, `blob()` or `body`. Return a `Response` or a stream for a raw status.
  *
  * @example
  * const raw: EndpointRaw = { body: { "image/*": true }, response: { 200: { "text/event-stream": true } } };
@@ -153,8 +146,7 @@ export interface EndpointRaw {
 }
 
 /**
- * The `openapi` field: an object merged into the generated operation (`undefined` removes a field),
- * or a function that receives the generated operation and returns the final one.
+ * The `openapi` field: an object to merge into the generated operation, where `undefined` removes a field. It can also be a function that receives the generated operation and returns the final one.
  *
  * @example
  * const openapi: OpenAPIOperationOverride = (generated) => ({ ...generated, deprecated: true });
@@ -164,7 +156,7 @@ export type OpenAPIOperationOverride =
   | ((generated: OperationObject) => OperationObject);
 
 /**
- * One HTTP method, uppercase or lowercase.
+ * One HTTP method, in uppercase or lowercase.
  *
  * @example
  * const method: MethodName = "get";
@@ -192,17 +184,11 @@ type OrUnknown<T> = [T] extends [never] ? unknown : T;
 type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> : never;
 
 /**
- * The request of a handler event: an h3 request whose `json()` resolves to the validated JSON body
- * OUTPUT. `text()` and `formData()` resolve to the original body once it is valid, `clone()` is
- * validated alike, while `arrayBuffer()`, `bytes()`, `blob()` and the `body` stream are raw and
- * never validated. For a media type declared under `raw.body`, `json()`, `text()` and
- * `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`,
- * so it resolves to the body as sent, not to the schema OUTPUT: read `req.json()` for the OUTPUT.
- * A request assigned to `event.req` (as h3's `assertBodySize` assigns one) is validated alike.
+ * The request of an endpoint's handler event. `json()` resolves to the OUTPUT of the body schema. `text()` and `formData()` resolve to the body as sent, once it is valid, and `clone()` validates the same way. `arrayBuffer()`, `bytes()`, `blob()` and `body` read the raw body, never validated.
  *
- * It stays assignable to h3's request, as a proxy of the incoming one: like h3's own request
- * proxies, `new Request(req)` and `fetch(req)` refuse it, so build a new request from its `url`,
- * `method`, `headers` and `body` instead.
+ * For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`, so it resolves to the body as sent: read `req.json()` for the OUTPUT. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
+ *
+ * It stays assignable to h3's request. Like h3's own request proxies, `new Request(req)` and `fetch(req)` refuse it: build a new request from its `url`, `method`, `headers` and `body` instead.
  *
  * @example
  * const title = async (req: EndpointRequest<{ title: string }>) => (await req.json()).title;
@@ -216,7 +202,7 @@ export interface EndpointRequest<Json = unknown> extends Omit<
 }
 
 /**
- * The validated OUTPUT of the declared `params`, `query` and `headers` schemas.
+ * The validated OUTPUT of the `params`, `query` and `headers` schemas.
  *
  * @example
  * type Parts = ValidatedInput<{ params: typeof IssueParams }>; // { params: { id: number } }
@@ -232,8 +218,7 @@ type WithJsonBody<V> = [JsonOutput<V>] extends [never]
   : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JsonOutput<V>> };
 
 /**
- * The event a handler receives: an h3 `H3Event` with the validated parts on
- * `context.validated` and the body OUTPUT behind `req.json()`.
+ * The event a handler receives: an h3 `H3Event` with the validated parts on `context.validated` and the body OUTPUT behind `req.json()`.
  *
  * @example
  * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
@@ -256,11 +241,9 @@ type ResponseInput<Rs> =
   | Blob;
 
 /**
- * What a handler may return: the response schema INPUT (any declared status's INPUT, a bare
- * schema declaring status 200), a `Response`, an h3 `HTTPResponse`, a `ReadableStream` or a `Blob`
- * for a status without a schema or without a body, or anything without a response schema or with a raw status. The INPUT is
- * validated at runtime and its OUTPUT is sent. A plain value for an undeclared status is refused,
- * and a `Response` without body is validated as `null`.
+ * What a handler may return. For a declared status, it is the INPUT of the status's response schema, a bare schema declaring status `200`. For a status without a schema or without a body, it is a `Response`, an h3 `HTTPResponse`, a `ReadableStream` or a `Blob`. Without a response schema, or for a raw status, it is anything.
+ *
+ * The INPUT is validated at runtime, and its OUTPUT is sent. A plain value for an undeclared status is refused, and a `Response` without body is validated as `null`.
  *
  * @example
  * type Return = HandlerReturn<{ response: typeof Issue }, {}>;
@@ -373,16 +356,13 @@ export interface SingleEndpointDef<
 > {
   method?: M;
   /**
-   * Whether `validate.params` receives the route params decoded once, as h3's
-   * `getRouterParams(event, { decode: true })` reads them (an encoded `/` or `\` stays encoded).
-   * Defaults to `false`, the raw params h3's `getRouterParams(event)` reads.
+   * Passes `validate.params` the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
   decodeParams?: boolean;
   validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
   raw?: St & CheckRaw<St>;
   /**
-   * Runs before the handler, outermost first. A middleware that returns a value answers instead
-   * of the handler, as h3 middleware does, and that value skips `validate.response`.
+   * Runs before the handler, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
@@ -411,8 +391,7 @@ type MergedResponse<Shared, Own> = Shared extends { readonly response: infer Sha
   : Pick<Own, Extract<keyof Own, "response">>;
 
 /**
- * The schemas of one method of a multi-method endpoint: its own, over the shared ones (see
- * {@link SharedValidate}).
+ * The schemas of one method of a multi-method endpoint: its own over the shared ones, as {@link SharedValidate} describes.
  *
  * @example
  * type Get = MergedValidate<{ params: typeof IssueParams }, { query: typeof ListQuery }>;
@@ -436,8 +415,7 @@ export interface MethodEndpointDef<
   validate?: V & CheckValidate<V, MethodValidate> & Pick<MethodValidate, "onError">;
   raw?: St & CheckRaw<St>;
   /**
-   * Runs before the handler, outermost first. A middleware that returns a value answers instead
-   * of the handler, as h3 middleware does, and that value skips `validate.response`.
+   * Runs before the handler, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
@@ -445,8 +423,7 @@ export interface MethodEndpointDef<
 }
 
 /**
- * The types of one operation, as declared: its schemas (route `params` included), its raw bodies
- * and statuses, and its handler return.
+ * The declared types of one operation: its schemas, route `params` included, its raw bodies and statuses, and its handler return.
  *
  * @example
  * type Get = OperationTypes<{ query: typeof ListQuery }, {}, Issue[]>;
@@ -474,8 +451,7 @@ export type OperationMap = { readonly [M in HTTPMethod | "*"]?: OperationTypes }
 export type EndpointForm = "single" | "multi";
 
 /**
- * The type-only payload of an endpoint: its form, its operations and their wire contracts. It is
- * never set at runtime.
+ * The type-only payload of an endpoint: its form, its operations and their wire contracts. It is never set at runtime.
  *
  * @example
  * type Ops = NonNullable<(typeof endpoint)["~endpoint"]["~types"]>["operations"];
@@ -491,11 +467,13 @@ export interface EndpointTypes<
 }
 
 /**
- * One operation of an endpoint, normalized: a bare `body` is keyed by `application/json`, a bare
- * `response` by status 200, the shared schemas of a multi-form endpoint are merged into each
- * method's own, `openapi` and `middleware` are layered outermost first (top-level, then method),
- * `decodeParams` is the top-level value, unset when not set, and `handler` is the operation's own
- * handler, without validation.
+ * One operation of an endpoint, normalized:
+ *
+ * - A bare `body` is keyed by `application/json`, and a bare `response` by status `200`.
+ * - The shared schemas of a multi-form endpoint are merged into each method's own.
+ * - `openapi` and `middleware` are layered outermost first, the top level before the method.
+ * - `decodeParams` is the top-level value, unset when not set.
+ * - `handler` is the operation's own handler, without validation.
  *
  * @example
  * const { body, response, openapi } = getEndpointDefinition(createIssue).operations.POST;
@@ -521,11 +499,7 @@ type DefinitionMethod<Ops> = "*" extends keyof Ops
   : readonly Extract<keyof Ops, HTTPMethod>[];
 
 /**
- * What an endpoint exposes under its `~endpoint` key, as plain data whose records and lists are
- * frozen, the values it was given (schemas, JSON Schemas, `openapi` overrides, functions) kept as
- * they are. `method` lists the
- * answered methods (`undefined` for every method), and `operations` is keyed by method, or by
- * `"*"` for every method.
+ * What an endpoint exposes under its `~endpoint` key, as frozen plain data. The values it was given, such as schemas, JSON Schemas, `openapi` overrides and functions, are kept as they are. `method` lists the methods it answers, `undefined` for every method. `operations` is keyed by method, or by `"*"` for every method.
  *
  * @example
  * const { form, method, operations } = getEndpointDefinition(issues);
@@ -603,9 +577,7 @@ type RawResponses<St> = St extends { readonly response: infer R }
 type TextMediaType = "image/svg" | "application/xml" | "application/xhtml" | "application/html";
 
 /**
- * A raw media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or
- * a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is
- * read as a string and any other media type as a `Blob`.
+ * A raw media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is read as a string and any other media type as a `Blob`.
  */
 type DetectedBody<M> = M extends JSONMediaType | "*/*"
   ? unknown
@@ -649,13 +621,11 @@ type ImplicitErrors<V, St> = (Validates<V> extends true ? { 400: ErrorWire } : {
   ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
 
 /**
- * The wire contract of one operation, as our own client sends and receives it: `params`,
- * `query`, `headers` and `body` are client inputs (`unknown` when undeclared), `body` keyed by
- * its media type, `response` maps each status (`default` without a response schema) to the
- * body the client receives, and `errors` the errors the endpoint answers on its own: a `400` for a
- * request failing its schemas (the status `onError` returns when it is set) or an unreadable body
- * (also with `onError`), a `415` for a body of
- * an undeclared media type.
+ * The wire contract of one operation, as this library's client sends and receives it:
+ *
+ * - `params`, `query`, `headers` and `body`: the client inputs, `unknown` when undeclared. `body` is keyed by media type.
+ * - `response`: the body the client receives for each status, or `default` without a response schema.
+ * - `errors`: the errors the endpoint answers on its own. That is a `400` for a request failing its schemas or with an unreadable body, or the status `onError` returns instead. A body of an undeclared media type gets a `415`.
  *
  * @example
  * type Get = OperationWire<Operations["GET"]>;
@@ -695,8 +665,7 @@ type ClientRequest<Op> =
 type ClientRequests<Ops> = ClientRequest<NonNullable<ValuesOf<Ops>>>;
 
 /**
- * The request stock clients (Nuxt `$fetch`, fetchdts) read from an endpoint's call signature:
- * the JSON body input, a string-only query and the headers input, each a union over methods.
+ * The request stock clients, such as Nuxt's `$fetch` and fetchdts, read from an endpoint. That is the JSON body input, a string-only query and the headers input, each a union over methods.
  *
  * @example
  * type Req = EndpointClientRequest<Operations>;
@@ -708,8 +677,7 @@ export type EndpointClientRequest<Ops extends OperationMap> = {
 };
 
 /**
- * The response body of an endpoint before serialization: the response schema OUTPUT of every
- * status, the body of each raw status by media type, or the handler return without a response schema.
+ * The response body of an endpoint before serialization. That is the OUTPUT of each status's response schema, each raw status's body by media type, or the handler return without a response schema.
  *
  * @example
  * type Res = EndpointResponse<Operations>;
@@ -747,8 +715,7 @@ interface Absent {
 }
 
 /**
- * Whether a handler return is not declared. A handler returning `any`, or `never` (one that only
- * throws), still declares one.
+ * Whether a handler return is not declared. A handler returning `any`, or `never` (one that only throws), still declares one.
  */
 type IsAbsent<R> = [0] extends [1 & R]
   ? false
@@ -798,15 +765,12 @@ export interface MultiEndpointDef<
   RQuery = unknown,
 > {
   /**
-   * Whether the params schema of every method receives the route params decoded once, as h3's
-   * `getRouterParams(event, { decode: true })` reads them (an encoded `/` or `\` stays encoded).
-   * Defaults to `false`, the raw params h3's `getRouterParams(event)` reads.
+   * Passes every method's params schema the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
   decodeParams?: boolean;
   validate?: VS & CheckValidate<VS, SharedValidate> & Pick<SharedValidate, "onError">;
   /**
-   * Runs before the handler, outermost first. A middleware that returns a value answers instead
-   * of the handler, as h3 middleware does, and that value skips `validate.response`.
+   * Runs before the handler, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
@@ -891,8 +855,7 @@ type MultiOperations<
   Slot<"QUERY", VS, VQuery, SQuery, RQuery>;
 
 /**
- * Defines an endpoint, either for one contract (`handler`, optionally bound to `method`) or for
- * several methods (`get`, `post`, ...) sharing schemas. The result is a plain h3 handler.
+ * Defines an endpoint for one contract, a `handler` with an optional `method`. It can also define several methods sharing schemas, with `get`, `post` and the other method keys. Returns a plain h3 handler.
  *
  * @example
  * const getIssue = defineEndpoint({
@@ -1042,8 +1005,7 @@ type PartOr<Parts, K extends string, Raw> = Parts extends { readonly [P in K]: i
   : Raw;
 
 /**
- * The input of an endpoint's handler event: the validated `params`, `query` and `headers` (h3's
- * raw values for parts without a schema) and the request.
+ * The input of an endpoint's handler event: the validated `params`, `query` and `headers`, and the request. Parts without a schema hold h3's raw values.
  *
  * @example
  * type Input = EndpointInput<EndpointEvent<{ params: typeof IssueParams }>>;
@@ -1056,12 +1018,9 @@ export interface EndpointInput<E extends H3Event = H3Event> {
 }
 
 /**
- * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and
- * `headers`, h3's values for parts without a schema, and the request. Params without a schema are
- * read by the same rule as a params schema receives them: decoded once with the endpoint's
- * `decodeParams: true`, as `getRouterParams(event, { decode: true })` reads them, raw otherwise.
- * Endpoint and record `middleware` run before validation, so there every part is read this way,
- * unvalidated.
+ * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and `headers`, and the request. Parts without a schema hold h3's values. Params without a schema are read as a params schema receives them: decoded once with `decodeParams: true`, raw otherwise.
+ *
+ * Endpoint and record `middleware` run before validation, so there every part is read this way, unvalidated.
  *
  * @example
  * defineEndpoint({

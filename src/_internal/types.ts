@@ -91,8 +91,7 @@ export type ConstCompatible<T> = T extends Opaque
       : T;
 
 /**
- * Flags the keys of `T` outside `Known`: each one must then carry a property named after `Message`,
- * which no value has, so the error points at the offending key.
+ * Flags the keys of `T` outside `Known`: each one must then carry a property named after `Message`, which no value has, so the error points at the offending key.
  *
  * @example
  * type Check = UnknownKeys<{ qeury: 1 }, "query", `is not a validate key`>;

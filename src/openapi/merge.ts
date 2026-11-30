@@ -5,11 +5,9 @@ import type { OperationObject, ParameterObject, ReferenceObject } from "./types.
  * How {@link mergeOperation} combines a value of the patch with the generated one:
  *
  * - `replace`: the patch value wins as a whole
- * - `deep-merge`: objects merge key by key, recursively, so `responses` merge by status and
- *   `content` by media type
+ * - `deep-merge`: objects merge key by key, recursively, so `responses` merge by status and `content` by media type
  * - `concat-unique`: generated values first, then the patch ones, duplicates dropped
- * - `merge-by-location`: parameters with the same `in` and `name` deep-merge, others are appended.
- *   A `parameters` map, as Link Objects hold, deep-merges instead
+ * - `merge-by-location`: parameters with the same `in` and `name` deep-merge, others are appended. A `parameters` map, as Link Objects hold, deep-merges instead
  * - `remove`: an explicit `undefined` deletes the field
  *
  * @example
@@ -23,8 +21,7 @@ export type MergeStrategy =
   | "remove";
 
 /**
- * The merge table of operation layers. A field listed in `fields` follows its own strategy at any
- * depth, every other value follows the strategy of its kind.
+ * The merge table of operation layers. A field listed in `fields` follows its own strategy at any depth, every other value follows the strategy of its kind.
  *
  * @example
  * OPERATION_MERGE_RULES.fields.schema; // "replace": a patch schema is never merged into the generated one
@@ -64,8 +61,7 @@ export type OpenAPIPatch<T> = T extends readonly unknown[]
     : T;
 
 /**
- * A partial operation merged by {@link mergeOperation}: every field is optional at any depth, and
- * `undefined` removes it.
+ * A partial operation merged by {@link mergeOperation}: every field is optional at any depth, and `undefined` removes it.
  *
  * @example
  * const patch: OperationPatch = { summary: "List issues", responses: { "415": undefined } };
@@ -86,8 +82,7 @@ const FIELD_STRATEGIES: Record<MergeStrategy, Strategy> = {
 };
 
 /**
- * Merges a patch into an operation following {@link OPERATION_MERGE_RULES}, without mutating
- * either.
+ * Merges a patch into an operation following {@link OPERATION_MERGE_RULES}, without mutating either.
  *
  * @example
  * const op = mergeOperation(generated, { tags: ["issues"], responses: { "404": { description: "Missing" } } });
@@ -97,8 +92,7 @@ export function mergeOperation(base: OperationObject, patch: OperationPatch): Op
 }
 
 /**
- * Merges a patch into any OpenAPI object following {@link OPERATION_MERGE_RULES}, without
- * mutating either.
+ * Merges a patch into any OpenAPI object following {@link OPERATION_MERGE_RULES}, without mutating either.
  *
  * @example
  * const item = mergeObject(generatedPathItem, { summary: "Issues", get: { deprecated: true } });
@@ -166,8 +160,7 @@ function clone<T>(value: T): T {
 }
 
 /**
- * Sets an own enumerable property, so that a key read from data, such as `__proto__`, never
- * reaches the prototype setter.
+ * Sets an own enumerable property, so that a key read from data, such as `__proto__`, never reaches the prototype setter.
  *
  * @example
  * define(target, { key: "__proto__", value });

@@ -7,10 +7,7 @@ import type { EndpointClientOptions } from "./client.ts";
 type Data = FetchResult<TypedFetchRequest, "get">;
 
 /**
- * `useFetch` sending its requests through the endpoint client: a route pattern takes its
- * `routerParams`, each a value, a ref or a getter, and refetches when they change. During SSR a
- * local path is fetched in-process with the request headers forwarded. The module types its
- * auto-import as `EndpointUseFetch`, by the endpoint client.
+ * `useFetch` sending its requests through the endpoint client. A route pattern takes its `routerParams`, each a value, a ref or a getter, and refetches when they change. During SSR, a local path is fetched in-process with the request headers forwarded. The module types its auto-import as `EndpointUseFetch`, by the endpoint client.
  *
  * @example
  * const { data } = await useEndpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });

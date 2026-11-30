@@ -44,8 +44,7 @@ import type {
 } from "./types.ts";
 
 /**
- * One route registration: the rou3 route, the registered method (`""` or `undefined` for an
- * all-method registration) and the registered handler.
+ * One route registration: the rou3 route, the registered method, and the registered handler. The method is `""` or `undefined` for a registration of every method.
  *
  * @example
  * const entry: OpenAPIRouteEntry = { route: "/issues/:id", method: "GET", handler: getIssue };
@@ -65,9 +64,7 @@ export interface OpenAPIRouteEntry {
 export type SchemaPart = "params" | "query" | "headers" | "body" | "response";
 
 /**
- * Where a schema passed to the `schema` hook is documented. `vendor` is `undefined` for the
- * JSON Schemas of `raw`, `mediaType` is set for bodies and responses, `status` for responses and
- * response headers (part `headers`).
+ * Where a schema passed to the `schema` hook is documented. `vendor` is `undefined` for the JSON Schemas of `raw`. `mediaType` is set for bodies and responses, and `status` for responses and response headers, whose part is `headers`.
  *
  * @example
  * const context: SchemaHookContext = { route: "/issues", path: "/issues", method: "POST", part: "body", direction: "input", vendor: "zod", mediaType: "application/json" };
@@ -96,9 +93,7 @@ export interface OperationHookContext {
 }
 
 /**
- * Project-wide hooks, run on every generated schema and operation before the endpoint `openapi`
- * layers. Each returns a replacement, or nothing to keep the value it may have mutated. The
- * `schema` hook runs before components are extracted, so it can set {@link OPENAPI_REF_KEY}.
+ * Project-wide hooks, run on every generated schema and operation before the endpoint `openapi` layers. Each returns a replacement, or nothing to keep the value as it mutated it. The `schema` hook runs before components are extracted, so it can set {@link OPENAPI_REF_KEY}.
  *
  * @example
  * const hooks: OpenAPIHooks = { operation: (op, { method }) => ({ ...op, tags: [method.toLowerCase()] }) };
@@ -117,10 +112,7 @@ export interface OpenAPIHooks {
 export type OpenAPIBaseDocument = Omit<OpenAPIObject, "openapi">;
 
 /**
- * Options of {@link generateOpenAPIDocument}. `jsonSchema` holds a converter for each vendor
- * (`~standard.vendor`) whose schemas it converts, natively convertible ones included, the native
- * conversion used where a converter returns `undefined`. `libraryOptions` are passed to the
- * converter of each vendor and `diagnostics` overrides the severity of diagnostic codes.
+ * The options of {@link generateOpenAPIDocument}. `jsonSchema` holds a converter for each vendor (`~standard.vendor`) whose schemas it converts, natively convertible ones included. Where a converter returns `undefined`, the native conversion is used. `libraryOptions` are passed to the converter of each vendor, and `diagnostics` overrides the severity of diagnostic codes.
  *
  * @example
  * const config: OpenAPIGeneratorConfig = {
@@ -219,21 +211,23 @@ interface Origin {
 }
 
 /**
- * Generates an OpenAPI 3.2 document from route registrations. Endpoints are documented from their
- * definition, plain handlers are skipped. Each operation is built in layers, later wins: the
- * generated operation, the `schema` and `operation` hooks, then the endpoint `openapi` layers
- * outermost first (objects merged by {@link mergeOperation}, functions in full control). Schemas
- * marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`. A request
- * body is `required` unless the endpoint accepts a request without one: its raw body is never
- * validated, or the schema validating a request without `Content-Type` accepts `undefined`.
- * A response schema of strings (and `null`) is documented as `text/plain`, and one of `null` only,
- * a `204`, `205` or `304` and every HEAD response without content, as h3 and fetch send them. A
- * HEAD registration of an endpoint answering GET documents its GET operation, as the endpoint
- * answers HEAD with it. A route is documented at the template of each route its optional syntax
- * expands into, as rou3 adds them. An object-valued query param is documented as JSON, as the
- * client sends it. An operation of the base document keeps its `operationId`, and a generated
- * operation sharing an `operationId` with one of the base document or an earlier generated one is
- * documented without it. A diagnostic about a location that a hook or a layer changes is dropped.
+ * Generates an OpenAPI 3.2 document from route registrations. Endpoints are documented from their definition, and plain handlers are skipped.
+ *
+ * Each operation is built in layers, the later one winning:
+ *
+ * - the generated operation
+ * - the `schema` and `operation` hooks
+ * - the endpoint `openapi` layers, outermost first: objects merged by {@link mergeOperation}, functions in full control
+ *
+ * Schemas marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`.
+ *
+ * A request body is `required` unless the endpoint accepts a request without one. That is the case for a raw body, never validated, or a schema that accepts `undefined` for a request without `Content-Type`.
+ *
+ * A response schema of strings, and `null`, is documented as `text/plain`. A schema of `null` only, a `204`, `205` or `304`, and every HEAD response are documented without content, as h3 and fetch send them. A HEAD registration of an endpoint answering GET documents its GET operation.
+ *
+ * A route is documented at the template of each route its optional syntax expands into, as rou3 adds them. An object-valued query param is documented as JSON, as the client sends it.
+ *
+ * An operation of the base document keeps its `operationId`. A generated operation sharing an `operationId` with the base document, or with an earlier generated one, is documented without it. A diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
  * const { document, diagnostics } = await generateOpenAPIDocument(
@@ -380,11 +374,7 @@ interface Claim {
 }
 
 /**
- * Resolves which registration h3 dispatches each (method, path) to: of two registrations rou3 reads
- * as one route, a method registration beats an all-method one whatever their order, and the first
- * of two alike wins. A method registration its endpoint does not answer still claims its slot,
- * since h3 answers it with a 405. Of two routes sharing a template and a method but matching
- * other paths, the first is documented. Each template of a route claims its own slot.
+ * Resolves which registration h3 dispatches each (method, path) to: of two registrations rou3 reads as one route, a method registration beats an all-method one whatever their order, and the first of two alike wins. A method registration its endpoint does not answer still claims its slot, since h3 answers it with a 405. Of two routes sharing a template and a method but matching other paths, the first is documented. Each template of a route claims its own slot.
  */
 function resolveClaims(entries: readonly OpenAPIRouteEntry[], generator: Generator): Claim[] {
   const byMethod = new Map<string, Claim>();
@@ -622,8 +612,7 @@ function hookSchema(
 }
 
 /**
- * Places a documented schema at `within`, its marked subschemas referring to their components.
- * With `root`, the schema is a subschema of `root` whose local references are inlined.
+ * Places a documented schema at `within`, its marked subschemas referring to their components. With `root`, the schema is a subschema of `root` whose local references are inlined.
  */
 function extract(
   schema: SchemaObject,
@@ -943,8 +932,7 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
 }
 
 /**
- * The Header Objects of a response headers schema, one per property, `required` as the schema
- * requires it. The schema is documented by its INPUT, the headers as they are sent.
+ * The Header Objects of a response headers schema, one per property, `required` as the schema requires it. The schema is documented by its INPUT, the headers as they are sent.
  */
 function responseHeaders(
   schema: StandardSchemaV1,
@@ -1097,8 +1085,7 @@ function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
 }
 
 /**
- * The base components, with the generated schemas the document refers to, from its paths, the
- * base components or the generated schemas it already includes.
+ * The base components, with the generated schemas the document refers to, from its paths, the base components or the generated schemas it already includes.
  */
 function componentsOf({
   paths,
