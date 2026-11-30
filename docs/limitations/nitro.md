@@ -15,3 +15,10 @@ nitro's `defineCachedHandler` returns a new `EventHandler`. A route file exporti
 
 - **Instead:** keep the endpoint as the default export and cache the route with nitro `routeRules` (`cache` or `swr`).
 - **Upstream:** a cached handler that keeps the type and the own properties of the handler it wraps.
+
+## Methods a method file does not answer
+
+nitro routes method files (`items.get.ts`) itself, so another method on their path gets nitro's answer, not an endpoint's. That is nitro's `405`, with an `Allow` header listing the method files of the path, or a `404` where nitro's router finds no route for the method. An endpoint in a file without a method suffix, or in a `routeTools.register` record, answers an undeclared method with its own `405`, whose `Allow` lists HEAD next to GET.
+
+- **Instead:** put the methods of a path in one file without a method suffix, or in a record, for one `405` shape.
+- **Upstream:** nitro listing HEAD in the `Allow` of a GET method file, as nitro-nightly does.

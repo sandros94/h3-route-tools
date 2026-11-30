@@ -83,7 +83,7 @@ export const app = new H3().register(endpoints);
   ```
 
 - `validate.headers` declares lowercase header names, such as `"x-signature"`.
-- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent. A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, `set-cookie` as a list. They are sent as they are. A status without `body` declares no body schema and accepts a `Response`, a `ReadableStream` or a `Blob`, not a plain value. `body: z.unknown()` accepts any body, at the cost of the handler's return type for every status, since a return is not tied to its status. `body: z.never()` accepts none. `z.null()` declares a response without body, a redirect's body included:
+- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent. A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, `set-cookie` as a list. They are sent as they are. A status without `body` declares no body schema and accepts a `Response`, a `ReadableStream` or a `Blob`, not a plain value. `body: z.unknown()` accepts any body, at the cost of the handler's return type for every status, since a return is not tied to its status. `body: z.never()` accepts none. `z.null()` declares a response without body. It also declares a redirect: its body, such as the HTML note of h3's `redirect()`, is validated as `null` and sent as is:
 
   ```ts
   response: {
@@ -98,7 +98,7 @@ export const app = new H3().register(endpoints);
 - `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
 - The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against the full path. A record whose params schemas require keys its paths do not capture is open: `register()` refuses it until a record nests it under a prefix capturing those keys.
 
-`raw` declares the request bodies and response statuses sent as they are, by media type, never validated. A raw request body is read with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and a raw status takes a `Response` or a stream from the handler. The client types each raw status as ofetch reads its media type, and the OpenAPI document lists the media types, with an item schema for a sequential one when given a JSON Schema instead of `true`:
+`raw` declares the request bodies and response statuses sent as they are, by media type, never validated. A raw request body is read with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and a raw status takes a `Response` or a stream from the handler. The client types each raw status as ofetch reads its media type, next to a `validate.response`: without one, the handler's return types every status, so a call resolves to `unknown`. The OpenAPI document lists the media types, with an item schema for a sequential one when given a JSON Schema instead of `true`:
 
 ```ts
 // a download, typed as a `Blob` by the client
@@ -128,6 +128,7 @@ const avatar = defineEndpoint({
 // server-sent events, a byte stream on the client
 const ticks = defineEndpoint({
   method: "GET",
+  validate: { response: { 404: NotFound } },
   raw: { response: { 200: { "text/event-stream": true } } },
 
   handler: (event) => {
@@ -167,7 +168,7 @@ What a request gets when it does not match:
 
 - `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.
 - `415` for a body media type the endpoint does not declare, or a body without `content-type`.
-- `405` with an `Allow` header for a method the endpoint does not declare.
+- `405` with an `Allow` header for a method the endpoint does not declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas reject, or a plain value for a status `validate.response` declares no body schema for. The issues stay on the server.
 
 ## Typed client
@@ -403,7 +404,7 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
 
 ## Limitations
 
-What the library cannot type or document, and why, is listed in [docs/limitations](./docs/limitations/index.md).
+What the library cannot type or document, and why, is listed in [docs/limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md).
 
 ## License
 

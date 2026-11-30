@@ -18,6 +18,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 - [nitro](./nitro.md)
   - [Types do not follow route changes in `vite dev`](./nitro.md#types-do-not-follow-route-changes-in-vite-dev)
   - [`defineCachedHandler` hides the endpoint](./nitro.md#definecachedhandler-hides-the-endpoint)
+  - [Methods a method file does not answer](./nitro.md#methods-a-method-file-does-not-answer)
 - [Nuxt](./nuxt.md)
   - [Plain handlers and files without a method suffix in Nuxt's `$fetch`](./nuxt.md#plain-handlers-and-files-without-a-method-suffix-in-nuxts-fetch)
   - [HEAD of a GET file in Nuxt's `$fetch`](./nuxt.md#head-of-a-get-file-in-nuxts-fetch)
