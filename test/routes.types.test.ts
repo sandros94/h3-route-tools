@@ -6,12 +6,12 @@ import { z } from "zod";
 
 import { defineEndpoint, defineEndpoints } from "../src/index.ts";
 import type {
-  CheckRoutes,
   EndpointOperation,
   EndpointRoute,
   EndpointsPlugin,
   InferRoutes,
   PrefixRoutes,
+  RouteIssues,
   RouteMap,
   RouteMethods,
   RouteParams,
@@ -150,12 +150,12 @@ describe("defineEndpoints", () => {
   });
 
   it("accepts params schemas that match the path", () => {
-    expectTypeOf<CheckRoutes<{ "/projects/:id/issues": typeof issues }>>().toEqualTypeOf<{
+    expectTypeOf<RouteIssues<{ "/projects/:id/issues": typeof issues }>>().toEqualTypeOf<{
       "/projects/:id/issues": unknown;
     }>();
-    expectTypeOf<CheckRoutes<{ "/a/:x": typeof ping }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
+    expectTypeOf<RouteIssues<{ "/a/:x": typeof ping }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
     const open = defineEndpoint({ validate: { params: z.object({}) }, handler: () => null });
-    expectTypeOf<CheckRoutes<{ "/a/:x": typeof open }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
+    expectTypeOf<RouteIssues<{ "/a/:x": typeof open }>>().toEqualTypeOf<{ "/a/:x": unknown }>();
   });
 
   it("accepts the keys rou3 reads for unnamed captures", () => {
@@ -174,10 +174,10 @@ describe("defineEndpoints", () => {
       handler: () => null,
     });
     expectTypeOf<
-      CheckRoutes<{ "/f/:id/**": typeof rest; "/n/(\\d+)": typeof numbered }>
+      RouteIssues<{ "/f/:id/**": typeof rest; "/n/(\\d+)": typeof numbered }>
     >().toEqualTypeOf<{ "/f/:id/**": unknown; "/n/(\\d+)": unknown }>();
     defineEndpoints({ "/f/:id/**": rest, "/n/(\\d+)": numbered });
-    expectTypeOf<CheckRoutes<{ "/f/:id/*": typeof rest }>>().toEqualTypeOf<{
+    expectTypeOf<RouteIssues<{ "/f/:id/*": typeof rest }>>().toEqualTypeOf<{
       "/f/:id/*": { "params schema key '_' is not a param of '/f/:id/*'": never };
     }>();
   });
@@ -187,7 +187,7 @@ describe("defineEndpoints", () => {
       // @ts-expect-error: 'number' is missing from the params schema
       "/projects/:id/issues/:number": issues,
     });
-    expectTypeOf<CheckRoutes<{ "/projects/:id/issues/:number": typeof issues }>>().toEqualTypeOf<{
+    expectTypeOf<RouteIssues<{ "/projects/:id/issues/:number": typeof issues }>>().toEqualTypeOf<{
       "/projects/:id/issues/:number": {
         "param 'number' of '/projects/:id/issues/:number' is missing from the params schema": never;
       };
@@ -199,7 +199,7 @@ describe("defineEndpoints", () => {
       // @ts-expect-error: 'id' is not a param of '/issues'
       "/issues": issues,
     });
-    expectTypeOf<CheckRoutes<{ "/issues": typeof issues }>>().toEqualTypeOf<{
+    expectTypeOf<RouteIssues<{ "/issues": typeof issues }>>().toEqualTypeOf<{
       "/issues": { "params schema key 'id' is not a param of '/issues'": never };
     }>();
   });
@@ -214,7 +214,7 @@ describe("defineEndpoints", () => {
       // @ts-expect-error: path segments are strings
       "/n/:id": numeric,
     });
-    expectTypeOf<CheckRoutes<{ "/n/:id": typeof numeric }>>().toEqualTypeOf<{
+    expectTypeOf<RouteIssues<{ "/n/:id": typeof numeric }>>().toEqualTypeOf<{
       "/n/:id": { "params schema key 'id' accepts no string (path segments are strings)": never };
     }>();
   });
@@ -266,7 +266,7 @@ describe("nested records", () => {
   });
 
   it("check params of nested records at their own definition", () => {
-    expectTypeOf<CheckRoutes<{ "/api": typeof api }>>().toEqualTypeOf<{ "/api": unknown }>();
+    expectTypeOf<RouteIssues<{ "/api": typeof api }>>().toEqualTypeOf<{ "/api": unknown }>();
   });
 });
 

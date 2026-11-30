@@ -5,10 +5,12 @@ import { join } from "node:path";
 import type { Nitro } from "nitro/types";
 import { describe, expect, it } from "vitest";
 
-import routeTools, { resolvable } from "../../src/nitro/index.ts";
+import routeTools, { routeToolsServer } from "../../src/nitro/index.ts";
 
-const nitro = (rootDir: string) =>
-  ({
+const nitro = () => {
+  const rootDir = mkdtempSync(join(tmpdir(), "route-tools-module-"));
+  const hooked: string[] = [];
+  const instance = {
     options: {
       rootDir,
       buildDir: join(rootDir, ".nitro"),
@@ -16,19 +18,23 @@ const nitro = (rootDir: string) =>
       baseURL: "/",
       virtual: {},
       handlers: [],
-      routeTools: { types: { fetchdts: true } },
+      routeTools: {},
     },
-    hooks: { hook: () => {} },
-  }) as unknown as Nitro;
+    hooks: { hook: (name: string) => hooked.push(name) },
+  } as unknown as Nitro;
+  return { instance, hooked };
+};
 
 describe("h3-route-tools/nitro", () => {
-  it("resolves fetchdts from h3-route-tools, whose declarations import it", () => {
-    expect(resolvable("fetchdts")).toBe(true);
-    expect(resolvable("h3-route-tools-missing-package")).toBe(false);
+  it("writes the route types before each build and after each scan", async () => {
+    const { instance, hooked } = nitro();
+    await routeTools.setup!(instance);
+    expect(hooked).toEqual(["build:before", "compiled"]);
   });
 
-  it("takes types.fetchdts in an app that does not depend on fetchdts itself", () => {
-    const rootDir = mkdtempSync(join(tmpdir(), "route-tools-module-"));
-    expect(() => routeTools.setup!(nitro(rootDir))).not.toThrow();
+  it("serves without writing the route types through routeToolsServer", async () => {
+    const { instance, hooked } = nitro();
+    await routeToolsServer.setup!(instance);
+    expect(hooked).toEqual([]);
   });
 });

@@ -24,7 +24,7 @@ describe("an app whose OpenAPI document has an error diagnostic", () => {
     });
     try {
       await expect(buildNuxt(nuxt)).rejects.toThrow(
-        "the OpenAPI document /_openapi.json has errors (routeTools.openapi.diagnostics.failOn: error)",
+        "the OpenAPI document /_openapi.json has errors (routeTools.openapi.failOn: error)",
       );
     } finally {
       await nuxt.close();

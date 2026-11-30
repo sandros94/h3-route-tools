@@ -4,7 +4,6 @@ import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import type { HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-route-tools/nitro";
 
 export type {
-  FetchdtsRoutes,
   NitroRoutes,
   ParamsIssues,
   RecordIssues,

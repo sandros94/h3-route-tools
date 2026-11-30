@@ -7,7 +7,6 @@ export default defineConfig({
   runtimeConfig: { adminToken: "" },
   routeTools: {
     register: [{ route: "/api", handler: "./lib/api.ts" }],
-    types: { fetchdts: true },
     openapi: { document: { info: { title: "Fixture", version: "1.0.0" } } },
   },
 });

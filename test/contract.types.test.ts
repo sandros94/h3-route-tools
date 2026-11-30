@@ -7,10 +7,10 @@ import { z } from "zod";
 import { defineEndpoint, getEndpointDefinition } from "../src/index.ts";
 import type {
   AnyEndpoint,
-  CheckRoutes,
   EndpointDefinition,
   EndpointRoute,
   OperationDefinition,
+  RouteIssues,
 } from "../src/index.ts";
 
 type Wire<E extends AnyEndpoint> = NonNullable<E["~endpoint"]["~types"]>["wire"];
@@ -103,7 +103,7 @@ describe("route-model entry", () => {
 
   it("flags path params the endpoint does not declare", () => {
     expectTypeOf<
-      CheckRoutes<{ "/projects/:id/issues/:number": typeof issues }>["/projects/:id/issues/:number"]
+      RouteIssues<{ "/projects/:id/issues/:number": typeof issues }>["/projects/:id/issues/:number"]
     >().toEqualTypeOf<{
       "param 'number' of '/projects/:id/issues/:number' is missing from the params schema": never;
     }>();

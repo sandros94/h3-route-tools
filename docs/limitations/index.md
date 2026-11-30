@@ -33,7 +33,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 - [TypeScript](./typescript.md)
   - [Typed request headers are lowercase](./typescript.md#typed-request-headers-are-lowercase)
   - [What the client types cannot check](./typescript.md#what-the-client-types-cannot-check)
-  - [`checks.params` is an error or nothing](./typescript.md#checksparams-is-an-error-or-nothing)
+  - [The generated checks are errors](./typescript.md#the-generated-checks-are-errors)
 - [Schema libraries and JSON Schema converters](./schemas.md)
   - [zod documents a coerced input by its output type](./schemas.md#zod-documents-a-coerced-input-by-its-output-type)
   - [A schema the converter cannot represent](./schemas.md#a-schema-the-converter-cannot-represent)
@@ -56,11 +56,11 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 
 ### Concrete paths that may or may not reach a route
 
-Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing. The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
+Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing, with a message naming the route. The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
 
 ```ts
 await $fetch("/u/:id(\\d+)", { routerParams: { id: 12 } }); // typed
-await $fetch("/u/12"); // type error
+await $fetch("/u/12"); // type error: '/u/12' may or may not match '/u/:id(\d+)': call the route with routerParams
 ```
 
 ### Bodies are decoded as UTF-8
@@ -75,7 +75,7 @@ Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors 
 
 ### The static document imports every handler in the prerenderer
 
-With `openapi.mode: "build"`, and with the default `"auto"` under `nitro build`, the document route is prerendered. Its handler imports every handler module, inside nitro's Node prerenderer. A module that fails to import there, for example one that reads a platform binding or a missing env var at import time, is reported as `load-failed`. That fails the build under `diagnostics.failOn: "error"` or `"warn"`.
+With `openapi.mode: "build"`, and with the default `"auto"` under `nitro build`, the document route is prerendered. Its handler imports every handler module, inside nitro's Node prerenderer. A module that fails to import there, for example one that reads a platform binding or a missing env var at import time, is reported as `load-failed`. That fails the build under `failOn: "error"` or `"warn"`.
 
 - **Instead:** read platform bindings inside the handler, or use `mode: "jit"` (see [The JIT document imports every handler](#the-jit-document-imports-every-handler)), or `failOn: "never"`.
 
@@ -89,7 +89,7 @@ With `openapi.mode: "jit"`, the first document request imports every handler mod
 
 The module looks for `openapi.config` files in the scan dirs when it is set up. A config file created while the dev server runs is used after a restart.
 
-- **Instead:** restart the dev server, or point `openapi.config` at the file up front.
+- **Instead:** restart the dev server.
 
 ### An h3 app exported from a route file is documented, not typed
 

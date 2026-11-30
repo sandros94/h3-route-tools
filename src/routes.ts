@@ -276,13 +276,13 @@ type ParamsIssue<Path extends string, P> = unknown extends P
             : never;
         }[keyof P & string];
 
-type RouteIssue<Path extends string, E> = {
+type EndpointIssue<Path extends string, E> = {
   [M in keyof WireOf<E>]: WireOf<E>[M] extends { params: infer P } ? ParamsIssue<Path, P> : never;
 }[keyof WireOf<E>];
 
-type ParamsCheck<Path extends string, E> = [RouteIssue<Path, E>] extends [never]
+type ParamsCheck<Path extends string, E> = [EndpointIssue<Path, E>] extends [never]
   ? unknown
-  : { [Message in RouteIssue<Path, E>]: never };
+  : { [Message in EndpointIssue<Path, E>]: never };
 
 /**
  * `unknown` for each path whose endpoint's params schema matches its params, else an object whose
@@ -291,10 +291,11 @@ type ParamsCheck<Path extends string, E> = [RouteIssue<Path, E>] extends [never]
  * `getRouterParams` returns them. Nested `defineEndpoints` plugins are checked where they are
  * defined.
  *
+ * @internal
  * @example
- * type Check = CheckRoutes<{ "/issues/:id": typeof getIssue }>; // { "/issues/:id": unknown }
+ * type Issues = RouteIssues<{ "/issues/:id": typeof getIssue }>; // { "/issues/:id": unknown }
  */
-export type CheckRoutes<R> = {
+export type RouteIssues<R> = {
   [K in keyof R]: K extends string
     ? R[K] extends EndpointsPlugin
       ? unknown
@@ -314,7 +315,7 @@ export type CheckRoutes<R> = {
  * );
  */
 export function defineEndpoints<const R extends EndpointRecord>(
-  routes: R & CheckRoutes<R>,
+  routes: R & RouteIssues<R>,
   { middleware = [] }: EndpointsOptions = {},
 ): EndpointsPlugin<R> {
   const definition: EndpointsDefinition<R> = Object.freeze({

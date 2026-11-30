@@ -35,7 +35,6 @@ export type {
 } from "./endpoint.ts";
 export { defineEndpoints } from "./routes.ts";
 export type {
-  CheckRoutes,
   EndpointOperation,
   EndpointRecord,
   EndpointRoute,
@@ -44,6 +43,7 @@ export type {
   EndpointsPlugin,
   InferRoutes,
   PrefixRoutes,
+  RouteIssues,
   RouteMap,
   RouteMethods,
   RouteOperation,

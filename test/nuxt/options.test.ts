@@ -6,8 +6,8 @@ describe("resolveModuleOptions", () => {
   it("applies the defaults, building the document with `nuxt build`", () => {
     const options = resolveModuleOptions();
     expect(options.openapi).toBe(false);
-    expect(options.types).toEqual({ routes: true, fetchdts: false });
-    expect(options.checks).toEqual({ params: "error" });
+    expect(options).not.toHaveProperty("types");
+    expect(options).not.toHaveProperty("checks");
     expect(options.experimental).toEqual({ strictEndpointFetch: false });
     expect(options.autoImports).toEqual({
       app: ["$endpointFetch", "useRequestEndpointFetch", "useEndpointFetch", "endpointClient"],
@@ -24,8 +24,8 @@ describe("resolveModuleOptions", () => {
     expect(() => resolveModuleOptions({ openapi: { mode: "auto" as "jit" } })).toThrow(
       "routeTools.openapi.mode: 'auto' is not one of build, jit",
     );
-    expect(() => resolveModuleOptions({ checks: { params: "warn" as "off" } })).toThrow(
-      "routeTools.checks.params: 'warn' is not one of error, off",
+    expect(() => resolveModuleOptions({ openapi: { failOn: "warning" as "warn" } })).toThrow(
+      "routeTools.openapi.failOn: 'warning' is not one of error, warn, never",
     );
   });
 });
@@ -75,21 +75,23 @@ describe("experimental.strictEndpointFetch", () => {
 });
 
 describe("nitroOptions", () => {
-  it("passes the OpenAPI options on and leaves the types to the Nuxt module", () => {
+  it("passes the OpenAPI options and the registered records on", () => {
     const options = resolveModuleOptions({
-      openapi: { mode: "jit", route: "/docs.json", diagnostics: { failOn: "warn" } },
-      types: { fetchdts: true },
+      openapi: {
+        mode: "jit",
+        route: "/docs.json",
+        diagnostics: { "undocumented-route": "warning" },
+        failOn: "warn",
+      },
     });
     expect(nitroOptions(options)).toEqual({
       openapi: {
         route: "/docs.json",
         mode: "jit",
         document: {},
-        config: undefined,
-        diagnostics: { undocumented: false, failOn: "warn" },
+        diagnostics: { "undocumented-route": "warning" },
+        failOn: "warn",
       },
-      types: { routes: false, fetchdts: false },
-      checks: { params: "off" },
       register: [],
     });
     expect(nitroOptions(resolveModuleOptions()).openapi).toBe(false);

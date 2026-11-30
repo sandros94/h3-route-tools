@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
 
-import type { ResolvedOptions } from "./options.ts";
 import type { RegisteredRecord } from "./register.ts";
 import type { ServedRoute } from "./routes.ts";
 
@@ -31,84 +30,57 @@ export function typesFiles({ buildDir }: { buildDir: string }): {
 }
 
 /**
- * The declarations registering the routes and the registered records with `EndpointRoutes`, and
- * their fetchdts tree as `FetchdtsRoutes` with `fetchdts`, imported relative to `from`. `undefined`
- * when both are off. `typesModule` is the module exporting `NitroRoutes`, `RegisteredRoutes` and
- * `FetchdtsRoutes` as `h3-route-tools/nitro` does, itself by default, which the header names as
+ * The declarations registering the routes and the registered records with `EndpointRoutes`,
+ * imported relative to `from`. `typesModule` is the module exporting `NitroRoutes` and
+ * `RegisteredRoutes` as `h3-route-tools/nitro` does, itself by default, which the header names as
  * the generator.
  *
  * @example
- * const source = renderDeclarations(routes, { from: dirname(file), types: { routes: true, fetchdts: false }, records });
+ * const source = renderDeclarations(routes, { from: dirname(file), records });
  */
 export function renderDeclarations(
   routes: readonly ServedRoute[],
   {
     from,
-    types,
     records = [],
     typesModule = TYPES_MODULE,
-  }: {
-    from: string;
-    types: ResolvedOptions["types"];
-    records?: readonly RegisteredRecord[];
-    typesModule?: string;
-  },
-): string | undefined {
-  if (!types.routes && !types.fetchdts) return undefined;
-  const imports = [
-    `import type { NitroRoutes, RegisteredRoutes } from ${JSON.stringify(typesModule)};`,
-  ];
-  if (types.fetchdts) imports.push(`import type { ToFetchdts } from "h3-route-tools/fetchdts";`);
+  }: { from: string; records?: readonly RegisteredRecord[]; typesModule?: string },
+): string {
   const registered = records.map(
     ({ route, specifier }) =>
       `RegisteredRoutes<${JSON.stringify(route)}, ${moduleType(specifier, { from })}>`,
   );
   const blocks = [
-    imports.join("\n"),
+    `import type { NitroRoutes, RegisteredRoutes } from ${JSON.stringify(typesModule)};`,
     `type Routes = NitroRoutes<${renderRouteFiles(routes, { from })}, ${registered.join(" & ") || "{}"}>;`,
+    `declare module "h3-route-tools/fetch" {\n  interface EndpointRoutes extends Routes {}\n}`,
   ];
-  if (types.routes) {
-    blocks.push(
-      `declare module "h3-route-tools/fetch" {\n  interface EndpointRoutes extends Routes {}\n}`,
-    );
-  }
-  if (types.fetchdts) {
-    blocks.push(
-      `declare module ${JSON.stringify(typesModule)} {\n  interface FetchdtsRoutes extends ToFetchdts<Routes> {}\n}`,
-    );
-  }
   return `${header(typesModule)}${blocks.join("\n\n")}\n`;
 }
 
 /**
  * A module `tsc` reports errors in: it checks the `validate.params` schema of every route's
- * endpoint against its path unless `params` is off, the handler modules TypeScript resolves no
- * types for left out, and that the default export of every registered record's module is a
- * `defineEndpoints` record. `undefined` when it checks nothing.
- * `typesModule` is the module exporting `ParamsIssues` and `RecordIssues` as
- * `h3-route-tools/nitro` does, itself by default, which the header names as the generator.
+ * endpoint against its path, the handler modules TypeScript resolves no types for left out, and
+ * that the default export of every registered record's module is a `defineEndpoints` record.
+ * `undefined` when it checks nothing. `typesModule` is the module exporting `ParamsIssues` and
+ * `RecordIssues` as `h3-route-tools/nitro` does, itself by default, which the header names as the
+ * generator.
  *
  * @example
- * const source = renderChecks(routes, { from: dirname(file), params: "error", records });
+ * const source = renderChecks(routes, { from: dirname(file), records });
  */
 export function renderChecks(
   routes: readonly ServedRoute[],
   {
     from,
-    params,
     records = [],
     typesModule = TYPES_MODULE,
-  }: {
-    from: string;
-    params: ResolvedOptions["checks"]["params"];
-    records?: readonly RegisteredRecord[];
-    typesModule?: string;
-  },
+  }: { from: string; records?: readonly RegisteredRecord[]; typesModule?: string },
 ): string | undefined {
-  if (params === "off" && records.length === 0) return undefined;
-  const checked = params === "off" ? [] : routes.filter(({ handler }) => hasTypes(handler));
+  const checked = routes.filter(({ handler }) => hasTypes(handler));
+  if (checked.length === 0 && records.length === 0) return undefined;
   const names = [
-    ...(params === "off" ? [] : ["ParamsIssues"]),
+    ...(checked.length > 0 ? ["ParamsIssues"] : []),
     ...(records.length > 0 ? ["RecordIssues"] : []),
   ];
   const checks = [
@@ -125,27 +97,22 @@ export function renderChecks(
 }
 
 /**
- * Writes the generated types for the routes and the registered records, rewriting a file only when its content changes and
- * removing a file that is no longer generated. Resolves to the files it changed.
+ * Writes the generated types for the routes and the registered records, rewriting a file only
+ * when its content changes and removing a file that is no longer generated. Resolves to the files
+ * it changed.
  *
  * @example
- * await writeTypes(servedRoutes(nitro), { buildDir: nitro.options.buildDir, options });
+ * await writeTypes(servedRoutes(nitro), { buildDir: nitro.options.buildDir, records });
  */
 export async function writeTypes(
   routes: readonly ServedRoute[],
-  {
-    buildDir,
-    options,
-    records = [],
-  }: { buildDir: string; options: ResolvedOptions; records?: readonly RegisteredRecord[] },
+  { buildDir, records = [] }: { buildDir: string; records?: readonly RegisteredRecord[] },
 ): Promise<string[]> {
   const files = typesFiles({ buildDir });
   const from = dirname(files.declarations);
-  const declarations = renderDeclarations(routes, { from, types: options.types, records });
-  const checked = declarations === undefined ? [] : records;
   const sources: [string, string | undefined][] = [
-    [files.declarations, declarations],
-    [files.checks, renderChecks(routes, { from, params: options.checks.params, records: checked })],
+    [files.declarations, renderDeclarations(routes, { from, records })],
+    [files.checks, renderChecks(routes, { from, records })],
   ];
   const changed = await Promise.all(
     sources.map(async ([file, source]) => ((await sync(file, { source })) ? [file] : [])),

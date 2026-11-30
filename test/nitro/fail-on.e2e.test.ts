@@ -7,7 +7,7 @@ import { buildApp, createFixture } from "./harness.ts";
 
 const notRecord = fileURLToPath(new URL("./fixtures/not-record.ts", import.meta.url));
 const failed = new Error(
-  "[route-tools] the OpenAPI document /_openapi.json has errors (routeTools.openapi.diagnostics.failOn: error)",
+  "[route-tools] the OpenAPI document /_openapi.json has errors (routeTools.openapi.failOn: error)",
 );
 
 async function failedBuild(config: Parameters<typeof createFixture>[0]) {

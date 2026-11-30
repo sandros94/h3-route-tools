@@ -1,5 +1,3 @@
-import { findPackageJSON } from "node:module";
-
 import type { Nitro, NitroModule } from "nitro/types";
 
 import { documentHandlers, setupOpenAPI } from "./openapi.ts";
@@ -26,7 +24,6 @@ export type { RegisteredRecord } from "./register.ts";
 export type { ServedRoute } from "./routes.ts";
 export type {
   EndpointOf,
-  FetchdtsRoutes,
   HandlerOf,
   NitroRoutes,
   ParamsIssues,
@@ -62,15 +59,15 @@ export function moduleHandlers(nitro: Nitro): string[] {
  * The routes nitro serves that the generated types cover, the handlers of this module left out.
  *
  * @example
- * const source = renderDeclarations(typedRoutes(nitro), { from, types });
+ * const source = renderDeclarations(typedRoutes(nitro), { from });
  */
 export function typedRoutes(nitro: Nitro): ServedRoute[] {
   return servedRoutes(nitro, { exclude: moduleHandlers(nitro) });
 }
 
 /**
- * Writes the generated types of the routes nitro serves and the records it registers, as the
- * `routeTools` options ask, to `types/` in nitro's build dir. Resolves to the files it changed.
+ * Writes the generated types of the routes nitro serves and the records it registers to `types/`
+ * in nitro's build dir. Resolves to the files it changed.
  *
  * @example
  * const nitro = await createNitro({ rootDir, dev: false });
@@ -78,12 +75,27 @@ export function typedRoutes(nitro: Nitro): ServedRoute[] {
  * await nitro.close();
  */
 export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
-  const options = resolveOptions(nitro.options.routeTools);
   return writeTypes(typedRoutes(nitro), {
     buildDir: nitro.options.buildDir,
-    options,
     records: registeredRecords(nitro),
   });
+}
+
+/**
+ * The part of the nitro module that serves: the `defineEndpoints` records of `routeTools.register`
+ * under their routes and, with `routeTools.openapi`, the OpenAPI document. It writes no route
+ * types, for a host framework that generates them itself, as the Nuxt module does.
+ *
+ * @internal
+ * @example
+ * nuxt.options.nitro.modules = [...(nuxt.options.nitro.modules ?? []), routeToolsServer];
+ */
+export const routeToolsServer: NitroModule = { name: "route-tools", setup: serve };
+
+function serve(nitro: Nitro): void {
+  const options = resolveOptions(nitro.options.routeTools);
+  setupRegister(nitro, registeredRecords(nitro));
+  if (options.openapi) setupOpenAPI(nitro, options.openapi);
 }
 
 /**
@@ -104,13 +116,8 @@ export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
 const routeTools: NitroModule = {
   name: "route-tools",
   setup(nitro) {
-    const options = resolveOptions(nitro.options.routeTools);
-    setupRegister(nitro, registeredRecords(nitro));
-    if (options.openapi) setupOpenAPI(nitro, options.openapi);
+    serve(nitro);
     if (nitro.options.preset === "nitro-prerender") return;
-    if (options.types.fetchdts && !resolvable("fetchdts")) {
-      throw new Error("routeTools.types.fetchdts needs the `fetchdts` package: install it");
-    }
     const write = async () => {
       const changed = await writeRouteTypes(nitro);
       if (changed.length > 0) nitro.logger.debug(`[route-tools] wrote ${changed.join(", ")}`);
@@ -121,19 +128,3 @@ const routeTools: NitroModule = {
 };
 
 export default routeTools;
-
-/**
- * Whether the package `name` resolves from h3-route-tools, as the generated declarations importing
- * it through h3-route-tools resolve it.
- *
- * @internal
- * @example
- * if (!resolvable("fetchdts")) throw new Error("install fetchdts");
- */
-export function resolvable(name: string): boolean {
-  try {
-    return findPackageJSON(name, import.meta.url) !== undefined;
-  } catch {
-    return false;
-  }
-}

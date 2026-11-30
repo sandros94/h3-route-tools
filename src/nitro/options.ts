@@ -1,3 +1,5 @@
+import type { DiagnosticConfig } from "h3-route-tools/openapi";
+
 import type { OpenAPIDocumentPatch } from "./config.ts";
 
 /**
@@ -27,7 +29,8 @@ export type OpenAPIMode = "auto" | "build" | "jit";
  * @example
  * const openapi: RouteToolsOpenAPIOptions = {
  *   document: { info: { title: "Tracker", version: "1.0.0" } },
- *   diagnostics: { failOn: "warn" },
+ *   diagnostics: { "undocumented-route": "warning" },
+ *   failOn: "warn",
  * };
  */
 export interface RouteToolsOpenAPIOptions {
@@ -42,17 +45,12 @@ export interface RouteToolsOpenAPIOptions {
    */
   document?: OpenAPIDocumentPatch;
   /**
-   * The config file exporting `defineOpenAPIConfig(...)`, relative to the root dir. Defaults to
-   * every `openapi.config` that exists in the scan dirs, the server dir first, each merged over
-   * the ones of later scan dirs.
+   * The severity of each diagnostic code, `off` to drop it, which the `diagnostics` of a config
+   * file override code by code.
    */
-  config?: string;
-  diagnostics?: {
-    /** Reports plain handlers as warnings. Defaults to `false`. */
-    undocumented?: boolean;
-    /** Defaults to `error`. */
-    failOn?: FailOn;
-  };
+  diagnostics?: DiagnosticConfig;
+  /** Defaults to `error`. */
+  failOn?: FailOn;
 }
 
 /**
@@ -83,25 +81,6 @@ export interface RegisterEntry {
 export interface RouteToolsOptions {
   /** Serves an OpenAPI document of the endpoints. Defaults to `false`. */
   openapi?: false | RouteToolsOpenAPIOptions;
-  types?: {
-    /**
-     * Registers every endpoint route with the `EndpointRoutes` of `h3-route-tools/fetch`, so a
-     * `createEndpointFetch()` without a type argument is typed by them. Defaults to `true`.
-     */
-    routes?: boolean;
-    /**
-     * Declares the fetchdts route tree of the endpoints as `FetchdtsRoutes` of
-     * `h3-route-tools/nitro`. Needs `fetchdts`. Defaults to `false`.
-     */
-    fetchdts?: boolean;
-  };
-  checks?: {
-    /**
-     * Checks each `validate.params` schema against the params of its file route at type level, in
-     * a generated file that `tsc` reports errors in. Defaults to `error`.
-     */
-    params?: "error" | "off";
-  };
   /**
    * Serves each `defineEndpoints` record under its route, every path of the record mounted under
    * the prefix. File routes under the prefix still answer their own methods. The routes are typed
@@ -114,17 +93,15 @@ export interface RouteToolsOptions {
  * The `routeTools` options with every default applied.
  *
  * @example
- * const { openapi, types, checks } = resolveOptions(nitro.options.routeTools);
+ * const { openapi, register } = resolveOptions(nitro.options.routeTools);
  */
 export interface ResolvedOptions {
   readonly openapi: ResolvedOpenAPIOptions | false;
-  readonly types: { readonly routes: boolean; readonly fetchdts: boolean };
-  readonly checks: { readonly params: "error" | "off" };
   readonly register: readonly RegisterEntry[];
 }
 
 /**
- * The OpenAPI options with every default applied, `config` still unresolved.
+ * The OpenAPI options with every default applied.
  *
  * @example
  * const { route, mode } = resolveOptions(nitro.options.routeTools).openapi || {};
@@ -133,14 +110,18 @@ export interface ResolvedOpenAPIOptions {
   readonly route: string;
   readonly mode: OpenAPIMode;
   readonly document: OpenAPIDocumentPatch;
-  readonly config: string | undefined;
-  readonly undocumented: boolean;
+  readonly diagnostics: DiagnosticConfig;
   readonly failOn: FailOn;
 }
 
 const MODES: readonly OpenAPIMode[] = ["auto", "build", "jit"];
 const FAIL_ON: readonly FailOn[] = ["error", "warn", "never"];
-const PARAMS_CHECKS: readonly ResolvedOptions["checks"]["params"][] = ["error", "off"];
+const SEVERITIES: readonly NonNullable<DiagnosticConfig[keyof DiagnosticConfig]>[] = [
+  "error",
+  "warning",
+  "info",
+  "off",
+];
 
 /**
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`.
@@ -149,11 +130,9 @@ const PARAMS_CHECKS: readonly ResolvedOptions["checks"]["params"][] = ["error", 
  * const options = resolveOptions({ openapi: { mode: "jit" } });
  */
 export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions {
-  const { openapi = false, types = {}, checks = {}, register = [] } = options;
+  const { openapi = false, register = [] } = options;
   return {
     openapi: openapi === false ? false : resolveOpenAPI(openapi),
-    types: { routes: types.routes ?? true, fetchdts: types.fetchdts ?? false },
-    checks: { params: oneOf(checks.params ?? "error", { of: PARAMS_CHECKS, at: "checks.params" }) },
     register: resolveRegister(register),
   };
 }
@@ -198,13 +177,23 @@ function resolveOpenAPI(openapi: RouteToolsOpenAPIOptions): ResolvedOpenAPIOptio
     route,
     mode: oneOf(openapi.mode ?? "auto", { of: MODES, at: "openapi.mode" }),
     document: openapi.document ?? {},
-    config: openapi.config,
-    undocumented: openapi.diagnostics?.undocumented ?? false,
-    failOn: oneOf(openapi.diagnostics?.failOn ?? "error", {
-      of: FAIL_ON,
-      at: "openapi.diagnostics.failOn",
-    }),
+    diagnostics: resolveDiagnostics(openapi.diagnostics ?? {}),
+    failOn: oneOf(openapi.failOn ?? "error", { of: FAIL_ON, at: "openapi.failOn" }),
   };
+}
+
+function resolveDiagnostics(diagnostics: DiagnosticConfig): DiagnosticConfig {
+  if (typeof diagnostics !== "object" || diagnostics === null || Array.isArray(diagnostics)) {
+    refuse({
+      at: "openapi.diagnostics",
+      reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
+    });
+  }
+  for (const [code, severity] of Object.entries(diagnostics)) {
+    if (severity === undefined) continue;
+    oneOf(String(severity), { of: SEVERITIES, at: `openapi.diagnostics[${JSON.stringify(code)}]` });
+  }
+  return diagnostics;
 }
 
 function oneOf<T extends string>(value: string, { of, at }: { of: readonly T[]; at: string }): T {

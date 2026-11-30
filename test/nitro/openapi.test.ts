@@ -79,7 +79,6 @@ describe("resolveConfigFiles", () => {
   for (const [dir, file] of [
     ["app/server", "openapi.config.ts"],
     ["layer/server", "openapi.config.mjs"],
-    ["custom", "docs.config.ts"],
   ] as const) {
     mkdirSync(join(root, dir), { recursive: true });
     writeFileSync(join(root, dir, file), "export default {};\n");
@@ -91,29 +90,20 @@ describe("resolveConfigFiles", () => {
     }) as Nitro;
 
   it("finds the config file of every scan dir, in their order", () => {
-    expect(
-      resolveConfigFiles(at(["app/server", "empty/server", "layer/server"]), { config: undefined }),
-    ).toEqual([
+    expect(resolveConfigFiles(at(["app/server", "empty/server", "layer/server"]))).toEqual([
       join(root, "app/server/openapi.config.ts"),
       join(root, "layer/server/openapi.config.mjs"),
     ]);
   });
-
-  it("takes an explicit config file alone, refusing one that does not exist", () => {
-    expect(resolveConfigFiles(at(["app/server"]), { config: "../custom/docs.config" })).toEqual([
-      join(root, "custom/docs.config.ts"),
-    ]);
-    expect(() => resolveConfigFiles(at(["app/server"]), { config: "./nope.ts" })).toThrow(
-      "routeTools.openapi.config: ./nope.ts does not exist",
-    );
-  });
 });
 
 describe("inlineConfig", () => {
-  it("keeps the servers the document sets", () => {
+  it("keeps the servers the document sets and the severity of each diagnostic code", () => {
     const servers = [{ url: "https://api.example.com" }];
-    expect(
-      inlineConfig({ document: { servers }, undocumented: true }, { baseURL: "/base/" }),
-    ).toEqual({ document: { servers }, diagnostics: { "undocumented-route": "warning" } });
+    const diagnostics = { "undocumented-route": "warning", "missing-response": "off" } as const;
+    expect(inlineConfig({ document: { servers }, diagnostics }, { baseURL: "/base/" })).toEqual({
+      document: { servers },
+      diagnostics,
+    });
   });
 });

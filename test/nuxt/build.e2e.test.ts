@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,5 +118,12 @@ describe("a built app", async () => {
     const prerendered = JSON.parse(await readFile(join(output, "public/_openapi.json"), "utf8"));
     expect(await $fetch("/_openapi.json")).toEqual(prerendered);
     expect(await filesMatching(join(output, "server"), GENERATOR_MARKERS)).toEqual([]);
+  });
+
+  it("leaves the route types to the Nuxt module, the nitro module it installs writing none", () => {
+    const { buildDir } = nuxtOptions();
+    expect(existsSync(join(buildDir, "route-tools/routes.d.ts"))).toBe(true);
+    expect(existsSync(join(buildDir, "types/route-tools.d.ts"))).toBe(false);
+    expect(existsSync(join(buildDir, "types/route-tools.check.ts"))).toBe(false);
   });
 });

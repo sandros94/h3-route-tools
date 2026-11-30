@@ -95,7 +95,7 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
  * The `routeTools` options with every default applied.
  *
  * @example
- * const { openapi, types } = resolveModuleOptions(nuxt.options.routeTools);
+ * const { openapi, autoImports } = resolveModuleOptions(nuxt.options.routeTools);
  */
 export interface ResolvedModuleOptions extends ResolvedOptions {
   readonly autoImports: {
@@ -111,7 +111,7 @@ const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`.
  *
  * @example
- * const options = resolveModuleOptions({ openapi: { mode: "jit" }, types: { fetchdts: true } });
+ * const options = resolveModuleOptions({ openapi: { mode: "jit" }, autoImports: ["useEndpointFetch"] });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
   const {
@@ -165,7 +165,7 @@ function resolveAutoImports(autoImports: unknown): ResolvedModuleOptions["autoIm
 
 /**
  * The `routeTools` options of the nitro module the Nuxt module installs for the registered
- * records and the OpenAPI document, its type generation left to the Nuxt module.
+ * records and the OpenAPI document.
  *
  * @example
  * nuxt.options.nitro.routeTools = nitroOptions(resolveModuleOptions(options));
@@ -176,11 +176,9 @@ export function nitroOptions({ openapi, register }: ResolvedModuleOptions): Rout
       route: openapi.route,
       mode: openapi.mode,
       document: openapi.document,
-      config: openapi.config,
-      diagnostics: { undocumented: openapi.undocumented, failOn: openapi.failOn },
+      diagnostics: openapi.diagnostics,
+      failOn: openapi.failOn,
     },
-    types: { routes: false, fetchdts: false },
-    checks: { params: "off" },
     register: register.map(({ route, handler }) => ({ route, handler })),
   };
 }

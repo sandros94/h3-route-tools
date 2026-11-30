@@ -16,7 +16,7 @@ The other peers are optional, each needed by the entries listed:
 | Peer        | Needed by                                           |
 | ----------- | --------------------------------------------------- |
 | `ofetch`    | `h3-route-tools/fetch`                              |
-| `fetchdts`  | `h3-route-tools/fetchdts`, `types.fetchdts`         |
+| `fetchdts`  | `h3-route-tools/fetchdts`                           |
 | `nitro`     | `h3-route-tools/nitro`, the `h3-route-tools` bin    |
 | `@nuxt/kit` | `h3-route-tools/nuxt` (Nuxt 4.7 or later, nitro v3) |
 
@@ -134,6 +134,8 @@ type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;
 type Issues = TypedFetchResponseBody<Tree, "/projects/web/issues", "GET">;
 ```
 
+The routes the nitro and Nuxt modules register project the same way: `ToFetchdts<EndpointRoutes>`, with `EndpointRoutes` from `h3-route-tools/fetch`.
+
 ## OpenAPI
 
 `h3-route-tools/openapi` generates an OpenAPI 3.2 document from the endpoints of an app. Requests are documented from the schemas' INPUT, responses from their OUTPUT, with the `400`, `415` and `500` responses the endpoints answer on their own.
@@ -165,6 +167,8 @@ if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
 ```
 
 - Diagnostics report what could not be documented exactly, each with a code and a severity. The `diagnostics` option changes a code's severity or turns it `off`.
+- A route is documented at the path template of each route its optional syntax expands into. `toOpenAPIPaths(route)` lists them, fullest first, and `toOpenAPIPath(route)` gives the fullest.
+- An `operationId` is unique across the document. The operations of the base document's `paths` keep theirs, and a generated operation repeating one is documented without it and reported as `operation-id-conflict`.
 - An endpoint's `openapi` field is merged over its generated operation, or, as a function, receives it and returns the final one.
 - A schema marked with the `openapiRef` metadata key (`OPENAPI_REF_KEY`) is documented once under `components.schemas`: `z.object({ ... }).meta({ openapiRef: "Issue" })`.
 - zod and ArkType schemas convert natively, with converter options under `libraryOptions`. Other libraries go through the `jsonSchema` option, a converter for each vendor (`~standard.vendor`), such as valibot's `toStandardJsonSchema`. A vendor listed there converts through its converter, natively convertible schemas included.
@@ -208,20 +212,19 @@ The module writes the route types to `types/` in nitro's build dir (`node_module
 }
 ```
 
+Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route and that each `register` module exports a `defineEndpoints` record. A mismatch is a type error, as in a `defineEndpoints` record.
+
 The `routeTools` options:
 
 - `openapi`: serves the document (`false` by default).
   - `route`: `/_openapi.json` by default.
   - `mode`: `auto` (default), `build` or `jit`. `build` prerenders a static file during `nitro build`, leaving the generator out of the server bundle. `jit` ships the generator and builds the document on the first request. `auto` is `build` for `nitro build` and `jit` for `nitro serve`. `nitro dev` always generates it on request.
   - `document`: the partial base document.
-  - `config`: the config file path, by default every `openapi.config` in the scan dirs.
-  - `diagnostics`: `undocumented` reports plain handlers, `failOn` (`error` by default, `warn` or `never`) fails a build that writes a static document.
-- `types.routes`: registers the routes with `EndpointRoutes` (`true` by default).
-- `types.fetchdts`: declares their fetchdts tree as `FetchdtsRoutes` of `h3-route-tools/nitro` (`false` by default, needs `fetchdts`).
-- `checks.params`: checks each `validate.params` schema against its file route at type level (`error` by default, or `off`).
+  - `diagnostics`: the severity of each diagnostic code, or `off`, as the generator takes it. `{ "undocumented-route": "warning" }` reports plain handlers.
+  - `failOn`: `error` (default), `warn` or `never`, fails a build that writes a static document.
 - `register`: serves `defineEndpoints` records under a route prefix.
 
-`defineOpenAPIConfig` declares the options a nitro config cannot hold, such as functions, in `server/openapi.config.ts`:
+`defineOpenAPIConfig` declares the options a nitro config cannot hold, such as functions, in an `openapi.config` file of a scan dir, `server/openapi.config.ts` for the app. Each config file merges over the ones of later scan dirs, and over the inline options, the `diagnostics` code by code:
 
 ```ts
 import { toStandardJsonSchema } from "@valibot/to-json-schema";

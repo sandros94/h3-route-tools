@@ -1,11 +1,11 @@
 import type { HTTPMethod } from "nitro/h3";
 import type {
-  CheckRoutes,
   EndpointOperation,
   EndpointRoute,
   EndpointsPlugin,
   InferRoutes,
   PrefixRoutes,
+  RouteIssues,
   RoutePath,
 } from "h3-route-tools";
 
@@ -205,13 +205,4 @@ type RecordIssue<Route extends string, Handler extends string> = {
  */
 export type ParamsIssues<Path extends string, Module> = [ModuleEndpoint<Module>] extends [never]
   ? unknown
-  : CheckRoutes<{ [K in Path]: ModuleEndpoint<Module> }>[Path];
-
-/**
- * The fetchdts route tree of the app's endpoints, declared by the generated types when
- * `routeTools.types.fetchdts` is enabled.
- *
- * @example
- * type Note = TypedFetchResponseBody<FetchdtsRoutes, "/notes/1", "GET">;
- */
-export interface FetchdtsRoutes {}
+  : RouteIssues<{ [K in Path]: ModuleEndpoint<Module> }>[Path];

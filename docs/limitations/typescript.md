@@ -31,8 +31,8 @@ Some values the client input types accept fail at runtime, as TypeScript cannot 
 
 - **Instead:** none.
 
-## `checks.params` is an error or nothing
+## The generated checks are errors
 
-`tsc` has no warning level, so the generated params check either reports errors or is off.
+`tsc` has no warning level, so a `validate.params` schema that does not match its file route, or a `register` module that does not export a `defineEndpoints` record, is a type error in the generated check file, as a mismatch in a `defineEndpoints` record is.
 
-- **Instead:** `routeTools.checks.params: "off"` while migrating.
+- **Instead:** none.

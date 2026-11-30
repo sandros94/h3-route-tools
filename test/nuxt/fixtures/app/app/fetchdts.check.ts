@@ -1,7 +1,8 @@
-import type { FetchdtsRoutes } from "h3-route-tools/nuxt";
+import type { EndpointRoutes } from "h3-route-tools/fetch";
+import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import { expectTypeOf } from "vitest";
 
-const useRoutesFetch = createUseFetch({ routes: {} as FetchdtsRoutes });
+const useRoutesFetch = createUseFetch({ routes: {} as ToFetchdts<EndpointRoutes> });
 
 export async function checkFetchdtsRoutes() {
   const { data } = useRoutesFetch("/api/catalog/mug/reviews");

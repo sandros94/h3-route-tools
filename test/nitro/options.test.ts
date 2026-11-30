@@ -4,20 +4,33 @@ import { resolveOptions } from "../../src/nitro/options.ts";
 
 describe("resolveOptions", () => {
   it("applies the defaults", () => {
-    expect(resolveOptions()).toEqual({
-      openapi: false,
-      types: { routes: true, fetchdts: false },
-      checks: { params: "error" },
-      register: [],
-    });
+    expect(resolveOptions()).toEqual({ openapi: false, register: [] });
     expect(resolveOptions({ openapi: {} }).openapi).toEqual({
       route: "/_openapi.json",
       mode: "auto",
       document: {},
-      config: undefined,
-      undocumented: false,
+      diagnostics: {},
       failOn: "error",
     });
+  });
+
+  it("takes the severity of each diagnostic code and the failOn of the document", () => {
+    expect(
+      resolveOptions({
+        openapi: { diagnostics: { "undocumented-route": "warning" }, failOn: "warn" },
+      }).openapi,
+    ).toMatchObject({ diagnostics: { "undocumented-route": "warning" }, failOn: "warn" });
+  });
+
+  it("ignores the keys it does not know, which its type refuses", () => {
+    // @ts-expect-error `checks` is not an option, every check is on
+    expect(resolveOptions({ checks: { params: "off" } })).toEqual({ openapi: false, register: [] });
+    // @ts-expect-error `types` is not an option, the routes are always registered
+    expect(resolveOptions({ types: { fetchdts: true } })).toEqual({ openapi: false, register: [] });
+    // @ts-expect-error `config` is not an option, the config files are found in the scan dirs
+    expect(resolveOptions({ openapi: { config: "./docs.config.ts" } }).openapi).not.toHaveProperty(
+      "config",
+    );
   });
 
   it("refuses unknown values", () => {
@@ -27,8 +40,18 @@ describe("resolveOptions", () => {
     expect(() => resolveOptions({ openapi: { route: "openapi.json" } })).toThrow(
       "routeTools.openapi.route: 'openapi.json' is not a path",
     );
-    expect(() => resolveOptions({ checks: { params: "warn" as "off" } })).toThrow(
-      "routeTools.checks.params: 'warn' is not one of error, off",
+    expect(() => resolveOptions({ openapi: { failOn: "warning" as "warn" } })).toThrow(
+      "routeTools.openapi.failOn: 'warning' is not one of error, warn, never",
+    );
+    expect(() =>
+      resolveOptions({ openapi: { diagnostics: { "missing-response": "warn" as "warning" } } }),
+    ).toThrow(
+      `routeTools.openapi.diagnostics["missing-response"]: 'warn' is not one of error, warning, info, off`,
+    );
+    expect(() =>
+      resolveOptions({ openapi: { diagnostics: "off" as unknown as Record<string, never> } }),
+    ).toThrow(
+      "routeTools.openapi.diagnostics: 'off' is not a map of diagnostic codes to severities",
     );
   });
 
