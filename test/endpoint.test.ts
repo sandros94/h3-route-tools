@@ -808,29 +808,6 @@ describe("path param decoding", () => {
     await fetchVia(app, "/raw/a%20b");
     expect(raw.validated()).toEqual({ params: { name: "a%20b" } });
   });
-
-  it("keeps an embedded endpoint's own setting, else takes the embedding one", async () => {
-    const own = capture();
-    const inherited = capture();
-    const reset = capture();
-    const app = new H3().all(
-      "/files/:name",
-      defineEndpoint({
-        validate: { params: Name },
-        decodeParams: false,
-
-        get: defineEndpoint({ decodeParams: true, handler: own.handler }),
-        put: defineEndpoint({ handler: inherited.handler }),
-        delete: { handler: reset.handler },
-      }),
-    );
-    await fetchVia(app, "/files/a%20b");
-    expect(own.validated()).toEqual({ params: { name: "a b" } });
-    await fetchVia(app, "/files/a%20b", { method: "PUT" });
-    expect(inherited.validated()).toEqual({ params: { name: "a%20b" } });
-    await fetchVia(app, "/files/a%20b", { method: "DELETE" });
-    expect(reset.validated()).toEqual({ params: { name: "a%20b" } });
-  });
 });
 
 describe("getEndpointInput", () => {
@@ -900,31 +877,26 @@ describe("getEndpointInput params without a params schema", () => {
     expect(params()).toEqual({ name: "a%20b" });
   });
 
-  it("applies the multi-form setting and an embedded endpoint's own", async () => {
+  it("applies the multi-form setting to every method", async () => {
     const decoded = reading();
     const raw = reading();
-    const own = reading();
-    const inherited = reading();
     const app = new H3()
-      .all("/decoded/:name", defineEndpoint({ decodeParams: true, get: { handler: decoded.read } }))
       .all(
-        "/raw/:name",
+        "/decoded/:name",
         defineEndpoint({
-          decodeParams: false,
+          decodeParams: true,
 
-          get: { handler: raw.read },
-          put: defineEndpoint({ decodeParams: true, handler: own.read }),
-          delete: defineEndpoint({ handler: inherited.read }),
+          get: { handler: decoded.read },
+          put: { handler: decoded.read },
         }),
-      );
+      )
+      .all("/raw/:name", defineEndpoint({ decodeParams: false, get: { handler: raw.read } }));
     await fetchVia(app, "/decoded/a%20b");
     expect(decoded.params()).toEqual({ name: "a b" });
+    await fetchVia(app, "/decoded/c%20d", { method: "PUT" });
+    expect(decoded.params()).toEqual({ name: "c d" });
     await fetchVia(app, "/raw/a%20b");
     expect(raw.params()).toEqual({ name: "a%20b" });
-    await fetchVia(app, "/raw/a%20b", { method: "PUT" });
-    expect(own.params()).toEqual({ name: "a b" });
-    await fetchVia(app, "/raw/a%20b", { method: "DELETE" });
-    expect(inherited.params()).toEqual({ name: "a%20b" });
   });
 
   it("reads them by the same rule from endpoint middleware, before validation", async () => {
@@ -950,32 +922,35 @@ describe("getEndpointInput params without a params schema", () => {
         }),
       )
       .all(
-        "/multi/:id",
+        "/raw/:id",
         defineEndpoint({
           decodeParams: false,
 
-          middleware: [tap("top")],
+          middleware: [tap("raw:top")],
 
-          get: { middleware: [tap("method")], handler: () => null },
-          put: defineEndpoint({
-            decodeParams: true,
+          get: { middleware: [tap("raw:method")], handler: () => null },
+        }),
+      )
+      .all(
+        "/decoded/:id",
+        defineEndpoint({
+          decodeParams: true,
 
-            middleware: [tap("embedded")],
+          middleware: [tap("decoded:top")],
 
-            handler: () => null,
-          }),
+          put: { middleware: [tap("decoded:method")], handler: () => null },
         }),
       );
     await fetchVia(app, "/single/a%20b");
-    await fetchVia(app, "/multi/a%20b");
-    await fetchVia(app, "/multi/a%20b", { method: "PUT" });
+    await fetchVia(app, "/raw/a%20b");
+    await fetchVia(app, "/decoded/a%20b", { method: "PUT" });
     expect(reads).toEqual([
       ["single", { id: "a b" }],
       ["handler", { id: "A B" }],
-      ["top", { id: "a%20b" }],
-      ["method", { id: "a%20b" }],
-      ["top", { id: "a b" }],
-      ["embedded", { id: "a b" }],
+      ["raw:top", { id: "a%20b" }],
+      ["raw:method", { id: "a%20b" }],
+      ["decoded:top", { id: "a b" }],
+      ["decoded:method", { id: "a b" }],
     ]);
   });
 
@@ -988,17 +963,15 @@ describe("getEndpointInput params without a params schema", () => {
     const inner = defineEndpoints({
       "/own/:id": defineEndpoint({ decodeParams: true, handler }),
       "/unset/:id": defineEndpoint({ handler }),
-      "/multi/:id": defineEndpoint({
-        get: { handler },
-        put: defineEndpoint({ decodeParams: true, handler }),
-      }),
+      "/multi/:id": defineEndpoint({ get: { handler } }),
+      "/multi-own/:id": defineEndpoint({ decodeParams: true, put: { handler } }),
     });
     const app = new H3().register(defineEndpoints({ "/r": inner }, { middleware: [tap] }));
     await fetchVia(app, "/r/own/a%20b");
     await fetchVia(app, "/r/unset/a%20b");
     await fetchVia(app, "/r/multi/a%20b");
     await fetchVia(app, "/r/multi/a%20b", { method: "HEAD" });
-    await fetchVia(app, "/r/multi/a%20b", { method: "PUT" });
+    await fetchVia(app, "/r/multi-own/a%20b", { method: "PUT" });
     expect(reads).toEqual([
       { id: "a b" },
       { id: "a%20b" },
@@ -1139,85 +1112,76 @@ describe("multi-form dispatch", () => {
   });
 });
 
-describe("embedded endpoints", () => {
-  it("runs each middleware layer once, in definition order", async () => {
-    const calls: string[] = [];
-    const layer =
-      (name: string): Middleware =>
-      () => {
-        calls.push(name);
-      };
-    const list = defineEndpoint({
-      method: "GET",
-      validate: { query: Query },
+describe("multi-form shared validate", () => {
+  const Page = z.object({ page: z.coerce.number().int() });
+  const User = z.object({ id: z.number(), name: z.string() });
+  const NotFound = z.object({ message: z.string() });
+  const Gone = z.object({ code: z.number() });
 
-      middleware: [layer("list")],
+  it("validates the shared query and headers for a method without its own", async () => {
+    const ep = defineEndpoint({
+      validate: { query: Query, headers: Headers },
 
-      handler: (event) => {
-        calls.push("list:handler");
-        return event.context.validated.query;
+      get: {
+        handler: (event) => {
+          const { query, headers } = getEndpointInput(event);
+          return { query, headers };
+        },
       },
     });
+    const ok = await ep.fetch(request("/?limit=5", { headers: { "x-tenant": "acme" } }));
+    expect(await ok.json()).toEqual({ query: { limit: 5 }, headers: { "x-tenant": "ACME" } });
+    const tooMany = await ep.fetch(request("/?limit=500", { headers: { "x-tenant": "a" } }));
+    expect(tooMany.status).toBe(400);
+    expect((await ep.fetch(request("/?limit=5"))).status).toBe(400);
+  });
+
+  it("replaces the shared query with a method's own", async () => {
     const ep = defineEndpoint({
-      middleware: [layer("top")],
-
-      get: list,
-      post: { middleware: [layer("post")], handler: () => calls.push("post:handler") },
-    });
-    expect(await (await ep.fetch(request("/?limit=3"))).json()).toEqual({ limit: 3 });
-    expect(calls).toEqual(["top", "list", "list:handler"]);
-
-    calls.length = 0;
-    await ep.fetch(request("/", { method: "POST" }));
-    expect(calls).toEqual(["top", "post", "post:handler"]);
-  });
-
-  it("validates the shared params for an embedded endpoint without its own", async () => {
-    const read = defineEndpoint({
-      handler: (event) => ({ params: event.context.params, method: event.req.method }),
-    });
-    const app = new H3().all(
-      "/issues/:id",
-      defineEndpoint({ validate: { params: Params }, delete: read }),
-    );
-    expect((await fetchVia(app, "/issues/x", { method: "DELETE" })).status).toBe(400);
-    const res = await fetchVia(app, "/issues/4", { method: "DELETE" });
-    expect(await res.json()).toEqual({ params: { id: "4" }, method: "DELETE" });
-  });
-
-  it("keeps the embedded endpoint's own validation and onError", async () => {
-    const create = defineEndpoint({
-      method: "POST",
-      validate: { params: Params, body: Body, onError: () => ({ status: 422 }) },
-
-      handler: async (event) => ({
-        id: event.context.validated.params.id,
-        title: (await event.req.json()).title,
-      }),
-    });
-    const app = new H3().all("/issues/:id", defineEndpoint({ post: create }));
-    const ok = await fetchVia(app, "/issues/2", json({ title: "a", due: DATE }));
-    expect(await ok.json()).toEqual({ id: 2, title: "a" });
-    expect((await fetchVia(app, "/issues/2", json({ title: 1 }))).status).toBe(422);
-    const standalone = await fetchVia(new H3().all("/issues/:id", create), "/issues/2", {
-      method: "GET",
-    });
-    expect(standalone.status).toBe(405);
-  });
-});
-
-describe("embedded endpoints from another copy", () => {
-  it("runs them like local ones", async () => {
-    vi.resetModules();
-    const copy = await import("../src/index.ts");
-    const read = copy.defineEndpoint({
-      method: "GET",
       validate: { query: Query },
 
-      handler: (event) => event.context.validated.query,
+      get: { handler: (event) => getEndpointInput(event).query },
+      delete: { validate: { query: Page }, handler: (event) => getEndpointInput(event).query },
     });
-    const ep = defineEndpoint({ get: read });
-    expect(await (await ep.fetch(request("/?limit=4"))).json()).toEqual({ limit: 4 });
+    expect(await (await ep.fetch(request("/?limit=5"))).json()).toEqual({ limit: 5 });
+    const own = await ep.fetch(request("/?page=2&limit=500", { method: "DELETE" }));
+    expect(own.status).toBe(200);
+    expect(await own.json()).toEqual({ page: 2 });
+    expect((await ep.fetch(request("/?limit=5", { method: "DELETE" }))).status).toBe(400);
+  });
+
+  it("answers with the shared onError, a method's own one winning", async () => {
+    const ep = defineEndpoint({
+      validate: { query: Query, onError: () => ({ status: 422 }) },
+
+      get: { handler: () => null },
+      put: { validate: { onError: () => ({ status: 409 }) }, handler: () => null },
+    });
+    expect((await ep.fetch(request("/?limit=500"))).status).toBe(422);
+    expect((await ep.fetch(request("/?limit=500", { method: "PUT" }))).status).toBe(409);
+  });
+
+  it("validates the response against the merged statuses, the method's schema winning", async () => {
+    const answer = (event: H3Event) => {
+      const missing = event.url.searchParams.has("missing");
+      event.res.status = missing ? 404 : 200;
+      return missing
+        ? { message: "Not found", code: 1, extra: "dropped" }
+        : { id: 1, name: "ada", extra: "dropped" };
+    };
+    const ep = defineEndpoint({
+      validate: { response: { 404: NotFound } },
+
+      get: { validate: { response: User }, handler: answer },
+      put: { validate: { response: { 200: User, 404: Gone } }, handler: answer },
+    });
+    expect(await (await ep.fetch(request("/"))).json()).toEqual({ id: 1, name: "ada" });
+    const missing = await ep.fetch(request("/?missing"));
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ message: "Not found" });
+    const own = await ep.fetch(request("/?missing", { method: "PUT" }));
+    expect(own.status).toBe(404);
+    expect(await own.json()).toEqual({ code: 1 });
   });
 });
 
@@ -1235,23 +1199,49 @@ describe("response validation", () => {
     expect(await (await ep.fetch(request("/"))).json()).toEqual({ id: 1, name: "ada" });
   });
 
-  it("validates against the status set on event.res, and passes undeclared statuses through", async () => {
-    const ep = defineEndpoint({
-      method: "POST",
-      validate: { response: { 201: Created } },
+  it("validates against the status set on event.res, and refuses a plain value for an undeclared one", async () => {
+    const { app, errors } = capturing(
+      defineEndpoint({
+        method: "POST",
+        validate: { response: { 201: Created } },
 
-      handler: (event) => {
-        const missing = event.url.searchParams.has("missing");
-        event.res.status = missing ? 404 : 201;
-        return { id: 1, created: true as const, extra: missing ? "kept" : "dropped" };
-      },
-    });
-    const created = await ep.fetch(request("/", { method: "POST" }));
+        handler: (event) => {
+          const missing = event.url.searchParams.has("missing");
+          event.res.status = missing ? 404 : 201;
+          return { id: 1, created: true as const, extra: "dropped" };
+        },
+      }),
+    );
+    const created = await fetchVia(app, "/", { method: "POST" });
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual({ id: 1, created: true });
-    const missing = await ep.fetch(request("/?missing", { method: "POST" }));
-    expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ id: 1, created: true, extra: "kept" });
+    const missing = await fetchVia(app, "/?missing", { method: "POST" });
+    expect(missing.status).toBe(500);
+    expect(JSON.stringify(await missing.json())).not.toContain("dropped");
+    expect(errors[0]?.message).toMatch(
+      /returned a plain value for status 404, which validate\.response does not declare/,
+    );
+  });
+
+  it("passes a Response for an undeclared status, and anything for a streamed one", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: Created } },
+      stream: { response: { 202: { "text/plain": true } } },
+
+      handler: (event) => {
+        const mode = event.url.searchParams.get("mode");
+        if (mode === "response") return new Response("gone", { status: 410 });
+        event.res.status = 202;
+        return "chunk" as never;
+      },
+    });
+    const gone = await ep.fetch(request("/?mode=response"));
+    expect(gone.status).toBe(410);
+    expect(await gone.text()).toBe("gone");
+    const streamed = await ep.fetch(request("/"));
+    expect(streamed.status).toBe(202);
+    expect(await streamed.text()).toBe("chunk");
   });
 
   it("answers an invalid response with an opaque 500, keeping the issues server-side", async () => {

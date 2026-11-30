@@ -375,17 +375,37 @@ describe("inline endpoints", () => {
     }>();
   });
 
-  it("keep the methods of a multi-form endpoint embedding endpoints", () => {
-    const composed = defineEndpoint({ get: ping, post: upload, delete: { handler: () => null } });
-    const nestedPing = defineEndpoint({ get: ping });
-    const bound = defineEndpoints({ "/composed": composed, "/nested": nestedPing });
+  it("keep the methods of a multi-form endpoint with shared validate parts", () => {
+    const Limit = z.object({ limit: z.coerce.number() });
+    const composed = defineEndpoint({
+      validate: { query: Limit, response: { 404: Problem } },
+
+      get: { handler: () => ({ message: "" }) },
+      post: {
+        validate: { body: z.object({ name: z.string() }) },
+        handler: () => ({ message: "" }),
+      },
+      delete: { handler: () => new Response(null, { status: 204 }) },
+    });
+    const bound = defineEndpoints({ "/composed": composed });
     const inline = defineEndpoints({
-      "/composed": defineEndpoint({ get: ping, post: upload, delete: { handler: () => null } }),
-      "/nested": defineEndpoint({ get: defineEndpoint({ handler: () => "pong" as const }) }),
+      "/composed": defineEndpoint({
+        validate: { query: Limit, response: { 404: Problem } },
+
+        get: { handler: () => ({ message: "" }) },
+        post: {
+          validate: { body: z.object({ name: z.string() }) },
+          handler: () => ({ message: "" }),
+        },
+        delete: { handler: () => new Response(null, { status: 204 }) },
+      }),
     });
     type Inline = InferRoutes<typeof inline>;
     expectTypeOf<keyof Inline["/composed"]>().toEqualTypeOf<"GET" | "POST" | "DELETE">();
-    expectTypeOf<keyof Inline["/nested"]>().toEqualTypeOf<"GET">();
+    expectTypeOf({ limit: 1 }).toExtend<Inline["/composed"]["DELETE"]["query"]>();
+    expectTypeOf<Inline["/composed"]["POST"]["response"][404]>().toEqualTypeOf<{
+      message: string;
+    }>();
     expectTypeOf<Inline>().toEqualTypeOf<InferRoutes<typeof bound>>();
     expectTypeOf<(typeof inline)["~endpoints"]["routes"]>().toEqualTypeOf<
       (typeof bound)["~endpoints"]["routes"]

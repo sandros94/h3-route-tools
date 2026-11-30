@@ -133,7 +133,7 @@ export const cases = {
     },
     async (res, eq) => eq(await res.json(), 5),
   ],
-  "multi-form runs the embedded endpoint with shared params and its response OUTPUT": [
+  "multi-form runs a method with the shared params and its response OUTPUT": [
     "/items/3",
     undefined,
     async (res, eq) => eq(await res.json(), { id: 3, title: "item" }),

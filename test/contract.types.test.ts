@@ -51,17 +51,11 @@ const issues = defineEndpoint({
   validate: { params: ProjectParams },
 
   get: { validate: { query: z.object({ limit: z.coerce.number() }) }, handler: () => [] },
-  post: createIssueWithoutParams(),
-});
-
-function createIssueWithoutParams() {
-  return defineEndpoint({
-    method: "POST",
+  post: {
     validate: { body: NewIssue, response: { 201: Issue } },
-
     handler: () => ({ id: 1, title: "", createdAt: new Date() }),
-  });
-}
+  },
+});
 
 describe("typed client call", () => {
   type Create = ClientCall<typeof createIssue, "POST">;
@@ -151,6 +145,5 @@ describe("getEndpointDefinition", () => {
     >();
     expectTypeOf(operation.openapi).toExtend<readonly unknown[]>();
     expectTypeOf(operation.middleware).toExtend<readonly unknown[]>();
-    expectTypeOf(operation.embedded).toEqualTypeOf<EndpointDefinition | undefined>();
   });
 });

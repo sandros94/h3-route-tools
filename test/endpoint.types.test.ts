@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { H3, defineHandler, getQuery, getRouterParam, readBody, setCookie } from "h3";
+import { H3, defineHandler, getQuery, getRouterParam, noContent, readBody, setCookie } from "h3";
 import type { H3Event, HTTPMethod, Middleware } from "h3";
 import * as v from "valibot";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -350,6 +350,20 @@ describe("handler return", () => {
       count: number;
     }>();
   });
+
+  it("keeps the single form for a handler returning any or only throwing", () => {
+    const loose = defineEndpoint({ handler: (): any => JSON.parse("1") });
+    expectTypeOf(loose["~endpoint"].form).toEqualTypeOf<"single">();
+    expectTypeOf<keyof Operations<typeof loose>>().toEqualTypeOf<"*">();
+    const throwing = defineEndpoint({
+      method: "GET",
+      handler: () => {
+        throw new Error("not yet");
+      },
+    });
+    expectTypeOf(throwing["~endpoint"].form).toEqualTypeOf<"single">();
+    expectTypeOf<keyof Operations<typeof throwing>>().toEqualTypeOf<"GET">();
+  });
 });
 
 describe("stream slot", () => {
@@ -467,14 +481,223 @@ describe("multi form", () => {
         },
       }),
     ).toThrow(TypeError);
+  });
+
+  it("refuses a shared body", () => {
     expect(() =>
       defineEndpoint({
-        // @ts-expect-error only params are shared
-        validate: { query: Query },
+        // @ts-expect-error the body is declared per method
+        validate: { body: Body },
 
-        get: { handler: () => null },
+        post: { handler: () => null },
       }),
-    ).toThrow(TypeError);
+    ).toThrow("defineEndpoint: validate: 'body' is not a shared validate key");
+  });
+
+  it("refuses an endpoint as a method value", () => {
+    const read = defineEndpoint({ handler: () => 1 });
+    expect(() =>
+      // @ts-expect-error a method takes an inline definition, not an endpoint
+      defineEndpoint({ get: read }),
+    ).toThrow("defineEndpoint: get: is not an object");
+  });
+
+  it("refuses plain h3 handlers as method values", () => {
+    expect(() =>
+      // @ts-expect-error not a method definition
+      defineEndpoint({ get: defineHandler(() => 1) }),
+    ).toThrow("defineEndpoint: get: is not an object");
+  });
+
+  it("keeps a method whose handler returns any or only throws", () => {
+    const ep = defineEndpoint({
+      get: { handler: (): any => JSON.parse("1") },
+      post: {
+        handler: () => {
+          throw new Error("not yet");
+        },
+      },
+      delete: { handler: () => null },
+    });
+    expectTypeOf<keyof Operations<typeof ep>>().toEqualTypeOf<"GET" | "POST" | "DELETE">();
+    expectTypeOf(ep["~endpoint"].form).toEqualTypeOf<"multi">();
+  });
+});
+
+describe("multi form shared validate", () => {
+  const Page = z.object({ page: z.coerce.number() });
+  const Gone = z.object({ code: z.number() });
+
+  it("types the shared query and headers in each method without its own", () => {
+    defineEndpoint({
+      validate: { params: Params, query: Query, headers: Headers },
+
+      get: {
+        handler: (event) => {
+          expectTypeOf(getEndpointInput(event).params).toEqualTypeOf<{ id: number }>();
+          expectTypeOf(getEndpointInput(event).query).toEqualTypeOf<{
+            limit: number;
+            since?: string | undefined;
+          }>();
+          expectTypeOf(getEndpointInput(event).headers).toEqualTypeOf<{ "x-tenant": string }>();
+          return null;
+        },
+      },
+      delete: {
+        handler: (event) => {
+          expectTypeOf(event.context.validated).toEqualTypeOf<{
+            params: { id: number };
+            query: { limit: number; since?: string | undefined };
+            headers: { "x-tenant": string };
+          }>();
+          return null;
+        },
+      },
+    });
+  });
+
+  it("replaces the shared query with a method's own", () => {
+    const ep = defineEndpoint({
+      validate: { params: Params, query: Query },
+
+      get: {
+        validate: { query: Page },
+        handler: (event) => {
+          expectTypeOf(getEndpointInput(event).query).toEqualTypeOf<{ page: number }>();
+          expectTypeOf(event.context.validated).toEqualTypeOf<{
+            params: { id: number };
+            query: { page: number };
+          }>();
+          return null;
+        },
+      },
+    });
+    type Get = Operations<typeof ep>["GET"]["validate"];
+    expectTypeOf<Get["query"]>().toEqualTypeOf<typeof Page>();
+    expectTypeOf<Get["params"]>().toEqualTypeOf<typeof Params>();
+  });
+
+  it("constrains each handler return by the merged response", () => {
+    const ep = defineEndpoint({
+      validate: { response: { 404: NotFound } },
+
+      get: {
+        validate: { response: Issue },
+        handler: () => ({ message: "Not found" }),
+      },
+      put: {
+        validate: { response: { 201: Issue } },
+        handler: () => new Response(null, { status: 204 }),
+      },
+      delete: { handler: () => ({ message: "Not found" }) },
+    });
+    expectTypeOf<ResponseOf<typeof ep>>().toEqualTypeOf<
+      { message: string } | { id: number; status: "open" | "closed"; tags: string[] }
+    >();
+    defineEndpoint({
+      validate: { response: { 404: NotFound } },
+
+      get: {
+        validate: { response: Issue },
+        // @ts-expect-error neither the own 200 nor the shared 404 shape
+        handler: () => ({ nope: true }),
+      },
+    });
+    defineEndpoint({
+      validate: { response: { 404: NotFound } },
+
+      // @ts-expect-error not the shared 404 shape
+      delete: { handler: () => ({ nope: true }) },
+    });
+  });
+
+  it("keeps the shared response for a method without its own", () => {
+    const ep = defineEndpoint({
+      validate: { response: Issue },
+
+      get: { handler: () => ({ id: 1, status: "open", tags: [] }) },
+    });
+    expectTypeOf<Operations<typeof ep>["GET"]["validate"]["response"]>().toEqualTypeOf<
+      typeof Issue
+    >();
+  });
+
+  it("merges the response per status, the method's schema winning", () => {
+    const ep = defineEndpoint({
+      validate: { response: { 200: Issue, 404: NotFound } },
+
+      get: {
+        validate: { response: { 404: Gone } },
+        handler: () => ({ code: 1 }),
+      },
+    });
+    type Response = Operations<typeof ep>["GET"]["validate"]["response"];
+    expectTypeOf<Response[200]>().toEqualTypeOf<typeof Issue>();
+    expectTypeOf<Response[404]>().toEqualTypeOf<typeof Gone>();
+    defineEndpoint({
+      validate: { response: { 200: Issue, 404: NotFound } },
+
+      get: {
+        validate: { response: { 404: Gone } },
+        // @ts-expect-error the shared 404 shape is replaced by the method's own
+        handler: () => ({ message: "Not found" }),
+      },
+    });
+  });
+
+  it("merges a string status key with the same numeric one", () => {
+    const ep = defineEndpoint({
+      validate: { response: { "404": NotFound } },
+
+      get: {
+        validate: { response: { 404: Gone } },
+        handler: () => ({ code: 1 }),
+      },
+    });
+    type Response = Operations<typeof ep>["GET"]["validate"]["response"];
+    expectTypeOf<keyof Response>().toEqualTypeOf<404>();
+    expectTypeOf<Response[404]>().toEqualTypeOf<typeof Gone>();
+  });
+
+  it("merges a bare shared and a bare own response at status 200, the method's winning", () => {
+    const ep = defineEndpoint({
+      validate: { response: Issue },
+
+      get: {
+        validate: { response: NotFound },
+        handler: () => ({ message: "Not found" }),
+      },
+    });
+    type Response = Operations<typeof ep>["GET"]["validate"]["response"];
+    expectTypeOf<keyof Response>().toEqualTypeOf<200>();
+    expectTypeOf<Response[200]>().toEqualTypeOf<typeof NotFound>();
+    defineEndpoint({
+      validate: { response: Issue },
+
+      get: {
+        validate: { response: NotFound },
+        handler: () => new Response(null, { status: 204 }),
+      },
+    });
+    defineEndpoint({
+      validate: { response: Issue },
+
+      get: {
+        validate: { response: NotFound },
+        // @ts-expect-error the shared shape is replaced by the method's own
+        handler: () => ({ id: 1, status: "open", tags: [] }),
+      },
+    });
+  });
+
+  it("takes a Response for an undeclared status under a bare response, shared or own", () => {
+    defineEndpoint({ validate: { response: Issue }, handler: () => noContent() });
+    defineEndpoint({
+      validate: { response: Issue },
+
+      get: { handler: () => ({ id: 1, status: "open" as const, tags: [] }) },
+      delete: { handler: () => noContent() },
+    });
   });
 });
 
@@ -522,85 +745,6 @@ describe("contextual types", () => {
     expectTypeOf<keyof Operations<typeof satisfied>>().toEqualTypeOf<"*">();
     expectTypeOf(satisfied).toEqualTypeOf(bound);
     expectTypeOf(take(defineEndpoint({ handler: () => 1 }))).toEqualTypeOf(bound);
-  });
-
-  it("leave the operations of an inline embedded endpoint as declared", () => {
-    const read = defineEndpoint({ handler: () => 1 });
-    const bound = defineEndpoint({ get: read });
-    const inline = defineEndpoint({ get: defineEndpoint({ handler: () => 1 }) });
-    expectTypeOf<keyof Operations<typeof inline>>().toEqualTypeOf<"GET">();
-    expectTypeOf(inline).toEqualTypeOf(bound);
-  });
-});
-
-describe("embedded endpoints", () => {
-  const list = defineEndpoint({
-    validate: { query: Query, response: z.array(Issue) },
-
-    handler: () => [],
-  });
-  const create = defineEndpoint({
-    method: "POST",
-    validate: { body: Body },
-
-    handler: async (event) => ({ title: (await event.req.json()).title }),
-  });
-  const read = defineEndpoint({
-    validate: { params: Params },
-
-    handler: (event) => ({ id: event.context.validated.params.id }),
-  });
-
-  it("accepts method-less and matching endpoints as method values", () => {
-    const ep = defineEndpoint({ get: list, post: create, delete: { handler: () => null } });
-    type Ops = Operations<typeof ep>;
-    expectTypeOf<keyof Ops>().toEqualTypeOf<"GET" | "POST" | "DELETE">();
-    expectTypeOf<Ops["GET"]>().toEqualTypeOf<Operations<typeof list>["*"]>();
-    expectTypeOf<Ops["POST"]>().toEqualTypeOf<Operations<typeof create>["POST"]>();
-  });
-
-  it("accepts an endpoint whose method list includes the slot, keeping only that method", () => {
-    const both = defineEndpoint({ method: ["GET", "QUERY"], handler: () => 1 });
-    const ep = defineEndpoint({ get: both });
-    expectTypeOf<keyof Operations<typeof ep>>().toEqualTypeOf<"GET">();
-    expectTypeOf<Operations<typeof ep>["GET"]>().toEqualTypeOf<Operations<typeof both>["GET"]>();
-    defineEndpoint({ get: both, query: both });
-  });
-
-  it("rejects multi-form endpoints as method values", () => {
-    const multi = defineEndpoint({ get: { handler: () => 1 }, post: { handler: () => 2 } });
-    expect(() =>
-      // @ts-expect-error only single-form endpoints can be embedded
-      defineEndpoint({ get: multi }),
-    ).toThrow(TypeError);
-  });
-
-  it("rejects an endpoint bound to another method", () => {
-    expect(() =>
-      // @ts-expect-error `create` answers POST only
-      defineEndpoint({ get: create }),
-    ).toThrow(TypeError);
-  });
-
-  it("keeps the embedded params when none are shared", () => {
-    const ep = defineEndpoint({ get: read });
-    type Get = Operations<typeof ep>["GET"];
-    expectTypeOf<Get["validate"]["params"]>().toEqualTypeOf<typeof Params>();
-  });
-
-  it("rejects params declared both outside and inside", () => {
-    expect(() =>
-      // @ts-expect-error `read` declares its own params
-      defineEndpoint({ validate: { params: Params }, get: read }),
-    ).toThrow(TypeError);
-    defineEndpoint({ validate: { params: Params }, get: list });
-  });
-
-  it("rejects plain h3 handlers", () => {
-    expect(() =>
-      // @ts-expect-error not a defineEndpoint result
-      defineEndpoint({ get: defineHandler(() => 1) }),
-    ).toThrow(TypeError);
   });
 });
 

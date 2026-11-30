@@ -212,58 +212,110 @@ describe("multi form", () => {
   });
 });
 
-describe("embedded endpoints", () => {
-  const listOpenapi = { operationId: "listIssues" };
-  const listHandler = () => [];
-  const list = defineEndpoint({
-    openapi: listOpenapi,
-    validate: { query: Query, response: z.array(Issue) },
+describe("shared validate", () => {
+  const OtherQuery = z.object({ page: z.coerce.number() });
+  const OtherHeaders = z.object({ "x-trace": z.string() });
+  const Created = z.object({ id: z.number() });
 
-    middleware: [audit],
-
-    handler: listHandler,
-  });
-  const read = defineEndpoint({ validate: { params: Params }, handler: () => 1 });
-
-  it("references the embedded definition and takes its parts after the top-level layers", () => {
-    const top = { tags: ["issues"] };
+  it("copies the shared query, headers and onError into a method without its own", () => {
+    const onError = () => ({ status: 422 });
+    const get = () => 1;
     const { operations } = getEndpointDefinition(
       defineEndpoint({
-        openapi: top,
-        validate: { params: Params },
+        validate: { params: Params, query: Query, headers: Headers, onError },
 
-        middleware: [auth],
-
-        get: list,
+        get: { handler: get },
       }),
     );
-    expect(operations.GET?.embedded).toBe(getEndpointDefinition(list));
     expect(operations.GET).toEqual({
       params: Params,
       query: Query,
-      response: { 200: getEndpointDefinition(list).operations["*"].response?.[200] },
-      openapi: [top, listOpenapi],
-      middleware: [auth, audit],
-      handler: listHandler,
-      embedded: getEndpointDefinition(list),
+      headers: Headers,
+      onError,
+      openapi: [],
+      middleware: [],
+      handler: get,
     });
   });
 
-  it("keeps the embedded params when none are shared", () => {
-    const { operations } = getEndpointDefinition(defineEndpoint({ get: read }));
-    expect(operations.GET?.params).toBe(Params);
+  it("lets a method's own query, headers and onError replace the shared ones", () => {
+    const shared = () => ({ status: 422 });
+    const own = () => ({ status: 400 });
+    const { operations } = getEndpointDefinition(
+      defineEndpoint({
+        validate: { query: Query, headers: Headers, onError: shared },
+
+        get: { handler: () => 1 },
+        post: {
+          validate: { query: OtherQuery, headers: OtherHeaders, body: Body, onError: own },
+          handler: () => 2,
+        },
+      }),
+    );
+    expect(operations.POST).toMatchObject({
+      query: OtherQuery,
+      headers: OtherHeaders,
+      body: { "application/json": Body },
+      onError: own,
+    });
+    expect(operations.GET).toMatchObject({ query: Query, headers: Headers, onError: shared });
   });
 
-  it("takes the slot's operation from an endpoint with a method list", () => {
-    const both = defineEndpoint({
-      method: ["GET", "QUERY"],
-      validate: { response: Issue },
+  it("merges the response per status, the method's schema winning on the same status", () => {
+    const { operations } = getEndpointDefinition(
+      defineEndpoint({
+        validate: { response: { 200: Issue, 404: NotFound } },
 
-      handler: () => ({ id: 1, title: "" }),
-    });
-    const { operations } = getEndpointDefinition(defineEndpoint({ query: both }));
-    expect(operations.QUERY?.response).toEqual({ 200: Issue });
-    expect(operations.QUERY?.embedded).toBe(getEndpointDefinition(both));
+        get: { handler: () => ({ id: 1, title: "" }) },
+        put: {
+          validate: { response: { 200: Created, 201: Issue } },
+          handler: () => ({ id: 1 }),
+        },
+      }),
+    );
+    expect(operations.GET?.response).toEqual({ 200: Issue, 404: NotFound });
+    expect(operations.PUT?.response).toEqual({ 200: Created, 201: Issue, 404: NotFound });
+    expect(operations.PUT?.response?.[200]).toBe(Created);
+  });
+
+  it("takes a bare response as status 200 on either side", () => {
+    const { operations } = getEndpointDefinition(
+      defineEndpoint({
+        validate: { response: Issue },
+
+        get: { validate: { response: { 404: NotFound } }, handler: () => ({ id: 1, title: "" }) },
+        put: { validate: { response: Created }, handler: () => ({ id: 1 }) },
+      }),
+    );
+    expect(operations.GET?.response).toEqual({ 200: Issue, 404: NotFound });
+    expect(operations.PUT?.response).toEqual({ 200: Created });
+  });
+
+  it("merges a string status key with the same numeric one", () => {
+    const { operations } = getEndpointDefinition(
+      defineEndpoint({
+        validate: { response: { "404": NotFound } },
+
+        get: { validate: { response: { 404: Issue } }, handler: () => ({ id: 1, title: "" }) },
+      }),
+    );
+    expect(operations.GET?.response).toEqual({ 404: Issue });
+  });
+
+  it("freezes the merged response and leaves the given ones untouched", () => {
+    const shared = { 404: NotFound };
+    const own = { 201: Issue };
+    const { operations } = getEndpointDefinition(
+      defineEndpoint({
+        validate: { response: shared },
+
+        post: { validate: { response: own }, handler: () => ({ id: 1, title: "" }) },
+      }),
+    );
+    expect(Object.isFrozen(operations.POST?.response)).toBe(true);
+    expect(shared).toEqual({ 404: NotFound });
+    expect(own).toEqual({ 201: Issue });
+    expect(Object.isFrozen(shared)).toBe(false);
   });
 });
 
@@ -284,28 +336,10 @@ describe("decodeParams", () => {
     expect(multi.operations.GET?.decodeParams).toBe(false);
     expect(multi.operations.POST?.decodeParams).toBe(false);
   });
-
-  it("takes an embedded endpoint's own value over the embedding one", () => {
-    const handler = () => 1;
-    const own = defineEndpoint({ decodeParams: true, handler });
-    const unset = defineEndpoint({ handler });
-    const { operations } = getEndpointDefinition(
-      defineEndpoint({ decodeParams: false, get: own, put: unset }),
-    );
-    expect(operations.GET?.decodeParams).toBe(true);
-    expect(operations.PUT?.decodeParams).toBe(false);
-    expect(getEndpointDefinition(defineEndpoint({ put: unset })).operations.PUT).not.toHaveProperty(
-      "decodeParams",
-    );
-  });
 });
 
 describe("refusals", () => {
   const handler = () => null;
-  const multi = defineEndpoint({ get: { handler } });
-  const post = defineEndpoint({ method: "POST", handler });
-  const read = defineEndpoint({ validate: { params: Params }, handler });
-  const incompatible = Object.assign(() => null, { "~endpoint": { version: 2 } });
 
   it.each<[string, object, RegExp]>([
     ["an unknown method", { method: "GETT", handler }, /'GETT' is not an HTTP method/],
@@ -338,9 +372,24 @@ describe("refusals", () => {
       /'qeury' is not a validate key/,
     ],
     [
-      "a shared part other than params",
-      { validate: { query: Query }, get: { handler } },
-      /validate: 'query' is not a shared validate key/,
+      "a shared body",
+      { validate: { body: Body }, get: { handler } },
+      /validate: 'body' is not a shared validate key/,
+    ],
+    [
+      "a shared value that is no schema",
+      { validate: { query: {} }, get: { handler } },
+      /validate\.query: is not a Standard Schema/,
+    ],
+    [
+      "a shared response key that is no status code",
+      { validate: { response: { ok: Issue } }, get: { handler } },
+      /validate\.response: 'ok' is not a status code/,
+    ],
+    [
+      "a shared onError that is no function",
+      { validate: { onError: {} }, get: { handler } },
+      /validate\.onError: is not a function/,
     ],
     [
       "params inside a method",
@@ -412,35 +461,12 @@ describe("refusals", () => {
       { openapi: "x", handler },
       /openapi: is not an object or a function/,
     ],
-    [
-      "a plain h3 handler as a slot",
-      { get: defineHandler(handler) },
-      /get: is not an endpoint or a method definition/,
-    ],
+    ["a plain h3 handler as a slot", { get: defineHandler(handler) }, /get: is not an object/],
+    ["an endpoint as a slot", { get: defineEndpoint({ handler }) }, /get: is not an object/],
     [
       "a slot without a handler",
       { get: { hander: handler } },
       /get: 'hander' is not an endpoint key/,
-    ],
-    [
-      "an embedded multi-form endpoint",
-      { get: multi },
-      /get: a multi-form endpoint cannot be embedded/,
-    ],
-    [
-      "an embedded endpoint bound to another method",
-      { get: post },
-      /get: the endpoint answers POST only/,
-    ],
-    [
-      "params both shared and embedded",
-      { validate: { params: Params }, get: read },
-      /get: the endpoint declares its own params next to the shared ones/,
-    ],
-    [
-      "an endpoint from an incompatible version",
-      { get: incompatible },
-      /get: the endpoint comes from an incompatible h3-route-tools version/,
     ],
   ])("refuses %s", (_, def, message) => {
     expect(() => defineEndpoint(def as never)).toThrow(TypeError);
@@ -479,9 +505,6 @@ describe("getEndpointDefinition", () => {
     const local = defineEndpoint({ method: "POST", handler: () => 1 });
     expect(getEndpointDefinition(fromCopy)?.method).toEqual(["GET"]);
     expect(copy.getEndpointDefinition(local)?.method).toEqual(["POST"]);
-    expect(getEndpointDefinition(defineEndpoint({ get: fromCopy })).operations.GET?.embedded).toBe(
-      getEndpointDefinition(fromCopy),
-    );
   });
 });
 
@@ -521,11 +544,11 @@ describe("OpenAPI collection from registered routes", () => {
     handler: () => [],
   });
   const ping = defineEndpoint({ handler: () => "pong" });
-  const listIssues = defineEndpoint({ validate: { response: z.array(Issue) }, handler: () => [] });
+  const Issues = z.array(Issue);
   const issues = defineEndpoint({
     validate: { params: Params },
 
-    get: listIssues,
+    get: { validate: { response: Issues }, handler: () => [] },
     post: { validate: { body: Body }, handler: () => null },
   });
 
@@ -562,10 +585,10 @@ describe("OpenAPI collection from registered routes", () => {
     ]);
   });
 
-  it("reaches the schemas of multi-form and embedded operations", () => {
+  it("reaches the schemas of multi-form operations", () => {
     const [get, post] = collect([{ route: "/projects/:id/issues", handler: issues }]);
     expect(get).toMatchObject({
-      operation: { params: Params, embedded: getEndpointDefinition(listIssues) },
+      operation: { params: Params, response: { 200: Issues } },
     });
     expect(post).toMatchObject({
       operation: { params: Params, body: { "application/json": Body } },

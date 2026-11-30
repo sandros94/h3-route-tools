@@ -5,13 +5,14 @@ import type {
   AnyEndpoint,
   EndpointDefinition,
   EndpointStream,
-  EndpointValidate,
   MethodEndpointDef,
   MethodValidate,
   MultiEndpointDef,
   OpenAPIOperationOverride,
   OperationDefinition,
+  SharedValidate,
   SingleEndpointDef,
+  StatusSchemas,
   StreamMediaTypes,
 } from "./endpoint.ts";
 import { defined } from "./_internal/object.ts";
@@ -82,7 +83,13 @@ const isMethodValidateKey = knownKeys<MethodValidate>({
   onError: true,
 });
 const isValidateKey = (key: string) => key === "params" || isMethodValidateKey(key);
-const isSharedValidateKey = knownKeys<Pick<EndpointValidate, "params">>({ params: true });
+const isSharedValidateKey = knownKeys<SharedValidate>({
+  params: true,
+  query: true,
+  headers: true,
+  response: true,
+  onError: true,
+});
 const isStreamKey = knownKeys<EndpointStream>({ body: true, response: true });
 const isMediaType = (key: string) =>
   /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
@@ -98,6 +105,10 @@ type Raw = { readonly [key: string]: unknown };
 
 interface Layers {
   readonly params: StandardSchemaV1 | undefined;
+  readonly query: StandardSchemaV1 | undefined;
+  readonly headers: StandardSchemaV1 | undefined;
+  readonly response: StatusSchemas | undefined;
+  readonly onError: Function | undefined;
   readonly decodeParams: boolean | undefined;
   readonly openapi: readonly OpenAPIOperationOverride[];
   readonly middleware: readonly Middleware[];
@@ -151,6 +162,10 @@ function singleDefinition(def: Raw): EndpointDefinition {
   const method = def.method === undefined ? undefined : methodList(def.method, { at: "method." });
   const layers: Layers = {
     params: undefined,
+    query: undefined,
+    headers: undefined,
+    response: undefined,
+    onError: undefined,
     decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
     openapi: [],
     middleware: [],
@@ -178,6 +193,10 @@ function multiDefinition(def: Raw): EndpointDefinition {
   });
   const layers: Layers = {
     params: optionalSchema(validate.params, { at: "validate.params." }),
+    query: optionalSchema(validate.query, { at: "validate.query." }),
+    headers: optionalSchema(validate.headers, { at: "validate.headers." }),
+    response: responseOf(validate.response, { at: "validate.response." }),
+    onError: optionalFunction(validate.onError, { at: "validate.onError." }),
     decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
     openapi: openapiOf(def.openapi, { at: "openapi." }),
     middleware: middlewareOf(def.middleware, { at: "middleware." }),
@@ -186,7 +205,10 @@ function multiDefinition(def: Raw): EndpointDefinition {
   for (const [key, slot] of entries(def)) {
     if (!Object.hasOwn(METHODS, key)) continue;
     const method = METHODS[key as keyof typeof METHODS];
-    operations[method] = slotOperation(slot, { at: `${key}.`, method, layers });
+    const at = `${key}.`;
+    const def = record(slot, { at });
+    checkKeys(def, { at, known: isMethodDefKey, what: "an endpoint key" });
+    operations[method] = operationOf(def, { at, known: isMethodValidateKey, layers });
   }
   const method = Object.keys(operations) as HTTPMethod[];
   if (method.length === 0) refuse({ at: "", reason: "declares no method" });
@@ -196,43 +218,6 @@ function multiDefinition(def: Raw): EndpointDefinition {
     method: Object.freeze(method),
     operations: Object.freeze(operations),
   });
-}
-
-function slotOperation(
-  slot: unknown,
-  { at, method, layers }: At & { method: HTTPMethod; layers: Layers },
-): OperationDefinition {
-  if (typeof slot !== "function") {
-    const def = record(slot, { at });
-    checkKeys(def, { at, known: isMethodDefKey, what: "an endpoint key" });
-    return operationOf(def, { at, known: isMethodValidateKey, layers });
-  }
-  const embedded = getEndpointDefinition(slot);
-  if (!embedded) {
-    refuse({
-      at,
-      reason: Object.hasOwn(slot, ENDPOINT_KEY)
-        ? "the endpoint comes from an incompatible h3-route-tools version"
-        : "is not an endpoint or a method definition",
-    });
-  }
-  if (embedded.form !== "single")
-    refuse({ at, reason: "a multi-form endpoint cannot be embedded" });
-  const inner = embedded.method ? embedded.operations[method] : embedded.operations["*"];
-  if (!inner) refuse({ at, reason: `the endpoint answers ${embedded.method?.join(", ")} only` });
-  if (inner.params && layers.params) {
-    refuse({ at, reason: "the endpoint declares its own params next to the shared ones" });
-  }
-  return Object.freeze(
-    defined({
-      ...inner,
-      params: inner.params ?? layers.params,
-      decodeParams: inner.decodeParams ?? layers.decodeParams,
-      openapi: Object.freeze([...layers.openapi, ...inner.openapi]),
-      middleware: Object.freeze([...layers.middleware, ...inner.middleware]),
-      embedded,
-    }),
-  );
 }
 
 function operationOf(
@@ -248,8 +233,8 @@ function operationOf(
     defined({
       params: optionalSchema(validate.params, { at: `${validateAt}params.` }) ?? layers.params,
       decodeParams: layers.decodeParams,
-      query: optionalSchema(validate.query, { at: `${validateAt}query.` }),
-      headers: optionalSchema(validate.headers, { at: `${validateAt}headers.` }),
+      query: optionalSchema(validate.query, { at: `${validateAt}query.` }) ?? layers.query,
+      headers: optionalSchema(validate.headers, { at: `${validateAt}headers.` }) ?? layers.headers,
       body: schemasOf(validate.body, {
         at: `${validateAt}body.`,
         known: isMediaType,
@@ -257,14 +242,13 @@ function operationOf(
         hint: mediaTypeHint,
         bare: "application/json",
       }),
-      response: schemasOf(validate.response, {
-        at: `${validateAt}response.`,
-        known: isStatus,
-        what: "a status code",
-        bare: "200",
-      }),
+      response: mergedResponse(
+        layers.response,
+        responseOf(validate.response, { at: `${validateAt}response.` }),
+      ),
       stream: streamOf(def.stream, { at: `${at}stream.` }),
-      onError: optionalFunction(validate.onError, { at: `${validateAt}onError.` }),
+      onError:
+        optionalFunction(validate.onError, { at: `${validateAt}onError.` }) ?? layers.onError,
       openapi: Object.freeze([
         ...layers.openapi,
         ...openapiOf(def.openapi, { at: `${at}openapi.` }),
@@ -290,6 +274,17 @@ function methodList(value: unknown, { at }: At): readonly HTTPMethod[] {
   const repeated = methods.find((method, index) => methods.indexOf(method) !== index);
   if (repeated) refuse({ at, reason: `lists '${repeated}' twice` });
   return Object.freeze(methods);
+}
+
+function responseOf(value: unknown, { at }: At): StatusSchemas | undefined {
+  return schemasOf(value, { at, known: isStatus, what: "a status code", bare: "200" });
+}
+
+function mergedResponse(
+  shared: StatusSchemas | undefined,
+  own: StatusSchemas | undefined,
+): StatusSchemas | undefined {
+  return shared && own ? Object.freeze({ ...shared, ...own }) : (own ?? shared);
 }
 
 function schemasOf(

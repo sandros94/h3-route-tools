@@ -17,13 +17,6 @@ const Upload = z.object({ title: z.string(), tags: z.array(z.string()), file: z.
 const Event = z.object({ type: z.string(), amount: z.number() });
 const Item = z.object({ id: z.number().max(10), title: z.string() });
 
-const readItem = defineEndpoint({
-  method: "GET",
-  validate: { response: Item },
-
-  handler: (event) => ({ id: event.context.validated.params.id, title: "item", secret: "x" }),
-});
-
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -143,7 +136,10 @@ export const app = new H3()
     defineEndpoint({
       validate: { params: Params },
 
-      get: readItem,
+      get: {
+        validate: { response: Item },
+        handler: (event) => ({ id: event.context.validated.params.id, title: "item", secret: "x" }),
+      },
       patch: { handler: (event) => ({ patched: event.context.validated.params.id }) },
     }),
   )

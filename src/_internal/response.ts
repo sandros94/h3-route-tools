@@ -9,10 +9,11 @@ const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 /**
  * Validates a handler return against the `validate.response` schema of the status it responds
  * with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema
- * OUTPUT. Errors, undeclared statuses and streams or responses of a `stream.response` status pass
- * through. A `Response` without body (h3's `noContent()` included) is validated as `undefined`
- * and sent as is, while a stream or a `Response` with a body for a validated status is refused.
- * An invalid value throws an opaque 500 that keeps the issues in its `data`.
+ * OUTPUT. Errors pass through, as does anything for a `stream.response` status and a `Response`
+ * or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
+ * body (h3's `noContent()` included) is validated as `undefined` and sent as is, while a stream or
+ * a `Response` with a body for a validated status is refused. An invalid value throws an opaque
+ * 500 that keeps the issues in its `data`.
  *
  * @example
  * return validatedResponse(await handler(event), { event, operation });
@@ -24,11 +25,17 @@ export async function validatedResponse(
   const { response, stream } = operation;
   if (!response || value instanceof Error || typeof value === "symbol") return value;
   const status = String(statusOf(value, { event }));
-  if (!Object.hasOwn(response, status)) return value;
-  const schema = response[Number(status)]!;
   const opaque = isResponse(value) ? "a Response" : isStream(value) ? "a stream" : undefined;
+  const streamed = stream?.response !== undefined && Object.hasOwn(stream.response, status);
+  if (!Object.hasOwn(response, status)) {
+    if (opaque || streamed) return value;
+    throw new TypeError(
+      `defineEndpoint: the handler returned a plain value for status ${status}, which validate.response does not declare: declare the status, or return a Response`,
+    );
+  }
+  const schema = response[Number(status)]!;
   if (opaque) {
-    if (stream?.response && Object.hasOwn(stream.response, status)) return value;
+    if (streamed) return value;
     if (isBodyless(value)) return validated(schema, { value: undefined, status }).then(() => value);
     throw new TypeError(
       `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under stream.response`,

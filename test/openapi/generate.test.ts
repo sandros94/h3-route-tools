@@ -529,6 +529,23 @@ describe("parameters", () => {
     ]);
   });
 
+  it("documents the shared query of a multi-form endpoint on every operation, unless replaced", async () => {
+    const endpoint = defineEndpoint({
+      validate: { query: z.object({ q: z.string() }) },
+
+      get: { handler: () => [] },
+      post: { validate: { body: Title }, handler: () => null },
+      delete: { validate: { query: z.object({ force: z.string() }) }, handler: () => null },
+    });
+    const { document } = await generate([{ route: "/issues", handler: endpoint }]);
+    const shared = [{ name: "q", in: "query", required: true, schema: { type: "string" } }];
+    expect(document.paths!["/issues"]!.get!.parameters).toEqual(shared);
+    expect(document.paths!["/issues"]!.post!.parameters).toEqual(shared);
+    expect(document.paths!["/issues"]!.delete!.parameters).toEqual([
+      { name: "force", in: "query", required: true, schema: { type: "string" } },
+    ]);
+  });
+
   it("documents a query schema without properties as the whole query string", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
@@ -834,6 +851,44 @@ describe("responses", () => {
     expect(codes(result)).toEqual([]);
   });
 
+  it("merges the shared statuses of a multi-form endpoint with each method's own", async () => {
+    const NotFound = z.object({ message: z.string() });
+    const endpoint = defineEndpoint({
+      validate: { response: { 404: NotFound } },
+
+      get: { validate: { response: Issue }, handler: () => ({ id: 1, title: "a" }) },
+      put: { validate: { response: { 404: Title } }, handler: () => ({ title: "a" }) },
+    });
+    const { document } = await generate([{ route: "/issues/:id", handler: endpoint }]);
+    const notFound = {
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            properties: { message: { type: "string" } },
+            required: ["message"],
+            additionalProperties: false,
+          },
+        },
+      },
+    };
+    expect(document.paths!["/issues/{id}"]!.get!.responses).toEqual({
+      "200": { content: { "application/json": { schema: issueOutput } } },
+      "404": notFound,
+      "500": internalError,
+    });
+    expect(document.paths!["/issues/{id}"]!.put!.responses).toEqual({
+      "404": {
+        content: {
+          "application/json": {
+            schema: { ...titleInput, additionalProperties: false },
+          },
+        },
+      },
+      "500": internalError,
+    });
+  });
+
   it("documents string-only schemas as text, and empty bodies without content", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
@@ -1071,19 +1126,17 @@ describe("customization layers", () => {
   });
 
   it("applies the operation hook, then the endpoint layers outermost first", async () => {
-    const inner = defineEndpoint({
-      openapi: (op) => ({
-        ...op,
-        summary: `${op.summary} > embedded`,
-        tags: [...(op.tags ?? []), "inner"],
-      }),
-
-      handler: () => [],
-    });
     const endpoint = defineEndpoint({
       openapi: { summary: "top", tags: ["top"] },
 
-      get: inner,
+      get: {
+        openapi: (op) => ({
+          ...op,
+          summary: `${op.summary} > method`,
+          tags: [...(op.tags ?? []), "method"],
+        }),
+        handler: () => [],
+      },
       post: { openapi: { description: "post" }, handler: () => null },
     });
     const { document } = await generate([{ route: "/issues", handler: endpoint }], {
@@ -1095,8 +1148,8 @@ describe("customization layers", () => {
       },
     });
     expect(document.paths!["/issues"]!.get).toMatchObject({
-      summary: "top > embedded",
-      tags: ["hook", "GET", "top", "inner"],
+      summary: "top > method",
+      tags: ["hook", "GET", "top", "method"],
     });
     expect(document.paths!["/issues"]!.post).toMatchObject({
       summary: "top",

@@ -548,6 +548,38 @@ describe("wire contract phantom", () => {
     expectTypeOf<W["PATCH"]["response"]>().toEqualTypeOf<{ default: "" }>();
     expectTypeOf({ title: "a" }).toExtend<W["PATCH"]["body"]["application/json"]>();
   });
+
+  it("types the shared query and response statuses of a multi-form endpoint in every method", () => {
+    const ep = defineEndpoint({
+      validate: { query: z.object({ limit: z.coerce.number() }), response: { 404: NotFound } },
+
+      get: {
+        validate: { response: Issue },
+        handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
+      },
+      put: {
+        validate: { response: { 404: z.object({ code: z.number() }) } },
+        handler: () => ({ code: 1 }),
+      },
+      delete: { handler: () => noContent() },
+    });
+    type W = Wire<typeof ep>;
+    expectTypeOf({ limit: 1 }).toExtend<W["DELETE"]["query"]>();
+    expectTypeOf({}).not.toExtend<W["DELETE"]["query"]>();
+    expectTypeOf<W["GET"]["response"]>().toEqualTypeOf<{
+      200: { id: number; createdAt: string; tags: string[] };
+      404: { message: string };
+    }>();
+    expectTypeOf<W["PUT"]["response"]>().toEqualTypeOf<{ 404: { code: number } }>();
+    expectTypeOf<W["DELETE"]["response"]>().toEqualTypeOf<{ 404: { message: string } }>();
+    expectTypeOf<keyof W["DELETE"]["errors"]>().toEqualTypeOf<400>();
+    const unvalidated = defineEndpoint({
+      validate: { response: { 404: NotFound } },
+
+      get: { handler: () => ({ message: "Not found" }) },
+    });
+    expectTypeOf<keyof Wire<typeof unvalidated>["GET"]["errors"]>().toBeNever();
+  });
 });
 
 describe("method casing", () => {
@@ -559,16 +591,6 @@ describe("method casing", () => {
     expect(() =>
       // @ts-expect-error methods are either uppercase or lowercase
       defineEndpoint({ method: "Get", handler: () => 1 }),
-    ).toThrow(TypeError);
-  });
-
-  it("embeds a lowercase-method endpoint in its slot", () => {
-    const get = defineEndpoint({ method: "get", handler: () => 1 });
-    const ep = defineEndpoint({ get });
-    expectTypeOf<keyof Types<typeof ep>["operations"]>().toEqualTypeOf<"GET">();
-    expect(() =>
-      // @ts-expect-error `get` answers GET only
-      defineEndpoint({ post: get }),
     ).toThrow(TypeError);
   });
 });
