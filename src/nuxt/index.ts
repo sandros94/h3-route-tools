@@ -57,13 +57,14 @@ const CHECKS = "route-tools/routes.check.ts";
 
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key. It registers the
- * endpoint routes of every layer for `createEndpointFetch()`, checks their params schemas,
- * auto-imports the endpoint clients in the app (`$endpointFetch`, `useRequestEndpointFetch`,
- * `useEndpointFetch` and the `endpointClient` add-on of `createUseFetch`) and the endpoint
- * helpers in the server, as `routeTools.autoImports` lists them, types `useEndpointFetch` by the
- * endpoint client with `routeTools.experimental.strictEndpointFetch`, serves the
- * `defineEndpoints` records of `routeTools.register` under their routes, and serves an OpenAPI
- * document with `routeTools.openapi`. A `register` handler path resolves against the app's root
+ * endpoint routes of every layer for `createEndpointFetch()`, types Nuxt's `$fetch` and `useFetch`
+ * from the endpoint definitions, checks their params schemas, auto-imports the endpoint clients in
+ * the app (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` and the
+ * `endpointClient` add-on of `createUseFetch`) and the endpoint helpers in the server, as
+ * `routeTools.autoImports` lists them, types `useEndpointFetch` by the endpoint client with
+ * `routeTools.experimental.strictEndpointFetch`, serves the `defineEndpoints` records of
+ * `routeTools.register` under their routes, and serves an OpenAPI document with
+ * `routeTools.openapi`. A `register` handler path resolves against the app's root
  * dir as Nuxt resolves the paths of a layer's config, so a layer names its own files through its
  * `#layers/<name>` alias.
  *
@@ -90,10 +91,8 @@ export default defineNuxtModule<ModuleOptions>({
       );
     }
     const options = resolveModuleOptions(raw);
-    for (const key of ["fetchdts", "nuxtFetch"] as const) {
-      if (options.types[key] && !resolvable("fetchdts")) {
-        throw new Error(`routeTools.types.${key} needs the \`fetchdts\` package: install it`);
-      }
+    if (options.types.fetchdts && !resolvable("fetchdts")) {
+      throw new Error("routeTools.types.fetchdts needs the `fetchdts` package: install it");
     }
     const resolver = createResolver(import.meta.url);
     if (options.openapi || options.register.length > 0) {
@@ -102,14 +101,12 @@ export default defineNuxtModule<ModuleOptions>({
     }
     await setupImports(nuxt, { options, resolver });
     const from = join(nuxt.options.buildDir, "route-tools");
-    const generated = new Set(setupTypes(nuxt, { options, from }));
-    if (options.types.nuxtFetch) {
-      for (const filename of setupNuxtFetch(nuxt, { routes, records, from })) {
-        generated.add(filename);
-      }
-    }
-    setupServerRoutes(nuxt, { nuxtFetch: options.types.nuxtFetch, routes, own });
-    if (generated.size === 0 || !nuxt.options.dev) return;
+    const generated = new Set([
+      ...setupTypes(nuxt, { options, from }),
+      ...setupNuxtFetch(nuxt, { routes, records, from }),
+    ]);
+    setupServerRoutes(nuxt, { routes, own });
+    if (!nuxt.options.dev) return;
     nuxt.hook("nitro:init", (nitro) => {
       nitro.hooks.hook("compiled", () =>
         updateTemplates({ filter: ({ filename }) => generated.has(filename) }),

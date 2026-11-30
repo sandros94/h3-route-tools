@@ -71,18 +71,9 @@ export type AutoImportName = AppImportName | ServerImportName;
  *   routeTools: { openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } } },
  * });
  */
-export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "types"> {
+export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
   /** Serves an OpenAPI document of the endpoints. Defaults to `false`. */
   openapi?: false | NuxtOpenAPIOptions;
-  types?: RouteToolsOptions["types"] & {
-    /**
-     * Types Nuxt's `$fetch` and `useFetch` from the endpoint definitions: each method of a file
-     * without a method suffix on its own, the routes of the `register` records, and the query and
-     * body as the endpoint accepts them. `nuxt dev` refreshes these types after a route file
-     * changes, Nuxt's own route types only when Nuxt regenerates them. Defaults to `false`.
-     */
-    nuxtFetch?: boolean;
-  };
   /**
    * The names to auto-import, `true` for all of them and `false` for none. The app names left out
    * stay importable from `h3-route-tools/nuxt/runtime`, `useEndpointFetch` aside, and the server
@@ -106,8 +97,7 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi" | "type
  * @example
  * const { openapi, types } = resolveModuleOptions(nuxt.options.routeTools);
  */
-export interface ResolvedModuleOptions extends Omit<ResolvedOptions, "types"> {
-  readonly types: ResolvedOptions["types"] & { readonly nuxtFetch: boolean };
+export interface ResolvedModuleOptions extends ResolvedOptions {
   readonly autoImports: {
     readonly app: readonly AppImportName[];
     readonly server: readonly ServerImportName[];
@@ -121,12 +111,11 @@ const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`.
  *
  * @example
- * const options = resolveModuleOptions({ openapi: { mode: "jit" }, types: { nuxtFetch: true } });
+ * const options = resolveModuleOptions({ openapi: { mode: "jit" }, types: { fetchdts: true } });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
   const {
     openapi = false,
-    types: { nuxtFetch = false, ...types } = {},
     autoImports = true,
     experimental: { strictEndpointFetch = false } = {},
     ...rest
@@ -134,9 +123,6 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
   const mode = openapi ? (openapi.mode ?? "build") : "build";
   if (!MODES.includes(mode)) {
     throw new TypeError(`routeTools.openapi.mode: '${mode}' is not one of ${MODES.join(", ")}`);
-  }
-  if (typeof nuxtFetch !== "boolean") {
-    throw new TypeError(`routeTools.types.nuxtFetch: '${String(nuxtFetch)}' is not a boolean`);
   }
   if (typeof strictEndpointFetch !== "boolean") {
     throw new TypeError(
@@ -149,10 +135,9 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
       "routeTools.experimental.strictEndpointFetch: types the auto-imported useEndpointFetch, which routeTools.autoImports leaves out",
     );
   }
-  const resolved = resolveOptions({ ...rest, types, openapi: openapi && { ...openapi, mode } });
+  const resolved = resolveOptions({ ...rest, openapi: openapi && { ...openapi, mode } });
   return {
     ...resolved,
-    types: { ...resolved.types, nuxtFetch },
     autoImports: imports,
     experimental: { strictEndpointFetch },
   };

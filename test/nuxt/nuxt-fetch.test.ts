@@ -19,7 +19,7 @@ describe("keptServerRoutes", () => {
   const own = new Set(["/module/runtime/jit.ts", "#route-tools/register/0"]);
 
   it("drops the handlers of the module, which Nuxt cannot type", () => {
-    expect(keptServerRoutes(entries, { own, methodless: undefined })).toEqual(entries.slice(2));
+    expect(keptServerRoutes(entries, { own, methodless: new Set() })).toEqual(entries.slice(2));
   });
 
   it("drops the files without a method suffix the ServerRoutes augmentation types", () => {

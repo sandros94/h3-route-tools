@@ -35,40 +35,32 @@ export function setupNuxtFetch(
 }
 
 /**
- * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it takes
- * out the handlers of this module, listed by `own`, and with `nuxtFetch` reads the handler files
- * through the extractors of `h3-route-tools/nuxt` and takes out the files without a
- * method suffix, which the augmentation of {@link setupNuxtFetch} types instead.
+ * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it reads
+ * the handler files through the extractors of `h3-route-tools/nuxt`, takes out the handlers of
+ * this module, listed by `own`, and takes out the files without a method suffix, which the
+ * augmentation of {@link setupNuxtFetch} types instead.
  *
  * @example
- * setupServerRoutes(nuxt, { nuxtFetch: true, routes: () => typedRoutes(useNitro()), own: () => moduleHandlers(useNitro()) });
+ * setupServerRoutes(nuxt, { routes: () => typedRoutes(useNitro()), own: () => moduleHandlers(useNitro()) });
  */
 export function setupServerRoutes(
   nuxt: Nuxt,
-  {
-    nuxtFetch,
-    routes,
-    own,
-  }: { nuxtFetch: boolean; routes: () => ServedRoute[]; own: () => string[] },
+  { routes, own }: { routes: () => ServedRoute[]; own: () => string[] },
 ): void {
   nuxt.hook("ready", () => {
     nuxt.hook("server:routes", (entries, context) => {
-      if (nuxtFetch) {
-        context.requestTypes = {
-          module: REQUEST_TYPES,
-          body: "RequestBodyOf",
-          query: "RequestQueryOf",
-          headers: "RequestHeadersOf",
-          response: "ResponseBodyOf",
-        };
-      }
-      const methodless = nuxtFetch
-        ? new Set(
-            routes()
-              .filter(({ method }) => method === "")
-              .map(({ handler }) => handler),
-          )
-        : undefined;
+      context.requestTypes = {
+        module: REQUEST_TYPES,
+        body: "RequestBodyOf",
+        query: "RequestQueryOf",
+        headers: "RequestHeadersOf",
+        response: "ResponseBodyOf",
+      };
+      const methodless = new Set(
+        routes()
+          .filter(({ method }) => method === "")
+          .map(({ handler }) => handler),
+      );
       const kept = keptServerRoutes(entries, { own: new Set(own().map(normalize)), methodless });
       entries.splice(0, entries.length, ...kept);
     });
@@ -80,16 +72,16 @@ export function setupServerRoutes(
  * files without a method suffix in `methodless` too, by their path with forward slashes.
  *
  * @example
- * const kept = keptServerRoutes(entries, { own: new Set([documentHandler]), methodless: undefined });
+ * const kept = keptServerRoutes(entries, { own: new Set([documentHandler]), methodless: new Set([itemHandler]) });
  */
 export function keptServerRoutes<Entry extends ServerRouteHandler>(
   entries: readonly Entry[],
-  { own, methodless }: { own: ReadonlySet<string>; methodless: ReadonlySet<string> | undefined },
+  { own, methodless }: { own: ReadonlySet<string>; methodless: ReadonlySet<string> },
 ): Entry[] {
   return entries.filter(({ method, middleware, handler }) => {
     const path = normalize(handler);
     if (own.has(path)) return false;
-    return middleware || method || !methodless?.has(path);
+    return middleware || method || !methodless.has(path);
   });
 }
 

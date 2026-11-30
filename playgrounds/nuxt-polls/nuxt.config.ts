@@ -6,8 +6,4 @@ export default defineNuxtConfig({
   },
 
   modules: ["h3-route-tools/nuxt"],
-
-  routeTools: {
-    types: { nuxtFetch: true },
-  },
 });
