@@ -10,7 +10,9 @@ import type {
   EndpointRoute,
   EndpointsPlugin,
   InferRoutes,
+  OpenEndpoints,
   PrefixRoutes,
+  RecordNeeds,
   RouteIssues,
   RouteMap,
   RouteMethods,
@@ -176,10 +178,10 @@ describe("defineEndpoints", () => {
     expectTypeOf<
       RouteIssues<{ "/f/:id/**": typeof rest; "/n/(\\d+)": typeof numbered }>
     >().toEqualTypeOf<{ "/f/:id/**": unknown; "/n/(\\d+)": unknown }>();
-    defineEndpoints({ "/f/:id/**": rest, "/n/(\\d+)": numbered });
-    expectTypeOf<RouteIssues<{ "/f/:id/*": typeof rest }>>().toEqualTypeOf<{
-      "/f/:id/*": { "params schema key '_' is not a param of '/f/:id/*'": never };
-    }>();
+    expectTypeOf(
+      defineEndpoints({ "/f/:id/**": rest, "/n/(\\d+)": numbered }),
+    ).toExtend<H3Plugin>();
+    expectTypeOf<RecordNeeds<{ "/f/:id/*": typeof rest }>>().toEqualTypeOf<"_">();
   });
 
   it("flags params missing from the params schema", () => {
@@ -194,14 +196,17 @@ describe("defineEndpoints", () => {
     }>();
   });
 
-  it("flags params schema keys the path does not have", () => {
-    defineEndpoints({
-      // @ts-expect-error: 'id' is not a param of '/issues'
-      "/issues": issues,
-    });
+  it("leaves a record open whose params schemas declare keys its paths do not capture", () => {
+    const open = defineEndpoints({ "/issues": issues });
+    expectTypeOf(open).toEqualTypeOf<OpenEndpoints<{ readonly "/issues": typeof issues }, "id">>();
+    expectTypeOf(open).not.toExtend<H3Plugin>();
+    // @ts-expect-error: an open record is no h3 plugin, 'id' is not a param of '/issues'
+    new H3().register(open);
     expectTypeOf<RouteIssues<{ "/issues": typeof issues }>>().toEqualTypeOf<{
-      "/issues": { "params schema key 'id' is not a param of '/issues'": never };
+      "/issues": unknown;
     }>();
+    expectTypeOf<RecordNeeds<{ "/issues": typeof issues }>>().toEqualTypeOf<"id">();
+    expectTypeOf<RecordNeeds<{ "/projects/:id/issues": typeof issues }>>().toBeNever();
   });
 
   it("flags params schema keys that accept no string", () => {
@@ -267,6 +272,40 @@ describe("nested records", () => {
 
   it("check params of nested records at their own definition", () => {
     expectTypeOf<RouteIssues<{ "/api": typeof api }>>().toEqualTypeOf<{ "/api": unknown }>();
+  });
+});
+
+describe("records nested under a param prefix", () => {
+  const byTenant = defineEndpoint({
+    validate: { params: z.object({ tenant: z.string(), id: z.string() }).strict() },
+
+    handler: () => null,
+  });
+  const tenant = defineEndpoints({ "/x/:id": byTenant });
+  const app = defineEndpoints({ "/p/:tenant": tenant });
+
+  it("leave the record open until a prefix captures what its params schemas declare", () => {
+    expectTypeOf(tenant).toEqualTypeOf<
+      OpenEndpoints<{ readonly "/x/:id": typeof byTenant }, "tenant">
+    >();
+    expectTypeOf(app).toEqualTypeOf<EndpointsPlugin<{ readonly "/p/:tenant": typeof tenant }>>();
+    expectTypeOf(new H3().register(app)).toEqualTypeOf<H3>();
+    expectTypeOf<RecordNeeds<{ "/q/:other": typeof tenant }>>().toEqualTypeOf<"tenant">();
+    expectTypeOf(defineEndpoints({ "/v1": app })).toExtend<H3Plugin>();
+  });
+
+  it("type the params of the full path", () => {
+    type Params = InferRoutes<typeof app>["/p/:tenant/x/:id"]["*"]["params"];
+    expectTypeOf<keyof Params>().toEqualTypeOf<"tenant" | "id">();
+    expectTypeOf({ tenant: "acme", id: "1" }).toExtend<Params>();
+    expectTypeOf({ id: "1" }).not.toExtend<Params>();
+  });
+
+  it("still flag params of their own path missing from the params schema", () => {
+    defineEndpoints({
+      // @ts-expect-error: 'other' is missing from the params schema
+      "/x/:id/:other": byTenant,
+    });
   });
 });
 
@@ -431,13 +470,21 @@ describe("inline endpoints", () => {
 
   it("check params against the path", () => {
     defineEndpoints({
-      // @ts-expect-error: 'id' is not a param of '/issues'
+      // @ts-expect-error: 'number' is missing from the params schema
+      "/issues/:id/:number": defineEndpoint({
+        validate: { params: ProjectParams },
+
+        get: { handler: () => [] },
+      }),
+    });
+    const open = defineEndpoints({
       "/issues": defineEndpoint({
         validate: { params: ProjectParams },
 
         get: { handler: () => [] },
       }),
     });
+    expectTypeOf(open["~needs"]).toEqualTypeOf<"id">();
     defineEndpoints({
       // @ts-expect-error: path segments are strings
       "/n/:id": defineEndpoint({

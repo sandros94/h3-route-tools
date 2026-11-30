@@ -154,8 +154,13 @@ function renderLoaders(
   { records, baseURL }: { records: readonly RegisteredRecord[]; baseURL: string },
 ): string {
   const base = baseURL.replace(/\/+$/, "");
-  const loader = (route: string, method: string, load: string, { base }: { base: string }) =>
-    `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, base: ${JSON.stringify(base)}, load: () => ${load} },`;
+  const loader = (
+    route: string,
+    method: string,
+    load: string,
+    { base, record }: { base: string; record?: string },
+  ) =>
+    `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, base: ${JSON.stringify(base)}, ${record === undefined ? "" : `record: ${JSON.stringify(record)}, `}load: () => ${load} },`;
   const loaders = [
     ...routes.map(({ route, method, handler }) =>
       loader(route, method, `import(${JSON.stringify(handler)})`, { base }),
@@ -165,7 +170,7 @@ function renderLoaders(
         registerRoute(record),
         "",
         `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
-        { base: "" },
+        { base: "", record: record.route },
       ),
     ),
   ];

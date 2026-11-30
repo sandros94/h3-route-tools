@@ -16,11 +16,15 @@ let current: Build | undefined;
 
 function start(
   entries: OpenAPIRouteEntry[],
-  { failures, path }: Pick<Awaited<ReturnType<typeof loadEntries>>, "failures"> & { path: string },
+  {
+    failures,
+    shadowed,
+    path,
+  }: Pick<Awaited<ReturnType<typeof loadEntries>>, "failures" | "shadowed"> & { path: string },
 ): Build {
   const build: Build = {
     entries,
-    body: buildDocument(entries, { config, failures }).then((result) => {
+    body: buildDocument(entries, { config, failures, shadowed }).then((result) => {
       const report = formatReport(result);
       if (report) console.warn(`[route-tools] ${path}:\n${report}`);
       return JSON.stringify(result.document);
@@ -46,9 +50,9 @@ function sameEntries(a: readonly OpenAPIRouteEntry[], b: readonly OpenAPIRouteEn
 
 const handler: EventHandlerWithFetch<EventHandlerRequest, Promise<string>> = defineHandler(
   async (event) => {
-    const { entries, failures } = await loadEntries(routes);
+    const { entries, failures, shadowed } = await loadEntries(routes);
     if (!current || !sameEntries(current.entries, entries)) {
-      current = start(entries, { failures, path: event.url.pathname });
+      current = start(entries, { failures, shadowed, path: event.url.pathname });
     }
     const body = await current.body;
     event.res.headers.set("content-type", "application/json;charset=UTF-8");

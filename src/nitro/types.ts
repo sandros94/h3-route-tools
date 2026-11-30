@@ -4,10 +4,12 @@ import type {
   EndpointRoute,
   EndpointsPlugin,
   InferRoutes,
-  PrefixRoutes,
+  OpenEndpoints,
+  RecordNeeds,
   RouteIssues,
   RoutePath,
 } from "h3-route-tools";
+import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch";
 
 /**
  * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a
@@ -18,7 +20,7 @@ import type {
  */
 export type RouteFiles = { readonly [path: string]: { readonly [method: string]: unknown } };
 
-type IsAny<T> = 0 extends 1 & T ? true : false;
+type IsAny<T> = [0] extends [1 & T] ? true : false;
 
 /**
  * The default export of a handler module, `unknown` when the module has none or when the module
@@ -168,27 +170,34 @@ export type NitroRoutes<Files extends RouteFiles, Registered = {}> = MergeRoutes
   UnshadowedRoutes<Files, Registered>
 >;
 
+type RecordOf<Module> =
+  HandlerOf<Module> extends EndpointsPlugin | OpenEndpoints ? HandlerOf<Module> : never;
+
 /**
- * The routes of a module registered with `routeTools.register`, mounted under `Route`: those of
- * its default export when it is a `defineEndpoints` record, else none.
+ * The routes of a module registered with `routeTools.register`, mounted under `Route` as nitro
+ * serves them: those of its default export when it is a `defineEndpoints` record, an open one
+ * included, each with the params of its full path, else none.
  *
  * @example
  * type Api = RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>;
  */
-export type RegisteredRoutes<Route extends RoutePath, Module> =
-  HandlerOf<Module> extends EndpointsPlugin
-    ? PrefixRoutes<Route, InferRoutes<HandlerOf<Module>>>
-    : {};
+export type RegisteredRoutes<Route extends RoutePath, Module> = [RecordOf<Module>] extends [never]
+  ? {}
+  : InferRoutes<{ [K in Route]: RecordOf<Module> }>;
 
 /**
  * `unknown` when the default export of a module registered with `routeTools.register` is a
- * `defineEndpoints` record, else an object whose key names the module.
+ * `defineEndpoints` record whose params schemas declare only keys its paths under `Route`
+ * capture, else an object whose keys name the module and each key no path captures.
  *
  * @example
  * undefined as unknown satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import("./server/lib/api.ts")>;
  */
-export type RecordIssues<Route extends string, Handler extends string, Module> =
-  HandlerOf<Module> extends EndpointsPlugin ? unknown : RecordIssue<Route, Handler>;
+export type RecordIssues<Route extends string, Handler extends string, Module> = [
+  RecordOf<Module>,
+] extends [never]
+  ? RecordIssue<Route, Handler>
+  : NeedsIssue<Route, Handler, RecordNeeds<{ [K in Route]: RecordOf<Module> }>>;
 
 type RecordIssue<Route extends string, Handler extends string> = {
   [
@@ -196,13 +205,221 @@ type RecordIssue<Route extends string, Handler extends string> = {
   ]: never;
 };
 
+type NeedsIssue<Route extends string, Handler extends string, Needs extends string> = [
+  Needs,
+] extends [never]
+  ? unknown
+  : {
+      [
+        K in `routeTools.register '${Route}': params schema key '${Needs}' in '${Handler}' is not a param of its path`
+      ]: never;
+    };
+
+type EndpointNeeds<Path extends string, E> = RecordNeeds<{ [K in Path]: E }>;
+
+type NeedsCheck<Path extends string, Needs extends string> = [Needs] extends [never]
+  ? unknown
+  : { [K in `params schema key '${Needs}' is not a param of '${Path}'`]: never };
+
 /**
  * `unknown` when the `validate.params` schema of a handler module's endpoint matches the params
- * of `Path`, else an object whose keys name each mismatch.
+ * of `Path`, else an object whose keys name each mismatch: a param of `Path` missing from the
+ * schema, a schema key that accepts no string, or a schema key `Path` does not capture.
  *
  * @example
  * undefined as unknown satisfies ParamsIssues<"/notes/:id", typeof import("./server/routes/notes/[id].ts")>;
  */
 export type ParamsIssues<Path extends string, Module> = [ModuleEndpoint<Module>] extends [never]
   ? unknown
-  : RouteIssues<{ [K in Path]: ModuleEndpoint<Module> }>[Path];
+  : BothIssues<
+      RouteIssues<{ [K in Path]: ModuleEndpoint<Module> }>[Path],
+      NeedsCheck<Path, EndpointNeeds<Path, ModuleEndpoint<Module>>>
+    >;
+
+type BothIssues<A, B> = unknown extends A ? B : unknown extends B ? A : Flat<A & B>;
+
+type Wildcard<S> = S extends "**" | `**:${string}` ? true : false;
+
+type Dynamic<S> = S extends `:${string}` ? true : false;
+
+type MinOneSegment<P> = P extends [] ? false : P extends ["**"] ? false : true;
+
+/** Whether the node segments `F` match every path of the node segments `P`. */
+type Covers<F, P> = F extends [infer FH extends string, ...infer FR]
+  ? FH extends "**"
+    ? true
+    : FH extends `**:${string}`
+      ? MinOneSegment<P>
+      : P extends [infer PH extends string, ...infer PR]
+        ? Wildcard<PH> extends true
+          ? false
+          : Dynamic<FH> extends true
+            ? Covers<FR, PR>
+            : Dynamic<PH> extends true
+              ? false
+              : FH extends PH
+                ? Covers<FR, PR>
+                : false
+        : false
+  : P extends []
+    ? true
+    : false;
+
+/**
+ * Whether nitro's router serves every path of the record path `P` by the route `F`, both as node
+ * segments, before the route of the record, which is the wildcard of the node its prefix `N`
+ * lands on: `F` walks the prefix on the same nodes, sits below it or on it but off its wildcard,
+ * and matches every path of `P`.
+ */
+type Takes<F, P, N extends unknown[]> = N extends [unknown, ...infer NR]
+  ? F extends [infer FH extends string, ...infer FR]
+    ? P extends [infer PH extends string, ...infer PR]
+      ? Dynamic<PH> extends true
+        ? Dynamic<FH> extends true
+          ? Takes<FR, PR, NR>
+          : false
+        : FH extends PH
+          ? Takes<FR, PR, NR>
+          : false
+      : false
+    : false
+  : F extends [infer FH extends string, ...unknown[]]
+    ? Wildcard<FH> extends true
+      ? false
+      : Covers<F, P>
+    : P extends []
+      ? true
+      : false;
+
+type Untaken<F extends string, P extends string, N extends unknown[]> =
+  RouteNodes<P> extends infer PN extends string
+    ? PN extends unknown
+      ? true extends (
+          RouteNodes<F> extends infer FN extends string
+            ? FN extends unknown
+              ? Takes<Segments<FN>, Segments<PN>, N>
+              : never
+            : never
+        )
+        ? never
+        : PN
+      : never
+    : never;
+
+type TakesRoute<F extends string, P extends string, N extends unknown[]> =
+  IsOpaqueRoute<F> extends true
+    ? false
+    : IsOpaqueRoute<P> extends true
+      ? false
+      : [Untaken<F, P, N>] extends [never]
+        ? true
+        : false;
+
+// The methods nitro serves by a route registered for `Method`, `"*"` for every method: a GET route
+// also serves HEAD, by itself or by the HEAD route of the same pattern
+type ServedMethods<Method> = Method extends ""
+  ? "*"
+  : Method extends "GET"
+    ? "GET" | "HEAD"
+    : Method;
+
+type ShadowedMethods<Operations, Served> = "*" extends Served
+  ? Operations
+  : Operations extends "*"
+    ? Served
+    : Extract<Operations, Served>;
+
+type ShadowMessage<
+  Prefix extends string,
+  Path extends string,
+  Method,
+  By extends string,
+> = Method extends "*"
+  ? `routeTools.register '${Prefix}': nitro serves '${Path}' by ${By}, never by this record`
+  : `routeTools.register '${Prefix}': nitro serves ${Method & string} '${Path}' by ${By}, never by this record`;
+
+type FileShadows<Prefix extends string, Routes, Files, N extends unknown[]> = {
+  [P in keyof Routes & string]: {
+    [F in keyof Files & string]: F extends P
+      ? never
+      : TakesRoute<F, P, N> extends true
+        ? ShadowMessage<
+            Prefix,
+            P,
+            ShadowedMethods<Exclude<keyof Routes[P], "~registered">, ServedMethods<Files[F]>>,
+            `the route '${F}'`
+          >
+        : never;
+  }[keyof Files & string];
+}[keyof Routes & string];
+
+type RecordShadows<Prefix extends string, Routes, Records extends string, N extends unknown[]> = {
+  [P in keyof Routes & string]: {
+    [R in Records]: TakesRoute<`${R extends "/" ? "" : R}/**`, P, N> extends true
+      ? ShadowMessage<Prefix, P, "*", `the record '${R}'`>
+      : never;
+  }[Records];
+}[keyof Routes & string];
+
+type Shadows<Prefix extends string, Routes, Files, Records extends string> =
+  | FileShadows<Prefix, Routes, Files, Segments<Prefix>>
+  | RecordShadows<Prefix, Routes, Records, Segments<Prefix>>;
+
+/**
+ * `unknown` when nitro serves every path of a module registered with `routeTools.register` under
+ * `Route` by the record, else an object whose keys name each record path and method another
+ * nitro route serves first: a route of `Files`, which maps each path to the methods it is
+ * registered for (`""` for every method), a GET route serving HEAD too, or the route of a record
+ * registered under one of the prefixes of `Records`. A route takes a record path when it walks the
+ * record's prefix on the same rou3 nodes, sits off the wildcard serving the record, and matches
+ * every path of the record path. Under a prefix with params, a route with a static segment for a
+ * param of the prefix takes only some of the paths and is not reported, nor is a route rou3
+ * matches by a regex. A file route of the same path as a record path is left to
+ * {@link UnshadowedRoutes}.
+ *
+ * @example
+ * undefined as unknown satisfies ShadowIssues<"/api", typeof import("./server/lib/api.ts"), { "/api/:id": "GET" }, never>;
+ */
+export type ShadowIssues<Route extends RoutePath, Module, Files, Records extends string> = [
+  Shadows<Route, RegisteredRoutes<Route, Module>, Files, Records>,
+] extends [never]
+  ? unknown
+  : { [K in Shadows<Route, RegisteredRoutes<Route, Module>, Files, Records>]: never };
+
+// The methods nitro routes to a method file: its own, and HEAD for a GET file
+type RoutedMethods<Method, Operations> =
+  | Method
+  | "*"
+  | (Method extends "GET" ? "HEAD" : never)
+  | (Method extends "HEAD" ? ("HEAD" extends Operations ? never : "GET") : never);
+
+type MethodIssue<Path extends string, Method extends string, Operations> =
+  | (Exclude<Operations, RoutedMethods<Method, Operations>> extends infer Unreached extends string
+      ? `'${Path}' is registered for ${Method}, which never reaches the ${Unreached} operation of its endpoint`
+      : never)
+  | ([Extract<Operations, RoutedMethods<Method, Operations>>] extends [never]
+      ? `'${Path}' is registered for ${Method}, which its endpoint does not answer`
+      : never);
+
+/**
+ * `unknown` when the endpoint of a method file (`notes.get.ts`) answers the method nitro registers
+ * the file for, and declares no operation for a method nitro never routes to it, else an object
+ * whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET
+ * file. An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file
+ * whose endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD operation in a GET file passes
+ * next to a HEAD file of the same path, which nitro routes HEAD to instead.
+ *
+ * @example
+ * undefined as unknown satisfies MethodIssues<"/notes", "GET", typeof import("./server/routes/notes/index.get.ts")>;
+ */
+export type MethodIssues<Path extends string, Method extends string, Module> = [
+  ModuleEndpoint<Module>,
+] extends [never]
+  ? unknown
+  : [MethodIssue<Path, Method, keyof EndpointRoute<ModuleEndpoint<Module>, Path>>] extends [never]
+    ? unknown
+    : {
+        [
+          Message in MethodIssue<Path, Method, keyof EndpointRoute<ModuleEndpoint<Module>, Path>>
+        ]: never;
+      };

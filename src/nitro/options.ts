@@ -83,8 +83,9 @@ export interface RouteToolsOptions {
   openapi?: false | RouteToolsOpenAPIOptions;
   /**
    * Serves each `defineEndpoints` record under its route, every path of the record mounted under
-   * the prefix. File routes under the prefix still answer their own methods. The routes are typed
-   * and documented with the file routes.
+   * the prefix, its endpoints receiving the params of their full path. File routes under the
+   * prefix still answer their own methods, and a record path another route takes is a type error
+   * in the generated checks. The routes are typed and documented with the file routes.
    */
   register?: RegisterEntry[];
 }

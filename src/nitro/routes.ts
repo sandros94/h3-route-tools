@@ -40,16 +40,14 @@ export function servedRoutes(
 }
 
 /**
- * The rou3 path of a nitro route, with `[...name]` written as h3's catch-all `**:name`. Nitro
- * writes it as `:name(.*)`, which also matches the bare prefix (`/files` for
- * `/files/[...path]`), while `**:name` does not.
+ * The rou3 path of a nitro route, as nitro registers it: `[...name]` stays `:name(.*)`, which also
+ * matches the bare prefix (`/files` for `/files/[...path]`).
  *
  * @example
- * toRoutePath("/files/:path(.*)"); // "/files/**:path"
+ * toRoutePath("/files/:path(.*)"); // "/files/:path(.*)"
  */
 export function toRoutePath(route: string): RoutePath {
-  const path = route.replace(/:(\w+)\(\.\*\)/g, "**:$1");
-  return (path.startsWith("/") ? path : `/${path}`) as RoutePath;
+  return (route.startsWith("/") ? route : `/${route}`) as RoutePath;
 }
 
 function toMethod(method: string | undefined): HTTPMethod | "" {

@@ -1625,6 +1625,7 @@ describe("diagnostics", () => {
       "parameters-unsupported": "warning",
       "header-parameter-ignored": "info",
       "body-probe-failed": "warning",
+      "record-shadowed": "warning",
     });
   });
 });

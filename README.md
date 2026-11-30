@@ -86,6 +86,7 @@ export const app = new H3().register(endpoints);
 - `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent.
 - In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method.
 - `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
+- The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` may declare `tenant` in its params schema. A record whose params schemas declare keys its paths do not capture is open: it is no h3 plugin, and `register()` refuses it until a record nests it under a prefix capturing those keys.
 
 What a request gets when it does not match:
 
@@ -212,7 +213,7 @@ The module writes the route types to `types/` in nitro's build dir (`node_module
 }
 ```
 
-Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route and that each `register` module exports a `defineEndpoints` record. A mismatch is a type error, as in a `defineEndpoints` record.
+Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route, and that the endpoint of each method file (`notes.get.ts`) answers its method and declares no operation for a method nitro never routes to the file. A mismatch is a type error, as in a `defineEndpoints` record. A handler module TypeScript resolves no types for, such as a JavaScript file of a package without declarations, is registered without operations, as in Nuxt's own route types.
 
 The `routeTools` options:
 
@@ -256,6 +257,8 @@ export default defineEndpoints({
   "/admin": defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] }),
 });
 ```
+
+The check file also checks that each `register` module exports a `defineEndpoints` record whose params schemas fit the paths under its prefix, and that no other route nitro serves takes a path of the record for a method its endpoint answers, as a file route `server/api/[id].get.ts` takes `GET /api/projects`. The document leaves such an operation out, reported as `record-shadowed`.
 
 The `h3-route-tools nitro prepare [dir]` bin writes the route types without a build, for a typecheck in CI or a `postinstall`:
 

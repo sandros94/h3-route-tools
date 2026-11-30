@@ -667,7 +667,7 @@ interface Absent {
  * Whether a handler return is not declared. A handler returning `any`, or `never` (one that only
  * throws), still declares one.
  */
-type IsAbsent<R> = 0 extends 1 & R
+type IsAbsent<R> = [0] extends [1 & R]
   ? false
   : [R] extends [never]
     ? false

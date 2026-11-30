@@ -40,9 +40,9 @@ describe("a prepared app", () => {
     const tsconfig = JSON.parse(await readFile(join(buildDir, "tsconfig.server.json"), "utf8"));
     expect(tsconfig.include).toContain("./route-tools/routes.check.ts");
     const checks = await readFile(join(buildDir, "route-tools/routes.check.ts"), "utf8");
-    expect(checks).toContain('satisfies ParamsIssues<"/api/catalog/:sku", typeof import(');
-    expect(checks).toContain(
-      'satisfies RecordIssues<"/api/catalog", "#layers/catalog/server/reviews", typeof import(',
+    expect(checks).toMatch(/satisfies ParamsIssues<"\/api\/catalog\/:sku", Module\d+>;/);
+    expect(checks).toMatch(
+      /satisfies RecordIssues<"\/api\/catalog", "#layers\/catalog\/server\/reviews", Module\d+>;/,
     );
   });
 

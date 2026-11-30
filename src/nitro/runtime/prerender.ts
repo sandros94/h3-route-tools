@@ -8,10 +8,11 @@ import type { PrerenderedDocument } from "./document.ts";
 
 const handler: EventHandlerWithFetch<EventHandlerRequest, Promise<string>> = defineHandler(
   async (event) => {
-    const { entries, failures } = await loadEntries(routes);
+    const { entries, failures, shadowed } = await loadEntries(routes);
     const build = await buildDocument(entries, {
       config: resolveConfig(inline, { files }),
       failures,
+      shadowed,
     });
     event.res.headers.set("content-type", "application/json;charset=UTF-8");
     const prerendered: PrerenderedDocument = { ...build, report: formatReport(build) };

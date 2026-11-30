@@ -30,6 +30,7 @@ describe("a built app", async () => {
     expect([created.status, await created.json()]).toEqual([201, { id: 2, title: "errands" }]);
     expect((await app.fetch("/notes/abc")).status).toBe(400);
     expect(await app.fetch("/files/a/b").then((res) => res.json())).toEqual({ path: "a/b" });
+    expect(await app.fetch("/files").then((res) => res.json())).toEqual({ path: "" });
   });
 
   it("serves each registered record under its route, with the middleware of the record", async () => {
@@ -72,7 +73,7 @@ describe("a built app", async () => {
     const types = (file: string) => readFile(join(buildDir, "types", file), "utf8");
     expect(await types("route-tools.d.ts")).toContain('RegisteredRoutes<"/api", typeof import(');
     const checks = await types("route-tools.check.ts");
-    expect(checks).toContain('satisfies ParamsIssues<"/notes/:id", typeof import(');
-    expect(checks).toContain('satisfies RecordIssues<"/api", "./lib/api.ts", typeof import(');
+    expect(checks).toMatch(/satisfies ParamsIssues<"\/notes\/:id", Module\d+>;/);
+    expect(checks).toMatch(/satisfies RecordIssues<"\/api", "\.\/lib\/api\.ts", Module\d+>;/);
   });
 });

@@ -35,7 +35,7 @@ export type Serialize<T> =
 type JsonPrimitive = string | number | boolean | null;
 type NonJsonPrimitive = undefined | ((...args: never[]) => unknown) | symbol;
 
-type IsAny<T> = 0 extends 1 & T ? true : false;
+type IsAny<T> = [0] extends [1 & T] ? true : false;
 type IsUnknown<T> = IsAny<T> extends true ? false : unknown extends T ? true : false;
 
 /** Keys of `T` whose value is a non-JSON primitive (dropped by `JSON.stringify`). */

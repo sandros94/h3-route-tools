@@ -27,11 +27,11 @@ type ExpandGroups<Path extends string> = Path extends `${infer Head}{${infer Bod
 
 type CatchAll<Segment extends string> = Segment extends "*" | "**" | `**:${string}`
   ? true
-  : Segment extends `:${infer N}${"+" | "*"}`
+  : Segment extends `:${infer N}${"+" | "*" | "(.*)"}`
     ? IsName<N>
     : false;
 
-type PlainSegment<Segment extends string> = Segment extends `:${infer N}${"?" | "+" | "*"}`
+type PlainSegment<Segment extends string> = Segment extends `:${infer N}${"?" | "+" | "*" | "(.*)"}`
   ? IsName<N>
   : Segment extends `**:${infer N}`
     ? IsName<N>
@@ -50,7 +50,7 @@ type SegmentVariants<Segment extends string> = Segment extends `:${infer N}?`
     ? `/**:${N}`
     : Segment extends `:${infer N}*`
       ? `/**:${N}` | ""
-      : Segment extends "*"
+      : Segment extends "*" | `:${string}(.*)`
         ? "/**"
         : `/${Segment}`;
 
@@ -81,7 +81,7 @@ type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
 /**
  * The paths of the rou3 nodes a route lands on, in rou3 syntax: a `{...}?` group with and without
  * its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name`
- * and without its segment, and `*` as `**`. A segment matched from the end of the path, after a
+ * and without its segment, and `*` and `:name(.*)` (nitro's `[...name]`) as `**`. A segment matched from the end of the path, after a
  * catch-all, or one rou3 matches by a regex (a constraint, an unnamed capture, several captures or
  * a `*` in one segment) leaves the rest of the route a catch-all.
  *

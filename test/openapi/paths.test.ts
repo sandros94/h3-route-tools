@@ -194,6 +194,9 @@ describe("scanRoute", () => {
 
   it("reports a zero-width match within one rou3 node as a loss of its only template", () => {
     expect(paths("/wild/**")).toEqual(["/wild/{_}"]);
+    expect(
+      scanRoute("/files/:path(.*)").templates.map(({ path, losses }) => [path, losses]),
+    ).toEqual([["/files/{path}", [{ kind: "catch-all", param: "path" }]]]);
     expect(scanRoute("/a/:x?/**").templates.map(({ path, losses }) => [path, losses])).toEqual([
       ["/a/{x}/{_}", [{ kind: "catch-all", param: "_" }]],
       ["/a/{_}", [{ kind: "catch-all", param: "_" }]],

@@ -240,6 +240,7 @@ describe("ToFetchdts rou3 route grammar", () => {
       "/re/:id(\\d+)": ReturnType<typeof named<"re">>;
       "/re/list": ReturnType<typeof named<"re-list">>;
       "/mix/:name.:ext": ReturnType<typeof named<"mix">>;
+      "/catch/:path(.*)": ReturnType<typeof named<"catch">>;
     }>
   >;
 
@@ -250,6 +251,8 @@ describe("ToFetchdts rou3 route grammar", () => {
     expectTypeOf<TypedFetchResponseBody<Grammar, "/star/a/b", "GET">>().toEqualTypeOf<"star">();
     expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/end", "GET">>().toEqualTypeOf<"grp">();
     expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/1/end", "GET">>().toEqualTypeOf<"grp">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/catch", "GET">>().toEqualTypeOf<"catch">();
+    expectTypeOf<TypedFetchResponseBody<Grammar, "/catch/a/b", "GET">>().toEqualTypeOf<"catch">();
   });
 
   it("projects a route a path may or may not reach as fetchdts matches it", () => {

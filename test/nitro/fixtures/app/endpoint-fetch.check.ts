@@ -15,6 +15,7 @@ export async function fileRoutes() {
     await $fetch("/notes/1", { method: "PATCH", body: { title: "errands" } }),
   ).toEqualTypeOf<Note>();
   expectTypeOf(await $fetch("/files/a/b")).toEqualTypeOf<{ path: string }>();
+  expectTypeOf(await $fetch("/files")).toEqualTypeOf<{ path: string }>();
 
   // @ts-expect-error `/notes` is served by `index.get.ts` and `index.post.ts` only
   await $fetch("/notes", { method: "PUT" });

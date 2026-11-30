@@ -25,11 +25,13 @@ export type { ServedRoute } from "./routes.ts";
 export type {
   EndpointOf,
   HandlerOf,
+  MethodIssues,
   NitroRoutes,
   ParamsIssues,
   RecordIssues,
   RegisteredRoutes,
   RouteFiles,
+  ShadowIssues,
   UnshadowedRoutes,
 } from "./types.ts";
 export { defineOpenAPIConfig } from "./config.ts";

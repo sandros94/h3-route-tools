@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
 
@@ -7,13 +6,6 @@ import type { ServedRoute } from "./routes.ts";
 
 const TYPES_MODULE = "h3-route-tools/nitro";
 const TS_EXTENSIONS = new Set([".ts", ".mts", ".cts", ".tsx"]);
-const JS_TYPES: Record<string, readonly string[]> = {
-  ".js": [".ts", ".tsx", ".d.ts"],
-  ".jsx": [".tsx", ".d.ts"],
-  ".mjs": [".mts", ".d.mts"],
-  ".cjs": [".cts", ".d.cts"],
-};
-const IMPLICIT_TYPES = [".ts", ".tsx", ".d.ts"];
 
 /**
  * The files the generated types are written to, in the `types` dir of nitro's build dir.
@@ -59,12 +51,15 @@ export function renderDeclarations(
 }
 
 /**
- * A module `tsc` reports errors in: it checks the `validate.params` schema of every route's
- * endpoint against its path, the handler modules TypeScript resolves no types for left out, and
- * that the default export of every registered record's module is a `defineEndpoints` record.
- * `undefined` when it checks nothing. `typesModule` is the module exporting `ParamsIssues` and
- * `RecordIssues` as `h3-route-tools/nitro` does, itself by default, which the header names as the
- * generator.
+ * A module `tsc` reports errors in. It checks the `validate.params` schema of every route's
+ * endpoint against its path, that the endpoint of every method file answers its method and
+ * nothing nitro never routes to it, that the default export of every registered record's module
+ * is a `defineEndpoints` record, and that no other route nitro serves takes a path of a record.
+ * Each module is imported once, as a type alias. The import of a module that is not a TypeScript
+ * source is left to TypeScript, which types it or leaves it untyped as it does in a declaration
+ * file, its import errors ignored. `undefined` when it checks nothing. `typesModule` is the module
+ * exporting `ParamsIssues`, `MethodIssues`, `RecordIssues` and `ShadowIssues` as
+ * `h3-route-tools/nitro` does, itself by default, which the header names as the generator.
  *
  * @example
  * const source = renderChecks(routes, { from: dirname(file), records });
@@ -77,23 +72,41 @@ export function renderChecks(
     typesModule = TYPES_MODULE,
   }: { from: string; records?: readonly RegisteredRecord[]; typesModule?: string },
 ): string | undefined {
-  const checked = routes.filter(({ handler }) => hasTypes(handler));
-  if (checked.length === 0 && records.length === 0) return undefined;
+  if (routes.length === 0 && records.length === 0) return undefined;
+  const modules = moduleAliases();
+  const methodFiles = routes.filter(({ method }) => method !== "");
   const names = [
-    ...(checked.length > 0 ? ["ParamsIssues"] : []),
-    ...(records.length > 0 ? ["RecordIssues"] : []),
+    ...(methodFiles.length > 0 ? ["MethodIssues"] : []),
+    ...(routes.length > 0 ? ["ParamsIssues"] : []),
+    ...(records.length > 0 ? ["RecordIssues", "ShadowIssues"] : []),
   ];
+  const files = records.length > 0 && routes.length > 0 ? "Files" : "{}";
   const checks = [
-    ...checked.map(
+    ...routes.map(
       ({ route, handler }) =>
-        `undefined as unknown satisfies ParamsIssues<${JSON.stringify(route)}, ${moduleType(handler, { from })}>;`,
+        `undefined as unknown satisfies ParamsIssues<${JSON.stringify(route)}, ${modules.alias(handler)}>;`,
+    ),
+    ...methodFiles.map(
+      ({ route, method, handler }) =>
+        `undefined as unknown satisfies MethodIssues<${JSON.stringify(route)}, ${JSON.stringify(method)}, ${modules.alias(handler)}>;`,
     ),
     ...records.map(
       ({ route, handler, specifier }) =>
-        `undefined as unknown satisfies RecordIssues<${JSON.stringify(route)}, ${JSON.stringify(handler)}, ${moduleType(specifier, { from })}>;`,
+        `undefined as unknown satisfies RecordIssues<${JSON.stringify(route)}, ${JSON.stringify(handler)}, ${modules.alias(specifier)}>;`,
     ),
+    ...records.map(({ route, specifier }) => {
+      const others = records.filter((other) => other.route !== route).map((other) => other.route);
+      const union = [...new Set(others)].map((other) => JSON.stringify(other)).join(" | ");
+      return `undefined as unknown satisfies ShadowIssues<${JSON.stringify(route)}, ${modules.alias(specifier)}, ${files}, ${union || "never"}>;`;
+    }),
   ];
-  return `${header(typesModule)}import type { ${names.join(", ")} } from ${JSON.stringify(typesModule)};\n\n${checks.join("\n")}\n`;
+  const blocks = [
+    `import type { ${names.join(", ")} } from ${JSON.stringify(typesModule)};`,
+    modules.render({ from }),
+    ...(files === "Files" ? [`type Files = ${renderRouteMethods(routes)};`] : []),
+    checks.join("\n"),
+  ];
+  return `${header(typesModule)}${blocks.join("\n\n")}\n`;
 }
 
 /**
@@ -123,7 +136,7 @@ export async function writeTypes(
 /**
  * The `RouteFiles` type literal of the routes, each handler module imported relative to `from`,
  * the first file of a path and method winning. A handler module TypeScript resolves no types for
- * is `unknown`, which registers its route without an operation.
+ * registers its route without an operation.
  *
  * @example
  * const files = renderRouteFiles(routes, { from: dirname(file) }); // `{ "/notes": { "GET": typeof import("../notes.get.ts"); }; }`
@@ -141,11 +154,50 @@ export function renderRouteFiles(
   if (byPath.size === 0) return "{}";
   const paths = [...byPath].map(([route, methods]) => {
     const entries = [...methods].map(
-      ([method, handler]) =>
-        `    ${JSON.stringify(method)}: ${hasTypes(handler) ? moduleType(handler, { from }) : "unknown"};`,
+      ([method, handler]) => `    ${JSON.stringify(method)}: ${moduleType(handler, { from })};`,
     );
     return `  ${JSON.stringify(route)}: {\n${entries.join("\n")}\n  };`;
   });
+  return `{\n${paths.join("\n")}\n}`;
+}
+
+/** The modules a check file imports, each once under an alias, in the order they are named. */
+function moduleAliases(): {
+  alias(specifier: string): string;
+  render(options: { from: string }): string;
+} {
+  const aliases = new Map<string, string>();
+  return {
+    alias(specifier) {
+      const known = aliases.get(specifier);
+      if (known) return known;
+      const name = `Module${aliases.size}`;
+      aliases.set(specifier, name);
+      return name;
+    },
+    render({ from }) {
+      return [...aliases]
+        .map(([specifier, name]) => {
+          const ignore = TS_EXTENSIONS.has(extname(specifier))
+            ? ""
+            : "// @ts-ignore TypeScript decides whether it resolves types for this module\n";
+          return `${ignore}type ${name} = ${moduleType(specifier, { from })};`;
+        })
+        .join("\n");
+    },
+  };
+}
+
+/** The type literal of the registered methods of each route, `""` for every method. */
+function renderRouteMethods(routes: readonly ServedRoute[]): string {
+  const byPath = new Map<string, Set<string>>();
+  for (const { route, method } of routes) {
+    byPath.set(route, (byPath.get(route) ?? new Set()).add(method));
+  }
+  const paths = [...byPath].map(
+    ([route, methods]) =>
+      `  ${JSON.stringify(route)}: ${[...methods].map((method) => JSON.stringify(method)).join(" | ")};`,
+  );
   return `{\n${paths.join("\n")}\n}`;
 }
 
@@ -175,24 +227,4 @@ export function moduleType(specifier: string, { from }: { from: string }): strin
   if (!isAbsolute(specifier)) return `typeof import(${JSON.stringify(specifier)})`;
   const path = relative(from, specifier).replace(/\\/g, "/");
   return `typeof import(${JSON.stringify(path.startsWith(".") ? path : `./${path}`)})`;
-}
-
-/**
- * Whether TypeScript resolves types for the import of a handler file by its path: a TypeScript
- * source, a file outside `node_modules` (JavaScript included, which `allowJs` types, as
- * `nitro/tsconfig` sets it), or in `node_modules` a JavaScript file with the TypeScript source or
- * declaration file TypeScript looks for beside it, or a path without a script extension that
- * TypeScript completes to a `.ts`, `.tsx` or `.d.ts` file. TypeScript loads no JavaScript from
- * `node_modules`. A package specifier is left to TypeScript.
- *
- * @example
- * hasTypes("/app/node_modules/pkg/runtime/handler.mjs"); // true when handler.d.mts is beside it
- */
-function hasTypes(handler: string): boolean {
-  if (!isAbsolute(handler)) return true;
-  const extension = extname(handler);
-  if (TS_EXTENSIONS.has(extension)) return true;
-  if (!handler.replace(/\\/g, "/").split("/").includes("node_modules")) return true;
-  const base = extension in JS_TYPES ? handler.slice(0, -extension.length) : handler;
-  return (JS_TYPES[extension] ?? IMPLICIT_TYPES).some((types) => existsSync(base + types));
 }

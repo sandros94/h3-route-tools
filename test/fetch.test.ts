@@ -352,6 +352,7 @@ describe("createEndpointFetch route patterns", () => {
     "/n/(\\d+)/:a": echoParams,
     "/café/:id": echoParams,
     "/md/**.md": echoParams,
+    "/catch/:path(.*)": echoParams,
   });
   const p = createEndpointFetch<InferRoutes<typeof patterns>>({
     fetch: new H3().register(patterns).request,
@@ -372,6 +373,13 @@ describe("createEndpointFetch route patterns", () => {
     expect(await p("/grp{/:x}?/end", { routerParams: {} })).toEqual({});
     expect(await p("/book{s}", { routerParams: {} })).toEqual({});
     expect(await p("/café/:id", { routerParams: { id: "é" } })).toEqual({ id: "%C3%A9" });
+  });
+
+  it("fills nitro's catch-all, which also matches its bare prefix", async () => {
+    expect(await p("/catch/:path(.*)", { routerParams: { path: "a/b" } })).toEqual({ path: "a/b" });
+    expect(await p("/catch/:path(.*)", { routerParams: {} })).toEqual({});
+    expect(await p("/catch/a/b")).toEqual({ path: "a/b" });
+    expect(await p("/catch")).toEqual({});
   });
 
   it("fills unnamed captures by the keys rou3 reads them into", async () => {

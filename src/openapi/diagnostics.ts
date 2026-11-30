@@ -32,6 +32,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  *   OpenAPI ignores as a parameter
  * - `body-probe-failed`: a body schema that threw when validating a body-less request, its request
  *   body documented as required
+ * - `record-shadowed`: an operation of a nitro `routeTools.register` record that another nitro
+ *   route serves first, not documented, reported by `h3-route-tools/nitro`
  *
  * @example
  * DIAGNOSTIC_SEVERITY["missing-response"]; // "info"
@@ -55,6 +57,7 @@ export const DIAGNOSTIC_SEVERITY = {
   "parameters-unsupported": "warning",
   "header-parameter-ignored": "info",
   "body-probe-failed": "warning",
+  "record-shadowed": "warning",
 } as const satisfies Record<string, DiagnosticSeverity | "off">;
 
 /**

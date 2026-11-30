@@ -4,11 +4,13 @@ import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import type { HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-route-tools/nitro";
 
 export type {
+  MethodIssues,
   NitroRoutes,
   ParamsIssues,
   RecordIssues,
   RegisteredRoutes,
   RouteFiles,
+  ShadowIssues,
 } from "h3-route-tools/nitro";
 
 type Flat<T> = { [K in keyof T]: T[K] };

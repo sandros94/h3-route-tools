@@ -4,7 +4,13 @@ import { getRouteEntries } from "h3-route-tools/openapi";
 import * as rou3 from "rou3";
 import { describe, expect, it } from "vitest";
 
-import { formatReport, loadEntries, resolveConfig } from "../../src/nitro/runtime/document.ts";
+import {
+  buildDocument,
+  formatReport,
+  loadEntries,
+  resolveConfig,
+} from "../../src/nitro/runtime/document.ts";
+import type { RouteLoader } from "../../src/nitro/runtime/document.ts";
 
 const endpoint = defineEndpoint({ method: "GET", handler: () => "ok" });
 const app = new H3().register(
@@ -104,6 +110,110 @@ describe("loadEntries", () => {
     expect(formatReport({ diagnostics: [], failures })).toBe(
       "error load-failed GET /db: DATABASE_URL is not set",
     );
+  });
+});
+
+describe("loadEntries of registered records", () => {
+  const multi = defineEndpoint({ get: { handler: () => "get" }, post: { handler: () => "post" } });
+  const record = (prefix: string, routes: Parameters<typeof defineEndpoints>[0]): RouteLoader => ({
+    route: `${prefix === "/" ? "" : prefix}/**`,
+    method: "",
+    record: prefix,
+    load: async () => ({
+      default: new H3().register(defineEndpoints({ [prefix]: defineEndpoints(routes) })),
+    }),
+  });
+  const file = (route: string, method: string): RouteLoader => ({
+    route,
+    method,
+    load: async () => ({ default: endpoint }),
+  });
+  const listed = (entries: readonly { route: string; method?: string }[]) =>
+    entries.map(({ route, method }) => `${method || "*"} ${route}`);
+
+  it("leaves out the record operations another nitro route serves first", async () => {
+    const { entries, shadowed } = await loadEntries([
+      file("/api/:id", "GET"),
+      file("/api/admin/**", ""),
+      record("/api", { "/projects": multi, "/admin/stats": endpoint, "/other": endpoint }),
+    ]);
+    expect(listed(entries)).toEqual(["GET /api/:id", "* /api/admin/**", "POST /api/projects"]);
+    expect(shadowed).toEqual([
+      {
+        route: "/api/projects",
+        method: "GET",
+        record: "/api",
+        by: { route: "/api/:id", method: "GET" },
+      },
+      {
+        route: "/api/admin/stats",
+        method: "GET",
+        record: "/api",
+        by: { route: "/api/admin/**", method: "" },
+      },
+      {
+        route: "/api/other",
+        method: "GET",
+        record: "/api",
+        by: { route: "/api/:id", method: "GET" },
+      },
+    ]);
+  });
+
+  it("leaves out the record paths an inner record serves", async () => {
+    const { entries, shadowed } = await loadEntries([
+      record("/api", { "/admin/outer": endpoint, "/kept": endpoint }),
+      record("/api/admin", { "/inner": endpoint }),
+    ]);
+    expect(listed(entries)).toEqual(["* /api/kept", "* /api/admin/inner"]);
+    expect(shadowed).toEqual([
+      {
+        route: "/api/admin/outer",
+        method: "GET",
+        record: "/api",
+        by: { route: "/api/admin/**", method: "" },
+      },
+    ]);
+  });
+
+  it("keeps what may or may not reach the record", async () => {
+    const { entries, shadowed } = await loadEntries([
+      file("/api/**:rest", ""),
+      file("/:x/projects", ""),
+      file("/api/projects/a", ""),
+      file("/api/projects", "GET"),
+      record("/api", { "/projects": multi }),
+    ]);
+    expect(shadowed).toEqual([]);
+    expect(listed(entries).at(-1)).toEqual("* /api/projects");
+  });
+
+  it("reports them as record-shadowed", async () => {
+    const { entries, failures, shadowed } = await loadEntries([
+      file("/api/:id", ""),
+      record("/api", { "/projects": multi }),
+    ]);
+    const build = await buildDocument(entries, {
+      config: { document: { info: { title: "t", version: "1" } } },
+      failures,
+      shadowed,
+    });
+    expect(Object.keys(build.document.paths ?? {})).toEqual(["/api/{id}"]);
+    expect(formatReport(build)).toBe(
+      [
+        "warning record-shadowed GET /api/projects of the record under /api is never served: nitro serves it by * /api/:id",
+        "warning record-shadowed POST /api/projects of the record under /api is never served: nitro serves it by * /api/:id",
+      ].join("\n"),
+    );
+    const off = await buildDocument(entries, {
+      config: {
+        document: { info: { title: "t", version: "1" } },
+        diagnostics: { "record-shadowed": "off" },
+      },
+      failures,
+      shadowed,
+    });
+    expect(off.diagnostics.map(({ code }) => code)).not.toContain("record-shadowed");
   });
 });
 

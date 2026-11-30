@@ -100,6 +100,7 @@ type Routes = InferRoutes<{
   "/health": typeof health;
   "/blob": typeof blob;
   "/optional/:id?": typeof files;
+  "/catch/:path(.*)": typeof files;
 }>;
 
 /** Type-checks `body` without running it, since its calls would reach the network. */
@@ -172,6 +173,21 @@ describe("createEndpointFetch", () => {
       // @ts-expect-error an unnamed wildcard has no pattern form
       await $fetch("/assets/**");
       expectTypeOf(await $fetch("/assets/a/b.png")).toEqualTypeOf<"file">();
+    }),
+  );
+
+  it(
+    "types nitro's catch-all, which also matches its bare prefix",
+    typecheck(async () => {
+      expectTypeOf(await $fetch("/catch/a/b")).toEqualTypeOf<"file">();
+      expectTypeOf(await $fetch("/catch")).toEqualTypeOf<"file">();
+      expectTypeOf(await $fetch("/catch/")).toEqualTypeOf<"file">();
+      expectTypeOf(
+        await $fetch("/catch/:path(.*)", { routerParams: { path: "a/b" } }),
+      ).toEqualTypeOf<"file">();
+      expectTypeOf(await $fetch("/catch/:path(.*)", { routerParams: {} })).toEqualTypeOf<"file">();
+      expectTypeOf<keyof Routes["/catch/:path(.*)"]["*"]["params"]>().toEqualTypeOf<"path">();
+      expectTypeOf<{}>().toExtend<Routes["/catch/:path(.*)"]["*"]["params"]>();
     }),
   );
 

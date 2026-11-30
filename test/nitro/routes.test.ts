@@ -16,7 +16,7 @@ describe("servedRoutes", () => {
       routing: { routes: { routes } },
     }) as unknown as Nitro;
 
-  it("reads the synced route table, leaving out internals, the renderer, virtual and prerender-only handlers", () => {
+  it("reads the synced route table as nitro registers it, leaving out internals, the renderer, virtual and prerender-only handlers", () => {
     const routes = servedRoutes(
       nitro([
         { route: "/notes", method: "get", data: { handler: "/app/notes.get.ts" } },
@@ -32,7 +32,7 @@ describe("servedRoutes", () => {
     );
     expect(routes).toEqual([
       { route: "/notes", method: "GET", handler: "/app/notes.get.ts" },
-      { route: "/files/**:path", method: "", handler: "C:/app/files.ts" },
+      { route: "/files/:path(.*)", method: "", handler: "C:/app/files.ts" },
       { route: "/**", method: "", handler: "/app/a.ts" },
       { route: "/**", method: "", handler: "/app/b.ts" },
     ]);

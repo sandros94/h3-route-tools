@@ -33,6 +33,6 @@ Some values the client input types accept fail at runtime, as TypeScript cannot 
 
 ## The generated checks are errors
 
-`tsc` has no warning level, so a `validate.params` schema that does not match its file route, or a `register` module that does not export a `defineEndpoints` record, is a type error in the generated check file, as a mismatch in a `defineEndpoints` record is.
+`tsc` has no warning level, so each issue of the generated check file is a type error, as a mismatch in a `defineEndpoints` record is: a `validate.params` schema that does not match its file route, a method file whose endpoint does not answer its method or declares a method nitro never routes to the file, a `register` module that does not export a `defineEndpoints` record or whose params schemas declare keys the paths under its prefix do not capture, and a record path another route takes.
 
 - **Instead:** none.

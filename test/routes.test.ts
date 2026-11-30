@@ -98,6 +98,18 @@ describe("defineEndpoints", () => {
     expect(await (await app.request("/f/1")).json()).toEqual({ id: "1" });
   });
 
+  it("validates the params of a nested record against the params of its full path", async () => {
+    const byTenant = defineEndpoint({
+      validate: { params: z.object({ tenant: z.string(), id: z.string() }).strict() },
+
+      handler: (event) => event.context.validated.params,
+    });
+    const app = new H3().register(
+      defineEndpoints({ "/p/:tenant": defineEndpoints({ "/x/:id": byTenant }) }),
+    );
+    expect(await (await app.request("/p/acme/x/1")).json()).toEqual({ tenant: "acme", id: "1" });
+  });
+
   it("normalizes the prefixes of nested records", async () => {
     const inner = defineEndpoints({ "/health": health });
     const app = new H3().register(defineEndpoints({ "/": inner, "/api/": inner }));

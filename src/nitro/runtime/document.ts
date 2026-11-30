@@ -1,5 +1,7 @@
 import type { H3Core } from "nitro/h3";
+import { getEndpointDefinition } from "h3-route-tools";
 import {
+  DIAGNOSTIC_SEVERITY,
   formatDiagnostics,
   generateOpenAPIDocument,
   getRouteEntries,
@@ -13,14 +15,14 @@ import type {
   OpenAPIObject,
   OpenAPIRouteEntry,
 } from "h3-route-tools/openapi";
-import { routeToRegExp } from "h3-route-tools/rou3";
+import { compareRoutes, routeToRegExp } from "h3-route-tools/rou3";
 
 import type { OpenAPIConfig, OpenAPIDocumentPatch } from "h3-route-tools/nitro";
 
 /**
  * A route nitro serves and the import of its handler module. `base` is nitro's base URL without
  * its trailing slash for a route file, which an h3 app the module exports reads in the request
- * path.
+ * path. `record` is the prefix of the `routeTools.register` record the route serves.
  *
  * @example
  * const loader: RouteLoader = { route: "/notes", method: "GET", base: "/base", load: () => import("./notes.get.ts") };
@@ -29,7 +31,23 @@ export interface RouteLoader {
   readonly route: string;
   readonly method: string;
   readonly base?: string;
+  readonly record?: string;
   readonly load: () => Promise<{ readonly default?: unknown }>;
+}
+
+/**
+ * An operation of a `routeTools.register` record that another nitro route serves first: the
+ * record path, the method (`""` for an endpoint answering every method), the prefix of the record
+ * and the nitro route serving it.
+ *
+ * @example
+ * const shadowed: ShadowedOperation = { route: "/api/projects", method: "GET", record: "/api", by: { route: "/api/:id", method: "GET" } };
+ */
+export interface ShadowedOperation {
+  readonly route: string;
+  readonly method: string;
+  readonly record: string;
+  readonly by: { readonly route: string; readonly method: string };
 }
 
 /**
@@ -123,22 +141,31 @@ function byVendor<T extends object>(later: T | undefined, earlier: T | undefined
  * Imports every handler module and returns its route entries. A module exporting an h3 app, as a
  * sub-app does, contributes the app routes the nitro route reaches, each for the methods both
  * register, under a `base` the routes under it with `base` left out, as the document's `servers`
- * entry holds it. A module that fails to import is reported instead.
+ * entry holds it. A module that fails to import is reported instead. The operations of a record
+ * that another nitro route serves first are left out and listed as `shadowed`: a route sitting
+ * under the record's prefix, off the wildcard the record is served by, that matches every path of
+ * a record path for a method it is registered for, as rou3 matches them.
  *
  * @example
- * const { entries, failures } = await loadEntries(routes);
+ * const { entries, failures, shadowed } = await loadEntries(routes);
  */
-export async function loadEntries(
-  routes: readonly RouteLoader[],
-): Promise<{ entries: OpenAPIRouteEntry[]; failures: LoadFailure[] }> {
+export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
+  entries: OpenAPIRouteEntry[];
+  failures: LoadFailure[];
+  shadowed: ShadowedOperation[];
+}> {
   const failures: LoadFailure[] = [];
+  const shadowed: ShadowedOperation[] = [];
   const loaded = await Promise.all(
-    routes.map(async ({ route, method, base = "", load }) => {
+    routes.map(async (loader) => {
+      const { route, method, base = "", record, load } = loader;
       try {
         const handler = (await load()).default;
-        return isApp(handler)
-          ? subAppEntries(handler, { route, method, base })
-          : [{ route, method, handler }];
+        if (!isApp(handler)) return [{ route, method, handler }];
+        const entries = subAppEntries(handler, { route, method, base });
+        if (record === undefined) return entries;
+        const by = shadowingRoutes(loader, routes);
+        return entries.flatMap((entry) => unshadowed(entry, { record, by, shadowed }));
       } catch (error) {
         failures.push({
           route,
@@ -149,21 +176,92 @@ export async function loadEntries(
       }
     }),
   );
-  return { entries: loaded.flat(), failures };
+  return { entries: loaded.flat(), failures, shadowed };
 }
 
 /**
- * Generates the document of the entries.
+ * The nitro routes rou3 tries before the route of a record for the paths under its prefix: each
+ * route whose paths the record's route matches, off the wildcard the record's route lands on.
+ */
+function shadowingRoutes(
+  loader: Pick<RouteLoader, "route">,
+  routes: readonly RouteLoader[],
+): RouteLoader[] {
+  const wildcard = loader.route.replace(/\*\*$/, "**:_");
+  return routes.filter(
+    (other) =>
+      other.route !== loader.route &&
+      compareRoutes(other.route, loader.route) === "subset" &&
+      !["equal", "superset"].includes(compareRoutes(other.route, wildcard)),
+  );
+}
+
+function unshadowed(
+  entry: OpenAPIRouteEntry,
+  {
+    record,
+    by,
+    shadowed,
+  }: { record: string; by: readonly RouteLoader[]; shadowed: ShadowedOperation[] },
+): OpenAPIRouteEntry[] {
+  const takers = by.filter((other) => compareRoutes(other.route, entry.route) === "superset");
+  if (takers.length === 0) return [entry];
+  const methods = entry.method
+    ? [entry.method.toUpperCase()]
+    : (getEndpointDefinition(entry.handler)?.method ?? [""]);
+  const kept = methods.filter((method) => {
+    const taker = takers.find((other) => serves(other.method.toUpperCase(), { method }));
+    if (!taker) return true;
+    shadowed.push({
+      route: entry.route,
+      method,
+      record,
+      by: { route: taker.route, method: taker.method },
+    });
+    return false;
+  });
+  if (kept.length === methods.length) return [entry];
+  return kept.map((method) => ({ ...entry, method }));
+}
+
+// nitro serves a GET route for HEAD too, by itself or by the HEAD route of the same pattern
+function serves(registered: string, { method }: { method: string }): boolean {
+  return registered === "" || registered === method || (registered === "GET" && method === "HEAD");
+}
+
+/**
+ * Generates the document of the entries, the `shadowed` record operations reported as
+ * `record-shadowed`.
  *
  * @example
- * const build = await buildDocument(entries, { config, failures });
+ * const build = await buildDocument(entries, { config, failures, shadowed });
  */
 export async function buildDocument(
   entries: readonly OpenAPIRouteEntry[],
-  { config, failures }: { config: OpenAPIGeneratorConfig; failures: readonly LoadFailure[] },
+  {
+    config,
+    failures,
+    shadowed = [],
+  }: {
+    config: OpenAPIGeneratorConfig;
+    failures: readonly LoadFailure[];
+    shadowed?: readonly ShadowedOperation[];
+  },
 ): Promise<DocumentBuild> {
   const { document, diagnostics } = await generateOpenAPIDocument(entries, config);
-  return { document, diagnostics, failures };
+  const severity =
+    config.diagnostics?.["record-shadowed"] ?? DIAGNOSTIC_SEVERITY["record-shadowed"];
+  const reported: Diagnostic[] =
+    severity === "off"
+      ? []
+      : shadowed.map(({ route, method, record, by }) => ({
+          code: "record-shadowed",
+          severity,
+          route,
+          ...(method && { method }),
+          message: `${method || "*"} ${route} of the record under ${record} is never served: nitro serves it by ${by.method || "*"} ${by.route}`,
+        }));
+  return { document, diagnostics: [...diagnostics, ...reported], failures };
 }
 
 /**

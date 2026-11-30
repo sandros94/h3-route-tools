@@ -14,9 +14,9 @@ Nuxt types each handler file once per method it is registered for, and a file wi
 
 ## A method file holding a multi-method endpoint
 
-Nuxt's extractors receive no method, so in Nuxt's `$fetch` a method file (`items.get.ts`) whose endpoint declares several methods is typed by the union of all its operations.
+Nuxt's extractors receive no method, so in Nuxt's `$fetch` a GET file (`items.get.ts`) whose endpoint declares HEAD next to GET is typed by the union of both operations. The generated checks refuse a method file whose endpoint declares any other method, which nitro never routes to the file.
 
-- **Instead:** give a method file an endpoint for that method only, or move a multi-method endpoint to a file without a method suffix. The endpoint clients type the file's own method.
+- **Instead:** give a GET file an endpoint for GET only, or move a multi-method endpoint to a file without a method suffix. The endpoint clients type the file's own method.
 - **Upstream:** a method argument for Nuxt's request type extractors.
 
 ## Error bodies of method files in Nuxt's route types
