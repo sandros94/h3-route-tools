@@ -118,6 +118,8 @@ type HTTPErrorWire = {
   unhandled?: boolean;
 };
 
+type UnhandledWire = Omit<HTTPErrorWire, "message"> & { message?: string };
+
 const $fetch = createEndpointFetch<Routes>({ baseURL: "https://api.example.com" });
 
 describe("createEndpointFetch", () => {
@@ -284,7 +286,7 @@ describe("createEndpointFetch", () => {
           body: { title: "Bug" },
           ignoreResponseError: true,
         }),
-      ).toEqualTypeOf<IssueWire | { message: string } | "" | HTTPErrorWire>();
+      ).toEqualTypeOf<IssueWire | { message: string } | "" | HTTPErrorWire | UnhandledWire>();
     }),
   );
 
@@ -303,7 +305,7 @@ describe("createEndpointFetch", () => {
         | EndpointFetchResponse<409, "">
         | EndpointFetchResponse<400, HTTPErrorWire>
         | EndpointFetchResponse<415, HTTPErrorWire>
-        | EndpointFetchResponse<500, HTTPErrorWire>
+        | EndpointFetchResponse<500, UnhandledWire>
       >();
       if (res.status === 404)
         expectTypeOf(res._data).toEqualTypeOf<{ message: string } | undefined>();
@@ -917,14 +919,14 @@ describe("createEndpointFetch implicit statuses", () => {
     "receives the errors the runtime answers on its own, a declared status winning",
     typecheck(async () => {
       expectTypeOf(await e.raw("/plain", { ignoreResponseError: true })).toEqualTypeOf<
-        EndpointFetchResponse<"default", "plain"> | EndpointFetchResponse<500, HTTPErrorWire>
+        EndpointFetchResponse<"default", "plain"> | EndpointFetchResponse<500, UnhandledWire>
       >();
       expectTypeOf(
         await e.raw("/query", { query: { q: "" }, ignoreResponseError: true }),
       ).toEqualTypeOf<
         | EndpointFetchResponse<200, string>
         | EndpointFetchResponse<400, { message: string }>
-        | EndpointFetchResponse<500, HTTPErrorWire>
+        | EndpointFetchResponse<500, UnhandledWire>
       >();
       expectTypeOf(
         await e.raw("/hooked", { method: "POST", body: { a: 1 }, ignoreResponseError: true }),
@@ -932,7 +934,7 @@ describe("createEndpointFetch implicit statuses", () => {
         | EndpointFetchResponse<"default", "hooked">
         | EndpointFetchResponse<400, HTTPErrorWire>
         | EndpointFetchResponse<415, HTTPErrorWire>
-        | EndpointFetchResponse<500, HTTPErrorWire>
+        | EndpointFetchResponse<500, UnhandledWire>
       >();
       expectTypeOf(await e("/plain")).toEqualTypeOf<"plain">();
     }),

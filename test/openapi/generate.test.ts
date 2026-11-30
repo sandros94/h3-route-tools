@@ -1149,7 +1149,7 @@ describe("error responses", () => {
         unhandled: { type: "boolean", const: true },
         message: { type: "string" },
       },
-      required: ["status", "unhandled", "message"],
+      required: ["status", "unhandled"],
     });
   });
 

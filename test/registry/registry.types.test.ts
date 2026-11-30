@@ -1,7 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 
 import { createEndpointFetch } from "h3-route-tools/fetch";
-import type { ErrorWire } from "h3-route-tools";
+import type { ErrorWire, UnhandledErrorWire } from "h3-route-tools";
 import type { EndpointFetch, EndpointRoutes } from "h3-route-tools/fetch";
 
 /** Type-checks `body` without running it, since its calls would reach the network. */
@@ -30,7 +30,7 @@ describe("createEndpointFetch over the route registry", () => {
         await $fetch("/issues/7", { method: "PATCH", body: { title: "Bug" } }),
       ).toEqualTypeOf<IssueWire>();
       expectTypeOf(await $fetch("/issues/7", { ignoreResponseError: true })).toEqualTypeOf<
-        IssueWire | { message: string } | ErrorWire
+        IssueWire | { message: string } | ErrorWire | UnhandledErrorWire
       >();
       expectTypeOf(await $fetch("/api/health")).toEqualTypeOf<{ ok: true }>();
       // @ts-expect-error routerParams are required on a pattern

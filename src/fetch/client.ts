@@ -5,7 +5,7 @@ import { addRoute, createRouter, findRoute } from "rou3";
 import type { RouterContext } from "rou3";
 
 import type { MethodName } from "../endpoint.ts";
-import type { ErrorWire } from "../wire.ts";
+import type { UnhandledErrorWire } from "../wire.ts";
 import type {
   IsResolved,
   Matches,
@@ -322,10 +322,10 @@ type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
 type Declared<Op> = Op extends { readonly response: infer Res } ? Res : never;
 
 /**
- * The error bodies a route answers with on its own: its operation's `errors`, and the `500` h3 answers a throwing handler with.
+ * The error bodies a route answers with on its own: its operation's `errors`, and the `500` a throwing handler gets.
  */
 type Implicit<Op> = (Op extends { readonly errors?: infer Errors } ? NonNullable<Errors> : {}) & {
-  500: ErrorWire;
+  500: UnhandledErrorWire;
 };
 
 /** The responses a call receives: the declared ones, and with `E` the implicit ones they leave. */

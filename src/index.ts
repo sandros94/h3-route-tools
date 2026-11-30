@@ -60,6 +60,7 @@ export type {
   ClientChannel,
   ClientInput,
   ErrorWire,
+  UnhandledErrorWire,
   ResponseWire,
   StringQuery,
   TypedFormData,

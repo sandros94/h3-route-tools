@@ -79,6 +79,15 @@ export type ResponseWire<T> = T extends Response | HTTPResponse | RawBody
  */
 export type ErrorWire = { [K in keyof Omit<ErrorBody, "body">]: ErrorBody[K] };
 
+/**
+ * The JSON body of the `500` a throwing handler gets, as {@link ErrorWire} without a sure `message`.
+ * h3 sends `message`, and nitro's production error handler leaves it out.
+ *
+ * @example
+ * const error: UnhandledErrorWire = { status: 500, unhandled: true };
+ */
+export type UnhandledErrorWire = Omit<ErrorWire, "message"> & { message?: string };
+
 type RawBody = ReadableStream | Blob | ArrayBuffer | ArrayBufferView;
 
 type PlainObject = { readonly [key: string]: unknown };
