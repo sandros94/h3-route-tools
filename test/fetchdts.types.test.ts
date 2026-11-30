@@ -15,7 +15,13 @@ import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint } from "../src/index.ts";
-import type { EndpointOperation, EndpointRoute, InferRoutes, PrefixRoutes } from "../src/index.ts";
+import type {
+  EndpointOperation,
+  EndpointRoute,
+  InferRoutes,
+  PrefixRoutes,
+  TypedFormData,
+} from "../src/index.ts";
 import type { ToFetchdts } from "../src/fetchdts/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 
@@ -211,6 +217,37 @@ describe("ToFetchdts streamed responses", () => {
     >();
     expectTypeOf<TypedFetchResponseBody<Streams, "/s", "POST">>().toEqualTypeOf<string>();
     expectTypeOf<TypedFetchResponseBody<Streams, "/s", "PUT">>().toEqualTypeOf<Blob>();
+  });
+});
+
+describe("ToFetchdts request bodies", () => {
+  const upload = defineEndpoint({
+    method: "POST",
+    validate: {
+      body: {
+        "application/json": z.object({ title: z.string() }),
+        "multipart/form-data": z.object({ title: z.string(), file: z.file() }),
+      },
+    },
+
+    handler: () => null,
+  });
+  type Routes = InferRoutes<{ "/uploads": typeof upload }>;
+  type Uploads = ToFetchdts<Routes>;
+  type Body = Routes["/uploads"]["POST"]["body"];
+
+  it("types a body of several media types as the union of their bodies", () => {
+    expectTypeOf<TypedFetchRequestBody<Uploads, "/uploads", "POST", never>>().toEqualTypeOf<
+      Body["application/json"] | Body["multipart/form-data"]
+    >();
+  });
+
+  it("ties no body to a content-type", () => {
+    type Request = TypedFetchRequestBody<Uploads, "/uploads", "POST", never>;
+    expectTypeOf({ title: "Bug" }).toExtend<Request>();
+    expectTypeOf<TypedFormData<{ title: string; file: File }>>().toExtend<Request>();
+    expectTypeOf<FormData>().toExtend<Request>();
+    expectTypeOf<URLSearchParams>().not.toExtend<Request>();
   });
 });
 
