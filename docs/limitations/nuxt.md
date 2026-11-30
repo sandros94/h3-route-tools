@@ -12,19 +12,22 @@ Nuxt types each handler file once per method it is registered for, and a file wi
 - **Instead:** write those paths out, or use `$endpointFetch`, whose path argument completes every route pattern.
 - **Upstream:** a method argument for Nuxt's request type extractors, form bodies kept by the stock extractor, and path completions for the routes of the `ServerRoutes` augmentation.
 
-## A method file holding a multi-method endpoint
+## HEAD of a GET file in Nuxt's `$fetch`
 
-Nuxt's extractors receive no method, so in Nuxt's `$fetch` a GET file (`items.get.ts`) whose endpoint declares HEAD next to GET is typed by the union of both operations. The generated checks refuse a method file whose endpoint declares any other method, which nitro never routes to the file.
+Nuxt's request type extractors receive no method. The generated checks refuse a method file whose endpoint declares an operation nitro never routes to the file, so the one method file holding two operations is a GET file (`items.get.ts`) whose endpoint declares HEAD next to GET. The module's extractors read it by its GET operation, and Nuxt's `$fetch` types a HEAD request to the file by that operation, as fetchdts answers HEAD on every GET route. The query and headers of the endpoint's own HEAD operation are not typed there.
 
-- **Instead:** give a GET file an endpoint for GET only, or move a multi-method endpoint to a file without a method suffix. The endpoint clients type the file's own method.
+- **Instead:** move the endpoint to a file without a method suffix, which the module types each method on its own.
 - **Upstream:** a method argument for Nuxt's request type extractors.
 
 ## Error bodies of method files in Nuxt's route types
 
-Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body, so Nuxt never writes the `errorResponse` its `TypedServerError` reads, and `TypedServerError` is `unknown` for every method file. Files without a method suffix and the routes of `register` records, which the module types itself, carry their non-2xx response bodies.
+Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file whose endpoint declares non-2xx responses, a route holding only their bodies as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
+
+- `useFetch` types its `error` as `NuxtError<unknown>` in every one of Nuxt's `UseFetch` overloads, never by `TypedServerError`.
+- Nuxt's route types carry the error bodies of method files only through the module's augmentation, since the `server:routes` hook reports none.
 
 - **Instead:** `useEndpointFetch` with `experimental.strictEndpointFetch` types `error.value.data` by the route's non-2xx responses, and `$endpointFetch.raw` with `ignoreResponseError` types `_data` per status.
-- **Upstream:** an `errorResponse` entry in Nuxt's `ServerRequestTypes`, written into the route types as `response` is.
+- **Upstream:** an `errorResponse` entry in Nuxt's `ServerRequestTypes`, written into the route types as `response` is, and `useFetch`'s `error` typed by `TypedServerError`.
 
 ## QUERY through Nuxt's `$fetch` and `useFetch`
 

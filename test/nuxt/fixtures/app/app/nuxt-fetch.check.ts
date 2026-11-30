@@ -1,3 +1,4 @@
+import type { TypedServerError } from "#app";
 import { expectTypeOf } from "vitest";
 
 type Product = { sku: string; name: string; price: number; stock: number };
@@ -23,6 +24,8 @@ export async function checkNuxtFetch() {
   expectTypeOf(
     await $fetch("/api/orders", { method: "POST", body: { sku: "mug", quantity: 2 } }),
   ).toEqualTypeOf<{ id: string; sku: string; quantity: number }>();
+
+  expectTypeOf<TypedServerError<"/api/orders", "post">>().toEqualTypeOf<{ message: string }>();
 
   await $fetch("/api/orders", {
     method: "POST",

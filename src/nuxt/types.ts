@@ -1,7 +1,8 @@
 import type { HTTPMethod } from "nitro/h3";
-import type { EndpointRoute } from "h3-route-tools";
+import type { EndpointOperation, EndpointRoute } from "h3-route-tools";
+import type { IsSuccess } from "h3-route-tools/fetch";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
-import type { HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-route-tools/nitro";
+import type { EndpointOf, HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-route-tools/nitro";
 
 export type {
   MethodIssues,
@@ -44,9 +45,34 @@ export type MethodlessRoutes<Files extends RouteFiles> = {
   >;
 };
 
+type ErrorResponses<Op> = Op extends { readonly response: infer R }
+  ? { [S in keyof R as IsSuccess<S> extends true ? never : S]: R[S] }
+  : {};
+
+type FileErrors<Path extends string, Module, Method> = Method extends HTTPMethod
+  ? [EndpointOf<HandlerOf<Module>>] extends [never]
+    ? {}
+    : ErrorResponses<EndpointOperation<HandlerOf<Module>, Path, Method>>
+  : {};
+
+type ErrorMethods<Path extends string, Methods> = {
+  [M in keyof Methods as [keyof FileErrors<Path, Methods[M], M>] extends [never] ? never : M]: {
+    response: FileErrors<Path, Methods[M], M>;
+  };
+};
+
+type MethodFileErrors<Files extends RouteFiles> = {
+  [
+    P in keyof Files & string as [keyof ErrorMethods<P, Files[P]>] extends [never] ? never : P
+  ]: ErrorMethods<P, Files[P]>;
+};
+
 /**
- * The fetchdts route tree of {@link MethodlessRoutes} and of the `Registered` routes of
- * `routeTools.register` records nitro serves next to the files, as Nuxt's `ServerRoutes` takes it.
+ * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of
+ * `routeTools.register` records nitro serves next to the files, and of the non-2xx response
+ * bodies of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route
+ * holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest
+ * to the route types Nuxt generates for it.
  *
  * @example
  * declare module "@nuxt/schema" {
@@ -55,4 +81,5 @@ export type MethodlessRoutes<Files extends RouteFiles> = {
  */
 export type PreciseServerRoutes<Files extends RouteFiles, Registered = {}> = ToFetchdts<
   MethodlessRoutes<Files> & UnshadowedRoutes<Files, Registered>
->;
+> &
+  ToFetchdts<MethodFileErrors<Files>>;

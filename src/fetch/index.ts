@@ -7,4 +7,4 @@ export type {
   EndpointRoutes,
   FetchInstance,
 } from "./client.ts";
-export type { IsOpaqueRoute, RouteNodes, Segments } from "./paths.ts";
+export type { IsOpaqueRoute, IsSuccess, RouteNodes, Segments } from "./paths.ts";

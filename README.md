@@ -284,7 +284,7 @@ export default defineNuxtConfig({
 });
 ```
 
-It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included.
+It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared non-2xx bodies of every endpoint, method files (`orders.post.ts`) included.
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
 

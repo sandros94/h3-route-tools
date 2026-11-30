@@ -15,6 +15,22 @@ export const search = {
     handler: () => ["hit"],
   }),
 };
+export const ordered = {
+  default: defineEndpoint({
+    method: "POST",
+    validate: {
+      response: { 201: z.object({ id: z.string() }), 409: z.object({ conflict: z.string() }) },
+    },
+
+    handler: () => ({ id: "1" }),
+  }),
+};
+export const headed = {
+  default: defineEndpoint({
+    get: { handler: () => ({ got: true as const }) },
+    head: { handler: () => ({ headed: true as const }) },
+  }),
+};
 export const plain = { default: defineHandler(() => ({ plain: true as const })) };
 export const record = {
   default: defineEndpoints({

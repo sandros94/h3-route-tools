@@ -1,4 +1,4 @@
-import type { Endpoint, TypedFetchResponseBody } from "fetchdts";
+import type { Endpoint, TypedFetchErrorBody, TypedFetchResponseBody } from "fetchdts";
 import type {
   RequestBodyOf as StockBodyOf,
   ResponseBodyOf as StockResponseOf,
@@ -12,7 +12,15 @@ import type {
   PreciseServerRoutes,
   RegisteredRoutes,
 } from "../../src/nuxt/types.ts";
-import type { anyMethod, deleteOnly, plain, record, search } from "./fixtures/modules.ts";
+import type {
+  anyMethod,
+  deleteOnly,
+  headed,
+  ordered,
+  plain,
+  record,
+  search,
+} from "./fixtures/modules.ts";
 
 describe("MethodlessRoutes", () => {
   it("leaves the methods of method files on the same path to them", () => {
@@ -86,7 +94,37 @@ describe("PreciseServerRoutes router precedence", () => {
   });
 });
 
+describe("PreciseServerRoutes of method files", () => {
+  type Tree = PreciseServerRoutes<{
+    "/orders": { POST: typeof ordered };
+    "/search": { GET: typeof search };
+  }>;
+
+  it("carries the non-2xx response bodies of the method a file is registered for", () => {
+    expectTypeOf<TypedFetchErrorBody<Tree, "/orders", "POST">>().toEqualTypeOf<{
+      conflict: string;
+    }>();
+  });
+
+  it("leaves the rest of a method file's route to Nuxt's own types", () => {
+    expectTypeOf<keyof Tree["/orders"][typeof Endpoint]>().toEqualTypeOf<"POST">();
+    expectTypeOf<keyof Tree["/orders"][typeof Endpoint]["POST"]>().toEqualTypeOf<"errorResponse">();
+  });
+
+  it("adds no route for a method file declaring no non-2xx response", () => {
+    expectTypeOf<"/search" extends keyof Tree ? true : false>().toEqualTypeOf<false>();
+  });
+});
+
 describe("request types", () => {
+  it("reads a GET endpoint that declares HEAD too by its GET operation", () => {
+    expectTypeOf<ResponseBodyOf<typeof headed.default>>().toEqualTypeOf<{ got: true }>();
+  });
+
+  it("reads an endpoint without a GET operation by every operation", () => {
+    expectTypeOf<ResponseBodyOf<typeof ordered.default>>().toEqualTypeOf<{ id: string }>();
+  });
+
   it("reads an any handler as Nuxt does", () => {
     expectTypeOf<RequestBodyOf<any>>().toEqualTypeOf<StockBodyOf<any>>();
     expectTypeOf<ResponseBodyOf<any>>().toEqualTypeOf<StockResponseOf<any>>();

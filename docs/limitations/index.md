@@ -19,7 +19,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [`defineCachedHandler` hides the endpoint](./nitro.md#definecachedhandler-hides-the-endpoint)
 - [Nuxt](./nuxt.md)
   - [Plain handlers and files without a method suffix in Nuxt's `$fetch`](./nuxt.md#plain-handlers-and-files-without-a-method-suffix-in-nuxts-fetch)
-  - [A method file holding a multi-method endpoint](./nuxt.md#a-method-file-holding-a-multi-method-endpoint)
+  - [HEAD of a GET file in Nuxt's `$fetch`](./nuxt.md#head-of-a-get-file-in-nuxts-fetch)
   - [Error bodies of method files in Nuxt's route types](./nuxt.md#error-bodies-of-method-files-in-nuxts-route-types)
   - [QUERY through Nuxt's `$fetch` and `useFetch`](./nuxt.md#query-through-nuxts-fetch-and-usefetch)
   - [`useFetch` options typed by another client](./nuxt.md#usefetch-options-typed-by-another-client)
