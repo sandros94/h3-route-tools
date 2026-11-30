@@ -64,6 +64,18 @@ export type SchemaConversion =
 const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
 
 /**
+ * A JSON Schema without the top-level `$schema` of the 2020-12 dialect, the default of OpenAPI
+ * 3.2. A `$schema` of another dialect is kept.
+ *
+ * @example
+ * withoutDefaultDialect({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "string" }); // { type: "string" }
+ */
+export function withoutDefaultDialect(schema: JSONSchemaDocument): JSONSchemaDocument {
+  const { $schema, ...rest } = schema;
+  return $schema === undefined || $schema === DRAFT_2020_12 ? rest : { $schema, ...rest };
+}
+
+/**
  * Whether a schema implements `StandardJSONSchemaV1` natively.
  *
  * @example
@@ -77,8 +89,8 @@ export function hasJSONSchema<T extends StandardTypedV1>(
 
 /**
  * Converts a schema to a JSON Schema 2020-12 of the given direction, through the converter of its
- * vendor in `converters`, else through its native Standard JSON Schema support. The `$schema` of
- * the 2020-12 dialect is dropped, since it is the default of OpenAPI 3.2.
+ * vendor in `converters`, else through its native Standard JSON Schema support, without the
+ * `$schema` of the 2020-12 dialect (see {@link withoutDefaultDialect}).
  *
  * @example
  * const result = convertSchema(Issue, { direction: "output", libraryOptions: { zod: { unrepresentable: "any" } } });
@@ -94,14 +106,11 @@ export function convertSchema(
   try {
     const standard = converter?.(schema) ?? (hasJSONSchema(schema) ? schema : undefined);
     if (!standard) return { error: "unsupported" };
-    const { $schema, ...converted } = standard["~standard"].jsonSchema[direction]({
+    const converted = standard["~standard"].jsonSchema[direction]({
       target: "draft-2020-12",
       ...(options && { libraryOptions: options }),
     });
-    return {
-      schema:
-        $schema === undefined || $schema === DRAFT_2020_12 ? converted : { $schema, ...converted },
-    };
+    return { schema: withoutDefaultDialect(converted) };
   } catch (cause) {
     return { error: "failed", cause };
   }

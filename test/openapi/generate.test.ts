@@ -751,6 +751,33 @@ describe("request body", () => {
       },
     });
   });
+
+  it("documents streamed JSON Schemas without the 2020-12 $schema, as converted ones", async () => {
+    const item = { type: "object", properties: { line: { type: "string" } } };
+    const dialect = { $schema: "https://json-schema.org/draft/2020-12/schema", ...item };
+    const seen: Array<Record<string, unknown>> = [];
+    const endpoint = defineEndpoint({
+      method: "POST",
+      stream: {
+        body: { "application/x-ndjson": dialect, "text/csv": dialect },
+        response: { 200: { "text/event-stream": dialect } },
+      },
+
+      handler: () => new ReadableStream(),
+    });
+    const { document } = await generate([{ route: "/import", handler: endpoint }], {
+      hooks: { schema: (schema) => void seen.push(schema) },
+    });
+    const operation = document.paths!["/import"]!.post!;
+    expect(operation.requestBody).toEqual({
+      required: false,
+      content: { "application/x-ndjson": { itemSchema: item }, "text/csv": { schema: item } },
+    });
+    expect(operation.responses!["200"]).toEqual({
+      content: { "text/event-stream": { itemSchema: item } },
+    });
+    expect(seen).toEqual([item, item, item]);
+  });
 });
 
 describe("request body required", () => {

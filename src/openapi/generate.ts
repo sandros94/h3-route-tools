@@ -21,7 +21,7 @@ import { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
 import type { Diagnostic, DiagnosticCode, DiagnosticConfig } from "./diagnostics.ts";
 import { ERROR_SCHEMAS } from "./error-schemas.ts";
 import type { ErrorSchemaName } from "./error-schemas.ts";
-import { convertSchema } from "./json-schema.ts";
+import { convertSchema, withoutDefaultDialect } from "./json-schema.ts";
 import type {
   JSONSchemaDocument,
   VendorJSONSchemaConverters,
@@ -825,7 +825,7 @@ function streamContent(
     }
     const field = SEQUENTIAL_MEDIA_TYPES.has(mediaType) ? "itemSchema" : "schema";
     const at = [...within, mediaType, field];
-    const schema = hookSchema(structuredClone(item), {
+    const schema = hookSchema(withoutDefaultDialect(structuredClone(item)), {
       ...parts,
       part,
       within: at,
