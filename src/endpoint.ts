@@ -40,7 +40,7 @@ import type {
 type Schema = StandardSchemaV1;
 
 /**
- * A media type or media-type range, as used for body and stream keys, without parameters.
+ * A media type or media-type range, as used for body and raw keys, without parameters.
  *
  * @example
  * const type: MediaType = "application/merge-patch+json";
@@ -130,23 +130,25 @@ export interface EndpointValidate extends MethodValidate {
 export type SharedValidate = Omit<EndpointValidate, "body">;
 
 /**
- * Streamed media types, each `true` or the JSON Schema of one streamed item.
+ * The media types of a raw body, each `true` or a JSON Schema documenting it: one item of a
+ * sequential media type (`application/x-ndjson`, `text/event-stream`, ...), else the whole body.
  *
  * @example
- * const media: StreamMediaTypes = { "text/event-stream": { type: "object" }, "application/octet-stream": true };
+ * const media: RawMediaTypes = { "application/x-ndjson": z.toJSONSchema(Click), "application/pdf": true };
  */
-export type StreamMediaTypes = { readonly [mediaType: MediaType]: true | JSONSchemaDocument };
+export type RawMediaTypes = { readonly [mediaType: MediaType]: true | JSONSchemaDocument };
 
 /**
- * Streamed request bodies and responses, for documentation only. Streams are never validated, and
- * a streamed status lifts the response-schema constraint from the handler return.
+ * The request bodies and response statuses sent raw, by media type, never validated. A raw request
+ * body is read with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and a raw status takes a
+ * `Response` or a stream from the handler.
  *
  * @example
- * const stream: EndpointStream = { response: { 200: { "text/event-stream": true } } };
+ * const raw: EndpointRaw = { body: { "image/*": true }, response: { 200: { "text/event-stream": true } } };
  */
-export interface EndpointStream {
-  body?: StreamMediaTypes;
-  response?: { readonly [status: number]: StreamMediaTypes };
+export interface EndpointRaw {
+  body?: RawMediaTypes;
+  response?: { readonly [status: number]: RawMediaTypes };
 }
 
 /**
@@ -192,7 +194,7 @@ type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> :
  * The request of a handler event: an h3 request whose `json()` resolves to the validated JSON body
  * OUTPUT. `text()` and `formData()` resolve to the original body once it is valid, `clone()` is
  * validated alike, while `arrayBuffer()`, `bytes()`, `blob()` and the `body` stream are raw and
- * never validated. For a media type declared under `stream.body`, `json()`, `text()` and
+ * never validated. For a media type declared under `raw.body`, `json()`, `text()` and
  * `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`,
  * so it resolves to the body as sent, not to the schema OUTPUT: read `req.json()` for the OUTPUT.
  * A request assigned to `event.req` (as h3's `assertBodySize` assigns one) is validated alike.
@@ -239,7 +241,7 @@ export type EndpointEvent<V extends EndpointValidate = {}> = WithJsonBody<V> & {
   readonly context: { readonly validated: ValidatedInput<V> };
 };
 
-type Streamed<St> = St extends { response: infer R }
+type HasRawResponse<St> = St extends { response: infer R }
   ? [keyof R] extends [never]
     ? false
     : true
@@ -250,7 +252,7 @@ type ResponseInput<Rs> = ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>> | Respo
 /**
  * What a handler may return: the response schema INPUT (any declared status's INPUT, a bare
  * schema declaring status 200), a `Response` or h3 `HTTPResponse` for a status without a schema or
- * without a body, or anything without a response schema or with a streamed status. The INPUT is
+ * without a body, or anything without a response schema or with a raw status. The INPUT is
  * validated at runtime and its OUTPUT is sent. A plain value for an undeclared status is refused,
  * and a `Response` without body is validated as `null`.
  *
@@ -258,7 +260,7 @@ type ResponseInput<Rs> = ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>> | Respo
  * type Return = HandlerReturn<{ response: typeof Issue }, {}>;
  */
 export type HandlerReturn<V, St> =
-  Streamed<St> extends true
+  HasRawResponse<St> extends true
     ? unknown
     : V extends { response: infer Rs }
       ? MaybePromise<ResponseInput<Rs>>
@@ -341,7 +343,7 @@ type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate ke
       }
     : {});
 
-type CheckStream<St> = UnknownKeys<St, keyof EndpointStream, "is not a stream key"> &
+type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, "is not a raw key"> &
   (St extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
   (St extends { response: infer R }
     ? {
@@ -360,7 +362,7 @@ type CheckStream<St> = UnknownKeys<St, keyof EndpointStream, "is not a stream ke
 export interface SingleEndpointDef<
   V extends EndpointValidate = EndpointValidate,
   M extends EndpointMethod | undefined = EndpointMethod | undefined,
-  St extends EndpointStream = EndpointStream,
+  St extends EndpointRaw = EndpointRaw,
   R = unknown,
 > {
   method?: M;
@@ -371,7 +373,7 @@ export interface SingleEndpointDef<
    */
   decodeParams?: boolean;
   validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
-  stream?: St & CheckStream<St>;
+  raw?: St & CheckRaw<St>;
   /**
    * Runs before the handler, outermost first. A middleware that returns a value answers instead
    * of the handler, as h3 middleware does, and that value skips `validate.response`.
@@ -421,12 +423,12 @@ export type MergedValidate<Shared, Own> = Omit<Shared, keyof Own | "response"> &
  */
 export interface MethodEndpointDef<
   V extends MethodValidate = MethodValidate,
-  St extends EndpointStream = EndpointStream,
+  St extends EndpointRaw = EndpointRaw,
   R = unknown,
   Shared extends SharedValidate = SharedValidate,
 > {
   validate?: V & CheckValidate<V, MethodValidate> & Pick<MethodValidate, "onError">;
-  stream?: St & CheckStream<St>;
+  raw?: St & CheckRaw<St>;
   /**
    * Runs before the handler, outermost first. A middleware that returns a value answers instead
    * of the handler, as h3 middleware does, and that value skips `validate.response`.
@@ -437,15 +439,15 @@ export interface MethodEndpointDef<
 }
 
 /**
- * The types of one operation, as declared: its schemas (route `params` included), its streams and
- * its handler return.
+ * The types of one operation, as declared: its schemas (route `params` included), its raw bodies
+ * and statuses, and its handler return.
  *
  * @example
  * type Get = OperationTypes<{ query: typeof ListQuery }, {}, Issue[]>;
  */
-export interface OperationTypes<V = EndpointValidate, St = EndpointStream, R = unknown> {
+export interface OperationTypes<V = EndpointValidate, St = EndpointRaw, R = unknown> {
   readonly validate: V;
-  readonly stream: St;
+  readonly raw: St;
   readonly return: R;
 }
 
@@ -500,7 +502,7 @@ export interface OperationDefinition extends Readonly<
   readonly response?: StatusSchemas;
   /** The response headers schema of each status, validated against the headers sent with it. */
   readonly responseHeaders?: StatusSchemas;
-  readonly stream?: Readonly<EndpointStream>;
+  readonly raw?: Readonly<EndpointRaw>;
   readonly openapi: readonly OpenAPIOperationOverride[];
   readonly middleware: readonly Middleware[];
   readonly handler: EventHandler;
@@ -563,19 +565,17 @@ type SchemaBodyInput<V> = [SchemaOf<V, "body">] extends [never]
       }
     : never;
 
-type StreamBodyInput<St> = St extends { readonly body: infer B }
-  ? { [M in keyof B]: BodyInit }
-  : {};
+type RawBodyInput<St> = St extends { readonly body: infer B } ? { [M in keyof B]: BodyInit } : {};
 
 type BodyInput<V, St> =
   SchemaBodyInput<V> extends infer Schemas
-    ? StreamBodyInput<St> extends infer Streams
-      ? [keyof Schemas | keyof Streams] extends [never]
+    ? RawBodyInput<St> extends infer Raws
+      ? [keyof Schemas | keyof Raws] extends [never]
         ? unknown
         : {
-            [M in keyof Schemas | keyof Streams]: M extends keyof Schemas
+            [M in keyof Schemas | keyof Raws]: M extends keyof Schemas
               ? Schemas[M]
-              : Streams[M & keyof Streams];
+              : Raws[M & keyof Raws];
           }
       : never
     : never;
@@ -589,7 +589,7 @@ type SchemaResponses<V, R> = V extends { readonly response: infer Rs }
   ? { [K in keyof StatusMap<Rs>]: WireBody<StatusMap<Rs>[K]> }
   : { default: Writable<Awaited<R>> };
 
-type StreamResponses<St> = St extends { readonly response: infer R }
+type RawResponses<St> = St extends { readonly response: infer R }
   ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
   : {};
 
@@ -597,7 +597,7 @@ type StreamResponses<St> = St extends { readonly response: infer R }
 type TextMediaType = "image/svg" | "application/xml" | "application/xhtml" | "application/html";
 
 /**
- * A streamed media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or
+ * A raw media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or
  * a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is
  * read as a string and any other media type as a `Blob`.
  */
@@ -611,18 +611,18 @@ type DetectedBody<M> = M extends JSONMediaType | "*/*"
         ? string
         : Blob;
 
-/** A streamed status as the client receives it by default, per media type it is sent as. */
-type StreamWire<Media> = { [M in keyof Media]: DetectedBody<M> }[keyof Media];
+/** A raw status as the client receives it by default, per media type it is sent as. */
+type RawWire<Media> = { [M in keyof Media]: DetectedBody<M> }[keyof Media];
 
-type StreamWires<St> = St extends { readonly response: infer R }
-  ? { [K in keyof R as StatusKey<K>]: StreamWire<R[K]> }
+type RawWires<St> = St extends { readonly response: infer R }
+  ? { [K in keyof R as StatusKey<K>]: RawWire<R[K]> }
   : {};
 
 type SchemaWires<V, R> = {
   [S in keyof SchemaResponses<V, R>]: ResponseWire<SchemaResponses<V, R>[S]>;
 };
 
-type ResponseWires<V, St, R> = MergeStatuses<SchemaWires<V, R>, StreamWires<St>>;
+type ResponseWires<V, St, R> = MergeStatuses<SchemaWires<V, R>, RawWires<St>>;
 
 type MergeStatuses<A, B> = {
   [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never);
@@ -630,7 +630,7 @@ type MergeStatuses<A, B> = {
 
 type Responses<Op> =
   Op extends OperationTypes<infer V, infer St, infer R>
-    ? MergeStatuses<SchemaResponses<V, R>, StreamResponses<St>>
+    ? MergeStatuses<SchemaResponses<V, R>, RawResponses<St>>
     : never;
 
 type Validates<V> = [
@@ -703,7 +703,7 @@ export type EndpointClientRequest<Ops extends OperationMap> = {
 
 /**
  * The response body of an endpoint before serialization: the response schema OUTPUT of every
- * status, a byte stream for streamed statuses, or the handler return without a response schema.
+ * status, the body of each raw status by media type, or the handler return without a response schema.
  *
  * @example
  * type Res = EndpointResponse<Operations>;
@@ -761,34 +761,34 @@ type IsAbsent<R> = [0] extends [1 & R]
 export interface MultiEndpointDef<
   VS extends SharedValidate = SharedValidate,
   VGet extends MethodValidate = MethodValidate,
-  SGet extends EndpointStream = EndpointStream,
+  SGet extends EndpointRaw = EndpointRaw,
   RGet = unknown,
   VHead extends MethodValidate = MethodValidate,
-  SHead extends EndpointStream = EndpointStream,
+  SHead extends EndpointRaw = EndpointRaw,
   RHead = unknown,
   VPatch extends MethodValidate = MethodValidate,
-  SPatch extends EndpointStream = EndpointStream,
+  SPatch extends EndpointRaw = EndpointRaw,
   RPatch = unknown,
   VPost extends MethodValidate = MethodValidate,
-  SPost extends EndpointStream = EndpointStream,
+  SPost extends EndpointRaw = EndpointRaw,
   RPost = unknown,
   VPut extends MethodValidate = MethodValidate,
-  SPut extends EndpointStream = EndpointStream,
+  SPut extends EndpointRaw = EndpointRaw,
   RPut = unknown,
   VDelete extends MethodValidate = MethodValidate,
-  SDelete extends EndpointStream = EndpointStream,
+  SDelete extends EndpointRaw = EndpointRaw,
   RDelete = unknown,
   VConnect extends MethodValidate = MethodValidate,
-  SConnect extends EndpointStream = EndpointStream,
+  SConnect extends EndpointRaw = EndpointRaw,
   RConnect = unknown,
   VOptions extends MethodValidate = MethodValidate,
-  SOptions extends EndpointStream = EndpointStream,
+  SOptions extends EndpointRaw = EndpointRaw,
   ROptions = unknown,
   VTrace extends MethodValidate = MethodValidate,
-  STrace extends EndpointStream = EndpointStream,
+  STrace extends EndpointRaw = EndpointRaw,
   RTrace = unknown,
   VQuery extends MethodValidate = MethodValidate,
-  SQuery extends EndpointStream = EndpointStream,
+  SQuery extends EndpointRaw = EndpointRaw,
   RQuery = unknown,
 > {
   /**
@@ -821,7 +821,7 @@ type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
 type NotSingle = {
   readonly handler?: undefined;
   readonly method?: undefined;
-  readonly stream?: undefined;
+  readonly raw?: undefined;
 };
 
 type OperationKey<M> = M extends MethodName
@@ -830,7 +830,7 @@ type OperationKey<M> = M extends MethodName
     ? Uppercase<M[number]>
     : "*";
 
-type SingleOperations<V extends EndpointValidate, M, St extends EndpointStream, R> = {
+type SingleOperations<V extends EndpointValidate, M, St extends EndpointRaw, R> = {
   readonly [K in OperationKey<M>]: OperationTypes<V, St, R>;
 };
 
@@ -906,38 +906,38 @@ type MultiOperations<
 export function defineEndpoint<
   const V extends EndpointValidate = {},
   const M extends EndpointMethod | undefined = undefined,
-  const St extends EndpointStream = {},
+  const St extends EndpointRaw = {},
   const R extends HandlerReturn<V, St> | Absent = Absent,
   const VS extends SharedValidate = {},
   const VGet extends MethodValidate = {},
-  const SGet extends EndpointStream = {},
+  const SGet extends EndpointRaw = {},
   const RGet extends HandlerReturn<MergedValidate<VS, VGet>, SGet> | Absent = Absent,
   const VHead extends MethodValidate = {},
-  const SHead extends EndpointStream = {},
+  const SHead extends EndpointRaw = {},
   const RHead extends HandlerReturn<MergedValidate<VS, VHead>, SHead> | Absent = Absent,
   const VPatch extends MethodValidate = {},
-  const SPatch extends EndpointStream = {},
+  const SPatch extends EndpointRaw = {},
   const RPatch extends HandlerReturn<MergedValidate<VS, VPatch>, SPatch> | Absent = Absent,
   const VPost extends MethodValidate = {},
-  const SPost extends EndpointStream = {},
+  const SPost extends EndpointRaw = {},
   const RPost extends HandlerReturn<MergedValidate<VS, VPost>, SPost> | Absent = Absent,
   const VPut extends MethodValidate = {},
-  const SPut extends EndpointStream = {},
+  const SPut extends EndpointRaw = {},
   const RPut extends HandlerReturn<MergedValidate<VS, VPut>, SPut> | Absent = Absent,
   const VDelete extends MethodValidate = {},
-  const SDelete extends EndpointStream = {},
+  const SDelete extends EndpointRaw = {},
   const RDelete extends HandlerReturn<MergedValidate<VS, VDelete>, SDelete> | Absent = Absent,
   const VConnect extends MethodValidate = {},
-  const SConnect extends EndpointStream = {},
+  const SConnect extends EndpointRaw = {},
   const RConnect extends HandlerReturn<MergedValidate<VS, VConnect>, SConnect> | Absent = Absent,
   const VOptions extends MethodValidate = {},
-  const SOptions extends EndpointStream = {},
+  const SOptions extends EndpointRaw = {},
   const ROptions extends HandlerReturn<MergedValidate<VS, VOptions>, SOptions> | Absent = Absent,
   const VTrace extends MethodValidate = {},
-  const STrace extends EndpointStream = {},
+  const STrace extends EndpointRaw = {},
   const RTrace extends HandlerReturn<MergedValidate<VS, VTrace>, STrace> | Absent = Absent,
   const VQuery extends MethodValidate = {},
-  const SQuery extends EndpointStream = {},
+  const SQuery extends EndpointRaw = {},
   const RQuery extends HandlerReturn<MergedValidate<VS, VQuery>, SQuery> | Absent = Absent,
 >(
   def:

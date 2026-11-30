@@ -98,6 +98,71 @@ export const app = new H3().register(endpoints);
 - `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
 - The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against the full path. A record whose params schemas require keys its paths do not capture is open: `register()` refuses it until a record nests it under a prefix capturing those keys.
 
+`raw` declares the request bodies and response statuses sent as they are, by media type, never validated. A raw request body is read with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and a raw status takes a `Response` or a stream from the handler. The client types each raw status as ofetch reads its media type, and the OpenAPI document lists the media types, with an item schema for a sequential one when given a JSON Schema instead of `true`:
+
+```ts
+// a download, typed as a `Blob` by the client
+const invoice = defineEndpoint({
+  method: "GET",
+  validate: { params: z.object({ id: z.string() }), response: { 404: NotFound } },
+  raw: { response: { 200: { "application/pdf": true } } },
+
+  handler: async (event) => {
+    const file = await findInvoice(getEndpointInput(event).params.id);
+    return new Response(file.stream(), { headers: { "content-type": "application/pdf" } });
+  },
+});
+
+// an upload: any other content type answers 415
+const avatar = defineEndpoint({
+  method: "PUT",
+  validate: { response: { 201: z.object({ size: z.number() }) } },
+  raw: { body: { "image/*": true } },
+
+  handler: async (event) => {
+    event.res.status = 201;
+    return { size: (await event.req.arrayBuffer()).byteLength };
+  },
+});
+
+// server-sent events, a byte stream on the client
+const ticks = defineEndpoint({
+  method: "GET",
+  raw: { response: { 200: { "text/event-stream": true } } },
+
+  handler: (event) => {
+    const stream = createEventStream(event);
+    const timer = setInterval(() => stream.push({ event: "tick", data: String(Date.now()) }), 1000);
+    stream.onClosed(() => clearInterval(timer));
+    return stream;
+  },
+});
+
+// one status, two forms: a plain value is validated, a stream is sent raw
+const item = defineEndpoint({
+  method: "GET",
+  validate: { response: Item },
+  raw: { response: { 200: { "application/x-ndjson": true } } },
+
+  handler: (event) =>
+    event.url.searchParams.has("ndjson")
+      ? new Response(itemLines(), { headers: { "content-type": "application/x-ndjson" } })
+      : { id: 1, title: "Item" },
+});
+
+// a JSON body validated next to a raw one
+const imports = defineEndpoint({
+  method: "POST",
+  validate: { body: ImportRequest },
+  raw: { body: { "application/octet-stream": true } },
+
+  handler: async (event) =>
+    event.req.headers.get("content-type") === "application/octet-stream"
+      ? importBytes(await event.req.bytes())
+      : importFrom(await event.req.json()),
+});
+```
+
 What a request gets when it does not match:
 
 - `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.

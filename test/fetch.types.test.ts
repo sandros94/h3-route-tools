@@ -80,7 +80,7 @@ const search = defineEndpoint({
 const events = defineEndpoint({
   method: "GET",
   validate: { response: { 404: Problem } },
-  stream: { response: { 200: { "text/event-stream": true } } },
+  raw: { response: { 200: { "text/event-stream": true } } },
 
   handler: () => new ReadableStream(),
 });
@@ -789,7 +789,7 @@ const media = defineEndpoints({
   }),
   "/bin": defineEndpoint({
     method: "POST",
-    stream: { body: { "application/octet-stream": true } },
+    raw: { body: { "application/octet-stream": true } },
 
     handler: () => "bin" as const,
   }),

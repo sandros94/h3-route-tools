@@ -126,7 +126,7 @@ export const app = new H3()
     "/stream",
     defineEndpoint({
       method: "POST",
-      stream: { body: { "application/octet-stream": true } },
+      raw: { body: { "application/octet-stream": true } },
 
       handler: async (event) => (await event.req.arrayBuffer()).byteLength,
     }),
@@ -148,7 +148,7 @@ export const app = new H3()
     defineEndpoint({
       method: "GET",
       validate: { response: Item },
-      stream: { response: { 200: { "application/x-ndjson": true } } },
+      raw: { response: { 200: { "application/x-ndjson": true } } },
 
       handler: (event) => {
         if (!event.url.searchParams.has("ndjson")) return { id: 99, title: "too big" };

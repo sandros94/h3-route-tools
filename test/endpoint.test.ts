@@ -6,6 +6,7 @@ import {
   getRouterParams,
   getValidatedRouterParams,
   HTTPResponse,
+  createEventStream,
   noContent,
   redirect,
   redirectBack,
@@ -244,7 +245,7 @@ describe("content-type gate", () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
-      stream: { body: { "application/octet-stream": true } },
+      raw: { body: { "application/octet-stream": true } },
 
       handler: async (event) => new Uint8Array(await event.req.arrayBuffer()).length,
     });
@@ -261,7 +262,7 @@ describe("content-type gate", () => {
       const ep = defineEndpoint({
         method: "POST",
         validate: { body: Body },
-        stream: { body: { "application/octet-stream": true } },
+        raw: { body: { "application/octet-stream": true } },
 
         handler: (event) => event.req[reader](),
       });
@@ -1230,7 +1231,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { response: { 200: Created } },
-      stream: { response: { 202: { "text/plain": true } } },
+      raw: { response: { 202: { "text/plain": true } } },
 
       handler: (event) => {
         const mode = event.url.searchParams.get("mode");
@@ -1269,7 +1270,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { response: { 200: User, 201: User } },
-      stream: { response: { 201: { "application/x-ndjson": true } } },
+      raw: { response: { 201: { "application/x-ndjson": true } } },
 
       handler: (event) => {
         const status = Number(event.url.searchParams.get("status"));
@@ -1305,7 +1306,7 @@ describe("response validation", () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { response: { 200: User } },
-      stream: { response: { 206: { "application/x-ndjson": true } } },
+      raw: { response: { 206: { "application/x-ndjson": true } } },
 
       handler: (event) => {
         event.res.status = Number(event.url.searchParams.get("status"));
@@ -1318,7 +1319,7 @@ describe("response validation", () => {
     }
     expect(errors.map((error) => error.message)).toEqual(
       Array(3).fill(
-        "defineEndpoint: the handler returned a stream for status 200, which validate.response declares: return a plain value, or declare the status under stream.response",
+        "defineEndpoint: the handler returned a stream for status 200, which validate.response declares: return a plain value, or declare the status under raw.response",
       ),
     );
     const streamed = await fetchVia(app, "/?status=206&kind=stream");
@@ -1648,5 +1649,41 @@ describe("response headers validation", () => {
     const { app } = capturing(ep);
     expect((await fetchVia(app, "/")).status).toBe(302);
     expect((await fetchVia(app, "/", { method: "POST" })).status).toBe(500);
+  });
+});
+
+describe("raw bodies and statuses", () => {
+  it("answers 415 for a body outside the raw media types, reading the raw one", async () => {
+    const ep = defineEndpoint({
+      method: "PUT",
+      validate: { response: { 201: z.object({ size: z.number() }) } },
+      raw: { body: { "image/*": true } },
+
+      handler: async (event) => {
+        event.res.status = 201;
+        return { size: (await event.req.arrayBuffer()).byteLength };
+      },
+    });
+    const image = await ep.fetch(
+      request("/", { method: "PUT", headers: { "content-type": "image/png" }, body: "png" }),
+    );
+    expect([image.status, await image.json()]).toEqual([201, { size: 3 }]);
+    expect((await ep.fetch(request("/", { ...json({}), method: "PUT" }))).status).toBe(415);
+  });
+
+  it("sends h3's event stream for a raw text/event-stream status", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      raw: { response: { 200: { "text/event-stream": true } } },
+
+      handler: (event) => {
+        const stream = createEventStream(event);
+        void stream.push({ event: "tick", data: "1" }).then(() => stream.close());
+        return stream;
+      },
+    });
+    const res = await ep.fetch(request("/"));
+    expect([res.status, res.headers.get("content-type")]).toEqual([200, "text/event-stream"]);
+    expect(await res.text()).toBe("event: tick\ndata: 1\n\n");
   });
 });

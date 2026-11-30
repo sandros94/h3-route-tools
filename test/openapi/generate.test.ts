@@ -760,7 +760,7 @@ describe("request body", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { body: Title },
-      stream: {
+      raw: {
         body: { "application/octet-stream": true, "application/x-ndjson": item, "text/csv": item },
       },
 
@@ -784,7 +784,7 @@ describe("request body", () => {
     const seen: Array<Record<string, unknown>> = [];
     const endpoint = defineEndpoint({
       method: "POST",
-      stream: {
+      raw: {
         body: { "application/x-ndjson": dialect, "text/csv": dialect },
         response: { 200: { "text/event-stream": dialect } },
       },
@@ -887,7 +887,7 @@ describe("request body required", () => {
   it("is false for a streamed body only, which the runtime never validates", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
-      stream: { body: { "application/octet-stream": true } },
+      raw: { body: { "application/octet-stream": true } },
 
       handler: () => null,
     });
@@ -1001,7 +1001,7 @@ describe("responses", () => {
     ] as const;
     const endpoint = defineEndpoint({
       method: "GET",
-      stream: {
+      raw: {
         response: {
           200: {
             ...Object.fromEntries(sequential.map((media) => [media, item])),
@@ -1235,7 +1235,7 @@ describe("customization layers", () => {
     const endpoint = defineEndpoint({
       method: "POST",
       validate: { params: z.object({ id: z.string() }), body: Title, response: { 201: Issue } },
-      stream: { response: { 200: { "text/event-stream": { type: "object" } } } },
+      raw: { response: { 200: { "text/event-stream": { type: "object" } } } },
 
       handler: () => ({ id: 1, title: "a" }),
     });

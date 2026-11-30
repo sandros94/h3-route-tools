@@ -28,7 +28,7 @@ export default defineEndpoint({
     query: z.object({ slug: z.string().optional() }),
     response: { 401: ApiError, 403: ApiError, 404: ApiError },
   },
-  stream: {
+  raw: {
     response: { 200: { "application/x-ndjson": z.toJSONSchema(Click, { io: "output" }) } },
   },
 

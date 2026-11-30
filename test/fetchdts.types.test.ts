@@ -195,17 +195,17 @@ describe("ToFetchdts streamed responses", () => {
   const streams = defineEndpoint({
     get: {
       validate: { response: { 404: Problem } },
-      stream: { response: { 200: { "text/event-stream": true } } },
+      raw: { response: { 200: { "text/event-stream": true } } },
       handler: () => new ReadableStream(),
     },
     post: {
       validate: { response: { 404: Problem } },
-      stream: { response: { 200: { "text/csv": true } } },
+      raw: { response: { 200: { "text/csv": true } } },
       handler: () => new ReadableStream(),
     },
     put: {
       validate: { response: { 404: Problem } },
-      stream: { response: { 200: { "application/octet-stream": true } } },
+      raw: { response: { 200: { "application/octet-stream": true } } },
       handler: () => new ReadableStream(),
     },
   });

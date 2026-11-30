@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { compareRoutes } from "h3-route-tools/rou3";
 
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
-import type { OperationDefinition, StreamMediaTypes } from "../endpoint.ts";
+import type { OperationDefinition, RawMediaTypes } from "../endpoint.ts";
 import { bodylessMediaType } from "../_internal/media-type.ts";
 import { defined, isPlainObject } from "../_internal/object.ts";
 import {
@@ -66,7 +66,7 @@ export type SchemaPart = "params" | "query" | "headers" | "body" | "response";
 
 /**
  * Where a schema passed to the `schema` hook is documented. `vendor` is `undefined` for the
- * JSON Schemas of `stream`, `mediaType` is set for bodies and responses, `status` for responses and
+ * JSON Schemas of `raw`, `mediaType` is set for bodies and responses, `status` for responses and
  * response headers (part `headers`).
  *
  * @example
@@ -224,8 +224,8 @@ interface Origin {
  * generated operation, the `schema` and `operation` hooks, then the endpoint `openapi` layers
  * outermost first (objects merged by {@link mergeOperation}, functions in full control). Schemas
  * marked with {@link OPENAPI_REF_KEY} are documented once under `components.schemas`. A request
- * body is `required` unless the endpoint accepts a request without one: its streamed body is
- * never validated, or the schema validating a request without `Content-Type` accepts `undefined`.
+ * body is `required` unless the endpoint accepts a request without one: its raw body is never
+ * validated, or the schema validating a request without `Content-Type` accepts `undefined`.
  * A response schema of strings (and `null`) is documented as `text/plain`, and one of `null` only,
  * a `204`, `205` or `304` and every HEAD response without content, as h3 and fetch send them. A
  * HEAD registration of an endpoint answering GET documents its GET operation, as the endpoint
@@ -792,7 +792,7 @@ function requestContent(operation: OperationDefinition, parts: Parts): ContentOb
       },
     });
   }
-  streamContent(content, operation.stream?.body, {
+  rawContent(content, operation.raw?.body, {
     ...parts,
     part: "body",
     within: ["requestBody", "content"],
@@ -817,9 +817,9 @@ function bodyRequired(
   return true;
 }
 
-function streamContent(
+function rawContent(
   content: ContentObject,
-  media: StreamMediaTypes | undefined,
+  media: RawMediaTypes | undefined,
   { part, within, status, ...parts }: Parts & SchemaSite,
 ): void {
   for (const [mediaType, item] of Object.entries(media ?? {})) {
@@ -908,12 +908,12 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
       },
     });
   }
-  for (const [status, media] of Object.entries(operation.stream?.response ?? {})) {
+  for (const [status, media] of Object.entries(operation.raw?.response ?? {})) {
     const response = documented[status] ?? {};
     define(documented, { key: status, value: response });
     if (bodiless(status)) continue;
     const content: ContentObject = (response.content ??= {});
-    streamContent(content, media, {
+    rawContent(content, media, {
       ...parts,
       part: "response",
       within: ["responses", status, "content"],
@@ -926,18 +926,17 @@ function responses(operation: OperationDefinition, parts: Parts): Record<string,
     const headers = responseHeaders(schema, { ...parts, status });
     if (Object.keys(headers).length > 0) response.headers = headers;
   }
-  const { params, query, headers, body, stream } = operation;
+  const { params, query, headers, body, raw } = operation;
   if (params || query || headers || body)
     errorResponse(documented, { ...parts, status: "400", name: "ValidationError" });
-  if (body || stream?.body)
-    errorResponse(documented, { ...parts, status: "415", name: "HTTPError" });
+  if (body || raw?.body) errorResponse(documented, { ...parts, status: "415", name: "HTTPError" });
   errorResponse(documented, { ...parts, status: "500", name: "InternalServerError" });
-  if (!operation.response && !operation.responseHeaders && !stream?.response) {
+  if (!operation.response && !operation.responseHeaders && !raw?.response) {
     documented.default = {};
     parts.pending.push({
       code: "missing-response",
       within: ["responses"],
-      message: `${parts.site.method} ${parts.site.route} declares no response: document one with validate.response, stream.response or openapi.responses`,
+      message: `${parts.site.method} ${parts.site.route} declares no response: document one with validate.response, raw.response or openapi.responses`,
     });
   }
   return sortResponses(documented);

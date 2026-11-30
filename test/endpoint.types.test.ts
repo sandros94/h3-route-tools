@@ -256,7 +256,7 @@ describe("validate.body media-type map", () => {
       defineEndpoint({
         method: "POST",
         // @ts-expect-error a media type key has no whitespace
-        stream: { body: { "text/plain; charset=utf-8": true } },
+        raw: { body: { "text/plain; charset=utf-8": true } },
 
         handler: () => null,
       }),
@@ -277,7 +277,7 @@ describe("validate.body media-type map", () => {
       defineEndpoint({
         method: "POST",
         // @ts-expect-error `*` stands only for a whole subtype or for both
-        stream: { body: { "*/octet-stream": true } },
+        raw: { body: { "*/octet-stream": true } },
 
         handler: () => null,
       }),
@@ -375,11 +375,11 @@ describe("handler return", () => {
   });
 });
 
-describe("stream slot", () => {
-  it("documents streamed bodies and responses", () => {
+describe("raw slot", () => {
+  it("documents raw bodies and responses", () => {
     defineEndpoint({
       method: "POST",
-      stream: {
+      raw: {
         body: { "application/jsonl": { type: "object" } },
         response: { 200: { "text/event-stream": true } },
       },
@@ -388,26 +388,26 @@ describe("stream slot", () => {
     });
   });
 
-  it("leaves streamed statuses unconstrained by response schemas", () => {
+  it("leaves raw statuses unconstrained by response schemas", () => {
     defineEndpoint({
       validate: { response: { 400: NotFound } },
-      stream: { response: { 200: { "text/event-stream": true } } },
+      raw: { response: { 200: { "text/event-stream": true } } },
 
       handler: () => new ReadableStream(),
     });
     defineEndpoint({
       validate: { response: { 400: NotFound } },
 
-      // @ts-expect-error without a streamed status the handler must match the schemas
+      // @ts-expect-error without a raw status the handler must match the schemas
       handler: () => new ReadableStream(),
     });
   });
 
-  it("rejects stream entries that are not media types", () => {
+  it("rejects raw entries that are not media types", () => {
     expect(() =>
       defineEndpoint({
         // @ts-expect-error `sse` is not a media type
-        stream: { response: { 200: { sse: true } } },
+        raw: { response: { 200: { sse: true } } },
 
         handler: () => null,
       }),
@@ -881,8 +881,8 @@ describe("typos and form mixing", () => {
       defineEndpoint({ method: "GET", get: { handler: () => null } }),
     ).toThrow(TypeError);
     expect(() =>
-      // @ts-expect-error stream belongs to a method
-      defineEndpoint({ stream: {}, get: { handler: () => null } }),
+      // @ts-expect-error raw belongs to a method
+      defineEndpoint({ raw: {}, get: { handler: () => null } }),
     ).toThrow(TypeError);
   });
 });

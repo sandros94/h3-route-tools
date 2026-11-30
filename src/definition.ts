@@ -4,7 +4,7 @@ import type { HTTPMethod, Middleware } from "h3";
 import type {
   AnyEndpoint,
   EndpointDefinition,
-  EndpointStream,
+  EndpointRaw,
   MethodEndpointDef,
   MethodValidate,
   MultiEndpointDef,
@@ -14,7 +14,7 @@ import type {
   SharedValidate,
   SingleEndpointDef,
   StatusSchemas,
-  StreamMediaTypes,
+  RawMediaTypes,
 } from "./endpoint.ts";
 import { defined } from "./_internal/object.ts";
 
@@ -58,7 +58,7 @@ const isSingleKey = knownKeys<SingleEndpointDef>({
   method: true,
   decodeParams: true,
   validate: true,
-  stream: true,
+  raw: true,
   middleware: true,
   openapi: true,
   handler: true,
@@ -71,7 +71,7 @@ const isSharedKey = knownKeys<Omit<MultiEndpointDef, Lowercase<HTTPMethod>>>({
 });
 const isMethodDefKey = knownKeys<MethodEndpointDef>({
   validate: true,
-  stream: true,
+  raw: true,
   middleware: true,
   openapi: true,
   handler: true,
@@ -92,7 +92,7 @@ const isSharedValidateKey = knownKeys<SharedValidate>({
   onError: true,
 });
 const isResponseKey = knownKeys<ResponseDescriptor>({ headers: true, body: true });
-const isStreamKey = knownKeys<EndpointStream>({ body: true, response: true });
+const isRawKey = knownKeys<EndpointRaw>({ body: true, response: true });
 const isMediaType = (key: string) =>
   /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
 const mediaTypeHint = (key: string) =>
@@ -248,7 +248,7 @@ function operationOf(
         layers.responses,
         responsesOf(validate.response, { at: `${validateAt}response.` }),
       ),
-      stream: streamOf(def.stream, { at: `${at}stream.` }),
+      raw: rawOf(def.raw, { at: `${at}raw.` }),
       onError:
         optionalFunction(validate.onError, { at: `${validateAt}onError.` }) ?? layers.onError,
       openapi: Object.freeze([
@@ -343,28 +343,27 @@ function schemasOf(
   return mapOf(value, { ...check, item: schema });
 }
 
-function streamOf(value: unknown, { at }: At): Readonly<EndpointStream> | undefined {
+function rawOf(value: unknown, { at }: At): Readonly<EndpointRaw> | undefined {
   if (value === undefined) return undefined;
-  const stream = record(value, { at });
-  checkKeys(stream, { at, known: isStreamKey, what: "a stream key" });
+  const raw = record(value, { at });
+  checkKeys(raw, { at, known: isRawKey, what: "a raw key" });
   return Object.freeze(
     defined({
-      body:
-        stream.body === undefined ? undefined : streamMediaTypes(stream.body, { at: `${at}body.` }),
+      body: raw.body === undefined ? undefined : rawMediaTypes(raw.body, { at: `${at}body.` }),
       response:
-        stream.response === undefined
+        raw.response === undefined
           ? undefined
-          : mapOf(stream.response, {
+          : mapOf(raw.response, {
               at: `${at}response.`,
               known: isStatus,
               what: "a status code",
-              item: streamMediaTypes,
+              item: rawMediaTypes,
             }),
     }),
   );
 }
 
-function streamMediaTypes(value: unknown, { at }: At): StreamMediaTypes {
+function rawMediaTypes(value: unknown, { at }: At): RawMediaTypes {
   return mapOf(value, {
     at,
     known: isMediaType,
@@ -374,7 +373,7 @@ function streamMediaTypes(value: unknown, { at }: At): StreamMediaTypes {
       item === true || isObject(item)
         ? item
         : refuse({ at: itemAt, reason: "is not true or a JSON Schema" }),
-  }) as StreamMediaTypes;
+  }) as RawMediaTypes;
 }
 
 function mapOf<T>(

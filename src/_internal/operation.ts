@@ -31,7 +31,7 @@ export function operationHandler(
   const allowHead = method?.includes("GET") === true && !method.includes("HEAD");
   const declared = [
     ...Object.keys(operation.body ?? {}),
-    ...Object.keys(operation.stream?.body ?? {}),
+    ...Object.keys(operation.raw?.body ?? {}),
   ];
   return defineHandler({
     middleware: [(event) => bindDecodeParams(event, operation), ...middleware],
@@ -61,7 +61,7 @@ function bodyGate(
   const key = matchMediaType(declared, { against: type })! as MediaType;
   return Object.hasOwn(body, key)
     ? { schema: body[key]!, kind: bodyKind(type), declared, onError }
-    : { kind: "stream", type, declared: Object.keys(body) };
+    : { kind: "raw", type, declared: Object.keys(body) };
 }
 
 function announcesBody(headers: Headers): boolean {

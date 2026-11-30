@@ -9,7 +9,7 @@ const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 /**
  * Validates a handler return against the `validate.response` schema of the status it responds with
  * (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT.
- * Errors pass through, as does anything for a `stream.response` status and a `Response` or a stream
+ * Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream
  * for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
  * body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a
  * `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included),
@@ -42,12 +42,12 @@ async function validatedBody(
   value: unknown,
   { event, operation, status }: { event: H3Event; operation: OperationDefinition; status: string },
 ): Promise<unknown> {
-  const { response, stream } = operation;
+  const { response, raw } = operation;
   if (!response) return value;
   const opaque = isResponse(value) ? "a Response" : isStream(value) ? "a stream" : undefined;
-  const streamed = stream?.response !== undefined && Object.hasOwn(stream.response, status);
+  const rawStatus = raw?.response !== undefined && Object.hasOwn(raw.response, status);
   if (!Object.hasOwn(response, status)) {
-    if (opaque || streamed) return value;
+    if (opaque || rawStatus) return value;
     const headersOnly =
       operation.responseHeaders && Object.hasOwn(operation.responseHeaders, status);
     throw new TypeError(
@@ -58,12 +58,12 @@ async function validatedBody(
   }
   const schema = response[Number(status)]!;
   if (opaque) {
-    if (streamed) return value;
+    if (rawStatus) return value;
     if (isBodyless(value) || isRedirectNote(value, { event, status })) {
       return validated(schema, { value: null, status }).then(() => value);
     }
     throw new TypeError(
-      `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under stream.response`,
+      `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under raw.response`,
     );
   }
   return validated(schema, { value, status });

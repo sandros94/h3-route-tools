@@ -13,12 +13,12 @@ type ServerRequest = H3Event["req"];
  *
  * - a schema gate: the schema of the matched media type, its {@link BodyKind} (`undefined` for a
  *   request without `Content-Type`) and the declared media types, which a `415` lists
- * - a stream gate (`kind: "stream"`) for a media type declared under `stream.body`: the request
+ * - a raw gate (`kind: "raw"`) for a media type declared under `raw.body`: the request
  *   media type and the media types with a schema, which the `415` of a parsing reader lists
  *
  * @example
  * const gate: BodyGate = { schema: Issue, kind: "json", declared: ["application/json"], onError };
- * const stream: BodyGate = { kind: "stream", type: "application/octet-stream", declared: ["application/json"] };
+ * const raw: BodyGate = { kind: "raw", type: "application/octet-stream", declared: ["application/json"] };
  */
 export type BodyGate =
   | {
@@ -27,7 +27,7 @@ export type BodyGate =
       readonly declared: readonly string[];
       readonly onError: ValidationErrorHook | undefined;
     }
-  | { readonly kind: "stream"; readonly type: string; readonly declared: readonly string[] };
+  | { readonly kind: "raw"; readonly type: string; readonly declared: readonly string[] };
 
 type Readers = {
   [K in "json" | "text" | "formData" | "arrayBuffer" | "bytes" | "blob"]: () => Promise<unknown>;
@@ -66,7 +66,7 @@ export function gateRequest(event: H3Event, gate: BodyGate): void {
  * - `clone()` is a copy wrapped alike
  * - `body` is the raw stream, which bypasses every reader above
  *
- * Under a stream gate, `json()`, `text()` and `formData()` reject with a `415`.
+ * Under a raw gate, `json()`, `text()` and `formData()` reject with a `415`.
  *
  * @example
  * event.req = validatedRequest(event.req, { schema: Issue, kind: "json", declared, onError });
@@ -77,9 +77,7 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
   const readBytes = () => (bytes ??= req.arrayBuffer());
 
   const readers: Readers = {
-    ...(gate.kind === "stream"
-      ? streamReaders(gate)
-      : schemaReaders(gate, { contentType, readBytes })),
+    ...(gate.kind === "raw" ? rawReaders(gate) : schemaReaders(gate, { contentType, readBytes })),
     arrayBuffer: () => readBytes().then((buffer) => buffer.slice(0)),
     bytes: () => readBytes().then((buffer) => new Uint8Array(buffer.slice(0))),
     blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
@@ -108,13 +106,13 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
   });
 }
 
-function streamReaders({ type, declared }: Extract<BodyGate, { kind: "stream" }>): ParsingReaders {
+function rawReaders({ type, declared }: Extract<BodyGate, { kind: "raw" }>): ParsingReaders {
   const refuse = () => Promise.reject(unsupportedMediaType(type, { declared }));
   return { json: refuse, text: refuse, formData: refuse };
 }
 
 function schemaReaders(
-  gate: Exclude<BodyGate, { kind: "stream" }>,
+  gate: Exclude<BodyGate, { kind: "raw" }>,
   { contentType, readBytes }: { contentType: string; readBytes: () => Promise<ArrayBuffer> },
 ): ParsingReaders {
   let text: Promise<string> | undefined;

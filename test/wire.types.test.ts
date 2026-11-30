@@ -245,7 +245,7 @@ describe("call signature response", () => {
   it("types streamed statuses as a byte stream", () => {
     const ep = defineEndpoint({
       validate: { response: { 400: NotFound } },
-      stream: { response: { 200: { "text/event-stream": true } } },
+      raw: { response: { 200: { "text/event-stream": true } } },
 
       handler: () => new ReadableStream(),
     });
@@ -409,7 +409,7 @@ describe("wire contract phantom", () => {
     const text = defineEndpoint({
       method: "POST",
       validate: { body: { "text/plain": z.string() } },
-      stream: { body: { "application/octet-stream": true } },
+      raw: { body: { "application/octet-stream": true } },
 
       handler: () => null,
     });
@@ -460,7 +460,7 @@ describe("wire contract phantom", () => {
   it("types streamed statuses as a byte stream next to the declared ones", () => {
     const ep = defineEndpoint({
       validate: { response: { 400: NotFound } },
-      stream: { response: { 200: { "text/event-stream": true } } },
+      raw: { response: { 200: { "text/event-stream": true } } },
 
       handler: () => new ReadableStream(),
     });
@@ -472,7 +472,7 @@ describe("wire contract phantom", () => {
 
   it("types a streamed status of a JSON media type as unknown, which ofetch parses", () => {
     const ep = defineEndpoint({
-      stream: {
+      raw: {
         response: { 200: { "application/json": true }, 206: { "application/x-ndjson": true } },
       },
 
@@ -487,7 +487,7 @@ describe("wire contract phantom", () => {
 
   it("types a non-JSON streamed status as ofetch detects its response type", () => {
     const ep = defineEndpoint({
-      stream: {
+      raw: {
         response: {
           200: { "text/event-stream": true },
           201: { "text/csv": true },

@@ -126,7 +126,7 @@ describe("components", () => {
   it("names the component of a schema marked by a sibling of its reference", async () => {
     const endpoint = defineEndpoint({
       method: "GET",
-      stream: {
+      raw: {
         response: {
           200: {
             "application/x-ndjson": {
@@ -502,7 +502,7 @@ describe("components", () => {
     };
     const endpoint = defineEndpoint({
       method: "POST",
-      stream: {
+      raw: {
         body: { "application/jsonl": event },
         response: { 200: { "text/event-stream": event, "application/json": event } },
       },

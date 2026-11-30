@@ -10,7 +10,7 @@ export type {
   EndpointMethod,
   EndpointRequest,
   EndpointResponse,
-  EndpointStream,
+  EndpointRaw,
   EndpointTypes,
   EndpointValidate,
   EndpointClientRequest,
@@ -31,7 +31,7 @@ export type {
   ResponseDescriptor,
   StatusResponses,
   StatusSchemas,
-  StreamMediaTypes,
+  RawMediaTypes,
   ValidatedInput,
   ValidationErrorHook,
 } from "./endpoint.ts";

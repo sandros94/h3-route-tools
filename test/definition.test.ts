@@ -53,14 +53,14 @@ describe("single form", () => {
   it("keeps every declared part", () => {
     const onError = () => ({ status: 422 });
     const handler = () => new ReadableStream();
-    const stream = { response: { 200: { "text/event-stream": true } } } as const;
+    const raw = { response: { 200: { "text/event-stream": true } } } as const;
     const openapi = { operationId: "createIssue" };
     const definition = getEndpointDefinition(
       defineEndpoint({
         method: "POST",
         openapi,
         validate: { params: Params, query: Query, headers: Headers, body: Body, onError },
-        stream,
+        raw,
 
         middleware: [auth, audit],
 
@@ -73,7 +73,7 @@ describe("single form", () => {
       query: Query,
       headers: Headers,
       body: { "application/json": Body },
-      stream,
+      raw,
       onError,
       openapi: [openapi],
       middleware: [auth, audit],
@@ -118,7 +118,7 @@ describe("single form", () => {
         method: "POST",
         openapi,
         validate: { body: Body, response: { 201: Issue } },
-        stream: { body: { "application/jsonl": true }, response: { 200: { "text/plain": true } } },
+        raw: { body: { "application/jsonl": true }, response: { 200: { "text/plain": true } } },
 
         middleware: [auth],
 
@@ -135,10 +135,10 @@ describe("single form", () => {
       operation.response,
       operation.openapi,
       operation.middleware,
-      operation.stream,
-      operation.stream?.body,
-      operation.stream?.response,
-      operation.stream?.response?.[200],
+      operation.raw,
+      operation.raw?.body,
+      operation.raw?.response,
+      operation.raw?.response?.[200],
     ]) {
       expect(Object.isFrozen(built)).toBe(true);
     }
@@ -427,29 +427,25 @@ describe("refusals", () => {
       /validate\.body: '\*\/json' is not a media type: `\*` stands only/,
     ],
     [
-      "a stream media range with a partial wildcard",
-      { stream: { response: { 200: { "text/event-*": true } } }, handler },
-      /stream\.response\.200: 'text\/event-\*' is not a media type: `\*` stands only/,
+      "a raw media range with a partial wildcard",
+      { raw: { response: { 200: { "text/event-*": true } } }, handler },
+      /raw\.response\.200: 'text\/event-\*' is not a media type: `\*` stands only/,
     ],
     [
-      "a stream body media type with parameters",
-      { stream: { body: { "text/plain; charset=utf-8": true } }, handler },
-      /stream\.body: 'text\/plain; charset=utf-8' is not a media type: declare it without parameters/,
+      "a raw body media type with parameters",
+      { raw: { body: { "text/plain; charset=utf-8": true } }, handler },
+      /raw\.body: 'text\/plain; charset=utf-8' is not a media type: declare it without parameters/,
     ],
     [
       "a response key that is no status code",
       { validate: { response: { ok: Issue } }, handler },
       /validate\.response: 'ok' is not a status code/,
     ],
+    ["an unknown raw key", { raw: { reply: {} }, handler }, /raw: 'reply' is not a raw key/],
     [
-      "an unknown stream key",
-      { stream: { reply: {} }, handler },
-      /stream: 'reply' is not a stream key/,
-    ],
-    [
-      "a stream key that is no media type",
-      { stream: { response: { 200: { sse: true } } }, handler },
-      /stream\.response\.200: 'sse' is not a media type/,
+      "a raw key that is no media type",
+      { raw: { response: { 200: { sse: true } } }, handler },
+      /raw\.response\.200: 'sse' is not a media type/,
     ],
     [
       "middleware that is no list",
