@@ -11,9 +11,11 @@ const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
  * (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT.
  * Errors pass through, as does anything for a `stream.response` status and a `Response` or a stream
  * for an undeclared status. A plain value for an undeclared status is refused. A `Response` without
- * body (h3's `noContent()` included) is validated as `null` and sent as is, while a stream or
- * a `Response` with a body for a validated status is refused. An invalid value throws an opaque 500
- * that keeps the issues in its `data`.
+ * body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a
+ * `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included),
+ * whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a
+ * body for a validated status is refused. An invalid value throws an opaque 500 that keeps the
+ * issues in its `data`.
  *
  * @example
  * return validatedResponse(await handler(event), { event, operation });
@@ -36,7 +38,9 @@ export async function validatedResponse(
   const schema = response[Number(status)]!;
   if (opaque) {
     if (streamed) return value;
-    if (isBodyless(value)) return validated(schema, { value: null, status }).then(() => value);
+    if (isBodyless(value) || isRedirectNote(value, { event, status })) {
+      return validated(schema, { value: null, status }).then(() => value);
+    }
     throw new TypeError(
       `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under stream.response`,
     );
@@ -80,6 +84,21 @@ function isHTTPResponse(value: unknown): value is HTTPResponse {
 
 function isBodyless(value: unknown): boolean {
   return isResponse(value) && value.body == null;
+}
+
+/** The redirect statuses of the Fetch standard, the ones fetch follows. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** A redirect `Response`, whose `Location` is its own or one h3 merges from `event.res.headers`. */
+function isRedirectNote(
+  value: unknown,
+  { event, status }: { event: H3Event; status: string },
+): boolean {
+  return (
+    isResponse(value) &&
+    REDIRECT_STATUSES.has(Number(status)) &&
+    (value.headers.has("location") || event.res.headers.has("location"))
+  );
 }
 
 function isStream(value: unknown): boolean {

@@ -1,4 +1,5 @@
 import { defineEndpoint, getEndpointInput } from "h3-route-tools";
+import { redirect } from "nitro/h3";
 import { useDatabase } from "nitro/database";
 import { z } from "zod";
 
@@ -28,8 +29,6 @@ export default defineEndpoint({
       INSERT INTO clicks (linkId, referrer, userAgent)
       VALUES (${link.id}, ${headers.get("referer")}, ${headers.get("user-agent")})
     `;
-    event.res.status = 302;
-    event.res.headers.set("location", link.target);
-    return null;
+    return redirect(link.target);
   },
 });

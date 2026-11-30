@@ -6,6 +6,7 @@ import {
   getRouterParams,
   getValidatedRouterParams,
   noContent,
+  redirect,
   readBody,
 } from "h3";
 import type { H3Event, HTTPError, HTTPResponse, Middleware } from "h3";
@@ -1346,6 +1347,38 @@ describe("response validation", () => {
       });
     expect((await ep(z.null()).fetch(request("/", { method: "POST" }))).status).toBe(202);
     expect((await ep(z.undefined()).fetch(request("/", { method: "POST" }))).status).toBe(500);
+  });
+
+  it("validates a redirect's body as null: h3's redirect() note, Response.redirect(), a bare 302", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: User, 302: z.null(), 303: z.object({ to: z.string() }) } },
+
+      handler: (event) => {
+        const kind = event.url.searchParams.get("kind");
+        if (kind === "h3") return redirect("/next");
+        if (kind === "fetch") return Response.redirect("http://localhost/next", 302);
+        if (kind === "data") return redirect("/next", 303);
+        if (kind === "unlocated") return new Response("<p>moved</p>", { status: 302 });
+        event.res.status = 302;
+        event.res.headers.set("location", "/next");
+        return null;
+      },
+    });
+    const { app, errors } = capturing(ep);
+    for (const kind of ["h3", "fetch", "bare"]) {
+      const res = await fetchVia(app, `/?kind=${kind}`);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toMatch(/\/next$/);
+    }
+    expect((await fetchVia(app, "/?kind=data")).status).toBe(500);
+    expect((await fetchVia(app, "/?kind=unlocated")).status).toBe(500);
+    expect(errors.map((error) => error.message)).toEqual([
+      "Response validation failed",
+      expect.stringMatching(
+        /returned a Response for status 302, which validate\.response declares/,
+      ),
+    ]);
   });
 
   it("reads the status of an HTTPResponse from another h3 copy, as h3 does", async () => {
