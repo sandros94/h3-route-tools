@@ -8,6 +8,7 @@ import type {
   EndpointOperation,
   EndpointRoute,
   InferRoutes,
+  MethodName,
   TypedFormData,
   TypedSearchParams,
 } from "../src/index.ts";
@@ -720,6 +721,22 @@ describe("createEndpointFetch rou3 route grammar", () => {
       await g("/a/_payload.json");
     }),
   );
+
+  it("names the route a refused concrete path may reach and the way out, the path alone taken", () => {
+    type PathOf<P extends string, M extends MethodName = "GET"> = Parameters<typeof g<P, M>>[0];
+    expectTypeOf<
+      PathOf<"/re/12">
+    >().toEqualTypeOf<"'/re/12' may or may not match '/re/:id(\\d+)': call the route with routerParams">();
+    expectTypeOf<
+      PathOf<"/mix/a.b", "POST">
+    >().toEqualTypeOf<"'/mix/a.b' may or may not match '/mix/:name.:ext': call the route with routerParams">();
+    expectTypeOf<
+      PathOf<"/a/_payload.json">
+    >().toEqualTypeOf<"'/a/_payload.json' may or may not match '/**/_payload.json': call the route with routerParams">();
+    expectTypeOf<["/re/12"]>().not.toExtend<Parameters<typeof g<"/re/12">>>();
+    expectTypeOf<[PathOf<"/re/12">]>().toExtend<Parameters<typeof g<"/re/12">>>();
+    expectTypeOf<PathOf<"/re/list">>().toEqualTypeOf<"/re/list">();
+  });
 
   it(
     "refuses a query or fragment in a concrete path",

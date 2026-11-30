@@ -89,6 +89,18 @@ type FirstReaching<Routes, List, Methods> = List extends [infer Head, ...infer R
     : never
   : never;
 
+/**
+ * The routes the path may or may not match in the first node of the matching list a request for
+ * one of `Methods` reaches, `never` when that node holds none.
+ */
+type Blocking<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
+  ? Reaching<Routes, Head, Methods> extends infer Found
+    ? [Found] extends [never]
+      ? Blocking<Routes, Rest, Methods>
+      : Extract<Found, OpaqueRoutes<Routes>>
+    : never
+  : never;
+
 type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> };
 
 type PathMatches<Routes, Path extends string> = Originals<
@@ -223,13 +235,21 @@ type Flat<T> = { [K in keyof T]: T[K] };
 type RouteOptions<Op, Route, Path, M> = MethodOption<M> &
   Flat<ParamsOption<Op, Route, Path> & QueryOption<Part<Op, "query">> & BodyOption<Op, M>>;
 
-type UnmatchedOptions<Routes, Path extends string> =
+type LooseOptions = Pick<FetchOptions, "method" | "query" | "params" | "headers" | "body">;
+
+/**
+ * The options of a call reaching no operation: ofetch's own for a path no route matches or one a
+ * route may or may not match, which {@link PathInput} refuses, else a `method` the path answers.
+ */
+type UnmatchedOptions<Routes, Path extends string, M> =
   PathMatches<Routes, Path> extends infer List extends unknown[]
     ? List extends []
-      ? Pick<FetchOptions, "method" | "query" | "params" | "headers" | "body">
-      : MethodsAt<Routes, Path> extends infer A extends string
-        ? { method: A | Lowercase<A> }
-        : never
+      ? LooseOptions
+      : [Blocking<Routes, List, Lookup<Upper<M>>>] extends [never]
+        ? MethodsAt<Routes, Path> extends infer A extends string
+          ? { method: A | Lowercase<A> }
+          : never
+        : LooseOptions
     : never;
 
 type CallOptions<
@@ -241,7 +261,7 @@ type CallOptions<
   Route = RouteOf<Routes, Path, Upper<M>>,
 > = BaseOptions &
   ([Route] extends [never]
-    ? UnmatchedOptions<Routes, Path>
+    ? UnmatchedOptions<Routes, Path, M>
     : RouteOptions<Operation<Routes, Route, M>, Route, Path, M>) & {
     responseType?: R;
     ignoreResponseError?: E;
@@ -252,13 +272,24 @@ type CallArgs<Routes, Path extends string, M, R, E> =
     ? [options?: CallOptions<Routes, Path, M, R, E>]
     : [options: CallOptions<Routes, Path, M, R, E>];
 
-type PathInput<Routes, Path extends string> = Path extends keyof Routes
+/**
+ * The path of a call: a route path, or a concrete path some route matches, refused with a message
+ * when it holds a query or a fragment, or when the route a `M` request reaches may or may not
+ * match it.
+ */
+type PathInput<Routes, Path extends string, M> = Path extends keyof Routes
   ? Path
   : Path extends `${string}${"?" | "#"}${string}`
     ? `${Path} holds a query or a fragment: pass the query as \`query\``
-    : PathMatches<Routes, Path> extends []
-      ? keyof Routes & string
-      : Path;
+    : PathMatches<Routes, Path> extends infer List
+      ? List extends []
+        ? keyof Routes & string
+        : Blocking<Routes, List, Lookup<Upper<M>>> extends infer Route extends string
+          ? [Route] extends [never]
+            ? Path
+            : `'${Path}' may or may not match '${Route}': call the route with routerParams`
+          : Path
+      : never;
 
 type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
   ? undefined
@@ -340,7 +371,7 @@ export interface EndpointFetch<Routes> {
     R extends ResponseType = "json",
     E extends boolean = false,
   >(
-    path: PathInput<Routes, Path>,
+    path: PathInput<Routes, Path, M>,
     ...options: CallArgs<Routes, Path, M, R, E>
   ): Promise<Data<Reached<Routes, Path, M>, M, R, E>>;
   raw<
@@ -349,7 +380,7 @@ export interface EndpointFetch<Routes> {
     R extends ResponseType = "json",
     E extends boolean = false,
   >(
-    path: PathInput<Routes, Path>,
+    path: PathInput<Routes, Path, M>,
     ...options: CallArgs<Routes, Path, M, R, E>
   ): Promise<RawData<Reached<Routes, Path, M>, M, R, E>>;
   native: typeof fetch;
