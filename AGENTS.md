@@ -27,7 +27,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `src/openapi/` (`h3-route-tools/openapi`): OpenAPI document generation
 - `src/rou3/` (`h3-route-tools/rou3`): verbatim rou3 fork (see Generated and vendored code)
 - `src/nitro/` (`h3-route-tools/nitro`): nitro module (`routeTools` options, typegen, `register` records, OpenAPI). `src/nitro/runtime/`: the document handlers nitro bundles (`jit`, `prerender`)
-- `src/nuxt/` (`h3-route-tools/nuxt`): Nuxt module built on the nitro module, `types.nuxtFetch` and request type extractors
+- `src/nuxt/` (`h3-route-tools/nuxt`): Nuxt module built on the nitro module, typing Nuxt's own `$fetch` and `useFetch` (request type extractors, a `ServerRoutes` augmentation)
 - `src/nuxt/runtime/app/` (`h3-route-tools/nuxt/runtime`, entry `client.ts`): app-side endpoint clients (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch`, `endpointClient`), own `tsconfig.json`
 - `src/cli.ts`: the `h3-route-tools` bin (`h3-route-tools nitro prepare [dir]` writes the route types of a nitro app)
 - `src/_internal/`: shared internals, not exported as a subpath
@@ -39,10 +39,9 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `test/registry/`: type tests for the route registry augmentation, own `tsconfig.json`
 - `test/runtime/`: runtime matrix (node, bun, deno, workerd) run against `dist/`
 - `test/fixtures/`: shared fixtures (rou3 alias, nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests)
-- `bench/types/`: type-checking performance bench
-- `docs/limitations.md`: known limitations, grouped by where they come from
+- `docs/limitations/`: known limitations, an `index.md` (with the library's own design limits under "Our choices") and one page per upstream
 - `playgrounds/h3-*`: example h3 apps (pnpm workspace packages), used for typecheck
-- `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`) typing Nuxt's own `useFetch` and `$fetch` with `types.nuxtFetch`, without the endpoint clients, used for typecheck
+- `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`) typing Nuxt's own `useFetch` and `$fetch`, without the endpoint clients, used for typecheck
 - `playgrounds/nuxt-tracker/`: a full-stack Nuxt issue tracker (accounts, sessions, SQLite through nitro's `useDatabase`) on the Nuxt module, used for typecheck. Its built server needs `NUXT_APP_SECRET` (see its `.env.example`)
 - `playgrounds/nitro-links/`: a nitro link shortener API (accounts, sessions, SQLite through `useDatabase`, `302` redirects recording clicks, an NDJSON click report, an HTML admin page) on the nitro module, used for typecheck. Its server needs `NITRO_SESSION_PASSWORD` (see its `.env.example`)
 
@@ -55,14 +54,13 @@ Notes:
 
 - Runtime: Node `>=26.13.0`, pnpm `11.29.0` (`devEngines`). `.ts` scripts run directly with `node` (no tsx).
 - Install: `pnpm install`.
-- Prepare: `pnpm dev:prepare` (stub build, git hooks, route types of the nitro fixture, `nuxt prepare` of the Nuxt fixtures). Run it once after install. Typecheck and tests resolve `h3-route-tools/*` through `dist/`, so they need at least `pnpm stub`.
+- Prepare: `pnpm dev:prepare` (stub build, git hooks, route types of the nitro fixture, `nuxt prepare` of the Nuxt fixtures, each playground's `dev:prepare`). Run it once after install. Typecheck and tests resolve `h3-route-tools/*` through `dist/`, so they need at least `pnpm stub`.
 - Build: `pnpm build` (obuild, `dist/`). `pnpm stub` for a stub build.
 - Lint and format: `pnpm lint` (oxlint + `oxfmt --check`), `pnpm fmt` to fix.
 - Typecheck: `pnpm typecheck` (root project, then `test/registry` and `src/nuxt/runtime/app`, then the bin (`node dist/cli.mjs nitro prepare`) and `tsc` of `test/nitro/fixtures/app`, then `nuxt prepare` and `tsc -b` of `test/nuxt/fixtures/app` and `test/nuxt/fixtures/defaults`).
 - Tests: `pnpm test` (vitest projects: `h3-route-tools`, every `test/**/*.test.ts` but the alias and e2e tests, `rou3-alias`, `nitro-fixture`, the `test/nitro/*.e2e.test.ts`, and `nuxt-fixture`, the `test/nuxt/*.e2e.test.ts`). `pnpm test:coverage` for coverage of `src/`.
 - The Nuxt browser tests need Chromium: `pnpm exec playwright-core install chromium-headless-shell`.
 - Runtime matrix: `pnpm test:runtimes` (builds, then runs `test/runtime/suite.mjs` on node, bun, deno, workerd via miniflare). Bun and Deno come from PATH or `~/.bun/bin`, `~/.deno/bin`.
-- Type bench: `pnpm bench:types [sizes...]` (default `200 1000 2000` routes). Writes to the gitignored `bench/types/generated/` and `bench/types/.perf/`.
 - Playground typecheck: `pnpm typecheck:playgrounds`. Single playground: `pnpm -C playgrounds/<name> typecheck`.
 - Playground smokes: the h3 playgrounds' `smoke` script (`node smoke.ts`, run from the playground dir).
 - Pre-commit hook (simple-git-hooks): `pnpm stub && pnpm lint && pnpm typecheck`.
@@ -72,7 +70,7 @@ Notes:
 
 - Runtime tests: `*.test.ts`. Type tests: `*.types.test.ts` with `expectTypeOf` (the lint rule `vitest/expect-expect` is off for them).
 - Type tests are checked by `pnpm typecheck` (tsc includes `test/**`), not by vitest typecheck mode.
-- Playgrounds, the bench and the nitro and Nuxt fixtures use `*.check.ts` files: type-level assertions checked by their `typecheck`. The fixtures' probes use `expectTypeOf` and `@ts-expect-error` with a reason. The nitro fixture's probes sit at its root, the Nuxt fixture's in `app/` or `server/`, which picks the `.nuxt` tsconfig checking them.
+- Playgrounds and the nitro and Nuxt fixtures use `*.check.ts` files: type-level assertions checked by their `typecheck`. The fixtures' probes use `expectTypeOf` and `@ts-expect-error` with a reason. The nitro fixture's probes sit at its root, the Nuxt fixture's in `app/` or `server/`, which picks the `.nuxt` tsconfig checking them.
 - nitro module e2e tests: `test/nitro/*.e2e.test.ts`, run with `test/nitro/harness.ts` against `test/nitro/fixtures/app/`, each app with its own build and output dirs in the gitignored `test/nitro/.tmp/`. Config variants are config overrides of the fixture. Dev tests run on a copy of the fixture in `test/nitro/.tmp/`.
 - Nuxt module e2e tests: `test/nuxt/*.e2e.test.ts`, run with `@nuxt/test-utils/e2e` (`setup`, `$fetch`, `createPage`) or `@nuxt/kit` (`loadNuxt`, `buildNuxt`) against `test/nuxt/fixtures/app/`. Config variants are `nuxtConfig` overrides of the fixture. Dev tests run on a copy of the fixture in the gitignored `test/nuxt/.tmp/`.
 - `test/rou3/drift.test.ts` compares the fork against the installed `rou3`. `test/rou3/alias.test.ts` runs in its own vitest project with `h3-route-tools/rou3` aliased.
