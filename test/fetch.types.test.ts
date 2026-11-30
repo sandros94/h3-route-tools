@@ -637,12 +637,6 @@ describe("createEndpointFetch over a generated route module", () => {
 
 const echo = <const T extends string>(value: T) =>
   defineEndpoint({ method: "GET", handler: () => value });
-const byId = defineEndpoint({
-  method: "GET",
-  validate: { params: z.object({ id: z.coerce.number() }) },
-
-  handler: () => "by-id" as const,
-});
 const grammar = defineEndpoints({
   "/opt/:id?": echo("opt"),
   "/plus/:rest+": echo("plus"),
@@ -656,7 +650,14 @@ const grammar = defineEndpoints({
   "/f/:id/**": echo("f"),
   "/n/(\\d+)/:a": echo("n"),
   "/**/_payload.json": echo("payload"),
-  "/p/:tenant": defineEndpoints({ "/x/:id": byId }),
+  "/p/:tenant": defineEndpoints({
+    "/x/:id": defineEndpoint({
+      method: "GET",
+      validate: { params: z.object({ tenant: z.string(), id: z.coerce.number() }) },
+
+      handler: () => "by-id" as const,
+    }),
+  }),
 });
 
 describe("createEndpointFetch rou3 route grammar", () => {

@@ -103,7 +103,7 @@ export function registerHandler(
   { route, handler, specifier }: Pick<RegisteredRecord, "route" | "handler" | "specifier">,
   { base }: { base: string },
 ): string {
-  const message = `routeTools.register '${route}': the default export of '${handler}' is not a defineEndpoints record`;
+  const message = `routeTools.register '${route}': the default export of '${handler}' is not a defineEndpoints record: serve a plain handler as a route file`;
   return `import { H3 } from "nitro/h3";
 import { defineEndpoints } from "h3-route-tools";
 import * as record from ${JSON.stringify(specifier)};

@@ -61,5 +61,15 @@ export const tenantRecord = {
     }),
   }),
 };
+export const idRecord = {
+  default: defineEndpoints({
+    "/x/:id": defineEndpoint({
+      method: "GET",
+      validate: { params: z.object({ id: z.string() }).strict() },
+
+      handler: () => "by id" as const,
+    }),
+  }),
+};
 export const notRecord = { default: getOnly.default };
 export const noDefault = { endpoints: record.default };

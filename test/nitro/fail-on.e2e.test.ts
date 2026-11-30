@@ -34,7 +34,7 @@ describe("a build whose OpenAPI document has errors", async () => {
   it("fails on a registered module whose default export is not a defineEndpoints record", () => {
     expect(unregistered.failure).toEqual(failed);
     expect(unregistered.report).toContain(
-      `error load-failed * /broken/**: routeTools.register '/broken': the default export of '${notRecord}' is not a defineEndpoints record`,
+      `error load-failed * /broken/**: routeTools.register '/broken': the default export of '${notRecord}' is not a defineEndpoints record: serve a plain handler as a route file`,
     );
   });
 });

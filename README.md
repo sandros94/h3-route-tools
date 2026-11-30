@@ -86,7 +86,7 @@ export const app = new H3().register(endpoints);
 - `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent.
 - In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method.
 - `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
-- The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` may declare `tenant` in its params schema. A record whose params schemas declare keys its paths do not capture is open: it is no h3 plugin, and `register()` refuses it until a record nests it under a prefix capturing those keys.
+- The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against the full path. A record whose params schemas require keys its paths do not capture is open: `register()` refuses it until a record nests it under a prefix capturing those keys.
 
 What a request gets when it does not match:
 

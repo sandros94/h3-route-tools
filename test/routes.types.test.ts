@@ -181,7 +181,8 @@ describe("defineEndpoints", () => {
     expectTypeOf(
       defineEndpoints({ "/f/:id/**": rest, "/n/(\\d+)": numbered }),
     ).toExtend<H3Plugin>();
-    expectTypeOf<RecordNeeds<{ "/f/:id/*": typeof rest }>>().toEqualTypeOf<"_">();
+    // optional keys the path does not capture are no needs
+    expectTypeOf<RecordNeeds<{ "/f/:id/*": typeof rest }>>().toBeNever();
   });
 
   it("flags params missing from the params schema", () => {
@@ -202,6 +203,9 @@ describe("defineEndpoints", () => {
     expectTypeOf(open).not.toExtend<H3Plugin>();
     // @ts-expect-error: an open record is no h3 plugin, 'id' is not a param of '/issues'
     new H3().register(open);
+    expectTypeOf<
+      Parameters<typeof open>[0]
+    >().toEqualTypeOf<"params schema key 'id' is never captured: nest this record under a prefix capturing it">();
     expectTypeOf<RouteIssues<{ "/issues": typeof issues }>>().toEqualTypeOf<{
       "/issues": unknown;
     }>();
@@ -299,6 +303,34 @@ describe("records nested under a param prefix", () => {
     expectTypeOf<keyof Params>().toEqualTypeOf<"tenant" | "id">();
     expectTypeOf({ tenant: "acme", id: "1" }).toExtend<Params>();
     expectTypeOf({ id: "1" }).not.toExtend<Params>();
+  });
+
+  it("flag params of the full path missing from the params schema", () => {
+    const byId = defineEndpoint({
+      validate: { params: z.object({ id: z.string() }).strict() },
+
+      handler: () => null,
+    });
+    defineEndpoints({
+      // @ts-expect-error: 'tenant' is missing from the params schema
+      "/p/:tenant": defineEndpoints({ "/x/:id": byId }),
+    });
+    expectTypeOf<
+      RouteIssues<{ "/p/:tenant": EndpointsPlugin<{ "/x/:id": typeof byId }> }>
+    >().toEqualTypeOf<{
+      "/p/:tenant": {
+        "param 'tenant' of '/p/:tenant/x/:id' is missing from the params schema": never;
+      };
+    }>();
+  });
+
+  it("leave a record closed whose params schemas only allow keys its paths do not capture", () => {
+    const maybeTenant = defineEndpoint({
+      validate: { params: z.object({ tenant: z.string().optional(), id: z.string() }) },
+
+      handler: () => null,
+    });
+    expectTypeOf(defineEndpoints({ "/x/:id": maybeTenant })).toExtend<H3Plugin>();
   });
 
   it("still flag params of their own path missing from the params schema", () => {
@@ -503,7 +535,7 @@ describe("inline endpoints", () => {
         get: { handler: () => [] },
       }),
     });
-    expectTypeOf(open["~needs"]).toEqualTypeOf<"id">();
+    expectTypeOf(open).not.toExtend<H3Plugin>();
     defineEndpoints({
       // @ts-expect-error: path segments are strings
       "/n/:id": defineEndpoint({

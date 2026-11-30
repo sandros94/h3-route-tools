@@ -19,6 +19,13 @@ Nuxt's request type extractors receive no method. The generated checks refuse a 
 - **Instead:** move the endpoint to a file without a method suffix, which the module types each method on its own.
 - **Upstream:** a method argument for Nuxt's request type extractors.
 
+## One endpoint shared by several method files
+
+Nuxt's request type extractors receive no method, so they read a method file's endpoint by every operation it declares. The generated checks therefore refuse a method file whose endpoint declares an operation nitro never routes to the file, also when the same endpoint is the default export of the method files of its other operations (`items.get.ts` and `items.delete.ts` both exporting a `{ get, delete }` endpoint). At runtime each file answers its own method, but Nuxt's `$fetch` would type each file by both operations.
+
+- **Instead:** move the endpoint to a file without a method suffix, or give each method file an endpoint of its own operation.
+- **Upstream:** a method argument for Nuxt's request type extractors.
+
 ## Error bodies of method files in Nuxt's route types
 
 Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file whose endpoint declares non-2xx responses, a route holding only their bodies as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:

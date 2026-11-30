@@ -2,9 +2,8 @@ import type { HTTPMethod } from "nitro/h3";
 import type {
   EndpointOperation,
   EndpointRoute,
-  EndpointsPlugin,
+  EndpointsDefinition,
   InferRoutes,
-  OpenEndpoints,
   OperationKey,
   RecordNeeds,
   RouteIssues,
@@ -82,6 +81,7 @@ type MethodFiles<Path extends string, Methods> = {
  * The methods nitro serves by the method files of a path, before its file without a method
  * suffix and the registered routes of the path: the method of each file, and HEAD by a GET file.
  *
+ * @internal
  * @example
  * type Served = FileMethods<{ GET: typeof import("./server/routes/notes/index.get.ts") }>; // "GET" | "HEAD"
  */
@@ -189,7 +189,9 @@ export type NitroRoutes<Files extends RouteFiles, Registered = {}> = MergeRoutes
 >;
 
 type RecordOf<Module> =
-  HandlerOf<Module> extends EndpointsPlugin | OpenEndpoints ? HandlerOf<Module> : never;
+  HandlerOf<Module> extends { readonly "~endpoints": EndpointsDefinition }
+    ? HandlerOf<Module>
+    : never;
 
 /**
  * The routes of a module registered with `routeTools.register`, mounted under `Route` as nitro
@@ -205,8 +207,9 @@ export type RegisteredRoutes<Route extends RoutePath, Module> = [RecordOf<Module
 
 /**
  * `unknown` when the default export of a module registered with `routeTools.register` is a
- * `defineEndpoints` record whose params schemas declare only keys its paths under `Route`
- * capture, else an object whose keys name the module and each key no path captures.
+ * `defineEndpoints` record whose params schemas fit the full paths of their endpoints under
+ * `Route`, else an object whose keys name the module and each mismatch: a key a schema requires
+ * that no path captures, or one of the checks of `RouteIssues` on the full paths.
  *
  * @example
  * undefined as unknown satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import("./server/lib/api.ts")>;
@@ -215,11 +218,18 @@ export type RecordIssues<Route extends string, Handler extends string, Module> =
   RecordOf<Module>,
 ] extends [never]
   ? RecordIssue<Route, Handler>
-  : NeedsIssue<Route, Handler, RecordNeeds<{ [K in Route]: RecordOf<Module> }>>;
+  : BothIssues<
+      NeedsIssue<Route, Handler, RecordNeeds<{ [K in Route]: RecordOf<Module> }>>,
+      Registered<Route, RouteIssues<{ [K in Route]: RecordOf<Module> }>[Route]>
+    >;
+
+type Registered<Route extends string, I> = unknown extends I
+  ? unknown
+  : { [K in keyof I & string as `routeTools.register '${Route}': ${K}`]: never };
 
 type RecordIssue<Route extends string, Handler extends string> = {
   [
-    K in `routeTools.register '${Route}': the default export of '${Handler}' is not a defineEndpoints record`
+    K in `routeTools.register '${Route}': the default export of '${Handler}' is not a defineEndpoints record: serve a plain handler as a route file`
   ]: never;
 };
 
@@ -284,30 +294,78 @@ type Covers<F, P> = F extends [infer FH extends string, ...infer FR]
     : false;
 
 /**
+ * How rou3 ranks a route ending in a catch-all against the record's bare `**` on the same node: a
+ * bare `**` ties with it, a `**:name` outranks it on one segment or more, a `*` or a
+ * `:name(.*)` outranks it on every path.
+ */
+type CatchAll<F extends string> = F extends `${string}/**`
+  ? "bare"
+  : F extends `${string}/**:${string}`
+    ? "named"
+    : "any";
+
+/**
  * Whether nitro's router serves every path of the record path `P` by the route `F`, both as node
  * segments, before the route of the record, which is the wildcard of the node its prefix `N`
- * lands on: `F` walks the prefix on the same nodes, sits below it or on it but off its wildcard,
- * and matches every path of `P`.
+ * lands on: `F` walks the prefix on the same nodes, then sits below it, or on it but off its
+ * wildcard, and matches every path of `P`, or ends on that wildcard and outranks the record there
+ * (`K`, see {@link CatchAll}). A bare `**` there takes the methods it is registered for, which
+ * {@link FileShadows} narrows.
  */
-type Takes<F, P, N extends unknown[]> = N extends [unknown, ...infer NR]
+type Takes<F, P, N extends unknown[], K> = N extends [unknown, ...infer NR]
   ? F extends [infer FH extends string, ...infer FR]
     ? P extends [infer PH extends string, ...infer PR]
       ? Dynamic<PH> extends true
         ? Dynamic<FH> extends true
-          ? Takes<FR, PR, NR>
+          ? Takes<FR, PR, NR, K>
           : false
         : FH extends PH
-          ? Takes<FR, PR, NR>
+          ? Takes<FR, PR, NR, K>
           : false
       : false
     : false
-  : F extends [infer FH extends string, ...unknown[]]
+  : F extends [infer FH extends string, ...infer FR]
     ? Wildcard<FH> extends true
-      ? false
+      ? FR extends []
+        ? K extends "named"
+          ? MinOneSegment<P>
+          : true
+        : false
       : Covers<F, P>
     : P extends []
       ? true
       : false;
+
+/** Whether the node segments `F` end on the wildcard of the node the prefix segments `N` land on. */
+type SameNodes<F, N> = N extends [infer NH extends string, ...infer NR]
+  ? F extends [infer FH extends string, ...infer FR]
+    ? (Dynamic<NH> extends true ? Dynamic<FH> : FH extends NH ? true : false) extends true
+      ? SameNodes<FR, NR>
+      : false
+    : false
+  : F extends [infer FH extends string]
+    ? Wildcard<FH>
+    : false;
+
+/** Whether the route `F` ends on the catch-all of the record under the prefix segments `N`. */
+type OnRecordCatchAll<F extends string, N extends unknown[]> = true extends (
+  RouteNodes<F> extends infer FN extends string
+    ? FN extends unknown
+      ? SameNodes<Segments<FN>, N>
+      : never
+    : never
+)
+  ? true
+  : false;
+
+// The methods a route registered for `Methods` takes from the record: a bare `**` on the record's
+// catch-all ties with the record for every method, which `CatchAllTies` reports instead
+type TakingMethods<F extends string, Methods, N extends unknown[]> =
+  CatchAll<F> extends "bare"
+    ? OnRecordCatchAll<F, N> extends true
+      ? Exclude<Methods, "">
+      : Methods
+    : Methods;
 
 type Untaken<F extends string, P extends string, N extends unknown[]> =
   RouteNodes<P> extends infer PN extends string
@@ -315,7 +373,7 @@ type Untaken<F extends string, P extends string, N extends unknown[]> =
       ? true extends (
           RouteNodes<F> extends infer FN extends string
             ? FN extends unknown
-              ? Takes<Segments<FN>, Segments<PN>, N>
+              ? Takes<Segments<FN>, Segments<PN>, N, CatchAll<F>>
               : never
             : never
         )
@@ -364,7 +422,7 @@ type FileShadows<Prefix extends string, Routes, Files, N extends unknown[]> = {
         ? ShadowMessage<
             Prefix,
             P,
-            ShadowedMethods<keyof Routes[P], ServedMethods<Files[F]>>,
+            ShadowedMethods<keyof Routes[P], ServedMethods<TakingMethods<F, Files[F], N>>>,
             `the route '${F}'`
           >
         : never;
@@ -373,15 +431,40 @@ type FileShadows<Prefix extends string, Routes, Files, N extends unknown[]> = {
 
 type RecordShadows<Prefix extends string, Routes, Records extends string, N extends unknown[]> = {
   [P in keyof Routes & string]: {
-    [R in Records]: TakesRoute<`${R extends "/" ? "" : R}/**`, P, N> extends true
-      ? ShadowMessage<Prefix, P, "*", `the record '${R}'`>
-      : never;
+    [R in Records]: OnRecordCatchAll<`${R extends "/" ? "" : R}/**`, N> extends true
+      ? never
+      : TakesRoute<`${R extends "/" ? "" : R}/**`, P, N> extends true
+        ? ShadowMessage<Prefix, P, "*", `the record '${R}'`>
+        : never;
   }[Records];
 }[keyof Routes & string];
 
+type TieMessage<
+  Prefix extends string,
+  By extends string,
+> = `routeTools.register '${Prefix}': ${By} shares this record's catch-all, nitro serves only the one registered first`;
+
+// Routes for every method ending in a bare `**` on the record's catch-all, and records on it
+type CatchAllTies<Prefix extends string, Files, Records extends string, N extends unknown[]> =
+  | {
+      [F in keyof Files & string]: "" extends Files[F]
+        ? CatchAll<F> extends "bare"
+          ? OnRecordCatchAll<F, N> extends true
+            ? TieMessage<Prefix, `the route '${F}'`>
+            : never
+          : never
+        : never;
+    }[keyof Files & string]
+  | {
+      [R in Records]: OnRecordCatchAll<`${R extends "/" ? "" : R}/**`, N> extends true
+        ? TieMessage<Prefix, `the record '${R}'`>
+        : never;
+    }[Records];
+
 type Shadows<Prefix extends string, Routes, Files, Records extends string> =
   | FileShadows<Prefix, Routes, Files, Segments<Prefix>>
-  | RecordShadows<Prefix, Routes, Records, Segments<Prefix>>;
+  | RecordShadows<Prefix, Routes, Records, Segments<Prefix>>
+  | CatchAllTies<Prefix, Files, Records, Segments<Prefix>>;
 
 /**
  * `unknown` when nitro serves every path of a module registered with `routeTools.register` under
@@ -389,11 +472,13 @@ type Shadows<Prefix extends string, Routes, Files, Records extends string> =
  * nitro route serves first: a route of `Files`, which maps each path to the methods it is
  * registered for (`""` for every method), a GET route serving HEAD too, or the route of a record
  * registered under one of the prefixes of `Records`. A route takes a record path when it walks the
- * record's prefix on the same rou3 nodes, sits off the wildcard serving the record, and matches
- * every path of the record path. Under a prefix with params, a route with a static segment for a
- * param of the prefix takes only some of the paths and is not reported, nor is a route rou3
- * matches by a regex. A file route of the same path as a record path is left to
- * {@link UnshadowedRoutes}.
+ * record's prefix on the same rou3 nodes and either matches every path of the record path off the
+ * record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the
+ * routes of one node. A route for every method ending in a bare `**` on that catch-all, or a
+ * record on it, ties with the record, nitro serving the one registered first, and is named too.
+ * Under a prefix with params, a route with a static segment for a param of the prefix takes only
+ * some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of
+ * the same path as a record path is left to {@link UnshadowedRoutes}.
  *
  * @example
  * undefined as unknown satisfies ShadowIssues<"/api", typeof import("./server/lib/api.ts"), { "/api/:id": "GET" }, never>;

@@ -20,6 +20,7 @@ import type {
   anyMethod,
   getOnly,
   headed,
+  idRecord,
   multi,
   noDefault,
   notRecord,
@@ -418,7 +419,7 @@ describe("RecordIssues", () => {
   it("is unknown for a defineEndpoints record and names the module otherwise", () => {
     expectTypeOf<RecordIssues<"/api", "./lib/api.ts", typeof record>>().toEqualTypeOf<unknown>();
     type Message =
-      "routeTools.register '/api': the default export of './lib/api.ts' is not a defineEndpoints record";
+      "routeTools.register '/api': the default export of './lib/api.ts' is not a defineEndpoints record: serve a plain handler as a route file";
     expectTypeOf<
       keyof RecordIssues<"/api", "./lib/api.ts", typeof notRecord>
     >().toEqualTypeOf<Message>();
@@ -435,6 +436,13 @@ describe("RecordIssues", () => {
     expectTypeOf<
       keyof RecordIssues<"/api", "./lib/t.ts", typeof tenantRecord>
     >().toEqualTypeOf<"routeTools.register '/api': params schema key 'tenant' in './lib/t.ts' is not a param of its path">();
+  });
+
+  it("checks the params schemas against the full paths under the prefix", () => {
+    expectTypeOf<RecordIssues<"/api", "./lib/id.ts", typeof idRecord>>().toEqualTypeOf<unknown>();
+    expectTypeOf<
+      keyof RecordIssues<"/t/:tenant", "./lib/id.ts", typeof idRecord>
+    >().toEqualTypeOf<"routeTools.register '/t/:tenant': param 'tenant' of '/t/:tenant/x/:id' is missing from the params schema">();
   });
 });
 
@@ -509,9 +517,47 @@ describe("ShadowIssues", () => {
     expectTypeOf<Issues<{}, "/">>().toBeNever();
   });
 
+  it("names the record paths a route on the record's catch-all outranks it on", () => {
+    expectTypeOf<Issues<{ "/api/:path(.*)": "" }>>().toEqualTypeOf<
+      | `${typeof at} GET '/api' by the route '/api/:path(.*)', never by this record`
+      | `${typeof at} GET '/api/items' by the route '/api/:path(.*)', never by this record`
+      | `${typeof at} POST '/api/items' by the route '/api/:path(.*)', never by this record`
+      | `${typeof at} '/api/items/:id' by the route '/api/:path(.*)', never by this record`
+      | `${typeof at} GET '/api/admin/stats' by the route '/api/:path(.*)', never by this record`
+    >();
+    expectTypeOf<Issues<{ "/api/*": "" }>>().toEqualTypeOf<
+      | `${typeof at} GET '/api' by the route '/api/*', never by this record`
+      | `${typeof at} GET '/api/items' by the route '/api/*', never by this record`
+      | `${typeof at} POST '/api/items' by the route '/api/*', never by this record`
+      | `${typeof at} '/api/items/:id' by the route '/api/*', never by this record`
+      | `${typeof at} GET '/api/admin/stats' by the route '/api/*', never by this record`
+    >();
+    // one segment or more: the bare prefix stays with the record
+    expectTypeOf<Issues<{ "/api/**:rest": "GET" }>>().toEqualTypeOf<
+      | `${typeof at} GET '/api/items' by the route '/api/**:rest', never by this record`
+      | `${typeof at} GET '/api/items/:id' by the route '/api/**:rest', never by this record`
+      | `${typeof at} HEAD '/api/items/:id' by the route '/api/**:rest', never by this record`
+      | `${typeof at} GET '/api/admin/stats' by the route '/api/**:rest', never by this record`
+    >();
+    // a bare `**` for one method outranks the record's, registered for every method
+    expectTypeOf<Issues<{ "/api/**": "POST" }>>().toEqualTypeOf<
+      | `${typeof at} POST '/api/items' by the route '/api/**', never by this record`
+      | `${typeof at} POST '/api/items/:id' by the route '/api/**', never by this record`
+    >();
+  });
+
+  it("names a route or record for every method sharing the record's catch-all", () => {
+    const shares = "shares this record's catch-all, nitro serves only the one registered first";
+    type Shares = typeof shares;
+    expectTypeOf<
+      Issues<{ "/api/**": "" }>
+    >().toEqualTypeOf<`routeTools.register '/api': the route '/api/**' ${Shares}`>();
+    expectTypeOf<
+      Issues<{}, "/t/:a", "/t/:tenant">
+    >().toEqualTypeOf<`routeTools.register '/t/:tenant': the record '/t/:a' ${Shares}`>();
+  });
+
   it("leaves out what may or may not reach the record", () => {
-    // on the wildcard serving the record
-    expectTypeOf<Issues<{ "/api/**:rest": ""; "/api/:path(.*)": "" }>>().toBeNever();
     // tried after the static prefix
     expectTypeOf<Issues<{ "/:x/items": ""; "/**": "" }>>().toBeNever();
     // matched by a regex

@@ -136,6 +136,7 @@ export type EndpointRoute<E, Path extends string> = {
  * method's own, GET for a HEAD without its own, else `"*"`, `never` when none answers, as an
  * endpoint dispatches a request.
  *
+ * @internal
  * @example
  * type Key = OperationKey<"GET" | "POST", "HEAD">; // "GET"
  */
@@ -175,7 +176,7 @@ export type EndpointOperation<E, Path extends string, Method extends HTTPMethod>
  * const record = { "/issues": listIssues, "/admin": adminEndpoints } satisfies EndpointRecord;
  */
 export type EndpointRecord = {
-  readonly [path: RoutePath]: AnyEndpoint | EndpointsPlugin | OpenEndpoints;
+  readonly [path: RoutePath]: AnyEndpoint | { readonly "~endpoints": EndpointsDefinition };
 };
 
 /**
@@ -215,11 +216,14 @@ export interface EndpointsPlugin<R extends EndpointRecord = EndpointRecord> exte
   readonly "~endpoints": EndpointsDefinition<R>;
 }
 
+declare const NEEDS: unique symbol;
+
 /**
- * A `defineEndpoints` record whose params schemas declare `Needs`, keys no path of the record
- * captures, as a record nested under a param prefix receives the params of its full path. It is
- * no h3 plugin: nest it in a record under a prefix capturing those keys.
+ * A `defineEndpoints` record whose params schemas require `Needs`, keys no path of the record
+ * captures, as a record nested under a param prefix receives the params of its full path. h3's
+ * `register()` refuses it: nest it in a record under a prefix capturing those keys.
  *
+ * @internal
  * @example
  * const tenant = defineEndpoints({ "/x/:id": byTenantAndId }); // OpenEndpoints<..., "tenant">
  * const app = new H3().register(defineEndpoints({ "/p/:tenant": tenant }));
@@ -228,8 +232,11 @@ export interface OpenEndpoints<
   R extends EndpointRecord = EndpointRecord,
   Needs extends string = string,
 > {
+  (
+    h3: `params schema key '${Needs}' is never captured: nest this record under a prefix capturing it`,
+  ): void;
   readonly "~endpoints": EndpointsDefinition<R>;
-  readonly "~needs": Needs;
+  readonly [NEEDS]?: Needs;
 }
 
 type MountBase<Prefix extends string> = Prefix extends "" | "/"
@@ -295,11 +302,13 @@ export type PrefixRoutes<Prefix extends RoutePath | "", Map> = {
   [P in Mounted<MountBase<Prefix>, keyof Map>]: Map[Unmounted<MountBase<Prefix>, P> & keyof Map];
 };
 
+type RequiredKeys<P> = { [K in keyof P]-?: {} extends Pick<P, K> ? never : K }[keyof P];
+
 type ExtraKeys<Path extends string, P> = unknown extends P
   ? never
   : string extends keyof P
     ? never
-    : Exclude<keyof P, keyof InferRouteParams<Path>> & string;
+    : Exclude<RequiredKeys<P>, keyof InferRouteParams<Path>> & string;
 
 type ParamsIssue<Path extends string, P> = unknown extends P
   ? never
@@ -320,17 +329,23 @@ type EndpointIssue<Path extends string, E> = {
   [M in keyof WireOf<E>]: WireOf<E>[M] extends { params: infer P } ? ParamsIssue<Path, P> : never;
 }[keyof WireOf<E>];
 
-type ParamsCheck<Path extends string, E> = [EndpointIssue<Path, E>] extends [never]
-  ? unknown
-  : { [Message in EndpointIssue<Path, E>]: never };
+type Issues<I> = [I] extends [never] ? unknown : { [Message in I & string]: never };
+
+type NestedIssue<R, Base extends string> = RoutePath extends keyof R
+  ? never
+  : {
+      [K in keyof R & string]: [NestedOf<R[K]>] extends [never]
+        ? EndpointIssue<Mounted<Base, K>, R[K]>
+        : NestedIssue<NestedOf<R[K]>, MountBase<Mounted<Base, K>>>;
+    }[keyof R & string];
 
 /**
- * `unknown` for each path whose endpoint's params schema fits its params, else an object whose
- * required keys name each mismatch: a param of the path missing from the schema, or a schema key
- * that accepts no string. The schema may declare the keys rou3 reads for unnamed captures (`"0"`,
- * `"1"`, ... and the `_` of a bare `**`), as `getRouterParams` returns them, and keys the path
- * does not capture, which {@link RecordNeeds} lists. Nested `defineEndpoints` records are checked
- * where they are defined.
+ * `unknown` for each path whose endpoints' params schemas fit the params of their path in the
+ * record, else an object whose required keys name each mismatch: a param of the path missing from
+ * the schema, or a schema key that accepts no string. A nested `defineEndpoints` record is checked
+ * by the full paths of its endpoints in the record. A schema may declare the keys rou3 reads for
+ * unnamed captures (`"0"`, `"1"`, ... and the `_` of a bare `**`), as `getRouterParams` returns
+ * them, and keys the path does not capture, which {@link RecordNeeds} lists when required.
  *
  * @internal
  * @example
@@ -339,8 +354,8 @@ type ParamsCheck<Path extends string, E> = [EndpointIssue<Path, E>] extends [nev
 export type RouteIssues<R> = {
   [K in keyof R]: K extends string
     ? [NestedOf<R[K]>] extends [never]
-      ? ParamsCheck<K, R[K]>
-      : unknown
+      ? Issues<EndpointIssue<K, R[K]>>
+      : Issues<NestedIssue<NestedOf<R[K]>, MountBase<K>>>
     : unknown;
 };
 
@@ -349,10 +364,11 @@ type EndpointNeeds<Path extends string, E> = {
 }[keyof WireOf<E>];
 
 /**
- * The params schema keys of a record's endpoints, nested records included, that their full path
- * in the record does not capture, as `defineEndpoints` registers them. `never` for a record whose
- * paths capture every key.
+ * The params schema keys a record's endpoints require, nested records included, that their full
+ * path in the record does not capture, as `defineEndpoints` registers them. `never` for a record
+ * whose paths capture every required key.
  *
+ * @internal
  * @example
  * type Needs = RecordNeeds<{ "/x/:id": typeof byTenantAndId }>; // "tenant"
  * type None = RecordNeeds<{ "/p/:tenant/x/:id": typeof byTenantAndId }>; // never
@@ -369,7 +385,7 @@ export type RecordNeeds<R, Base extends string = ""> = RoutePath extends keyof R
  * Registers a `{ "/path": endpoint }` record on an h3 app, each path checked against its
  * endpoint's params schema. Every method of a path reaches its endpoint, which answers undeclared
  * methods with `405`. A nested `defineEndpoints` record registers under its path as prefix, its
- * endpoints receiving the params of their full path. A record whose params schemas declare keys
+ * endpoints receiving the params of their full path. A record whose params schemas require keys
  * its paths do not capture is an {@link OpenEndpoints} record, to nest under a prefix capturing
  * them.
  *
@@ -417,7 +433,7 @@ function flatRoutes(
   return Object.entries(definition.routes).flatMap(([key, value]) => {
     const path = key === "/" ? base || "/" : base + key;
     return Object.hasOwn(value, ENDPOINTS_KEY)
-      ? flatRoutes((value as EndpointsPlugin | OpenEndpoints)[ENDPOINTS_KEY], {
+      ? flatRoutes((value as EndpointsPlugin)[ENDPOINTS_KEY], {
           base: path === "/" ? "" : normalizeRoute(path).replace(/\/$/, ""),
           middleware: layers,
         })

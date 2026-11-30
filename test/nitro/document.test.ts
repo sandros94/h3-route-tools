@@ -172,6 +172,7 @@ describe("loadEntries of registered records", () => {
       "HEAD by HEAD",
     ]);
   });
+
   it("leaves out the record paths an inner record serves", async () => {
     const { entries, shadowed } = await loadEntries([
       record("/api", { "/admin/outer": endpoint, "/kept": endpoint }),
@@ -188,9 +189,26 @@ describe("loadEntries of registered records", () => {
     ]);
   });
 
+  it("leaves out the record operations a route on the record's catch-all outranks it on", async () => {
+    const routes = { "/": multi, "/projects": multi };
+    const taken = async (other: RouteLoader) =>
+      (await loadEntries([record("/api", routes), other])).shadowed.map(
+        ({ route, method }) => `${method} ${route}`,
+      );
+    const every = ["GET /api", "POST /api", "GET /api/projects", "POST /api/projects"];
+    expect(await taken(file("/api/:path(.*)", ""))).toEqual(every);
+    expect(await taken(file("/api/*", ""))).toEqual(every);
+    expect(await taken(file("/api/**:rest", ""))).toEqual([
+      "GET /api/projects",
+      "POST /api/projects",
+    ]);
+    expect(await taken(file("/api/**", "POST"))).toEqual(["POST /api", "POST /api/projects"]);
+    // a tie, which nitro gives to the one registered first
+    expect(await taken(file("/api/**", ""))).toEqual([]);
+  });
+
   it("keeps what may or may not reach the record", async () => {
     const { entries, shadowed } = await loadEntries([
-      file("/api/**:rest", ""),
       file("/:x/projects", ""),
       file("/api/projects/a", ""),
       file("/api/projects", "GET"),

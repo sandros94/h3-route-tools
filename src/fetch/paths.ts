@@ -1,6 +1,7 @@
 /**
  * The segments of a path, without the empty segment of a trailing slash.
  *
+ * @internal
  * @example
  * type S = Segments<"/projects/:id/">; // ["projects", ":id"]
  */
@@ -86,6 +87,7 @@ type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
  * unnamed capture, several captures or a `*` in one segment) leaves the rest of the route a
  * catch-all.
  *
+ * @internal
  * @example
  * type Nodes = RouteNodes<"/a/:id?">; // "/a" | "/a/:id"
  */
@@ -102,6 +104,7 @@ export type RouteNodes<Path extends string> = Path extends `${string}${Special}$
  * (a constraint, an unnamed capture, several captures or a `*` in one segment), or with segments
  * after a catch-all, which rou3 matches from the end of the path.
  *
+ * @internal
  * @example
  * type Opaque = IsOpaqueRoute<"/u/:id(\\d+)">; // true
  */
@@ -279,6 +282,7 @@ export type NullBodyStatus = 204 | 205 | 304;
 /**
  * `true` for a 2xx status or `default`.
  *
+ * @internal
  * @example
  * type Ok = IsSuccess<201>; // true
  */

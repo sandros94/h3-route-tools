@@ -181,20 +181,22 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
 }
 
 /**
- * The nitro routes rou3 tries before the route of a record for the paths under its prefix: each
- * route whose paths the record's route matches, off the wildcard the record's route lands on.
+ * The nitro routes rou3 serves before the route of a record for the paths under its prefix: each
+ * route whose paths the record's route matches, off the catch-all the record's route lands on, or
+ * on it and outranking the record's bare `**` there. A bare `**` for every method ties with it,
+ * nitro serving the one registered first, and is left out.
  */
-function shadowingRoutes(
-  loader: Pick<RouteLoader, "route">,
-  routes: readonly RouteLoader[],
-): RouteLoader[] {
+function shadowingRoutes(loader: RouteLoader, routes: readonly RouteLoader[]): RouteLoader[] {
   const wildcard = loader.route.replace(/\*\*$/, "**:_");
-  return routes.filter(
-    (other) =>
-      other.route !== loader.route &&
-      compareRoutes(other.route, loader.route) === "subset" &&
-      !["equal", "superset"].includes(compareRoutes(other.route, wildcard)),
-  );
+  return routes.filter((other) => {
+    if (other === loader) return false;
+    const relation = compareRoutes(other.route, loader.route);
+    if (relation !== "subset" && relation !== "equal") return false;
+    if (!["equal", "superset"].includes(compareRoutes(other.route, wildcard))) {
+      return relation === "subset";
+    }
+    return !(other.route.endsWith("/**") && other.method === "");
+  });
 }
 
 function unshadowed(
