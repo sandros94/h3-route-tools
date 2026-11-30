@@ -28,12 +28,12 @@ Nuxt's request type extractors receive no method, so they read a method file's e
 
 ## Error bodies of method files in Nuxt's route types
 
-Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file whose endpoint declares non-2xx responses, a route holding only their bodies as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
+Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file whose endpoint declares error responses (400 and up), a route holding only their bodies as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
 
 - `useFetch` types its `error` as `NuxtError<unknown>` in every one of Nuxt's `UseFetch` overloads, never by `TypedServerError`.
 - Nuxt's route types carry the error bodies of method files only through the module's augmentation, since the `server:routes` hook reports none.
 
-- **Instead:** `useEndpointFetch` with `experimental.strictEndpointFetch` types `error.value.data` by the route's non-2xx responses, and `$endpointFetch.raw` with `ignoreResponseError` types `_data` per status.
+- **Instead:** `useEndpointFetch` with `experimental.strictEndpointFetch` types `error.value.data` by the route's error responses, and `$endpointFetch.raw` with `ignoreResponseError` types `_data` per status.
 - **Upstream:** an `errorResponse` entry in Nuxt's `ServerRequestTypes`, written into the route types as `response` is, and `useFetch`'s `error` typed by `TypedServerError`.
 
 ## QUERY through Nuxt's `$fetch` and `useFetch`

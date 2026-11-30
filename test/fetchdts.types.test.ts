@@ -323,3 +323,32 @@ describe("ToFetchdts rou3 route grammar", () => {
     expectTypeOf<TypedFetchResponseBody<Grammar, "/re/list", "GET">>().toEqualTypeOf<"re-list">();
   });
 });
+
+describe("ToFetchdts redirects", () => {
+  const Problem = z.object({ message: z.string() });
+  const mixed = defineEndpoint({
+    method: "GET",
+    validate: { response: { 200: z.object({ id: z.number() }), 302: z.null(), 404: Problem } },
+
+    handler: () => null,
+  });
+  const conditional = defineEndpoint({
+    method: "GET",
+    validate: { response: { 200: z.object({ id: z.number() }), 304: z.null(), 404: Problem } },
+
+    handler: () => null,
+  });
+  type Tree = ToFetchdts<InferRoutes<{ "/mixed": typeof mixed; "/cond": typeof conditional }>>;
+
+  it("type the data and errors of an operation declaring a redirect as unknown", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/mixed">>().toEqualTypeOf<unknown>();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/mixed">>().toEqualTypeOf<unknown>();
+  });
+
+  it("resolve a 304 without body, its errors as declared", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/cond">>().toEqualTypeOf<
+      { id: number } | undefined
+    >();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/cond">>().toEqualTypeOf<{ message: string }>();
+  });
+});

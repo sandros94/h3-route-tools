@@ -1,4 +1,4 @@
-import { H3, HTTPError, getQuery, getRouterParams } from "h3";
+import { H3, HTTPError, getQuery, getRouterParams, redirect, serve } from "h3";
 import { FetchError, ofetch } from "ofetch";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -619,5 +619,52 @@ describe("createEndpointFetch on a provided $fetch", () => {
         typeof createEndpointFetch
       >[0]),
     ).toThrow(TypeError);
+  });
+});
+
+describe("createEndpointFetch redirects", () => {
+  const moved = defineEndpoint({
+    method: "GET",
+    validate: {
+      query: z.object({ to: z.enum(["stay", "item", "missing"]) }),
+      response: { 200: z.object({ id: z.number() }), 302: z.null() },
+    },
+
+    handler: (event) => {
+      const { to } = event.context.validated.query;
+      return to === "stay" ? { id: 1 } : redirect(`/${to}`);
+    },
+  });
+  const app = new H3().get("/moved", moved).get("/item", () => ({ target: true }));
+  type Routes = InferRoutes<{ "/moved": typeof moved }>;
+
+  it("resolve to the redirect itself in process, not redirected", async () => {
+    const $fetch = createEndpointFetch<Routes>({
+      fetch: (input, init) => app.request(input, init),
+      baseURL: "http://localhost",
+    });
+    const res = await $fetch.raw("/moved", { query: { to: "item" } });
+    expect([res.status, res.redirected, typeof res._data]).toEqual([302, false, "string"]);
+    const own = await $fetch.raw("/moved", { query: { to: "stay" } });
+    expect([own.status, own.redirected, own._data]).toEqual([200, false, { id: 1 }]);
+  });
+
+  it("follow the redirect over the network, to the status and body or error of its target", async () => {
+    const server = serve(app, { port: 0, silent: true });
+    await server.ready();
+    try {
+      const $fetch = createEndpointFetch<Routes>({ baseURL: server.url! });
+      const res = await $fetch.raw("/moved", { query: { to: "item" } });
+      expect([res.status, res.redirected, res._data]).toEqual([200, true, { target: true }]);
+      const manual = await $fetch.raw("/moved", { query: { to: "item" }, redirect: "manual" });
+      expect([manual.status, manual.redirected]).toEqual([302, false]);
+      const failed = await $fetch("/moved", { query: { to: "missing" } }).then(
+        () => undefined,
+        (error: FetchError) => error,
+      );
+      expect([failed?.statusCode, failed?.response?.redirected]).toEqual([404, true]);
+    } finally {
+      await server.close(true);
+    }
   });
 });

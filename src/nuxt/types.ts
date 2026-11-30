@@ -1,6 +1,6 @@
 import type { HTTPMethod } from "nitro/h3";
 import type { EndpointOperation, EndpointRoute } from "h3-route-tools";
-import type { IsSuccess } from "h3-route-tools/fetch";
+import type { IsResolved, RedirectStatus } from "h3-route-tools/fetch";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import type {
   EndpointOf,
@@ -55,7 +55,11 @@ export type MethodlessRoutes<Files extends RouteFiles> = {
 };
 
 type ErrorResponses<Op> = Op extends { readonly response: infer R }
-  ? { [S in keyof R as IsSuccess<S> extends true ? never : S]: R[S] }
+  ? {
+      [
+        S in keyof R as IsResolved<S> extends true ? (S extends RedirectStatus ? S : never) : S
+      ]: R[S];
+    }
   : {};
 
 type FileErrors<Path extends string, Module, Method> = Method extends HTTPMethod
@@ -84,8 +88,8 @@ type RecordRoutes<Files extends RouteFiles, Unshadowed> = {
 
 /**
  * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of
- * `routeTools.register` records nitro serves next to the files, and of the non-2xx response
- * bodies of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route
+ * `routeTools.register` records nitro serves next to the files, and of the error response bodies
+ * (400 and up) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route
  * holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest
  * to the route types Nuxt generates for it.
  *

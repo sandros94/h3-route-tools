@@ -280,14 +280,26 @@ export type Registered<Methods> = Methods extends { readonly "~registered": infe
 export type NullBodyStatus = 204 | 205 | 304;
 
 /**
- * `true` for a 2xx status or `default`.
+ * The redirect statuses of the Fetch standard, which fetch follows by default: a call resolves
+ * to the response of the redirect target instead, or to the redirect itself without `Location`,
+ * with `redirect: "manual"` (an opaque redirect in browsers) or with a transport that does not
+ * follow redirects.
  *
  * @internal
  * @example
- * type Ok = IsSuccess<201>; // true
+ * type Followed = RedirectStatus; // 301 | 302 | 303 | 307 | 308
  */
-export type IsSuccess<Status> = Status extends "default"
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
+
+/**
+ * `true` for a status ofetch resolves a call with instead of throwing (below 400), or `default`.
+ *
+ * @internal
+ * @example
+ * type Resolves = IsResolved<302>; // true
+ */
+export type IsResolved<Status> = Status extends "default"
   ? true
-  : `${Status & number}` extends `2${string}`
+  : `${Status & number}` extends `${1 | 2 | 3}${string}`
     ? true
     : false;

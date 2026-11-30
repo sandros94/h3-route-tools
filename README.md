@@ -120,7 +120,7 @@ const invalid = await $fetch.raw("/projects/web/issues", {
 }); // invalid.status and invalid._data are typed together, per status
 ```
 
-Pass `baseURL` to call a remote server, `fetch` to call an h3 app in-process, or `$fetch` to build on an existing ofetch instance. A non-2xx response throws a `FetchError` unless `ignoreResponseError` is set. Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
+Pass `baseURL` to call a remote server, `fetch` to call an h3 app in-process, or `$fetch` to build on an existing ofetch instance. A response from status 400 up throws a `FetchError` unless `ignoreResponseError` is set, while a lower one resolves. Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
 
 ### fetchdts
 
@@ -284,7 +284,7 @@ export default defineNuxtConfig({
 });
 ```
 
-It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared non-2xx bodies of every endpoint, method files (`orders.post.ts`) included.
+It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared error bodies (400 and up) of every endpoint, method files (`orders.post.ts`) included.
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
 

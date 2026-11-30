@@ -54,6 +54,11 @@ export async function checkStrictEndpointFetch() {
   const { data: health } = useEndpointFetch("/api/health");
   expectTypeOf(health.value).toEqualTypeOf<{ ok: boolean; checkedAt: string } | undefined>();
 
+  // a followed redirect fails with the error of its target
+  const { data: moved, error: movedError } = useEndpointFetch("/api/go");
+  expectTypeOf(moved.value).toEqualTypeOf<unknown>();
+  expectTypeOf(movedError.value?.data).toEqualTypeOf<unknown>();
+
   // @ts-expect-error no endpoint answers /api/nope
   void useEndpointFetch("/api/nope");
 }

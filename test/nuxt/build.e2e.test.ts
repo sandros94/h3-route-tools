@@ -101,6 +101,8 @@ describe("a built app", async () => {
       "/api/catalog/search",
       "/api/catalog/{sku}",
       "/api/catalog/{sku}/reviews",
+      "/api/go",
+      "/api/hop",
       "/api/me",
       "/api/orders",
       "/api/search",

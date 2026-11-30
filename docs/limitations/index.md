@@ -109,3 +109,9 @@ The document lists an app route when its nitro route matches the app route's pat
 nitro serves HEAD by a GET route unless its handler sets `head: false`, which only the `handlers` option can set. The route types, the generated checks and the document read every GET route as serving HEAD, so a HEAD call is typed and documented by a route nitro sends past.
 
 - **Instead:** leave `head` unset, and give the endpoint its own `head` operation where HEAD must answer differently from GET.
+
+### Redirects the endpoint does not declare
+
+The client, fetchdts and Nuxt types treat an operation as redirecting only when it declares a `301`, `302`, `303`, `307` or `308`. A redirect from elsewhere (a proxy sending HTTP to HTTPS, a trailing-slash rule) reaches the target as the declared operation's response, and is typed as one. nitro's in-process fetch, which Nuxt's `$fetch` and `useFetch` use during SSR, never follows a redirect by design, so the same call resolves to the redirect itself during SSR and to its target in the browser.
+
+- **Instead:** declare the redirect statuses an operation answers, and read `redirected` on the client's `raw` response.

@@ -2,21 +2,24 @@ import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts
 
 import type { UnionToIntersection } from "../_internal/types.ts";
 import type {
-  IsSuccess,
+  IsResolved,
   NodeRoutes,
   NullBodyStatus,
   PathTree,
+  RedirectStatus,
   RouteNodePaths,
 } from "../fetch/paths.ts";
 
 /** The body ofetch resolves a status to: none for a null-body status or a HEAD request. */
 type Bodies<R, Success extends boolean, Method> = {
-  [S in keyof R]: IsSuccess<S> extends Success
+  [S in keyof R]: IsResolved<S> extends Success
     ? S extends NullBodyStatus
       ? undefined
       : Method extends "HEAD"
         ? undefined
-        : R[S]
+        : S extends RedirectStatus
+          ? unknown
+          : R[S]
     : never;
 }[keyof R];
 
@@ -25,10 +28,15 @@ type Declared<Op, Parts extends string> = {
     keyof Op];
 };
 
+// A followed redirect fails with the error of its target, of any body
+type ErrorBodies<R, Method> = [Extract<keyof R, RedirectStatus>] extends [never]
+  ? Bodies<R, false, Method>
+  : unknown;
+
 type Responses<R, Method> = ([Bodies<R, true, Method>] extends [never]
   ? {}
   : { response: Bodies<R, true, Method> }) &
-  ([Bodies<R, false, Method>] extends [never] ? {} : { errorResponse: Bodies<R, false, Method> });
+  ([ErrorBodies<R, Method>] extends [never] ? {} : { errorResponse: ErrorBodies<R, Method> });
 
 type BodyOf<Op> = Op extends { body: infer B }
   ? unknown extends B

@@ -22,12 +22,16 @@ type Raw<P extends string, M extends MethodName, E extends boolean> = Awaited<
 
 type Bodies<R> = R extends { readonly _data?: infer D } ? D : never;
 
-type ErrorData<P extends string, M extends MethodName> =
-  Bodies<Exclude<Raw<P, M, true>, Raw<P, M, false>>> extends infer D
+// A followed redirect fails with the error of its target, of any body
+type ErrorData<P extends string, M extends MethodName> = [
+  Extract<Raw<P, M, false>, { readonly redirected: true }>,
+] extends [never]
+  ? Bodies<Exclude<Raw<P, M, true>, Raw<P, M, false>>> extends infer D
     ? [D] extends [never]
       ? unknown
       : D
-    : never;
+    : never
+  : unknown;
 
 type Reactive<T> = {
   [K in keyof T]: K extends "routerParams"

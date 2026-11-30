@@ -981,3 +981,67 @@ describe("createEndpointFetch HEAD registrations", () => {
     }),
   );
 });
+
+describe("createEndpointFetch redirects", () => {
+  const Item = z.object({ id: z.number() });
+  const Problem = z.object({ message: z.string() });
+  const mixed = defineEndpoint({
+    method: "GET",
+    validate: { response: { 200: Item, 302: z.null(), 404: Problem } },
+
+    handler: () => null,
+  });
+  const callback = defineEndpoint({
+    method: "GET",
+    validate: { response: { 302: z.null(), 400: Problem } },
+
+    handler: () => null,
+  });
+  const conditional = defineEndpoint({
+    method: "GET",
+    validate: { response: { 200: Item, 304: z.null() } },
+
+    handler: () => null,
+  });
+  type Routes = InferRoutes<{
+    "/mixed": typeof mixed;
+    "/callback": typeof callback;
+    "/cond": typeof conditional;
+  }>;
+  const $fetch = createEndpointFetch<Routes>();
+
+  it(
+    "type the data of an operation declaring a redirect as unknown",
+    typecheck(async () => {
+      expectTypeOf(await $fetch("/mixed")).toEqualTypeOf<unknown>();
+      expectTypeOf(await $fetch("/callback")).toEqualTypeOf<unknown>();
+      expectTypeOf(await $fetch("/cond")).toEqualTypeOf<{ id: number } | undefined>();
+    }),
+  );
+
+  it(
+    "tell the raw responses apart by redirected and status",
+    typecheck(async () => {
+      const raw = await $fetch.raw("/mixed");
+      if (!raw.redirected && raw.status === 200) {
+        expectTypeOf(raw._data).toEqualTypeOf<{ id: number } | undefined>();
+      }
+      if (!raw.redirected && raw.status !== 200) {
+        expectTypeOf(raw.status).toEqualTypeOf<302 | 0>();
+        expectTypeOf(raw._data).toEqualTypeOf<unknown>();
+      }
+      if (raw.redirected) {
+        expectTypeOf(raw.status).toEqualTypeOf<number>();
+        expectTypeOf(raw._data).toEqualTypeOf<unknown>();
+      }
+      const all = await $fetch.raw("/mixed", { ignoreResponseError: true });
+      if (!all.redirected && all.status === 404) {
+        expectTypeOf(all._data).toEqualTypeOf<{ message: string } | undefined>();
+      }
+      const cb = await $fetch.raw("/callback");
+      expectTypeOf(cb.status).toEqualTypeOf<number>();
+      if (!cb.redirected) expectTypeOf(cb.status).toEqualTypeOf<302 | 0>();
+      expectTypeOf((await $fetch.raw("/cond")).status).toEqualTypeOf<200 | 304>();
+    }),
+  );
+});

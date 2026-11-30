@@ -6,12 +6,13 @@ import { encodeLiteral, routeToRegExp } from "h3-route-tools/rou3";
 import type { MethodName } from "../endpoint.ts";
 import type { ErrorWire } from "../wire.ts";
 import type {
-  IsSuccess,
+  IsResolved,
   Matches,
   OpaqueRoutes,
   NodeRoutes,
   NullBodyStatus,
   PathTree,
+  RedirectStatus,
   Registered,
   RouteNodePaths,
   Segments,
@@ -295,9 +296,11 @@ type Body<Status, B, M, R extends ResponseType> = Status extends NullBodyStatus
   ? undefined
   : Upper<M> extends "HEAD"
     ? undefined
-    : R extends "json"
-      ? B
-      : MappedResponseType<R>;
+    : Status extends RedirectStatus
+      ? unknown
+      : R extends "json"
+        ? B
+        : MappedResponseType<R>;
 
 type Declared<Op> = Op extends { readonly response: infer Res } ? Res : never;
 
@@ -315,7 +318,7 @@ type Responses<Op, E> = E extends true
   : Declared<Op>;
 
 type Received<Op, E> = {
-  [S in keyof Responses<Op, E>]: E extends true ? S : IsSuccess<S> extends true ? S : never;
+  [S in keyof Responses<Op, E>]: E extends true ? S : IsResolved<S> extends true ? S : never;
 }[keyof Responses<Op, E>];
 
 /** The body of each received status, `unknown` for a route declaring no success. */
@@ -338,11 +341,32 @@ export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
   readonly status: Status extends number ? Status : number;
 };
 
+type Unredirected = { readonly redirected: false };
+
+/**
+ * The responses of an operation declaring a redirect status, told apart by Fetch's `redirected`.
+ * One not redirected is the operation's own: a declared status, or the redirect itself where the
+ * transport does not follow it (`0` for a browser's opaque redirect). A redirected one is the
+ * target's, of any status and body.
+ */
+type RedirectingRaw<Op, M, R extends ResponseType, E, Rd> =
+  | {
+      [S in Exclude<Received<Op, E>, RedirectStatus>]: EndpointFetchResponse<
+        S,
+        Body<S, Responses<Op, E>[S], M, R>
+      > &
+        Unredirected;
+    }[Exclude<Received<Op, E>, RedirectStatus>]
+  | (EndpointFetchResponse<Rd | 0, unknown> & Unredirected)
+  | (EndpointFetchResponse<number, unknown> & { readonly redirected: true });
+
 type RawData<Op, M, R extends ResponseType, E> = [Received<Op, E>] extends [never]
   ? EndpointFetchResponse<number, Data<Op, M, R, E>>
-  : {
-      [S in Received<Op, E>]: EndpointFetchResponse<S, Body<S, Responses<Op, E>[S], M, R>>;
-    }[Received<Op, E>];
+  : [Extract<keyof Responses<Op, E>, RedirectStatus>] extends [never]
+    ? {
+        [S in Received<Op, E>]: EndpointFetchResponse<S, Body<S, Responses<Op, E>[S], M, R>>;
+      }[Received<Op, E>]
+    : RedirectingRaw<Op, M, R, E, Extract<keyof Responses<Op, E>, RedirectStatus>>;
 
 type Reached<Routes, Path extends string, M> = Operation<
   Routes,
@@ -356,9 +380,11 @@ type Reached<Routes, Path extends string, M> = Operation<
  * `params`), `headers` and `body` are typed by the route. A body is typed per declared media type:
  * a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types, and any other media
  * type needs its lowercase `content-type` header. Headers the route does not declare are passed as
- * sent. It resolves to the 2xx response body and throws a `FetchError` otherwise, unless
- * `ignoreResponseError` is set. A HEAD call is typed by the operation the route answers HEAD with,
- * the GET one unless it declares its own, and resolves to `undefined`.
+ * sent. It resolves to the response body below status 400 and throws a `FetchError` from 400 up,
+ * unless `ignoreResponseError` is set. An operation declaring a redirect resolves to `unknown`, the
+ * redirect itself or its target's response, which `raw` tells apart by `redirected`. A HEAD call
+ * is typed by the operation the route answers HEAD with, the GET one unless it declares its own,
+ * and resolves to `undefined`.
  *
  * @example
  * const issue = await $fetch("/projects/:id/issues", { method: "POST", routerParams: { id: "web" }, body });

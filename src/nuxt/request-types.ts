@@ -62,8 +62,9 @@ export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
   : Part<Handler, "headers">;
 
 /**
- * The body of a handler's successful response: the 2xx response bodies of an endpoint as its
- * client receives them, or else what Nuxt reads from the handler.
+ * The body of a handler's resolved response: the response bodies of an endpoint below status 400
+ * as its client receives them, `unknown` for an endpoint declaring a redirect, or else what Nuxt
+ * reads from the handler.
  *
  * Nuxt passes no method, so an endpoint is read by every operation it declares, HEAD left out next
  * to GET. The generated checks refuse every other operation nitro never routes to a method file.
