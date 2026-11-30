@@ -1,0 +1,104 @@
+# Known limitations
+
+h3-route-tools types and validates what h3, rou3, nitro, Nuxt, ofetch and fetchdts do. Where one of them cannot express something, the library documents the gap instead of patching around it, and refuses (a type error or a throw) where it cannot know what the runtime will do. These pages list those gaps, one page per upstream, and the limits of the library's own design under [Our choices](#our-choices).
+
+Each entry says what happens, what to do instead, and, for upstream gaps, the upstream change that would close it.
+
+## Entries
+
+- [h3](./h3.md)
+  - [A query array with one value arrives as a scalar](./h3.md#a-query-array-with-one-value-arrives-as-a-scalar)
+  - [Stock clients read a string-only query](./h3.md#stock-clients-read-a-string-only-query)
+  - [Route params arrive percent-encoded](./h3.md#route-params-arrive-percent-encoded)
+  - [`mount()` under a param base](./h3.md#mount-under-a-param-base)
+  - [HEAD is typed from GET, and h3 and nitro route it differently](./h3.md#head-is-typed-from-get-and-h3-and-nitro-route-it-differently)
+- [rou3](./rou3.md)
+  - [`h3-route-tools/rou3` is a fork of rou3's parsing code](./rou3.md#h3-route-toolsrou3-is-a-fork-of-rou3s-parsing-code)
+- [nitro](./nitro.md)
+  - [Types do not follow route changes in `vite dev`](./nitro.md#types-do-not-follow-route-changes-in-vite-dev)
+  - [`defineCachedHandler` hides the endpoint](./nitro.md#definecachedhandler-hides-the-endpoint)
+- [Nuxt](./nuxt.md)
+  - [Plain handlers and files without a method suffix in Nuxt's `$fetch`](./nuxt.md#plain-handlers-and-files-without-a-method-suffix-in-nuxts-fetch)
+  - [A method file holding a multi-method endpoint](./nuxt.md#a-method-file-holding-a-multi-method-endpoint)
+  - [Error bodies of method files in Nuxt's route types](./nuxt.md#error-bodies-of-method-files-in-nuxts-route-types)
+  - [QUERY through Nuxt's `$fetch` and `useFetch`](./nuxt.md#query-through-nuxts-fetch-and-usefetch)
+  - [`useFetch` options typed by another client](./nuxt.md#usefetch-options-typed-by-another-client)
+  - [Nuxt's own route types during `nuxt dev`](./nuxt.md#nuxts-own-route-types-during-nuxt-dev)
+  - [Nuxt typecheck on TypeScript 7](./nuxt.md#nuxt-typecheck-on-typescript-7)
+- [ofetch](./ofetch.md)
+  - [Body serialization](./ofetch.md#body-serialization)
+  - [`undefined` and `null` header values](./ofetch.md#undefined-and-null-header-values)
+- [fetchdts](./fetchdts.md)
+  - [Route map parts fetchdts cannot express](./fetchdts.md#route-map-parts-fetchdts-cannot-express)
+- [TypeScript](./typescript.md)
+  - [Typed request headers are lowercase](./typescript.md#typed-request-headers-are-lowercase)
+  - [What the client types cannot check](./typescript.md#what-the-client-types-cannot-check)
+  - [`checks.params` is an error or nothing](./typescript.md#checksparams-is-an-error-or-nothing)
+- [Schema libraries and JSON Schema converters](./schemas.md)
+  - [zod documents a coerced input by its output type](./schemas.md#zod-documents-a-coerced-input-by-its-output-type)
+  - [A schema the converter cannot represent](./schemas.md#a-schema-the-converter-cannot-represent)
+  - [ArkType emits no `default` keyword](./schemas.md#arktype-emits-no-default-keyword)
+  - [Schemas without native JSON Schema](./schemas.md#schemas-without-native-json-schema)
+  - [Component names on transformed schemas](./schemas.md#component-names-on-transformed-schemas)
+- [OpenAPI](./openapi.md)
+  - [Route params a path template cannot express](./openapi.md#route-params-a-path-template-cannot-express)
+- [Our choices](#our-choices)
+  - [Concrete paths that may or may not reach a route](#concrete-paths-that-may-or-may-not-reach-a-route)
+  - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
+  - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
+  - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
+  - [The JIT document imports every handler](#the-jit-document-imports-every-handler)
+  - [An `openapi.config` file added during `nitro dev`](#an-openapiconfig-file-added-during-nitro-dev)
+  - [An h3 app exported from a route file is documented, not typed](#an-h3-app-exported-from-a-route-file-is-documented-not-typed)
+  - [An app route its nitro route reaches in part is documented whole](#an-app-route-its-nitro-route-reaches-in-part-is-documented-whole)
+
+## Our choices
+
+### Concrete paths that may or may not reach a route
+
+Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing. The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
+
+```ts
+await $fetch("/u/:id(\\d+)", { routerParams: { id: 12 } }); // typed
+await $fetch("/u/12"); // type error
+```
+
+### Bodies are decoded as UTF-8
+
+Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors h3 and the Fetch spec. A `charset` parameter in `content-type` is not used to decode.
+
+### Defaults that change what a call resolves to
+
+`createEndpointFetch` refuses `ignoreResponseError`, `responseType` and `parseResponse` as defaults (a `TypeError`), and `parseResponse` per call, since the types follow each call's options. A `$fetch` instance passed to it can still carry them as its own defaults, which the types do not follow.
+
+- **Instead:** set `ignoreResponseError` and `responseType` per call.
+
+### The static document imports every handler in the prerenderer
+
+With `openapi.mode: "build"`, and with the default `"auto"` under `nitro build`, the document route is prerendered. Its handler imports every handler module, inside nitro's Node prerenderer. A module that fails to import there, for example one that reads a platform binding or a missing env var at import time, is reported as `load-failed`. That fails the build under `diagnostics.failOn: "error"` or `"warn"`.
+
+- **Instead:** read platform bindings inside the handler, or use `mode: "jit"` (see [The JIT document imports every handler](#the-jit-document-imports-every-handler)), or `failOn: "never"`.
+
+### The JIT document imports every handler
+
+With `openapi.mode: "jit"`, the first document request imports every handler module, running its top-level code, and the document is built from them.
+
+- **Instead:** `mode: "build"` to prerender the document during the build (see [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)).
+
+### An `openapi.config` file added during `nitro dev`
+
+The module looks for `openapi.config` files in the scan dirs when it is set up. A config file created while the dev server runs is used after a restart.
+
+- **Instead:** restart the dev server, or point `openapi.config` at the file up front.
+
+### An h3 app exported from a route file is documented, not typed
+
+A route file whose default export is an h3 app is documented with the app routes its nitro route reaches, but its routes are typed as registered only, without operations: an `H3` instance carries no route types.
+
+- **Instead:** export a `defineEndpoints` record and serve it with `routeTools.register`.
+
+### An app route its nitro route reaches in part is documented whole
+
+The document lists an app route when its nitro route matches the app route's pattern as a path. An app route `/api/**` under a nitro route `/api/:id` is documented as `/api/**`, while only the one-segment paths under `/api` reach it.
+
+- **Instead:** keep the app routes within the paths their nitro route matches.

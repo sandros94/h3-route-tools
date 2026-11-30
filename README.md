@@ -1,298 +1,336 @@
 # h3-route-tools
 
-Type-first routes for [h3](https://h3.dev) v2 — validated params/body/query/response, a typed fetch client, and OpenAPI 3.2 — for plain h3 and [nitro](https://nitro.build) v3.
+Validation, typing and OpenAPI for [h3](https://h3.dev) v2, [nitro](https://nitro.build) v3 and [Nuxt](https://nuxt.com) endpoints. You define an endpoint once with [Standard Schema](https://standardschema.dev) validators (zod, valibot, ArkType, ...). The same definition validates requests and responses at runtime, types an ofetch client and a fetchdts route tree, and generates an OpenAPI 3.2 document.
 
 > [!NOTE]
-> This is highly experimental with the main goal of exploring a fully type-first route design with a typed fetch client. The idea is based on the work done by [productdevbook](https://github.com/productdevbook) on the upstream [h3#1143](https://github.com/h3js/h3/pull/1143) and [h3#1237](https://github.com/h3js/h3/pull/1237).
+> This is experimental. The end goal is to migrate this logic upstream, you can follow the initial proposal [here](https://github.com/h3js/h3/issues/1437).
 
-Routes are validated with any [Standard Schema](https://standardschema.dev) validator (zod, valibot, …). The examples below use valibot.
-
-## Plain h3
-
-Define routes with per-method validation. The validated `params`/`query`/`headers` are written — typed — to `event.context` (and mirrored read-only on `event.validated`); the response is validated too, and failures return `400` automatically.
-
-```ts
-import { serve } from "srvx";
-import { H3Typed } from "h3-route-tools";
-import * as v from "valibot";
-
-const app = new H3Typed().route({
-  route: "/posts/:id",
-  params: v.object({ id: v.pipe(v.string(), v.toNumber()) }),
-  get: {
-    validate: { response: v.object({ id: v.number(), title: v.string() }) },
-    handler: (event) => ({ id: event.context.params.id, title: "Hello" }),
-  },
-  post: {
-    validate: {
-      body: v.object({ title: v.string() }),
-      response: v.object({ id: v.number() }),
-    },
-    handler: (event) => ({ id: event.context.params.id }),
-  },
-});
-
-serve(app);
-```
-
-## Typed fetch client
-
-`createTypedFetch<typeof app>` infers the route, method, params, body, and response. Address a route by its pattern:
-
-```ts
-import { createTypedFetch } from "h3-route-tools";
-
-// Hit the app directly, or pass `{ baseURL: "https://api.example.com" }` to use global fetch.
-const api = createTypedFetch<typeof app>({ fetch: app.request });
-
-const res = await api("/posts/:id", { method: "post", params: { id: 1 }, body: { title: "Hi" } });
-const created = await res.json(); // typed: { id: number }
-```
-
-Requests are serialized to match what the server decodes: `params` are substituted into the pattern, a `Date` param/query value goes out as an ISO `string`, and an array as repeated keys (`?tags=a&tags=b`). `res.json()` is typed as the **wire shape**: a `v.date()` / `z.date()` response field comes back as `string` (that is what JSON gives you), not `Date`.
-
-## Custom validation errors
-
-Out of the box, a request that fails validation is a `400` and a bad handler response a `500`, both carrying the schema `issues`. To shape them yourself there are only two things to decide:
-
-- **What failed** — every hook receives `{ source, issues, event }`, where `source` is `"params" | "query" | "headers" | "body" | "response"`. You write _one_ function and branch on `source`.
-- **Where to hook it** — the same `(failure) => ErrorDetails | void` runs at three scopes that cascade **method → route → app** (the narrower one wins). Return `ErrorDetails` to override, or nothing to fall back to the default.
-
-That's the whole model: one function shape, applied at the scope you need. A complete app:
-
-```ts
-import { serve } from "srvx";
-import { H3Typed } from "h3-route-tools";
-import * as v from "valibot";
-
-const app = new H3Typed({
-  // App-wide default: one consistent error envelope for every route.
-  // (Named `onValidationError` so it doesn't shadow h3's own catch-all `onError`.)
-  onValidationError: ({ source, issues, event }) => ({
-    status: source === "response" ? 500 : 422,
-    message: `${source} validation failed`,
-    data: {
-      source,
-      requestId: event.req.headers.get("x-request-id"),
-      issues: issues.map((i) => ({ path: i.path, message: i.message })),
-    },
-  }),
-}).route({
-  route: "/posts/:id",
-  params: v.object({ id: v.pipe(v.string(), v.toNumber()) }),
-  post: {
-    validate: {
-      body: v.object({ title: v.string() }),
-      response: v.object({ id: v.number(), title: v.string() }),
-    },
-    handler: async (event) => {
-      const { title } = await event.req.json();
-      return { id: event.context.params.id, title };
-    },
-  },
-});
-
-serve(app);
-```
+## Install
 
 ```sh
-curl -X POST localhost:3000/posts/abc -d '{"title":"hi"}'
-# 422 { "message": "params validation failed", "data": { "source": "params", … } }
-
-curl -X POST localhost:3000/posts/1 -H 'content-type: application/json' -d '{"title":42}'
-# 422 { "message": "body validation failed",   "data": { "source": "body", … } }
+pnpm add h3-route-tools h3
 ```
 
-### Choosing a scope
+The other peers are optional, each needed by the entries listed:
 
-`onValidationError` lives in the same place at every level — the config/def object — so it never hides in a forgettable second argument:
+| Peer        | Needed by                                           |
+| ----------- | --------------------------------------------------- |
+| `ofetch`    | `h3-route-tools/fetch`                              |
+| `fetchdts`  | `h3-route-tools/fetchdts`, `types.fetchdts`         |
+| `nitro`     | `h3-route-tools/nitro`, the `h3-route-tools` bin    |
+| `@nuxt/kit` | `h3-route-tools/nuxt` (Nuxt 4.7 or later, nitro v3) |
 
-| Scope        | When                                 | Where                                 |
-| ------------ | ------------------------------------ | ------------------------------------- |
-| **Defaults** | you just want `400`/`500` + `issues` | do nothing                            |
-| **App**      | one envelope for the whole app       | `new H3Typed({ onValidationError })`  |
-| **Route**    | special-case a single route          | `.route({ onValidationError, … })`    |
-| **Method**   | special-case one method of a route   | `get: { onValidationError, handler }` |
+## Endpoints
+
+`defineEndpoint` takes either one contract (`handler`, optionally bound to a `method`) or one definition per method (`get`, `post`, ...) under shared schemas. It returns a plain h3 handler. `defineEndpoints` registers a `{ "/path": endpoint }` record on an h3 app.
 
 ```ts
-// All three at once — method beats route beats app:
-new H3Typed({ onValidationError: appDefault }).route({
-  route: "/x",
-  onValidationError: forThisRoute,
-  get: { onValidationError: justForGet, handler },
+import { H3 } from "h3";
+import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
+import { z } from "zod";
+
+const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.iso.datetime() });
+
+const projects = defineEndpoint({
+  method: "GET",
+
+  handler: () => listProjects(),
 });
+
+const issues = defineEndpoint({
+  validate: { params: z.object({ projectId: z.string().min(1) }) },
+
+  get: {
+    validate: {
+      query: z.object({ status: z.enum(["open", "closed"]).optional() }),
+      response: z.array(Issue),
+    },
+    handler: (event) => {
+      const { params, query } = getEndpointInput(event);
+      return listIssues(params.projectId, query.status);
+    },
+  },
+  post: {
+    validate: {
+      body: z.object({ title: z.string().min(1) }),
+      response: { 201: Issue, 404: z.object({ message: z.string() }) },
+    },
+    handler: async (event) => {
+      const input = await event.req.json();
+      event.res.status = 201;
+      return createIssue(getEndpointInput(event).params.projectId, input);
+    },
+  },
+});
+
+export const endpoints = defineEndpoints({
+  "/projects": projects,
+  "/projects/:projectId/issues": issues,
+});
+
+export const app = new H3().register(endpoints);
 ```
 
-In Nitro (or anywhere without an `H3Typed` app), `defineRouteHandler` takes the same `onValidationError` in its definition object — there's no app level, so set it per route file (or per method):
+- `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call. `event.context.validated` holds the same values, for advanced uses.
+- `validate.body` is validated when the handler reads it: `await event.req.json()` resolves to the schema OUTPUT. A bare schema means `application/json`. A map declares one schema per media type:
+
+  ```ts
+  body: {
+    "application/json": z.object({ title: z.string() }),
+    "application/merge-patch+json": z.object({ status: z.enum(["open", "closed"]) }),
+    "multipart/form-data": z.object({ file: z.file() }),
+  }
+  ```
+
+- `validate.headers` declares lowercase header names, such as `"x-signature"`.
+- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent.
+- In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method.
+- `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
+
+What a request gets when it does not match:
+
+- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.
+- `415` for a body media type the endpoint does not declare, or a body without `content-type`.
+- `405` with an `Allow` header for a method the endpoint does not declare.
+- `500` when the handler returns a value its response schema rejects, or a plain value for a status `validate.response` does not declare. The issues stay on the server.
+
+## Typed client
+
+`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. The request goes through ofetch as given.
 
 ```ts
-export default defineRouteHandler({
-  onValidationError: ({ source, issues }) => ({ status: 422, data: { source, issues } }),
-  get: { validate: { response: User }, handler },
+import type { InferRoutes } from "h3-route-tools";
+import { createEndpointFetch } from "h3-route-tools/fetch";
+
+import { app, endpoints } from "./app.ts";
+
+const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ fetch: app.request });
+
+const open = await $fetch("/projects/web/issues", { query: { status: "open" } });
+const created = await $fetch("/projects/:projectId/issues", {
+  method: "POST",
+  routerParams: { projectId: "web" },
+  body: { title: "Typed client" },
 });
+const invalid = await $fetch.raw("/projects/web/issues", {
+  method: "POST",
+  body: { title: "" },
+  ignoreResponseError: true,
+}); // invalid.status and invalid._data are typed together, per status
 ```
 
-One thing to keep in mind: a **response** failure always stays `500` (it's a server-side contract breach — your `message`/`data` are used, the status is not).
+Pass `baseURL` to call a remote server, `fetch` to call an h3 app in-process, or `$fetch` to build on an existing ofetch instance. A non-2xx response throws a `FetchError` unless `ignoreResponseError` is set. Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
 
-> `onValidationError` shapes the **runtime** response only. The OpenAPI error-response schema is separate — set it (or turn it off) globally via `defineOpenAPI({ errors })` if you change the envelope and want the document to match.
+### fetchdts
 
-## Nitro v3
+`h3-route-tools/fetchdts` projects a route map onto a [fetchdts](https://github.com/unjs/fetchdts) route tree, for clients typed by fetchdts such as Nuxt's `createUseFetch`.
 
-Add the module and write file routes whose default export is a `defineRouteHandler`:
+```ts
+import type { TypedFetchResponseBody } from "fetchdts";
+import type { InferRoutes } from "h3-route-tools";
+import type { ToFetchdts } from "h3-route-tools/fetchdts";
+
+type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;
+type Issues = TypedFetchResponseBody<Tree, "/projects/web/issues", "GET">;
+```
+
+## OpenAPI
+
+`h3-route-tools/openapi` generates an OpenAPI 3.2 document from the endpoints of an app. Requests are documented from the schemas' INPUT, responses from their OUTPUT, with the `400`, `415` and `500` responses the endpoints answer on their own.
+
+Serve it from the app:
+
+```ts
+import { defineOpenAPIHandler } from "h3-route-tools/openapi";
+
+app.get(
+  "/_openapi.json",
+  defineOpenAPIHandler({ document: { info: { title: "Tracker", version: "1.0.0" } } }),
+);
+```
+
+Or write it at build time:
+
+```ts
+import {
+  formatDiagnostics,
+  generateOpenAPIDocument,
+  getRouteEntries,
+} from "h3-route-tools/openapi";
+
+const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), {
+  document: { info: { title: "Tracker", version: "1.0.0" } },
+});
+if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
+```
+
+- Diagnostics report what could not be documented exactly, each with a code and a severity. The `diagnostics` option changes a code's severity or turns it `off`.
+- An endpoint's `openapi` field is merged over its generated operation, or, as a function, receives it and returns the final one.
+- A schema marked with the `openapiRef` metadata key (`OPENAPI_REF_KEY`) is documented once under `components.schemas`: `z.object({ ... }).meta({ openapiRef: "Issue" })`.
+- zod and ArkType schemas convert natively, with converter options under `libraryOptions`. Other libraries go through the `jsonSchema` option, a converter for each vendor (`~standard.vendor`), such as valibot's `toStandardJsonSchema`. A vendor listed there converts through its converter, natively convertible schemas included.
+
+## nitro
+
+Add the module and write route files whose default export is an endpoint:
 
 ```ts
 // nitro.config.ts
 import { defineConfig } from "nitro";
 
 export default defineConfig({
+  serverDir: "./server",
   modules: ["h3-route-tools/nitro"],
-  serverDir: "./",
-  compatibilityDate: "2026-06-10",
-});
-```
-
-```ts
-// routes/posts/[id].ts
-import { defineRouteHandler } from "h3-route-tools";
-import * as v from "valibot";
-
-export default defineRouteHandler({
-  params: v.object({ id: v.pipe(v.string(), v.toNumber()) }),
-  get: {
-    validate: { response: v.object({ id: v.number(), title: v.string() }) },
-    handler: (event) => ({ id: event.context.params.id, title: "Hello" }),
-  },
-  post: {
-    validate: { body: v.object({ title: v.string() }), response: v.object({ id: v.number() }) },
-    handler: (event) => ({ id: event.context.params.id }),
+  routeTools: {
+    openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } },
   },
 });
 ```
 
-The same handler serves every declared method (it self-dispatches), so a multi-method handler goes in a **catch-all** file (`routes/posts/[id].ts`). The module:
-
-- types nitro's `InternalApi` (what `$fetch` and a `$Fetch`-typed client read) per method, from each route's contract;
-- **fails the build** if a multi-method handler sits in a method-locked file (`posts.get.ts`), where the other methods would be silently unreachable;
-- enriches nitro's OpenAPI document (below).
-
-For a single method, `defineValidatedHandler` is a leaner primitive — method-agnostic, no self-dispatch — so it drops straight into a method-locked file:
-
 ```ts
-// routes/posts/[id].get.ts
-import { defineValidatedHandler } from "h3-route-tools";
+// server/routes/projects/[id].ts
+import { defineEndpoint, getEndpointInput } from "h3-route-tools";
 import * as v from "valibot";
 
-export default defineValidatedHandler({
-  params: v.object({ id: v.pipe(v.string(), v.toNumber()) }),
-  validate: { response: v.object({ id: v.number(), title: v.string() }) },
-  handler: (event) => ({ id: event.context.params.id, title: "Hello" }),
+export default defineEndpoint({
+  method: "GET",
+  validate: { params: v.object({ id: v.pipe(v.string(), v.minLength(1)) }) },
+
+  handler: (event) => findProject(getEndpointInput(event).params.id),
 });
 ```
 
-### Typed client in nitro
+The module writes the route types to `types/` in nitro's build dir (`node_modules/.nitro/types` by default). Include them in the tsconfig, and `createEndpointFetch()` is typed by every route without a type argument:
 
-Use nitro's own `$fetch` (response typing only), or `createTypedFetch` to also type params/body/query — fed a **type-only** route map (no runtime import, no client-bundle cost):
-
-```ts
-import { createTypedFetch } from "h3-route-tools";
-
-type Routes = {
-  "/posts/:id": typeof import("../routes/posts/[id]").default;
-};
-
-export const api = createTypedFetch<Routes>();
-// api("/posts/:id", { method: "get", params: { id: 7 } })
+```json
+{
+  "extends": "nitro/tsconfig",
+  "include": ["server", "node_modules/.nitro/types"]
+}
 ```
 
-### OpenAPI
+The `routeTools` options:
 
-Enable nitro's OpenAPI. The module merges your routes' contracts into nitro's document — **keeping nitro's entries for plain/legacy routes** — and nitro's Scalar (`/_scalar`) and Swagger (`/_swagger`) UIs render the result:
+- `openapi`: serves the document (`false` by default).
+  - `route`: `/_openapi.json` by default.
+  - `mode`: `auto` (default), `build` or `jit`. `build` prerenders a static file during `nitro build`, leaving the generator out of the server bundle. `jit` ships the generator and builds the document on the first request. `auto` is `build` for `nitro build` and `jit` for `nitro serve`. `nitro dev` always generates it on request.
+  - `document`: the partial base document.
+  - `config`: the config file path, by default every `openapi.config` in the scan dirs.
+  - `diagnostics`: `undocumented` reports plain handlers, `failOn` (`error` by default, `warn` or `never`) fails a build that writes a static document.
+- `types.routes`: registers the routes with `EndpointRoutes` (`true` by default).
+- `types.fetchdts`: declares their fetchdts tree as `FetchdtsRoutes` of `h3-route-tools/nitro` (`false` by default, needs `fetchdts`).
+- `checks.params`: checks each `validate.params` schema against its file route at type level (`error` by default, or `off`).
+- `register`: serves `defineEndpoints` records under a route prefix.
+
+`defineOpenAPIConfig` declares the options a nitro config cannot hold, such as functions, in `server/openapi.config.ts`:
+
+```ts
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
+import { defineOpenAPIConfig } from "h3-route-tools/nitro";
+import type { GenericSchema } from "valibot";
+
+export default defineOpenAPIConfig({
+  jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) },
+  libraryOptions: { valibot: { errorMode: "ignore" } },
+});
+```
+
+`register` serves a record next to the file routes, typed and documented with them:
 
 ```ts
 // nitro.config.ts
 export default defineConfig({
   modules: ["h3-route-tools/nitro"],
-  serverDir: "./",
-  experimental: { openAPI: true },
-  openAPI: { production: "runtime" }, // also serve it from the built server
+  routeTools: { register: [{ route: "/api", handler: "./server/lib/api.ts" }] },
 });
 ```
 
-Per-operation prose (`defineOperation`) and per-schema overrides (`defineSchema`) travel with the handlers, so they appear here too — see **OpenAPI** below.
-
-## OpenAPI
-
-OpenAPI lives in its own opt-in entry, `h3-route-tools/openapi` — the core stays document-agnostic. With `H3Typed`, pass an `openapi` block and the document is served (default `/openapi.json`):
-
 ```ts
-import { H3Typed } from "h3-route-tools";
+// server/lib/api.ts
+import { defineEndpoints } from "h3-route-tools";
 
-const app = new H3Typed({
-  openapi: { info: { title: "API", version: "1.0.0" } },
-}).route(/* … */);
-// GET /openapi.json → the generated 3.2 document
+export default defineEndpoints({
+  "/projects": projects,
+  "/admin": defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] }),
+});
 ```
 
-For a plain `H3` app, register the plugin over your `defineRoute` handlers:
+The `h3-route-tools nitro prepare [dir]` bin writes the route types without a build, for a typecheck in CI or a `postinstall`:
 
-```ts
-import { defineOpenAPI } from "h3-route-tools/openapi";
-
-app.register(defineOpenAPI({ info: { title: "API", version: "1.0.0" } }));
+```json
+{
+  "scripts": {
+    "typecheck": "h3-route-tools nitro prepare && tsc --noEmit"
+  }
+}
 ```
 
-The document is built from each route's schemas — requests from a schema's **input**, responses from its **output** (so a coercion like `v.pipe(v.string(), v.toNumber())` on a param shows as `string`; only the accepted input reaches the wire) — with `400`/`415` responses added where relevant, and on every operation the `500` h3 answers for a thrown error.
+## Nuxt
 
-### Customizing
-
-Customization is central, in three tiers by scope.
-
-**Global** — `document` (a full replacement value, or a `(doc, ctx) => doc` transform for what the generator can't infer, like servers or security schemes) and `errors` (opt out of / override the auto error responses):
+The Nuxt module needs Nuxt 4.7 or later on nitro v3: declare `nitro` in the dependencies of the root `package.json`.
 
 ```ts
-new H3Typed({
-  openapi: {
-    info: { title: "API", version: "1.0.0" },
-    errors: false,
-    document: (doc) => ({ ...doc, servers: [{ url: "https://api.example.com" }] }),
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ["h3-route-tools/nuxt"],
+  routeTools: {
+    openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } },
   },
 });
 ```
 
-**Per operation** — prose (`summary`, `tags`, `deprecated`, …) via `defineOperation` on a route/method `meta.openapi`; it merges over the generated operation:
+It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included.
+
+It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
+
+- `autoImports`: `true` (default), `false`, or a list of names.
+- `experimental.strictEndpointFetch`: types the auto-imported `useEndpointFetch` by the endpoint client, so a route pattern requires its `routerParams` and `QUERY` is accepted.
+
+The server auto-imports `defineEndpoint`, `defineEndpoints` and `getEndpointInput`:
 
 ```ts
-import { defineOperation } from "h3-route-tools/openapi";
+// server/api/me.get.ts
+import { getCookie } from "nitro/h3";
 
-defineRoute({
-  route: "/posts",
-  get: {
-    meta: { openapi: defineOperation({ summary: "List posts", tags: ["posts"] }) },
-    handler,
-  },
+export default defineEndpoint({
+  method: "GET",
+
+  handler: (event) => ({ session: getCookie(event, "session") ?? null }),
 });
 ```
 
-**Per schema** — override a schema's emitted JSON Schema with `defineSchema` (which also assigns `$id`, lifting the schema into `components`). This is how you describe a shape the library can't infer:
+The app auto-imports the endpoint clients, typed by the app's endpoints:
 
-```ts
-import { defineSchema } from "h3-route-tools/openapi";
-
-// a Date has no JSON Schema type — give it the wire form:
-const When = defineSchema(v.date(), { jsonSchema: { type: "string", format: "date-time" } });
+```vue
+<script setup lang="ts">
+const number = ref(1);
+const { data: issue } = useEndpointFetch("/api/projects/:id/issues/:number", {
+  routerParams: { id: "web", number },
+});
+const api = useRequestEndpointFetch();
+const { data: me } = useAsyncData("me", () => api("/api/me"));
+</script>
 ```
 
-`defineSchema` wraps a whole slot (a `body`/`response`/`params` schema), not a nested field. For a nested field use your validator's metadata — zod's `.meta({ … })` merges into the output at any depth — or patch the assembled slot with the function form, `defineSchema(schema, { jsonSchema: (auto) => ({ ...auto, … }) })`.
+- `useEndpointFetch`: `useFetch` sending its requests through the endpoint client. `routerParams` may be values, refs or getters, and a change refetches.
+- `$endpointFetch`: the endpoint client over Nuxt's `$fetch`.
+- `useRequestEndpointFetch()`: the endpoint client over `useRequestFetch()`, forwarding the request headers during SSR.
+- `endpointClient`: a `createUseFetch` add-on for your own composables, importable from `h3-route-tools/nuxt/runtime`:
 
-### JSON Schema support
+  ```ts
+  // app/composables/useLazyEndpointFetch.ts
+  import { endpointClient } from "h3-route-tools/nuxt/runtime";
 
-Validation and TypeScript types work with **any** Standard Schema validator. OpenAPI generation needs one thing more: the schema must expose a JSON Schema through `~standard.jsonSchema`. That's the only thing checked — no per-library special-casing.
+  export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
+  ```
 
-- **zod** (v4) — native; works out of the box, and `.meta()` merges arbitrary keywords into the output.
-- **valibot** — not on its own; wrap schemas with [`@valibot/to-json-schema`](https://github.com/fabian-hiller/valibot/tree/main/packages/to-json-schema)'s `toStandardJsonSchema()`. Its adapter drops arbitrary metadata, so describe un-inferrable shapes with `defineSchema` (which works even on a bare valibot schema).
+## rou3
 
-A `Date`, a `transform`'s output, and other un-representable types emit `{}` — an empty, permissive schema — leaving validation and TS types untouched, only the document. Give them a shape with `defineSchema` / `.meta()` / the `document` hook above.
+`h3-route-tools/rou3` is a verbatim copy of rou3's route parsing code, which the client and the OpenAPI generator read routes with. Alias it in the bundler to swap the parser library-wide. See [the limitations](./docs/limitations/rou3.md#h3-route-toolsrou3-is-a-fork-of-rou3s-parsing-code).
+
+## Limitations
+
+What the library cannot type or document, and why, is listed in [docs/limitations](./docs/limitations/index.md).
 
 ## License
 
-MIT
+[MIT](./LICENSE) © Sandro Circi
