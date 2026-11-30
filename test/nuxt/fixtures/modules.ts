@@ -25,6 +25,16 @@ export const ordered = {
     handler: () => ({ id: "1" }),
   }),
 };
+export const found = {
+  default: defineEndpoint({
+    method: "GET",
+    validate: {
+      response: { 200: z.object({ id: z.string() }), 404: z.object({ missing: z.string() }) },
+    },
+
+    handler: () => ({ id: "1" }),
+  }),
+};
 export const headed = {
   default: defineEndpoint({
     get: { handler: () => ({ got: true as const }) },

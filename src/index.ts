@@ -43,6 +43,7 @@ export type {
   EndpointsPlugin,
   InferRoutes,
   OpenEndpoints,
+  OperationKey,
   PrefixRoutes,
   RecordNeeds,
   RouteIssues,

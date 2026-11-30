@@ -102,3 +102,9 @@ A route file whose default export is an h3 app is documented with the app routes
 The document lists an app route when its nitro route matches the app route's pattern as a path. An app route `/api/**` under a nitro route `/api/:id` is documented as `/api/**`, while only the one-segment paths under `/api` reach it.
 
 - **Instead:** keep the app routes within the paths their nitro route matches.
+
+### nitro's `head: false` handler option
+
+nitro serves HEAD by a GET route unless its handler sets `head: false`, which only the `handlers` option can set. The route types, the generated checks and the document read every GET route as serving HEAD, so a HEAD call is typed and documented by a route nitro sends past.
+
+- **Instead:** leave `head` unset, and give the endpoint its own `head` operation where HEAD must answer differently from GET.

@@ -371,6 +371,25 @@ describe("generated route modules", () => {
   it("type a method the endpoint does not answer as never", () => {
     expectTypeOf<EndpointOperation<typeof search, "/search", "GET">>().toBeNever();
   });
+
+  it("type HEAD by the HEAD operation, else the GET one, else the method-less one", () => {
+    const listed = defineEndpoint({ method: "GET", handler: () => "listed" as const });
+    const headed = defineEndpoint({
+      get: { handler: () => "get" as const },
+      head: { handler: () => "head" as const },
+    });
+    const any = defineEndpoint({ handler: () => "any" as const });
+    expectTypeOf<EndpointOperation<typeof listed, "/l", "HEAD">>().toEqualTypeOf<
+      EndpointOperation<typeof listed, "/l", "GET">
+    >();
+    expectTypeOf<EndpointOperation<typeof headed, "/h", "HEAD">["response"]>().toEqualTypeOf<{
+      default: "head";
+    }>();
+    expectTypeOf<EndpointOperation<typeof any, "/a", "HEAD">>().toEqualTypeOf<
+      EndpointRoute<typeof any, "/a">["*"]
+    >();
+    expectTypeOf<EndpointOperation<typeof search, "/search", "HEAD">>().toBeNever();
+  });
 });
 
 describe("inline endpoints", () => {

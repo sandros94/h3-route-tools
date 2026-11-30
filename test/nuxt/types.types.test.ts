@@ -21,6 +21,7 @@ import type {
 import type {
   anyMethod,
   deleteOnly,
+  found,
   headed,
   ordered,
   plain,
@@ -151,12 +152,19 @@ describe("PreciseServerRoutes of method files", () => {
   type Tree = PreciseServerRoutes<{
     "/orders": { POST: typeof ordered };
     "/search": { GET: typeof search };
+    "/probe": { HEAD: typeof found };
   }>;
 
   it("carries the non-2xx response bodies of the method a file is registered for", () => {
     expectTypeOf<TypedFetchErrorBody<Tree, "/orders", "POST">>().toEqualTypeOf<{
       conflict: string;
     }>();
+  });
+
+  it("carries the non-2xx responses of the GET operation a HEAD file's endpoint answers HEAD with", () => {
+    expectTypeOf<keyof Tree["/probe"][typeof Endpoint]>().toEqualTypeOf<"HEAD">();
+    expectTypeOf<keyof Tree["/probe"][typeof Endpoint]["HEAD"]>().toEqualTypeOf<"errorResponse">();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/probe", "HEAD">>().toEqualTypeOf<undefined>();
   });
 
   it("leaves the rest of a method file's route to Nuxt's own types", () => {

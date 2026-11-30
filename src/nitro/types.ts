@@ -5,6 +5,7 @@ import type {
   EndpointsPlugin,
   InferRoutes,
   OpenEndpoints,
+  OperationKey,
   RecordNeeds,
   RouteIssues,
   RoutePath,
@@ -168,12 +169,13 @@ type MergeRoutes<A, B> = {
  * The route map of an app's handler files and of the records it registers, as
  * `createEndpointFetch` takes it. Each file is typed as `EndpointRoute` types its handler: an
  * endpoint by its operations, a plain handler by its return for every method. A method file
- * registers the path for its method and contributes the operation its handler answers for it,
- * none when its endpoint answers it with a `405` or the module has no types. A file without a
- * method suffix registers the path for every method and contributes the operations of its
- * handler. A registered route keeps its registration and its operations, nothing when a file
- * without a method suffix serves the path. Both answer only the methods no method file of the
- * path serves, HEAD served by the GET file when there is one.
+ * registers the path for its method and contributes the operation its handler answers it with
+ * (see `EndpointOperation`, a HEAD file's endpoint answering by its GET operation when it
+ * declares no HEAD one), none when its endpoint answers it with a `405` or the module has no
+ * types. A file without a method suffix registers the path for every method and contributes the
+ * operations of its handler. A registered route keeps its registration and its operations,
+ * nothing when a file without a method suffix serves the path. Both answer only the methods no
+ * method file of the path serves, HEAD served by the GET file when there is one.
  *
  * @example
  * type Routes = NitroRoutes<
@@ -362,7 +364,7 @@ type FileShadows<Prefix extends string, Routes, Files, N extends unknown[]> = {
         ? ShadowMessage<
             Prefix,
             P,
-            ShadowedMethods<Exclude<keyof Routes[P], "~registered">, ServedMethods<Files[F]>>,
+            ShadowedMethods<keyof Routes[P], ServedMethods<Files[F]>>,
             `the route '${F}'`
           >
         : never;
@@ -402,18 +404,16 @@ export type ShadowIssues<Route extends RoutePath, Module, Files, Records extends
   ? unknown
   : { [K in Shadows<Route, RegisteredRoutes<Route, Module>, Files, Records>]: never };
 
-// The methods nitro routes to a method file: its own, and HEAD for a GET file
-type RoutedMethods<Method, Operations> =
-  | Method
-  | "*"
-  | (Method extends "GET" ? "HEAD" : never)
-  | (Method extends "HEAD" ? ("HEAD" extends Operations ? never : "GET") : never);
+// The operations the methods nitro routes to a method file reach: its own, and HEAD for a GET file
+type Reached<Method, Operations> =
+  | OperationKey<Operations, Method>
+  | (Method extends "GET" ? OperationKey<Operations, "HEAD"> : never);
 
 type MethodIssue<Path extends string, Method extends string, Operations> =
-  | (Exclude<Operations, RoutedMethods<Method, Operations>> extends infer Unreached extends string
+  | (Exclude<Operations, Reached<Method, Operations>> extends infer Unreached extends string
       ? `'${Path}' is registered for ${Method}, which never reaches the ${Unreached} operation of its endpoint`
       : never)
-  | ([Extract<Operations, RoutedMethods<Method, Operations>>] extends [never]
+  | ([OperationKey<Operations, Method>] extends [never]
       ? `'${Path}' is registered for ${Method}, which its endpoint does not answer`
       : never);
 

@@ -156,6 +156,7 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
 }> {
   const failures: LoadFailure[] = [];
   const shadowed: ShadowedOperation[] = [];
+  const heads = headRoutes(routes);
   const loaded = await Promise.all(
     routes.map(async (loader) => {
       const { route, method, base = "", record, load } = loader;
@@ -165,7 +166,7 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
         const entries = subAppEntries(handler, { route, method, base });
         if (record === undefined) return entries;
         const by = shadowingRoutes(loader, routes);
-        return entries.flatMap((entry) => unshadowed(entry, { record, by, shadowed }));
+        return entries.flatMap((entry) => unshadowed(entry, { record, by, heads, shadowed }));
       } catch (error) {
         failures.push({
           route,
@@ -201,8 +202,14 @@ function unshadowed(
   {
     record,
     by,
+    heads,
     shadowed,
-  }: { record: string; by: readonly RouteLoader[]; shadowed: ShadowedOperation[] },
+  }: {
+    record: string;
+    by: readonly RouteLoader[];
+    heads: ReadonlySet<RouteLoader>;
+    shadowed: ShadowedOperation[];
+  },
 ): OpenAPIRouteEntry[] {
   const takers = by.filter((other) => compareRoutes(other.route, entry.route) === "superset");
   if (takers.length === 0) return [entry];
@@ -210,7 +217,7 @@ function unshadowed(
     ? [entry.method.toUpperCase()]
     : (getEndpointDefinition(entry.handler)?.method ?? [""]);
   const kept = methods.filter((method) => {
-    const taker = takers.find((other) => serves(other.method.toUpperCase(), { method }));
+    const taker = takers.find((other) => serves(other, { method, heads }));
     if (!taker) return true;
     shadowed.push({
       route: entry.route,
@@ -224,9 +231,29 @@ function unshadowed(
   return kept.map((method) => ({ ...entry, method }));
 }
 
-// nitro serves a GET route for HEAD too, by itself or by the HEAD route of the same pattern
-function serves(registered: string, { method }: { method: string }): boolean {
-  return registered === "" || registered === method || (registered === "GET" && method === "HEAD");
+function serves(
+  route: RouteLoader,
+  { method, heads }: { method: string; heads: ReadonlySet<RouteLoader> },
+): boolean {
+  const registered = route.method.toUpperCase();
+  return registered === "" || registered === method || (method === "HEAD" && heads.has(route));
+}
+
+/**
+ * The GET routes nitro also serves HEAD by, as its router copies them for HEAD: the first GET
+ * route of each pattern no HEAD route has.
+ */
+function headRoutes(routes: readonly RouteLoader[]): Set<RouteLoader> {
+  const handled = new Set(
+    routes.filter(({ method }) => method.toUpperCase() === "HEAD").map(({ route }) => route),
+  );
+  const copied = new Set<RouteLoader>();
+  for (const route of routes) {
+    if (route.method.toUpperCase() !== "GET" || handled.has(route.route)) continue;
+    handled.add(route.route);
+    copied.add(route);
+  }
+  return copied;
 }
 
 /**

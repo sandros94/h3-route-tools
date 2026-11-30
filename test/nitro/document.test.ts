@@ -128,6 +128,7 @@ describe("loadEntries of registered records", () => {
     method,
     load: async () => ({ default: endpoint }),
   });
+  const headed = defineEndpoint({ get: { handler: () => "get" }, head: { handler: () => "" } });
   const listed = (entries: readonly { route: string; method?: string }[]) =>
     entries.map(({ route, method }) => `${method || "*"} ${route}`);
 
@@ -160,6 +161,17 @@ describe("loadEntries of registered records", () => {
     ]);
   });
 
+  it("serves HEAD by the HEAD route of a GET route's pattern", async () => {
+    const both = await loadEntries([
+      file("/api/:id", "GET"),
+      file("/api/:id", "HEAD"),
+      record("/api", { "/projects": headed }),
+    ]);
+    expect(both.shadowed.map(({ method, by }) => `${method} by ${by.method}`)).toEqual([
+      "GET by GET",
+      "HEAD by HEAD",
+    ]);
+  });
   it("leaves out the record paths an inner record serves", async () => {
     const { entries, shadowed } = await loadEntries([
       record("/api", { "/admin/outer": endpoint, "/kept": endpoint }),

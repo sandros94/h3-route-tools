@@ -3,7 +3,8 @@ import type { RoutePath } from "h3-route-tools";
 import type { Nitro, NitroEventHandler } from "nitro/types";
 
 /**
- * A route nitro serves from a handler file: its path in rou3 syntax, the registered method
+ * A route nitro serves from a handler file: its path in rou3 syntax as nitro registers it
+ * (`[...name]` stays `:name(.*)`, which also matches the bare prefix), the registered method
  * (uppercase, `""` for every method) and the absolute path of the handler file.
  *
  * @example
@@ -34,20 +35,10 @@ export function servedRoutes(
       const handler = normalizePath(entry.handler);
       if (route.startsWith("/_nitro") || excluded.has(handler)) return [];
       if (handler in nitro.options.virtual || prerenderOnly(entry)) return [];
-      return [{ route: toRoutePath(route), method: toMethod(method), handler }];
+      const path = (route.startsWith("/") ? route : `/${route}`) as RoutePath;
+      return [{ route: path, method: toMethod(method), handler }];
     }),
   );
-}
-
-/**
- * The rou3 path of a nitro route, as nitro registers it: `[...name]` stays `:name(.*)`, which also
- * matches the bare prefix (`/files` for `/files/[...path]`).
- *
- * @example
- * toRoutePath("/files/:path(.*)"); // "/files/:path(.*)"
- */
-export function toRoutePath(route: string): RoutePath {
-  return (route.startsWith("/") ? route : `/${route}`) as RoutePath;
 }
 
 function toMethod(method: string | undefined): HTTPMethod | "" {

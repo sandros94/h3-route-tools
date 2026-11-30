@@ -132,19 +132,39 @@ export type EndpointRoute<E, Path extends string> = {
 };
 
 /**
- * The operation an endpoint (or a plain h3 handler) answers for `Method` on `Path`: its own
- * `Method` operation or else its method-less one, `never` when it answers neither.
+ * The key of the operation that answers `Method` among the operation keys `Operations`: the
+ * method's own, GET for a HEAD without its own, else `"*"`, `never` when none answers, as an
+ * endpoint dispatches a request.
+ *
+ * @example
+ * type Key = OperationKey<"GET" | "POST", "HEAD">; // "GET"
+ */
+export type OperationKey<Operations, Method> = Method extends Operations
+  ? Method
+  : Method extends "HEAD"
+    ? "GET" extends Operations
+      ? "GET"
+      : "*" extends Operations
+        ? "*"
+        : never
+    : "*" extends Operations
+      ? "*"
+      : never;
+
+/**
+ * The operation an endpoint (or a plain h3 handler) answers for `Method` on `Path`, by its
+ * {@link OperationKey}, `never` when it answers none.
  *
  * @example
  * type GetIssue = EndpointOperation<typeof import("./server/api/issues/[id].get").default, "/api/issues/:id", "GET">;
  */
 export type EndpointOperation<E, Path extends string, Method extends HTTPMethod> =
   WireOf<E> extends infer W
-    ? Method extends keyof W
-      ? OnPath<W[Method], Path>
-      : "*" extends keyof W
-        ? OnPath<W["*"], Path>
-        : never
+    ? OperationKey<keyof W, Method> extends infer K extends keyof W
+      ? [K] extends [never]
+        ? never
+        : OnPath<W[K], Path>
+      : never
     : never;
 
 /**

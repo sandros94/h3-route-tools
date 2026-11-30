@@ -42,8 +42,9 @@ export function renderDeclarations(
     ({ route, specifier }) =>
       `RegisteredRoutes<${JSON.stringify(route)}, ${moduleType(specifier, { from })}>`,
   );
+  const names = ["NitroRoutes", ...(registered.length > 0 ? ["RegisteredRoutes"] : [])];
   const blocks = [
-    `import type { NitroRoutes, RegisteredRoutes } from ${JSON.stringify(typesModule)};`,
+    `import type { ${names.join(", ")} } from ${JSON.stringify(typesModule)};`,
     `type Routes = NitroRoutes<${renderRouteFiles(routes, { from })}, ${registered.join(" & ") || "{}"}>;`,
     `declare module "h3-route-tools/fetch" {\n  interface EndpointRoutes extends Routes {}\n}`,
   ];

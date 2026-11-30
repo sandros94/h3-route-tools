@@ -54,6 +54,16 @@ describe("NitroRoutes", () => {
     expectTypeOf<Response<Routes["/multi/:id"]["GET"]>>().toEqualTypeOf<"multi get">();
   });
 
+  it("maps a HEAD file to the GET operation of an endpoint declaring no HEAD one", () => {
+    type Routes = NitroRoutes<{
+      "/get": { HEAD: typeof getOnly };
+      "/headed": { HEAD: typeof headed };
+    }>;
+    expectTypeOf<keyof Routes["/get"]>().toEqualTypeOf<"HEAD" | "~registered">();
+    expectTypeOf<Response<Routes["/get"]["HEAD"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<Response<Routes["/headed"]["HEAD"]>>().toEqualTypeOf<"headed head">();
+  });
+
   it("registers a method file whose endpoint answers the method with a 405 without an operation", () => {
     type Routes = NitroRoutes<{ "/post": { GET: typeof postOnly } }>;
     expectTypeOf<Routes["/post"]>().toEqualTypeOf<{ "~registered": "GET" }>();
@@ -298,6 +308,7 @@ describe("NitroRoutes router precedence", () => {
       "/h": { "": typeof anyMethod; "GET": typeof plain };
       "/i": { "": typeof plain; "GET": typeof getOnly };
       "/j": { GET: typeof getOnly; HEAD: typeof plain };
+      "/k": { HEAD: typeof getOnly };
     }>
   >();
 
@@ -354,6 +365,15 @@ describe("NitroRoutes router precedence", () => {
         EndpointFetchResponse<"default", undefined>
       >();
       expectTypeOf(await $fetch("/j")).toEqualTypeOf<"get">();
+    }),
+  );
+
+  it(
+    "types HEAD by a HEAD file whose endpoint answers it by its GET operation",
+    typecheck(async () => {
+      expectTypeOf(await $fetch("/k", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      // @ts-expect-error `/k` is registered for HEAD only, so nitro answers GET with a 405
+      await $fetch("/k");
     }),
   );
 });
