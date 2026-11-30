@@ -104,9 +104,21 @@ function expand(path: string, expansion: Expansion): RouteSegment[][] {
   const modified = expandModifiers(segments, expansion.input);
   if (modified) return modified.flatMap((variant) => expand(variant, expansion));
   const counter = { next: 0 };
-  // `starGroups` marks a `(.*)` it reads as a `*` with U+FFFF, a char no pattern may hold
-  expansion.reading.routes.push(path.replaceAll("\uFFFF*", "(.*)"));
+  expansion.reading.routes.push(variantRoute(path));
   return [segments.map((segment) => readSegment(segment, expansion.unnamed, counter))];
+}
+
+/**
+ * An expansion of a route as a pattern rou3 reads as that expansion. The U+FFFF `starGroups` puts
+ * before a `*` it reads from a `(.*)` turns back into the group, kept apart from a `:name` before
+ * it, which would name it. A dot segment gets escaped, since rou3 resolves a plain one away. The
+ * placeholders of `encodeEscapes` turn back into escapes.
+ */
+function variantRoute(path: string): string {
+  const stars = path.replace(/(:[A-Za-z_]\w*)?\uFFFF\*/g, (_, name?: string) =>
+    name ? `{${name}}(.*)` : "(.*)",
+  );
+  return decodeEscapes(stars.replace(/(?<=\/)(?=(?:\.|%2e){1,2}(?:\/|$))/gi, "\\"), "\\");
 }
 
 const NAME = /^[A-Za-z_]\w*/;

@@ -532,6 +532,32 @@ describe("parameters", () => {
     ]);
   });
 
+  it("compares the expansions of optional routes holding an escape, as h3 matches them", async () => {
+    const app = new H3().get("/time/12\\:30/:x?", () => "x").get("/time/12\\:30/:y?", () => "y");
+    const paths = ["/time/12:30", "/time/12:30/1"];
+    expect(await Promise.all(paths.map(async (path) => (await app.request(path)).text()))).toEqual([
+      "x",
+      "x",
+    ]);
+    const result = await generate([
+      { route: "/time/12\\:30/:x?", method: "GET", handler: ping },
+      { route: "/time/12\\:30/:y?", method: "GET", handler: ping },
+    ]);
+    expect(Object.keys(result.document.paths!)).toEqual(["/time/12:30", "/time/12:30/{x}"]);
+    expect(result.diagnostics.filter((d) => d.code === "duplicate-operation")).toMatchObject([
+      {
+        route: "/time/12\\:30/:y?",
+        message:
+          "GET /time/12\\:30/:y? is never reached at /time/12:30/{y}: h3 matches an earlier registration",
+      },
+      {
+        route: "/time/12\\:30/:y?",
+        message:
+          "GET /time/12\\:30/:y? is never reached at /time/12:30: h3 matches an earlier registration",
+      },
+    ]);
+  });
+
   it("documents routes sharing a template that match other paths, and refuses their collision", async () => {
     const result = await generate([
       { route: "/files/:path", method: "GET", handler: ping },
