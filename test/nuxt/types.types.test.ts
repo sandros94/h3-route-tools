@@ -1,4 +1,10 @@
-import type { Endpoint, TypedFetchErrorBody, TypedFetchResponseBody } from "fetchdts";
+import type {
+  DynamicParam,
+  Endpoint,
+  HTTPMethod,
+  TypedFetchErrorBody,
+  TypedFetchResponseBody,
+} from "fetchdts";
 import type {
   RequestBodyOf as StockBodyOf,
   ResponseBodyOf as StockResponseOf,
@@ -33,6 +39,25 @@ describe("MethodlessRoutes", () => {
       "DELETE" extends keyof Routes["/items/:id"] ? true : false
     >().toEqualTypeOf<false>();
     expectTypeOf<"PUT" extends keyof Routes["/items/:id"] ? true : false>().toEqualTypeOf<true>();
+  });
+
+  it("types every method of a handler but HEAD, which fetchdts answers by GET", () => {
+    type Routes = MethodlessRoutes<{
+      "/all": { "": typeof anyMethod };
+      "/plain": { "": typeof plain };
+      "/behind": { "": typeof headed; "GET": typeof search };
+    }>;
+    expectTypeOf<keyof Routes["/all"]>().toEqualTypeOf<Exclude<HTTPMethod | "QUERY", "HEAD">>();
+    expectTypeOf<keyof Routes["/plain"]>().toEqualTypeOf<Exclude<HTTPMethod | "QUERY", "HEAD">>();
+    expectTypeOf<Routes["/plain"]["PUT"]["response"]>().toEqualTypeOf<{
+      default: { plain: true };
+    }>();
+    expectTypeOf<keyof Routes["/behind"]>().toBeNever();
+  });
+
+  it("keeps the HEAD operation of an endpoint no GET file of the path serves", () => {
+    type Routes = MethodlessRoutes<{ "/headed": { "": typeof headed } }>;
+    expectTypeOf<keyof Routes["/headed"]>().toEqualTypeOf<"GET" | "HEAD">();
   });
 
   it("answers every method of a module without types as of a handler without a default export", () => {
@@ -70,6 +95,34 @@ describe("PreciseServerRoutes of a record route on a method file's path", () => 
     expectTypeOf<
       keyof Tree["/api"]["/items"][typeof import("fetchdts").DynamicParam][typeof Endpoint]
     >().toBeNever();
+  });
+});
+
+describe("PreciseServerRoutes of a record route answering every method on a method file's path", () => {
+  type Methods<Tree> = keyof (Tree extends {
+    "/api": { "/all": { [K in typeof DynamicParam]: { [E in typeof Endpoint]: infer M } } };
+  }
+    ? M
+    : never);
+
+  it("leaves the method a file serves and HEAD of a GET file to Nuxt's own types", () => {
+    type Behind = Exclude<HTTPMethod, "GET" | "HEAD">;
+    expectTypeOf<
+      Methods<
+        PreciseServerRoutes<
+          { "/api/all/:id": { GET: typeof plain } },
+          RegisteredRoutes<"/api", typeof record>
+        >
+      >
+    >().toEqualTypeOf<Behind>();
+    expectTypeOf<
+      Methods<
+        PreciseServerRoutes<
+          { "/api/all/:id": { GET: typeof search } },
+          RegisteredRoutes<"/api", typeof record>
+        >
+      >
+    >().toEqualTypeOf<Behind>();
   });
 });
 

@@ -40,5 +40,6 @@ export const record = {
       handler: (): { rating: number }[] => [{ rating: 5 }],
     }),
     "/items/:id": defineEndpoint({ method: "GET", handler: () => ({ shadowed: true as const }) }),
+    "/all/:id": defineEndpoint({ handler: () => ({ all: true as const }) }),
   }),
 };

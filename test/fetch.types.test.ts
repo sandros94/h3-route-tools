@@ -975,7 +975,7 @@ describe("createEndpointFetch HEAD registrations", () => {
     typecheck(async () => {
       const h = createEndpointFetch<HeadRoutes>();
       expectTypeOf(await h("/x")).toEqualTypeOf<"sku">();
-      // @ts-expect-error a plain HEAD handler answers HEAD, not the GET endpoint
+      // @ts-expect-error a HEAD handler without types answers HEAD, not the GET endpoint
       await h("/x", { method: "HEAD" });
     }),
   );

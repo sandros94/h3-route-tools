@@ -2,7 +2,13 @@ import type { HTTPMethod } from "nitro/h3";
 import type { EndpointOperation, EndpointRoute } from "h3-route-tools";
 import type { IsSuccess } from "h3-route-tools/fetch";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
-import type { EndpointOf, HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-route-tools/nitro";
+import type {
+  EndpointOf,
+  FileMethods,
+  HandlerOf,
+  RouteFiles,
+  UnshadowedRoutes,
+} from "h3-route-tools/nitro";
 
 export type {
   MethodIssues,
@@ -20,20 +26,23 @@ type HandlerRoute<Handler, Path extends string> = Handler extends (...args: neve
   ? EndpointRoute<Handler, Path>
   : { "*": {} };
 
+// HEAD without its own operation is left to fetchdts, which answers it by GET
 type Expanded<Route> = Omit<Route, "*"> &
-  ("*" extends keyof Route ? { [M in Exclude<HTTPMethod, keyof Route>]: Route["*"] } : {});
+  ("*" extends keyof Route ? { [M in Exclude<HTTPMethod, keyof Route | "HEAD">]: Route["*"] } : {});
 
-type MethodlessRoute<Path extends string, Methods> = Flat<
-  Omit<Expanded<HandlerRoute<HandlerOf<Methods["" & keyof Methods]>, Path>>, keyof Methods> & {
-    "~registered": Exclude<HTTPMethod, keyof Methods>;
-  }
+/** A route without the methods the method files of its path serve, which Nuxt types itself. */
+type BehindFiles<Route, Methods> = Flat<Omit<Expanded<Route>, FileMethods<Methods>>>;
+
+type MethodlessRoute<Path extends string, Methods> = BehindFiles<
+  HandlerRoute<HandlerOf<Methods["" & keyof Methods]>, Path>,
+  Methods
 >;
 
 /**
  * The routes of the handler files without a method suffix, each method of their handler on its
  * own and behind the method files of the same path: an endpoint's operations, or a plain
- * handler's response for every method. Each is registered for every method no method file of its
- * path serves.
+ * handler's response for every method. HEAD is left to GET unless the handler declares its own,
+ * and to a GET file of the path when there is one.
  *
  * @example
  * type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof import("./server/api/items/[id].ts") } }>;
@@ -67,6 +76,12 @@ type MethodFileErrors<Files extends RouteFiles> = {
   ]: ErrorMethods<P, Files[P]>;
 };
 
+type RecordRoutes<Files extends RouteFiles, Unshadowed> = {
+  [P in keyof Unshadowed]: P extends keyof Files
+    ? BehindFiles<Unshadowed[P], Files[P]>
+    : Unshadowed[P];
+};
+
 /**
  * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of
  * `routeTools.register` records nitro serves next to the files, and of the non-2xx response
@@ -80,6 +95,6 @@ type MethodFileErrors<Files extends RouteFiles> = {
  * }
  */
 export type PreciseServerRoutes<Files extends RouteFiles, Registered = {}> = ToFetchdts<
-  MethodlessRoutes<Files> & UnshadowedRoutes<Files, Registered>
+  MethodlessRoutes<Files> & RecordRoutes<Files, UnshadowedRoutes<Files, Registered>>
 > &
   ToFetchdts<MethodFileErrors<Files>>;

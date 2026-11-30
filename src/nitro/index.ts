@@ -24,6 +24,7 @@ export type { RegisteredRecord } from "./register.ts";
 export type { ServedRoute } from "./routes.ts";
 export type {
   EndpointOf,
+  FileMethods,
   HandlerOf,
   MethodIssues,
   NitroRoutes,

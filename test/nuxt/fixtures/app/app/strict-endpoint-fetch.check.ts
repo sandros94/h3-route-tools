@@ -51,8 +51,8 @@ export async function checkStrictEndpointFetch() {
   // @ts-expect-error the price was not picked
   expectTypeOf<NonNullable<typeof picked.value>>().toHaveProperty("price");
 
-  // @ts-expect-error a plain handler answers no endpoint operation
-  void useEndpointFetch("/api/health");
+  const { data: health } = useEndpointFetch("/api/health");
+  expectTypeOf(health.value).toEqualTypeOf<{ ok: boolean; checkedAt: string } | undefined>();
 
   // @ts-expect-error no endpoint answers /api/nope
   void useEndpointFetch("/api/nope");

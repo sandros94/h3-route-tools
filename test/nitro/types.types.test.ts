@@ -1,6 +1,8 @@
-import type { Endpoint, TypedFetchResponseBody } from "fetchdts";
-import type { HTTPMethod } from "h3";
+import type { Endpoint, HTTPMethod as FetchdtsMethod, TypedFetchResponseBody } from "fetchdts";
+import type { EventHandler, H3, HTTPMethod } from "h3";
+import type { EndpointOperation, InferRoutes } from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
+import type { EndpointFetchResponse } from "h3-route-tools/fetch";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import { describe, expectTypeOf, it } from "vitest";
 
@@ -83,35 +85,65 @@ describe("NitroRoutes", () => {
     expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"GET" | "DELETE">();
   });
 
-  it("registers plain handlers without an operation", () => {
+  it("types a plain handler as InferRoutes does, by its return for every method", () => {
+    type Plain = (typeof plain)["default"];
     type Routes = NitroRoutes<{
       "/all": { "": typeof plain };
       "/get": { GET: typeof plain };
       "/both": { "GET": typeof plain; "": typeof plain };
     }>;
     expectTypeOf<keyof Routes>().toEqualTypeOf<"/all" | "/get" | "/both">();
-    expectTypeOf<Routes["/all"]>().toEqualTypeOf<{}>();
-    expectTypeOf<Routes["/get"]>().toEqualTypeOf<{ "~registered": "GET" }>();
-    expectTypeOf<Routes["/both"]>().toEqualTypeOf<{}>();
+    expectTypeOf<Routes["/all"]>().toEqualTypeOf<InferRoutes<{ "/all": Plain }>["/all"]>();
+    expectTypeOf<Response<Routes["/all"]["*"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<Routes["/get"]>().toEqualTypeOf<{
+      "GET": EndpointOperation<Plain, "/get", "GET">;
+      "~registered": "GET";
+    }>();
+    expectTypeOf<Routes["/both"]>().toEqualTypeOf<{
+      "GET": EndpointOperation<Plain, "/both", "GET">;
+      "*": EndpointOperation<Plain, "/both", "GET">;
+    }>();
   });
 
-  it("registers a plain handler without a method suffix for every method behind method files", () => {
+  it("types a plain HEAD file next to a GET endpoint by the plain handler", () => {
+    type Routes = NitroRoutes<{ "/items": { GET: typeof getOnly; HEAD: typeof plain } }>;
+    expectTypeOf<keyof Routes["/items"]>().toEqualTypeOf<"GET" | "HEAD" | "~registered">();
+    expectTypeOf<Routes["/items"]["HEAD"]>().toEqualTypeOf<
+      EndpointOperation<(typeof plain)["default"], "/items", "HEAD">
+    >();
+    expectTypeOf<Response<Routes["/items"]["GET"]>>().toEqualTypeOf<"get">();
+  });
+
+  it("types a plain handler without a method suffix for every method behind method files", () => {
     type Routes = NitroRoutes<{ "/mixed": { "": typeof plain; "GET": typeof getOnly } }>;
-    expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"GET">();
+    expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"GET" | "*">();
     expectTypeOf<Response<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<Response<Routes["/mixed"]["*"]>>().toEqualTypeOf<"plain">();
+  });
+
+  it("serves the methods of plain method files by them over the file without a method suffix", () => {
+    type Routes = NitroRoutes<{
+      "/any": { "": typeof anyMethod; "GET": typeof plain };
+      "/post": { "": typeof anyMethod; "POST": typeof plain };
+    }>;
+    expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<"GET" | "*">();
+    expectTypeOf<Response<Routes["/any"]["GET"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<Response<Routes["/any"]["*"]>>().toEqualTypeOf<{ any: true }>();
+    expectTypeOf<keyof Routes["/post"]>().toEqualTypeOf<"POST" | "*">();
+    expectTypeOf<Response<Routes["/post"]["POST"]>>().toEqualTypeOf<"plain">();
   });
 
   it("leaves the methods of untyped method files and HEAD served by them out of the endpoint without a method suffix", () => {
     type Routes = NitroRoutes<{
-      "/any": { "": typeof anyMethod; "GET": typeof plain };
-      "/multi/:id": { "": typeof multi; "GET": typeof plain };
-      "/post": { "": typeof anyMethod; "POST": typeof plain };
+      "/any": { "": typeof anyMethod; "GET": Unresolved };
+      "/multi/:id": { "": typeof multi; "GET": Unresolved };
+      "/post": { "": typeof anyMethod; "POST": Unresolved };
       "/refused": { "": typeof anyMethod; "GET": typeof postOnly };
     }>;
     expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<Exclude<HTTPMethod, "GET" | "HEAD">>();
     expectTypeOf<Response<Routes["/any"]["POST"]>>().toEqualTypeOf<{ any: true }>();
     expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"DELETE">();
-    expectTypeOf<keyof Routes["/post"]>().toEqualTypeOf<Exclude<HTTPMethod, "POST">>();
+    expectTypeOf<keyof Routes["/post"]>().toEqualTypeOf<Exclude<HTTPMethod, "POST" | "HEAD">>();
     expectTypeOf<keyof Routes["/refused"]>().toEqualTypeOf<Exclude<HTTPMethod, "GET" | "HEAD">>();
   });
 
@@ -150,21 +182,26 @@ describe("NitroRoutes", () => {
     expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
     expectTypeOf<Response<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"get">();
     expectTypeOf<Response<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
-    expectTypeOf<Routes["/api/items/:id"]>().toEqualTypeOf<{}>();
+    expectTypeOf<Routes["/api/items/:id"]>().toEqualTypeOf<
+      InferRoutes<{ "/api/items/:id": (typeof plain)["default"] }>["/api/items/:id"]
+    >();
   });
 
-  it("keeps the methods of registered routes no plain method file of the same path serves", () => {
+  it("serves the methods of plain method files by them over a registered route of the same path", () => {
     type Routes = NitroRoutes<
-      { "/api/items": { GET: typeof plain } },
+      { "/api/items": { GET: typeof plain }; "/api/items/:id": { GET: typeof plain } },
       RegisteredRoutes<"/api", typeof record>
     >;
-    expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"POST">();
+    expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
+    expectTypeOf<Response<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"plain">();
     expectTypeOf<Response<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
+    expectTypeOf<keyof Routes["/api/items/:id"]>().toEqualTypeOf<"GET" | "*">();
+    expectTypeOf<Response<Routes["/api/items/:id"]["GET"]>>().toEqualTypeOf<"plain">();
   });
 
   it("leaves the methods of untyped method files and HEAD served by them out of a registered route", () => {
     type Routes = NitroRoutes<
-      { "/api/items/:id": { GET: typeof plain } },
+      { "/api/items/:id": { GET: Unresolved } },
       RegisteredRoutes<"/api", typeof record>
     >;
     expectTypeOf<keyof Routes["/api/items/:id"]>().toEqualTypeOf<
@@ -188,7 +225,7 @@ describe("NitroRoutes", () => {
     expectTypeOf<RegisteredRoutes<"/api", { default: any }>>().toEqualTypeOf<{}>();
   });
 
-  it("registers a module without types like a plain handler", () => {
+  it("registers a module without types without an operation", () => {
     type Routes = NitroRoutes<{
       "/all": { "": unknown };
       "/any": { "": any };
@@ -202,6 +239,16 @@ describe("NitroRoutes", () => {
     expectTypeOf<Routes["/get"]>().toEqualTypeOf<{ "~registered": "GET" }>();
     expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"GET">();
     expectTypeOf<Response<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
+  });
+
+  it("registers an h3 app without an operation and types a cached handler by its unknown return", () => {
+    type Routes = NitroRoutes<{
+      "/app": { "": { default: H3 } };
+      "/cached": { "": { default: EventHandler } };
+    }>;
+    expectTypeOf<Routes["/app"]>().toEqualTypeOf<{}>();
+    expectTypeOf<keyof Routes["/cached"]>().toEqualTypeOf<"*">();
+    expectTypeOf<Routes["/cached"]["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
   });
 });
 
@@ -250,6 +297,7 @@ describe("NitroRoutes router precedence", () => {
       "/g/:sku": { "": typeof anyMethod };
       "/h": { "": typeof anyMethod; "GET": typeof plain };
       "/i": { "": typeof plain; "GET": typeof getOnly };
+      "/j": { GET: typeof getOnly; HEAD: typeof plain };
     }>
   >();
 
@@ -271,12 +319,9 @@ describe("NitroRoutes router precedence", () => {
   it(
     "stops at a plain handler without a method suffix for every method",
     typecheck(async () => {
-      // @ts-expect-error `/f/search` is served by a plain handler
-      await $fetch("/f/search");
-      // @ts-expect-error `/f/search` is served by a plain handler
-      await $fetch("/f/search", { method: "DELETE" });
-      // @ts-expect-error `/f/search` is served by a plain handler
-      await $fetch("/f/search", { method: "HEAD" });
+      expectTypeOf(await $fetch("/f/search")).toEqualTypeOf<"plain">();
+      expectTypeOf(await $fetch("/f/search", { method: "DELETE" })).toEqualTypeOf<"plain">();
+      expectTypeOf(await $fetch("/f/search", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(await $fetch("/f/x")).toEqualTypeOf<"multi get">();
     }),
   );
@@ -284,10 +329,8 @@ describe("NitroRoutes router precedence", () => {
   it(
     "stops at a plain method file for its method and falls through it for the others",
     typecheck(async () => {
-      // @ts-expect-error GET `/g/search` is served by a plain handler
-      await $fetch("/g/search");
-      // @ts-expect-error HEAD `/g/search` is served by the plain GET handler
-      await $fetch("/g/search", { method: "HEAD" });
+      expectTypeOf(await $fetch("/g/search")).toEqualTypeOf<"plain">();
+      expectTypeOf(await $fetch("/g/search", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(await $fetch("/g/search", { method: "POST" })).toEqualTypeOf<{ any: true }>();
     }),
   );
@@ -295,14 +338,22 @@ describe("NitroRoutes router precedence", () => {
   it(
     "serves the methods of plain method files of a path by them",
     typecheck(async () => {
-      // @ts-expect-error GET `/h` is served by a plain handler
-      await $fetch("/h");
-      // @ts-expect-error HEAD `/h` is served by the plain GET handler
-      await $fetch("/h", { method: "HEAD" });
+      expectTypeOf(await $fetch("/h")).toEqualTypeOf<"plain">();
+      expectTypeOf(await $fetch("/h", { method: "HEAD" })).toEqualTypeOf<undefined>();
       expectTypeOf(await $fetch("/h", { method: "POST" })).toEqualTypeOf<{ any: true }>();
       expectTypeOf(await $fetch("/i")).toEqualTypeOf<"get">();
-      // @ts-expect-error POST `/i` is served by a plain handler
-      await $fetch("/i", { method: "POST" });
+      expectTypeOf(await $fetch("/i", { method: "POST" })).toEqualTypeOf<"plain">();
+    }),
+  );
+
+  it(
+    "types HEAD by a plain HEAD file next to a GET endpoint, without a body",
+    typecheck(async () => {
+      expectTypeOf(await $fetch("/j", { method: "HEAD" })).toEqualTypeOf<undefined>();
+      expectTypeOf(await $fetch.raw("/j", { method: "HEAD" })).toEqualTypeOf<
+        EndpointFetchResponse<"default", undefined>
+      >();
+      expectTypeOf(await $fetch("/j")).toEqualTypeOf<"get">();
     }),
   );
 });
@@ -315,24 +366,31 @@ describe("NitroRoutes with ToFetchdts", () => {
       "/c/search": { GET: typeof plain };
       "/c/:sku": { "": typeof anyMethod };
       "/p": { "": typeof plain };
+      "/items": { GET: typeof getOnly; HEAD: typeof plain };
     }>
   >;
 
-  it("lets fetchdts fall through a plain handler to the route after it", () => {
-    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "GET">>().toEqualTypeOf<"multi get">();
-    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "HEAD">>().toEqualTypeOf<"multi get">();
+  it("stops fetchdts at a plain handler as nitro's router does", () => {
+    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "GET">>().toEqualTypeOf<"plain">();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/d/search", "DELETE">>().toEqualTypeOf<"plain">();
     expectTypeOf<TypedFetchResponseBody<Tree, "/d/x", "GET">>().toEqualTypeOf<"multi get">();
-    expectTypeOf<TypedFetchResponseBody<Tree, "/c/search", "GET">>().toEqualTypeOf<{
-      any: true;
-    }>();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/c/search", "GET">>().toEqualTypeOf<"plain">();
     expectTypeOf<TypedFetchResponseBody<Tree, "/c/search", "POST">>().toEqualTypeOf<{
       any: true;
     }>();
   });
 
-  it("declares no method on a plain handler", () => {
-    expectTypeOf<keyof Tree["/p"][typeof Endpoint]>().toBeNever();
-    expectTypeOf<keyof Tree["/d"]["/search"][typeof Endpoint]>().toBeNever();
+  it("declares every method of a plain handler but HEAD, which fetchdts answers by GET", () => {
+    expectTypeOf<keyof Tree["/p"][typeof Endpoint]>().toEqualTypeOf<
+      Exclude<FetchdtsMethod, "HEAD">
+    >();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/p", "PUT">>().toEqualTypeOf<"plain">();
+  });
+
+  it("types a plain HEAD file next to a GET endpoint without a body", () => {
+    expectTypeOf<keyof Tree["/items"][typeof Endpoint]>().toEqualTypeOf<"GET" | "HEAD">();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items", "HEAD">>().toEqualTypeOf<undefined>();
+    expectTypeOf<TypedFetchResponseBody<Tree, "/items", "GET">>().toEqualTypeOf<"get">();
   });
 });
 

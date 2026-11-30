@@ -213,7 +213,7 @@ The module writes the route types to `types/` in nitro's build dir (`node_module
 }
 ```
 
-Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route, and that the endpoint of each method file (`notes.get.ts`) answers its method and declares no operation for a method nitro never routes to the file. A mismatch is a type error, as in a `defineEndpoints` record. A handler module TypeScript resolves no types for, such as a JavaScript file of a package without declarations, is registered without operations, as in Nuxt's own route types.
+Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route, and that the endpoint of each method file (`notes.get.ts`) answers its method and declares no operation for a method nitro never routes to the file. A mismatch is a type error, as in a `defineEndpoints` record. A plain handler file is typed by its return for every method it serves, its request untyped. A handler module TypeScript resolves no types for, such as a JavaScript file of a package without declarations, is registered without operations, as in Nuxt's own route types.
 
 The `routeTools` options:
 

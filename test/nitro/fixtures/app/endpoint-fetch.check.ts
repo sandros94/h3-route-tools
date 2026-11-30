@@ -16,6 +16,8 @@ export async function fileRoutes() {
   ).toEqualTypeOf<Note>();
   expectTypeOf(await $fetch("/files/a/b")).toEqualTypeOf<{ path: string }>();
   expectTypeOf(await $fetch("/files")).toEqualTypeOf<{ path: string }>();
+  expectTypeOf(await $fetch("/health")).toEqualTypeOf<string>();
+  expectTypeOf(await $fetch("/health", { method: "HEAD" })).toEqualTypeOf<undefined>();
 
   // @ts-expect-error `/notes` is served by `index.get.ts` and `index.post.ts` only
   await $fetch("/notes", { method: "PUT" });
@@ -23,8 +25,6 @@ export async function fileRoutes() {
   await $fetch("/notes/1", { method: "PATCH", body: { title: 1 } });
   // @ts-expect-error `/notes/:id` declares no DELETE
   await $fetch("/notes/1", { method: "DELETE" });
-  // @ts-expect-error `/health` is served by a plain handler
-  await $fetch("/health");
   // @ts-expect-error no route matches
   await $fetch("/nope");
 }

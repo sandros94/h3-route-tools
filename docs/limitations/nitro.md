@@ -11,7 +11,7 @@ The module rewrites the route types on nitro's `build:before` and `compiled` hoo
 
 ## `defineCachedHandler` hides the endpoint
 
-nitro's `defineCachedHandler` returns a new `EventHandler`. A route file exporting `defineCachedHandler(endpoint)` is registered without operations: it is not typed and not documented.
+nitro's `defineCachedHandler` returns a new `EventHandler`. A route file exporting `defineCachedHandler(endpoint)` is typed as a plain handler returning `unknown`, its request untyped, and it is not documented.
 
 - **Instead:** keep the endpoint as the default export and cache the route with nitro `routeRules` (`cache` or `swr`).
 - **Upstream:** a cached handler that keeps the type and the own properties of the handler it wraps.

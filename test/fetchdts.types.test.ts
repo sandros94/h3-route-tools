@@ -157,6 +157,31 @@ describe("ToFetchdts", () => {
   });
 });
 
+describe("ToFetchdts HEAD", () => {
+  const headed = defineEndpoint({
+    get: { handler: () => "got" as const },
+    head: {
+      validate: { response: { 200: z.literal("headed"), 404: Problem } },
+      handler: () => "headed" as const,
+    },
+  });
+  type Heads = ToFetchdts<InferRoutes<{ "/h": typeof headed; "/any": typeof fallback }>>;
+
+  it("types a HEAD operation without a body, as ofetch resolves it", () => {
+    expectTypeOf<TypedFetchResponseBody<Heads, "/h", "HEAD">>().toEqualTypeOf<undefined>();
+    expectTypeOf<TypedFetchErrorBody<Heads, "/h", "HEAD">>().toEqualTypeOf<undefined>();
+    expectTypeOf<TypedFetchResponseBody<Heads, "/h", "GET">>().toEqualTypeOf<"got">();
+  });
+
+  it("leaves HEAD of a method-less endpoint to fetchdts, which answers it by GET", () => {
+    expectTypeOf<
+      "HEAD" extends keyof Heads["/any"][typeof Endpoint] ? true : false
+    >().toEqualTypeOf<false>();
+    expectTypeOf<TypedFetchResponseBody<Heads, "/any", "HEAD">>().toEqualTypeOf<"any">();
+    expectTypeOf<TypedFetchResponseBody<Heads, "/any", "PUT">>().toEqualTypeOf<"any">();
+  });
+});
+
 const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
 const create = defineEndpoint({ method: "POST", handler: () => "created" as const });
 

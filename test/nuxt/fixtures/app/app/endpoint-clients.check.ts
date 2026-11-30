@@ -22,8 +22,11 @@ export async function checkEndpointClients() {
   // @ts-expect-error the sku param is required
   await $endpointFetch("/api/catalog/:sku", { routerParams: {} });
 
-  // @ts-expect-error a plain handler answers no endpoint operation
-  await $endpointFetch("/api/health");
+  expectTypeOf(await $endpointFetch("/api/health")).toEqualTypeOf<{
+    ok: boolean;
+    checkedAt: string;
+  }>();
+  expectTypeOf(await $endpointFetch("/api/health", { method: "HEAD" })).toEqualTypeOf<undefined>();
 
   // @ts-expect-error no endpoint answers /api/nope
   await $endpointFetch("/api/nope");
