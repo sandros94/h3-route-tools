@@ -295,12 +295,12 @@ type Covers<F, P> = F extends [infer FH extends string, ...infer FR]
 
 /**
  * How rou3 ranks a route ending in a catch-all against the record's bare `**` on the same node: a
- * bare `**` ties with it, a `**:name` outranks it on one segment or more, a `*` or a
- * `:name(.*)` outranks it on every path.
+ * bare `**` ties with it, a `**:name` (or `:name+`, which rou3 adds as one) outranks it on one
+ * segment or more, a `*` or a `:name(.*)` outranks it on every path.
  */
 type CatchAll<F extends string> = F extends `${string}/**`
   ? "bare"
-  : F extends `${string}/**:${string}`
+  : F extends `${string}/**:${string}` | `${string}/:${string}+`
     ? "named"
     : "any";
 

@@ -53,6 +53,8 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [An `openapi.config` file added during `nitro dev`](#an-openapiconfig-file-added-during-nitro-dev)
   - [An h3 app exported from a route file is documented, not typed](#an-h3-app-exported-from-a-route-file-is-documented-not-typed)
   - [An app route its nitro route reaches in part is documented whole](#an-app-route-its-nitro-route-reaches-in-part-is-documented-whole)
+  - [nitro's `head: false` handler option](#nitros-head-false-handler-option)
+  - [Redirects the endpoint does not declare](#redirects-the-endpoint-does-not-declare)
 
 ## Our choices
 

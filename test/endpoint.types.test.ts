@@ -395,10 +395,10 @@ describe("raw slot", () => {
 
       handler: () => new ReadableStream(),
     });
+    // a stream for a status the schemas do not declare is sent as is, as a Response is
     defineEndpoint({
       validate: { response: { 400: NotFound } },
 
-      // @ts-expect-error without a raw status the handler must match the schemas
       handler: () => new ReadableStream(),
     });
   });
@@ -1035,6 +1035,11 @@ describe("validate.response headers", () => {
       // @ts-expect-error a plain value needs a body schema for its status
       handler: () => null,
     });
+    defineEndpoint({
+      validate: { response: { 200: { headers: z.object({ etag: z.string() }) } } },
+
+      handler: () => (Math.random() ? new Blob(["x"]) : new ReadableStream()),
+    });
     const migrating = defineEndpoint({
       method: "GET",
       validate: {
@@ -1044,6 +1049,12 @@ describe("validate.response headers", () => {
       handler: () => ({ anything: true }),
     });
     expectTypeOf<Wire<typeof migrating>["GET"]["response"]>().toEqualTypeOf<{ 200: unknown }>();
+    defineEndpoint({
+      validate: { response: { 200: { headers: z.object({ etag: z.string() }), body: z.never() } } },
+
+      // @ts-expect-error a never schema takes no body
+      handler: () => ({ anything: true }),
+    });
   });
 
   it("refuses malformed statuses", () => {
@@ -1078,6 +1089,13 @@ describe("validate.response headers", () => {
       validate: {
         // @ts-expect-error content-type is derived from the body
         response: { 200: { headers: z.object({ "content-type": z.string() }), body: Item } },
+      },
+      handler: () => ({ id: 1 }),
+    });
+    defineEndpoint({
+      validate: {
+        // @ts-expect-error content-length is derived from the body
+        response: { 200: { headers: z.object({ "content-length": z.string() }), body: Item } },
       },
       handler: () => ({ id: 1 }),
     });

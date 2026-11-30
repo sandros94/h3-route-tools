@@ -83,7 +83,7 @@ export const app = new H3().register(endpoints);
   ```
 
 - `validate.headers` declares lowercase header names, such as `"x-signature"`.
-- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent. A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, `set-cookie` as a list. They are sent as they are. A status without `body` declares no body schema and accepts only a `Response`: `body: z.unknown()` accepts any body while migrating. `z.null()` declares a response without body, a redirect's body included:
+- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent. A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, `set-cookie` as a list. They are sent as they are. A status without `body` declares no body schema and accepts a `Response`, a `ReadableStream` or a `Blob`, not a plain value. `body: z.unknown()` accepts any body, at the cost of the handler's return type for every status, since a return is not tied to its status. `body: z.never()` accepts none. `z.null()` declares a response without body, a redirect's body included:
 
   ```ts
   response: {

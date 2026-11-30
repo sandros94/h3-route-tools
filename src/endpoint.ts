@@ -66,7 +66,8 @@ export type StatusSchemas = { readonly [status: number]: Schema };
 /**
  * One status of `validate.response` with its headers: `headers` validates the headers sent with
  * the status (lowercase names, `set-cookie` a list), `body` the body as a bare schema does. Without
- * `body`, the status declares no body schema.
+ * `body`, the status declares no body schema and takes a `Response`, a `ReadableStream` or a `Blob`,
+ * not a plain value. `body: z.unknown()` takes any body, `body: z.never()` none.
  *
  * @example
  * const found: ResponseDescriptor = { headers: z.object({ location: z.string().min(1) }), body: z.null() };
@@ -247,12 +248,17 @@ type HasRawResponse<St> = St extends { response: infer R }
     : true
   : false;
 
-type ResponseInput<Rs> = ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>> | Response | HTTPResponse;
+type ResponseInput<Rs> =
+  | ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>>
+  | Response
+  | HTTPResponse
+  | ReadableStream
+  | Blob;
 
 /**
  * What a handler may return: the response schema INPUT (any declared status's INPUT, a bare
- * schema declaring status 200), a `Response` or h3 `HTTPResponse` for a status without a schema or
- * without a body, or anything without a response schema or with a raw status. The INPUT is
+ * schema declaring status 200), a `Response`, an h3 `HTTPResponse`, a `ReadableStream` or a `Blob`
+ * for a status without a schema or without a body, or anything without a response schema or with a raw status. The INPUT is
  * validated at runtime and its OUTPUT is sent. A plain value for an undeclared status is refused,
  * and a `Response` without body is validated as `null`.
  *
@@ -312,8 +318,8 @@ type CheckHeaders<H> = H extends Schema
       ? UnknownKeys<I, LowercaseKeys<I>, "is not lowercase, as Headers names are"> &
           UnknownKeys<
             I,
-            Exclude<keyof I, "content-type">,
-            "is not a response header: h3 derives it from the body, and OpenAPI ignores it"
+            Exclude<keyof I, "content-type" | "content-length">,
+            "is not a response header to validate: h3 derives it from the body"
           > &
           UnknownKeys<
             I,

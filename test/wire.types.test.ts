@@ -242,7 +242,7 @@ describe("call signature response", () => {
     expectTypeOf<ResponseOf<typeof plain>>().toEqualTypeOf<{ at: Date }>();
   });
 
-  it("types streamed statuses as a byte stream", () => {
+  it("types raw statuses as their media types are read", () => {
     const ep = defineEndpoint({
       validate: { response: { 400: NotFound } },
       raw: { response: { 200: { "text/event-stream": true } } },
@@ -457,7 +457,7 @@ describe("wire contract phantom", () => {
     }>();
   });
 
-  it("types streamed statuses as a byte stream next to the declared ones", () => {
+  it("types raw statuses as their media types are read, next to the declared ones", () => {
     const ep = defineEndpoint({
       validate: { response: { 400: NotFound } },
       raw: { response: { 200: { "text/event-stream": true } } },
@@ -470,7 +470,7 @@ describe("wire contract phantom", () => {
     }>();
   });
 
-  it("types a streamed status of a JSON media type as unknown, which ofetch parses", () => {
+  it("types a raw status of a JSON media type as unknown, which ofetch parses", () => {
     const ep = defineEndpoint({
       raw: {
         response: { 200: { "application/json": true }, 206: { "application/x-ndjson": true } },
@@ -485,7 +485,7 @@ describe("wire contract phantom", () => {
     }>();
   });
 
-  it("types a non-JSON streamed status as ofetch detects its response type", () => {
+  it("types a non-JSON raw status as ofetch detects its response type", () => {
     const ep = defineEndpoint({
       raw: {
         response: {

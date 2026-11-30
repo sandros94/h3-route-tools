@@ -640,6 +640,13 @@ function fillParams(pattern: string, { params }: { params: EndpointPathParams })
     .map((pieces) => fillSegment(pieces, fill))
     .filter((segment) => segment !== undefined);
   const path = `/${segments.join("/")}`;
+  // URL parsing resolves a dot segment the route's own text leaves alone, as in `/a/.:x?`
+  const dot = segments.find((segment) => /^(?:\.|%2e){1,2}$/i.test(segment));
+  if (dot !== undefined) {
+    throw new TypeError(
+      `Invalid params for '${pattern}': '${path}' holds the dot segment ${JSON.stringify(dot)}, which URL parsing resolves away`,
+    );
+  }
   const match = findRoute(router, "", path);
   if (!match) {
     throw new TypeError(`Invalid params for '${pattern}': '${path}' does not match it`);

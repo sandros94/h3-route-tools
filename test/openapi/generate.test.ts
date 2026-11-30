@@ -755,7 +755,7 @@ describe("request body", () => {
     });
   });
 
-  it("documents streamed bodies, per item for sequential media types", async () => {
+  it("documents raw bodies, per item for sequential media types", async () => {
     const item = { type: "object", properties: { line: { type: "string" } } };
     const endpoint = defineEndpoint({
       method: "POST",
@@ -778,7 +778,7 @@ describe("request body", () => {
     });
   });
 
-  it("documents streamed JSON Schemas without the 2020-12 $schema, as converted ones", async () => {
+  it("documents raw JSON Schemas without the 2020-12 $schema, as converted ones", async () => {
     const item = { type: "object", properties: { line: { type: "string" } } };
     const dialect = { $schema: "https://json-schema.org/draft/2020-12/schema", ...item };
     const seen: Array<Record<string, unknown>> = [];
@@ -884,7 +884,7 @@ describe("request body required", () => {
     expect(firstOptional.body).toMatchObject({ required: false });
   });
 
-  it("is false for a streamed body only, which the runtime never validates", async () => {
+  it("is false for a raw body only, which the runtime never validates", async () => {
     const endpoint = defineEndpoint({
       method: "POST",
       raw: { body: { "application/octet-stream": true } },
@@ -989,7 +989,7 @@ describe("responses", () => {
     });
   });
 
-  it("documents streamed responses, per item for every sequential media type", async () => {
+  it("documents raw responses, per item for every sequential media type", async () => {
     const item = { type: "object", properties: { n: { type: "integer" } } };
     const sequential = [
       "application/x-ndjson",

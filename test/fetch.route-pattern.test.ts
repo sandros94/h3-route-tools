@@ -254,7 +254,11 @@ describe("readRoute on a generated corpus", () => {
       let reading: ReturnType<typeof readRoute>;
       try {
         reading = readRoute(pattern);
-      } catch {
+      } catch (error) {
+        try {
+          rou3.addRoute(rou3.createRouter(), "", pattern);
+          disagreements.push(`${pattern}: refused, rou3 adds it: ${(error as Error).message}`);
+        } catch {}
         continue;
       }
       const nodes = new Set(rou3.routeNodeKeys(pattern));

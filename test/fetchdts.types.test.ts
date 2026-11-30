@@ -191,7 +191,7 @@ describe("ToFetchdts HEAD", () => {
 const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
 const create = defineEndpoint({ method: "POST", handler: () => "created" as const });
 
-describe("ToFetchdts streamed responses", () => {
+describe("ToFetchdts raw responses", () => {
   const streams = defineEndpoint({
     get: {
       validate: { response: { 404: Problem } },
@@ -211,7 +211,7 @@ describe("ToFetchdts streamed responses", () => {
   });
   type Streams = ToFetchdts<InferRoutes<{ "/s": typeof streams }>>;
 
-  it("types a non-JSON streamed status as ofetch detects its response type", () => {
+  it("types a non-JSON raw status as ofetch detects its response type", () => {
     expectTypeOf<TypedFetchResponseBody<Streams, "/s", "GET">>().toEqualTypeOf<
       ReadableStream<Uint8Array>
     >();

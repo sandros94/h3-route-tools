@@ -241,7 +241,7 @@ describe("content-type gate", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("passes streamed media types through raw and unvalidated", async () => {
+  it("passes raw media types through unvalidated", async () => {
     const ep = defineEndpoint({
       method: "POST",
       validate: { body: Body },
@@ -256,7 +256,7 @@ describe("content-type gate", () => {
     expect((await ep.fetch(request("/", other))).status).toBe(415);
   });
 
-  it("refuses json(), text() and formData() on a streamed media type with 415", async () => {
+  it("refuses json(), text() and formData() on a raw media type with 415", async () => {
     const readers = ["json", "text", "formData"] as const;
     for (const reader of readers) {
       const ep = defineEndpoint({
@@ -1227,7 +1227,7 @@ describe("response validation", () => {
     );
   });
 
-  it("passes a Response for an undeclared status, and anything for a streamed one", async () => {
+  it("passes a Response for an undeclared status, and anything for a raw one", async () => {
     const ep = defineEndpoint({
       method: "GET",
       validate: { response: { 200: Created } },
@@ -1287,7 +1287,7 @@ describe("response validation", () => {
     expect((await fetchVia(app, "/?status=302")).status).toBe(302);
   });
 
-  it("refuses a stream for a validated status, and passes streamed statuses through raw", async () => {
+  it("refuses a stream for a validated status, and passes raw statuses through", async () => {
     const ndjson = () =>
       new ReadableStream<Uint8Array>({
         start(controller) {
@@ -1637,6 +1637,23 @@ describe("response headers validation", () => {
     expect((await fetchVia(app, "/")).status).toBe(200);
     expect((await fetchVia(app, "/?plain")).status).toBe(500);
     expect(errors[0]?.message).toMatch(/declares without a body schema: declare its body/);
+  });
+
+  it("takes any body with an unknown schema, and none with a never schema", async () => {
+    const ep = (body: StandardSchemaV1) =>
+      capturing(
+        defineEndpoint({
+          method: "GET",
+          validate: { response: { 200: { headers: z.object({ etag: z.string() }), body } } },
+
+          handler: (event) => {
+            event.res.headers.set("etag", '"v1"');
+            return { anything: true } as never;
+          },
+        }),
+      ).app;
+    expect((await fetchVia(ep(z.unknown()), "/")).status).toBe(200);
+    expect((await fetchVia(ep(z.never()), "/")).status).toBe(500);
   });
 
   it("replaces a shared status whole with the method's own", async () => {

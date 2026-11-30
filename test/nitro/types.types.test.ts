@@ -539,6 +539,13 @@ describe("ShadowIssues", () => {
       | `${typeof at} HEAD '/api/items/:id' by the route '/api/**:rest', never by this record`
       | `${typeof at} GET '/api/admin/stats' by the route '/api/**:rest', never by this record`
     >();
+    // rou3 adds `:rest+` as `**:rest`
+    expectTypeOf<Issues<{ "/api/:rest+": "GET" }>>().toEqualTypeOf<
+      | `${typeof at} GET '/api/items' by the route '/api/:rest+', never by this record`
+      | `${typeof at} GET '/api/items/:id' by the route '/api/:rest+', never by this record`
+      | `${typeof at} HEAD '/api/items/:id' by the route '/api/:rest+', never by this record`
+      | `${typeof at} GET '/api/admin/stats' by the route '/api/:rest+', never by this record`
+    >();
     // a bare `**` for one method outranks the record's, registered for every method
     expectTypeOf<Issues<{ "/api/**": "POST" }>>().toEqualTypeOf<
       | `${typeof at} POST '/api/items' by the route '/api/**', never by this record`

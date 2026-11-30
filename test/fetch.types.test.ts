@@ -311,7 +311,7 @@ describe("createEndpointFetch", () => {
   );
 
   it(
-    "types streamed statuses by responseType",
+    "types raw statuses by responseType",
     typecheck(async () => {
       expectTypeOf(await $fetch("/events", { responseType: "stream" })).toEqualTypeOf<
         ReadableStream<Uint8Array>
@@ -939,7 +939,7 @@ describe("createEndpointFetch implicit statuses", () => {
   );
 
   it(
-    "resolves a route declaring no 2xx to unknown",
+    "resolves a route declaring no status below 400 to unknown",
     typecheck(async () => {
       expectTypeOf(await e("/missing")).toBeUnknown();
     }),

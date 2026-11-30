@@ -356,6 +356,7 @@ describe("createEndpointFetch route patterns", () => {
     "/under/:_0/:b": echoParams,
     "/two/:x?/{:y}?": echoParams,
     "/mid/*/end": echoParams,
+    "/dot/.:x?": echoParams,
   });
   const p = createEndpointFetch<InferRoutes<typeof patterns>>({
     fetch: new H3().register(patterns).request,
@@ -432,6 +433,13 @@ describe("createEndpointFetch route patterns", () => {
       _0: "a",
       b: "c",
     });
+  });
+
+  it("refuses a fill leaving a dot segment, which URL parsing resolves away", async () => {
+    expect(await loose("/dot/.:x?", { routerParams: { x: "y" } })).toEqual({ x: "y" });
+    await expect(loose("/dot/.:x?", { routerParams: {} })).rejects.toThrow(
+      /^Invalid params for '\/dot\/\.:x\?': '\/dot\/\.' holds the dot segment "\."/,
+    );
   });
 
   it("requires a catch-all before more segments, as rou3 matches it", async () => {

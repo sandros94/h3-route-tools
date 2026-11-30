@@ -4,9 +4,9 @@ Describes rou3 1.0.0.
 
 ## Route expansions read on rou3's public API
 
-The client fills paths and the OpenAPI generator documents routes by the routes a pattern's optional syntax expands into, with their literal text and param names. rou3 exports what a pattern matches (`routeToRegExp`, `compareRoutes`) and the nodes it lands on (`routeNodeKeys`, names anonymized), but not those expansions. The library reads them itself, checked against the installed rou3 by its tests, and reads a filled path back with rou3's `findRoute`, refusing params the router reads differently.
+The client fills paths and the OpenAPI generator documents routes by the routes a pattern's optional syntax expands into, with their literal text and param names. rou3 exports what a pattern matches (`routeToRegExp`, `compareRoutes`) and the nodes it lands on (`routeNodeKeys`, names anonymized), but not those expansions. The library reads them itself, checked against rou3 by its tests, and reads a filled path back with rou3's `findRoute`, refusing params the router reads differently. A rou3 version that reads a pattern otherwise can make the reader refuse that pattern, in the client and in the OpenAPI document, until the library follows it.
 
-- **Instead:** nothing to do. A rou3 release that reads a pattern differently fails the library's tests before it reaches a release of the library.
+- **Instead:** report a pattern the reader refuses while rou3 accepts it.
 - **Upstream:** an export of the expansions of a pattern, such as an `expandRoute(pattern)` returning the routes `addRoute` registers with their param names.
 
 ## Unnamed captures after a `**` a group names

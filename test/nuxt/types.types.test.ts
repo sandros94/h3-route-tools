@@ -155,13 +155,13 @@ describe("PreciseServerRoutes of method files", () => {
     "/probe": { HEAD: typeof found };
   }>;
 
-  it("carries the non-2xx response bodies of the method a file is registered for", () => {
+  it("carries the error response bodies of the method a file is registered for", () => {
     expectTypeOf<TypedFetchErrorBody<Tree, "/orders", "POST">>().toEqualTypeOf<{
       conflict: string;
     }>();
   });
 
-  it("carries the non-2xx responses of the GET operation a HEAD file's endpoint answers HEAD with", () => {
+  it("carries the error responses of the GET operation a HEAD file's endpoint answers HEAD with", () => {
     expectTypeOf<keyof Tree["/probe"][typeof Endpoint]>().toEqualTypeOf<"HEAD">();
     expectTypeOf<keyof Tree["/probe"][typeof Endpoint]["HEAD"]>().toEqualTypeOf<"errorResponse">();
     expectTypeOf<TypedFetchErrorBody<Tree, "/probe", "HEAD">>().toEqualTypeOf<undefined>();
@@ -172,7 +172,7 @@ describe("PreciseServerRoutes of method files", () => {
     expectTypeOf<keyof Tree["/orders"][typeof Endpoint]["POST"]>().toEqualTypeOf<"errorResponse">();
   });
 
-  it("adds no route for a method file declaring no non-2xx response", () => {
+  it("adds no route for a method file declaring no error response", () => {
     expectTypeOf<"/search" extends keyof Tree ? true : false>().toEqualTypeOf<false>();
   });
 });
