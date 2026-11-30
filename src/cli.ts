@@ -1,135 +1,51 @@
 #!/usr/bin/env node
-import { parseArgs } from "node:util";
+/*
+ * The h3-route-tools CLI.
+ *
+ *   h3-route-tools nitro prepare [dir]   writes the route types of the nitro app in `dir`
+ *                                        (the current directory by default), as the
+ *                                        `routeTools` options of its config ask
+ *   h3-route-tools --help, -h            prints the usage
+ */
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 
-import { generateRoutesDts, writeRoutesDts, writeOpenAPIDocument } from "h3-route-tools/codegen";
-import { getOpenAPIDocument } from "h3-route-tools/openapi";
+const USAGE = "Usage: h3-route-tools nitro prepare [dir]";
 
-const HELP = `h3-route-tools — route type-gen & OpenAPI emit
-
-Usage
-  h3-route-tools types   --file <routes.ts> --type <Name> [--out <file.d.ts>]
-  h3-route-tools openapi --app <app.ts> [--out <file.json>]
-
-Commands
-  types     Flatten a route type alias to a self-contained .d.ts (reads source; no app run).
-  openapi   Build the OpenAPI document from a configured app (runs the app).
-
-types options
-  -f, --file <path>       .ts file exporting the route alias, e.g. InferRoutes<typeof app>
-  -t, --type <Name>       the exported type alias to flatten
-  -o, --out <path>        write the .d.ts (default: stdout)
-      --tsconfig <path>   tsconfig to resolve (default: nearest to --file)
-      --export-as <Name>  emitted type name (default: --type)
-
-openapi options
-  -a, --app <path>        module exporting the app (a named \`app\` export or the default export)
-  -o, --out <path>        write the .json (default: stdout)
-  -e, --export <name>     named export to use as the app
-      --indent <n>        JSON indent (default 2; 0 minifies)
-
-A TypeScript --app must run under a loader (it is executed), e.g.
-  node --import jiti/register node_modules/h3-route-tools/dist/cli.mjs openapi --app ./src/app.ts --out openapi.json
-or point --app at a built .mjs, or use a runtime with native TypeScript (Node >=24, Bun, Deno).`;
-
-function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
-
-async function runTypes(args: string[]): Promise<void> {
-  const { values } = parseArgs({
-    args,
-    options: {
-      "file": { type: "string", short: "f" },
-      "type": { type: "string", short: "t" },
-      "out": { type: "string", short: "o" },
-      "tsconfig": { type: "string" },
-      "export-as": { type: "string" },
-    },
-  });
-  if (!values.file || !values.type) fail("types: --file and --type are required (see --help).");
-
-  const opts = {
-    file: values.file,
-    typeName: values.type,
-    tsconfig: values.tsconfig,
-    exportAs: values["export-as"],
-  };
-  if (values.out) {
-    await writeRoutesDts({ ...opts, outFile: values.out });
-    console.error(`Wrote ${values.out}`);
-  } else {
-    process.stdout.write(await generateRoutesDts(opts));
-  }
-}
-
-async function loadApp(path: string, exportName?: string): Promise<unknown> {
-  let mod: Record<string, unknown>;
-  try {
-    mod = await import(resolve(path));
-  } catch (cause) {
-    throw new Error(
-      `openapi: failed to import ${path}. If it is TypeScript, run under a loader ` +
-        `(e.g. \`node --import jiti/register …\`) or point --app at a built .mjs.`,
-      { cause },
-    );
-  }
-  const app = exportName ? mod[exportName] : (mod.app ?? mod.default);
-  if (!app) {
-    fail(
-      `openapi: no app found in ${path} (looked for a \`app\` or default export; use --export <name>).`,
-    );
-  }
-  return app;
-}
-
-async function runOpenAPI(args: string[]): Promise<void> {
-  const { values } = parseArgs({
-    args,
-    options: {
-      app: { type: "string", short: "a" },
-      out: { type: "string", short: "o" },
-      export: { type: "string", short: "e" },
-      indent: { type: "string" },
-    },
-  });
-  if (!values.app) fail("openapi: --app is required (see --help).");
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const app = (await loadApp(values.app, values.export)) as any;
-  const indent = values.indent === undefined ? undefined : Number(values.indent);
-  if (values.out) {
-    await writeOpenAPIDocument(app, values.out, { indent });
-    console.error(`Wrote ${values.out}`);
-  } else {
-    const doc = getOpenAPIDocument(app);
-    if (!doc)
-      fail("openapi: the app has no OpenAPI config (defineOpenAPI / new H3Typed({ openapi })).");
-    process.stdout.write(`${JSON.stringify(doc, null, indent ?? 2)}\n`);
-  }
-}
-
-async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
-  switch (command) {
-    case "types":
-      return runTypes(rest);
-    case "openapi":
-      return runOpenAPI(rest);
-    case "-h":
-    case "--help":
-    case undefined:
-      console.log(HELP);
-      return;
-    default:
-      console.error(`Unknown command: ${command}\n`);
-      console.log(HELP);
-      process.exit(1);
-  }
-}
-
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { help: { type: "boolean", short: "h" } },
 });
+const [scope, command, dir = "."] = positionals;
+
+if (values.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+if (scope !== "nitro" || command !== "prepare") {
+  console.error(USAGE);
+  process.exit(1);
+}
+
+try {
+  import.meta.resolve("nitro/builder");
+} catch {
+  console.error("h3-route-tools nitro prepare needs the `nitro` package: install it");
+  process.exit(1);
+}
+
+const { createNitro } = await import("nitro/builder");
+const { writeRouteTypes } = await import("h3-route-tools/nitro");
+
+const nitro = await createNitro({ rootDir: resolve(dir), dev: false });
+try {
+  const changed = await writeRouteTypes(nitro);
+  console.log(
+    changed.length > 0
+      ? `route-tools: wrote ${changed.join(", ")}`
+      : "route-tools: types up to date",
+  );
+} finally {
+  await nitro.close();
+}

@@ -4,43 +4,41 @@ export default defineBuildConfig({
   entries: [
     {
       type: "bundle",
-      input: ["./src/index.ts"],
+      input: [
+        "./src/index.ts",
+        "./src/fetch/index.ts",
+        "./src/fetchdts/index.ts",
+        "./src/openapi/index.ts",
+      ],
       rolldown: {
         platform: "neutral",
       },
     },
     {
       type: "bundle",
-      input: ["./src/openapi/index.ts"],
+      input: ["./src/nitro/index.ts", "./src/nuxt/index.ts"],
       rolldown: {
-        platform: "neutral",
+        platform: "node",
+        external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//],
       },
     },
     {
       type: "bundle",
-      input: ["./src/codegen.ts"],
-      rolldown: {
-        platform: "node",
-        external: ["typescript", "h3-route-tools", "h3-route-tools/openapi"],
-      },
+      input: "./src/cli.ts",
+      dts: false,
+      rolldown: { platform: "node", external: [/^h3-route-tools(\/|$)/] },
     },
     {
-      type: "bundle",
-      input: ["./src/cli.ts"],
-      rolldown: {
-        platform: "node",
-        // The CLI is a thin wrapper over the package's own entries — keep them external so it doesn't
-        // re-bundle the codegen/openapi graphs.
-        external: ["h3-route-tools", "h3-route-tools/codegen", "h3-route-tools/openapi"],
-      },
+      type: "transform",
+      input: "./src/nitro/runtime",
+      outDir: "./dist/nitro/runtime",
+      filter: (file) => !file.endsWith(".d.ts"),
     },
     {
-      type: "bundle",
-      input: ["./src/nitro.ts"],
-      rolldown: {
-        platform: "node",
-        external: ["nitro", "nitro/types", "h3-route-tools", "h3-route-tools/openapi"],
-      },
+      type: "transform",
+      input: "./src/nuxt/runtime",
+      outDir: "./dist/nuxt/runtime",
+      filter: (file) => !file.endsWith(".d.ts") && !file.endsWith(".json"),
     },
   ],
 });

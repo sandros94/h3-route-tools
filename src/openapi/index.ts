@@ -1,52 +1,45 @@
-export { defineOpenAPI } from "./plugin.ts";
-export type { OpenAPIPluginOptions } from "./plugin.ts";
-
-export { buildOpenAPIDocument, OPENAPI_VERSION } from "./document.ts";
+export { generateOpenAPIDocument } from "./generate.ts";
 export type {
-  OpenAPIDocument,
-  OpenAPIInfo,
-  OpenAPIOperation,
-  OpenAPIPathItem,
-  PathItemMethod,
-  OpenAPIParameter,
-  OpenAPIMediaType,
-  OpenAPIRequestBody,
-  OpenAPIResponse,
-  OpenAPIComponents,
-  OpenAPIVersion,
-  RegisteredRoute,
-  ErrorResponsesOption,
-  OpenAPIObject,
-  OpenAPIDocumentHook,
-  OpenAPIDocumentContext,
-} from "./document.ts";
+  GeneratedOpenAPIDocument,
+  OpenAPIBaseDocument,
+  OpenAPIGeneratorConfig,
+  OpenAPIHooks,
+  OpenAPIRouteEntry,
+  OperationHookContext,
+  SchemaHookContext,
+  SchemaPart,
+} from "./generate.ts";
 
-export {
-  attachRegistry,
-  getRegistry,
-  getOpenAPIConfig,
-  harvestRoutes,
-  documentableFromValidated,
-} from "./registry.ts";
-export type { OpenAPIRegistry, OpenAPIConfig } from "./registry.ts";
+export { OPENAPI_REF_KEY } from "./components.ts";
 
-export { getOpenAPIDocument } from "./generate.ts";
+export { defineOpenAPIHandler, getRouteEntries } from "./h3.ts";
+export type { OpenAPIHandlerConfig } from "./h3.ts";
 
-export {
-  HTTPErrorSchema,
-  ValidationErrorSchema,
-  UnsupportedMediaTypeSchema,
-} from "./error-schemas.ts";
-
-export { defineSchema } from "./define-schema.ts";
-export type { DefineSchemaOptions, JSONSchemaOverride } from "./define-schema.ts";
-
-export { defineOperation } from "./define-operation.ts";
-export type { OperationMeta } from "./define-operation.ts";
-
+export { DIAGNOSTIC_SEVERITY, formatDiagnostics } from "./diagnostics.ts";
 export type {
-  DocumentableRouteHandler,
-  DocumentableRouteDef,
-  DocumentableMethodDef,
-} from "../route-handler.ts";
-export type { JSONSchemaDocument } from "../internal/types.ts";
+  Diagnostic,
+  DiagnosticCode,
+  DiagnosticConfig,
+  DiagnosticSeverity,
+} from "./diagnostics.ts";
+
+export { OPERATION_MERGE_RULES, mergeObject, mergeOperation } from "./merge.ts";
+export type { MergeStrategy, OpenAPIPatch, OperationPatch } from "./merge.ts";
+
+export { ERROR_SCHEMAS } from "./error-schemas.ts";
+export type { ErrorSchemaName } from "./error-schemas.ts";
+
+export { toOpenAPIPath, toOpenAPIPaths } from "./paths.ts";
+export type { OpenAPIPath, RouteTemplateLoss } from "./paths.ts";
+
+export { convertSchema, hasJSONSchema } from "./json-schema.ts";
+export type {
+  ConvertSchemaOptions,
+  JSONSchemaConverter,
+  JSONSchemaDocument,
+  SchemaConversion,
+  VendorJSONSchemaConverters,
+  VendorLibraryOptions,
+} from "./json-schema.ts";
+
+export type * from "./types.ts";

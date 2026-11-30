@@ -1,11 +1,79 @@
 import type { StandardJSONSchemaV1, StandardTypedV1 } from "@standard-schema/spec";
-import type { GetJSONSchemaOptions } from "../internal/types.ts";
 
 /**
- * Type guard: does this schema additionally implement `StandardJSONSchemaV1`?
+ * A JSON Schema document body, as produced by `StandardJSONSchemaV1.Converter`.
  *
- * Accepts any `StandardTypedV1` (the shared base of `StandardSchemaV1` and `StandardJSONSchemaV1`),
- * so both validation-capable schemas and doc-only schemas can be introspected.
+ * @example
+ * const schema: JSONSchemaDocument = { type: "object", properties: { id: { type: "string" } } };
+ */
+export type JSONSchemaDocument = Record<string, unknown>;
+
+/**
+ * Turns a schema into a Standard JSON Schema, or `undefined` to leave it to the native support of the schema.
+ *
+ * @example
+ * const converter: JSONSchemaConverter = (schema) => toStandardJsonSchema(schema as GenericSchema);
+ */
+export type JSONSchemaConverter = (schema: StandardTypedV1) => StandardJSONSchemaV1 | undefined;
+
+/**
+ * The JSON Schema converter of each vendor, keyed by `~standard.vendor`. A listed vendor's converter receives every schema of that vendor, natively convertible ones included.
+ *
+ * @example
+ * const converters: VendorJSONSchemaConverters = { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) };
+ */
+export type VendorJSONSchemaConverters = { readonly [vendor: string]: JSONSchemaConverter };
+
+/**
+ * Library options passed to the JSON Schema converter of each vendor, keyed by `~standard.vendor`.
+ *
+ * @example
+ * const options: VendorLibraryOptions = { zod: { unrepresentable: "any" }, valibot: { errorMode: "ignore" } };
+ */
+export type VendorLibraryOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+/**
+ * Options of {@link convertSchema}.
+ *
+ * @example
+ * const options: ConvertSchemaOptions = { direction: "input", libraryOptions: { zod: { unrepresentable: "any" } } };
+ */
+export interface ConvertSchemaOptions {
+  direction: "input" | "output";
+  converters?: VendorJSONSchemaConverters;
+  libraryOptions?: VendorLibraryOptions;
+}
+
+/**
+ * The outcome of {@link convertSchema}: the JSON Schema, or why there is none. `unsupported` means neither the converter nor the schema provides JSON Schema, `failed` that the converter or the conversion threw `cause`.
+ *
+ * @example
+ * const result = convertSchema(Issue, { direction: "output" });
+ * if ("schema" in result) use(result.schema);
+ */
+export type SchemaConversion =
+  | { readonly schema: JSONSchemaDocument }
+  | { readonly error: "unsupported" }
+  | { readonly error: "failed"; readonly cause: unknown };
+
+const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
+
+/**
+ * A JSON Schema without the top-level `$schema` of the 2020-12 dialect, the default of OpenAPI 3.2. A `$schema` of another dialect is kept.
+ *
+ * @example
+ * withoutDefaultDialect({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "string" }); // { type: "string" }
+ */
+export function withoutDefaultDialect(schema: JSONSchemaDocument): JSONSchemaDocument {
+  const { $schema, ...rest } = schema;
+  return $schema === undefined || $schema === DRAFT_2020_12 ? rest : { $schema, ...rest };
+}
+
+/**
+ * Whether a schema implements `StandardJSONSchemaV1` natively.
+ *
+ * @example
+ * if (hasJSONSchema(schema)) schema["~standard"].jsonSchema.output({ target: "draft-2020-12" });
  */
 export function hasJSONSchema<T extends StandardTypedV1>(
   schema: T,
@@ -14,36 +82,28 @@ export function hasJSONSchema<T extends StandardTypedV1>(
 }
 
 /**
- * Extract the JSON Schema representation for the given direction.
- * Returns `undefined` if the schema does not implement `StandardJSONSchemaV1`, or if it cannot be
- * represented as JSON Schema at all (some libraries throw on e.g. `Date`). Types a library can't
- * represent (a `Date` field) degrade to a permissive schema rather than failing the whole document.
- * Default target is `draft-2020-12` (aligned with OpenAPI 3.1+).
+ * Converts a schema to a JSON Schema 2020-12 of the given direction, through the converter of its vendor in `converters`, else through its native Standard JSON Schema support, without the `$schema` of the 2020-12 dialect (see {@link withoutDefaultDialect}).
+ *
+ * @example
+ * const result = convertSchema(Issue, { direction: "output", libraryOptions: { zod: { unrepresentable: "any" } } });
  */
-export function getStandardJSONSchema(
+export function convertSchema(
   schema: StandardTypedV1,
-  options: GetJSONSchemaOptions = {},
-): Record<string, unknown> | undefined {
-  if (!hasJSONSchema(schema)) return undefined;
-  const direction = options.direction ?? "output";
-  const target = options.target ?? "draft-2020-12";
+  { direction, converters, libraryOptions }: ConvertSchemaOptions,
+): SchemaConversion {
+  const { vendor } = schema["~standard"];
+  const converter =
+    converters && Object.hasOwn(converters, vendor) ? converters[vendor] : undefined;
+  const options = libraryOptions?.[vendor];
   try {
-    return schema["~standard"].jsonSchema[direction]({
-      target,
-      libraryOptions: { unrepresentable: "any" },
+    const standard = converter?.(schema) ?? (hasJSONSchema(schema) ? schema : undefined);
+    if (!standard) return { error: "unsupported" };
+    const converted = standard["~standard"].jsonSchema[direction]({
+      target: "draft-2020-12",
+      ...(options && { libraryOptions: options }),
     });
-  } catch {
-    return undefined;
+    return { schema: withoutDefaultDialect(converted) };
+  } catch (cause) {
+    return { error: "failed", cause };
   }
-}
-
-/**
- * Read `$id` from an emitted JSON Schema, if present.
- * The `$id` keyword is the canonical JSON Schema 2020-12 identifier; subschemas carrying
- * it are extracted into `components.schemas` by `extractComponents`.
- */
-export function readSchemaId(jsonSchema: Record<string, unknown> | undefined): string | undefined {
-  if (!jsonSchema) return undefined;
-  const id = jsonSchema["$id"];
-  return typeof id === "string" ? id : undefined;
 }

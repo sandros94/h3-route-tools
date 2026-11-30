@@ -19,6 +19,16 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "bench/**/*.ts"],
-  "exclude": ["node_modules", "dist", "skills", "test/fixtures/nitro-app"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "*.ts"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test/registry",
+    "src/nuxt/runtime/app",
+    "test/nitro/fixtures/app",
+    "test/nitro/.tmp",
+    "test/nuxt/fixtures/app",
+    "test/nuxt/fixtures/defaults",
+    "test/nuxt/.tmp"
+  ]
 }

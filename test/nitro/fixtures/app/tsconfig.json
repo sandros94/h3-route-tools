@@ -1,0 +1,7 @@
+{
+  "extends": "nitro/tsconfig",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["*.ts", "lib", "server", "node_modules/.nitro/types"]
+}

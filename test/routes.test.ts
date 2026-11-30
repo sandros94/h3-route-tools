@@ -1,234 +1,217 @@
-import { describe, it, expect, expectTypeOf } from "vitest";
-import { H3 } from "h3";
+import { H3, HTTPError, getRouterParams } from "h3";
+import type { Middleware } from "h3";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { defineRoute } from "../src/route-handler.ts";
-import { harvestRoutes } from "../src/openapi/registry.ts";
-import type { InferRouteTypes, InferRoutes } from "../src/routes.ts";
+import { defineEndpoint, defineEndpoints } from "../src/index.ts";
+import type { InferRoutes, PrefixRoutes } from "../src/index.ts";
+import { createEndpointFetch } from "../src/fetch/index.ts";
 
-// A realistic resource: GET reads a post, POST creates one (body has an input transform so request
-// input genuinely differs from validated output), both keyed by a coerced numeric `:id`.
-const posts = defineRoute({
-  route: "/posts/:id",
-  params: z.object({ id: z.coerce.number() }),
-  get: {
-    validate: { response: z.object({ id: z.number(), title: z.string() }) },
-    handler: () => ({ id: 1, title: "hello" }),
-  },
+const Issue = z.object({ id: z.number(), title: z.string() });
+
+const issues = defineEndpoint({
+  validate: { params: z.object({ project: z.string() }) },
+
+  get: { handler: (event) => [{ id: 1, title: event.context.validated.params.project }] },
   post: {
-    validate: {
-      query: z.object({ draft: z.coerce.boolean() }),
-      body: z.object({
-        title: z.string(),
-        tags: z.string().transform((s) => s.split(",")),
-      }),
-      response: z.object({ id: z.number() }),
-    },
+    validate: { body: z.object({ title: z.string() }), response: { 201: Issue } },
     handler: async (event) => {
-      const body = await event.req.json();
-      return { id: body.tags.length };
+      event.res.status = 201;
+      return { id: 2, title: (await event.req.json()).title };
     },
   },
 });
+const health = defineEndpoint({ method: "GET", handler: () => ({ ok: true }) });
+const echo = defineEndpoint({ handler: (event) => ({ method: event.req.method }) });
+const params = defineEndpoint({ handler: (event) => getRouterParams(event) });
 
-type Posts = InferRouteTypes<typeof posts>;
+function tag(name: string): Middleware {
+  return (event) => {
+    event.res.headers.append("x-trace", name);
+  };
+}
 
-describe("InferRouteTypes — the typed-route stamp defineRoute carries", () => {
-  it("keys the contribution by the route's string literal", () => {
-    expectTypeOf<keyof Posts>().toEqualTypeOf<"/posts/:id">();
+describe("defineEndpoints", () => {
+  it("registers each path as one endpoint answering every method", async () => {
+    const app = new H3().register(
+      defineEndpoints({ "/projects/:project/issues": issues, "/health": health, "/echo": echo }),
+    );
+    expect(await (await app.request("/projects/web/issues")).json()).toEqual([
+      { id: 1, title: "web" },
+    ]);
+    expect((await app.request("/health")).status).toBe(200);
+    expect(await (await app.request("/echo", { method: "PUT" })).json()).toEqual({
+      method: "PUT",
+    });
   });
 
-  it("exposes only the declared methods (no phantom put/delete/head/...)", () => {
-    expectTypeOf<keyof Posts["/posts/:id"]>().toEqualTypeOf<"get" | "post">();
+  it("answers methods an endpoint does not declare with its own 405 and Allow", async () => {
+    const app = new H3().register(
+      defineEndpoints({ "/projects/:project/issues": issues, "/health": health }),
+    );
+    const multi = await app.request("/projects/web/issues", { method: "DELETE" });
+    expect(multi.status).toBe(405);
+    expect(multi.headers.get("allow")).toBe("GET, POST, HEAD");
+    const single = await app.request("/health", { method: "POST" });
+    expect(single.status).toBe(405);
+    expect(single.headers.get("allow")).toBe("GET, HEAD");
+    expect((await app.request("/health", { method: "HEAD" })).status).toBe(200);
   });
 
-  it("types the request body as the schema's INPUT (what the caller sends, pre-transform)", () => {
-    expectTypeOf<Posts["/posts/:id"]["post"]["body"]>().toEqualTypeOf<{
-      title: string;
-      tags: string;
-    }>();
+  it("registers nested records under their path as prefix", async () => {
+    const v1 = defineEndpoints({ "/health": health, "/": echo });
+    const api = defineEndpoints({ "/projects/:project/issues": issues, "/v1": v1 });
+    const app = new H3().register(defineEndpoints({ "/api": api, "/files/**:path": params }));
+    expect(app["~routes"].map((route) => route.route)).toEqual([
+      "/api/projects/:project/issues",
+      "/api/v1/health",
+      "/api/v1",
+      "/files/**:path",
+    ]);
+    expect((await app.request("/api/v1/health")).status).toBe(200);
+    expect((await app.request("/api/v1")).status).toBe(200);
+    expect(await (await app.request("/files/a/b.txt")).json()).toEqual({ path: "a/b.txt" });
+    expect((await app.request("/v1/health")).status).toBe(404);
   });
 
-  it("types query/params as the schema's OUTPUT (logical values the caller supplies)", () => {
-    expectTypeOf<Posts["/posts/:id"]["post"]["query"]>().toEqualTypeOf<{ draft: boolean }>();
-    expectTypeOf<Posts["/posts/:id"]["get"]["params"]>().toEqualTypeOf<{ id: number }>();
-    expectTypeOf<Posts["/posts/:id"]["post"]["params"]>().toEqualTypeOf<{ id: number }>();
+  it("exposes its record and middleware as frozen data", () => {
+    const guard = tag("guard");
+    const plugin = defineEndpoints({ "/health": health }, { middleware: [guard] });
+    expect(plugin["~endpoints"]).toEqual({ routes: { "/health": health }, middleware: [guard] });
+    expect(Object.isFrozen(plugin["~endpoints"])).toBe(true);
+    expect(Object.isFrozen(plugin["~endpoints"].routes)).toBe(true);
+    expect(Object.isFrozen(plugin["~endpoints"].middleware)).toBe(true);
   });
 
-  it("types the response as the schema's OUTPUT (what the caller receives)", () => {
-    expectTypeOf<Posts["/posts/:id"]["get"]["response"]>().toEqualTypeOf<{
-      id: number;
-      title: string;
-    }>();
-    expectTypeOf<Posts["/posts/:id"]["post"]["response"]>().toEqualTypeOf<{ id: number }>();
-  });
-
-  it("omits body on GET (no request body per RFC); other fields stay", () => {
-    expectTypeOf<keyof Posts["/posts/:id"]["get"]>().toEqualTypeOf<
-      "params" | "query" | "headers" | "response"
-    >();
-    // POST keeps body — it's the schema input
-    expectTypeOf<Posts["/posts/:id"]["post"]["body"]>().toEqualTypeOf<{
-      title: string;
-      tags: string;
-    }>();
-  });
-});
-
-describe("defineRoute still infers each handler's event from its own validate + route params", () => {
-  it("types event.context.params and event.req.json() per method", () => {
-    defineRoute({
-      route: "/items/:id",
-      params: z.object({ id: z.coerce.number() }),
-      post: {
-        validate: { body: z.object({ name: z.string() }) },
-        handler: async (event) => {
-          expectTypeOf(event.context.params.id).toEqualTypeOf<number>();
-          expectTypeOf(await event.req.json()).toEqualTypeOf<{ name: string }>();
-          return null;
-        },
+  it("validates the params h3 reads for unnamed captures", async () => {
+    const rest = defineEndpoint({
+      validate: {
+        params: z
+          .object({ id: z.string(), 0: z.string().optional(), _: z.string().optional() })
+          .strict(),
       },
+
+      handler: (event) => event.context.validated.params,
     });
-  });
-});
-
-describe("InferRoutes — aggregating an app's route plugins (the typed-fetcher substrate)", () => {
-  const health = defineRoute({ route: "/health", get: { handler: () => ({ ok: true }) } });
-  const postsList = defineRoute({
-    route: "/posts",
-    get: { validate: { response: z.array(z.object({ id: z.number() })) }, handler: () => [] },
+    const app = new H3().register(defineEndpoints({ "/f/:id/**": rest }));
+    expect(await (await app.request("/f/1/a/b")).json()).toEqual({ id: "1", 0: "a/b", _: "a/b" });
+    expect(await (await app.request("/f/1")).json()).toEqual({ id: "1" });
   });
 
-  const postsCreate = defineRoute({
-    route: "/posts",
-    post: { validate: { body: z.object({ title: z.string() }) }, handler: () => ({ id: 1 }) },
-  });
-  // a same-method collision: a second GET /posts (first-wins)
-  const postsListDup = defineRoute({
-    route: "/posts",
-    get: {
-      validate: { response: z.object({ shadowed: z.boolean() }) },
-      handler: () => ({ shadowed: true }),
-    },
-  });
+  it("validates the params of a nested record against the params of its full path", async () => {
+    const byTenant = defineEndpoint({
+      validate: { params: z.object({ tenant: z.string(), id: z.string() }).strict() },
 
-  it("merges distinct routes by path", () => {
-    type App = InferRoutes<[typeof posts, typeof health, typeof postsList]>;
-    expectTypeOf<keyof App>().toEqualTypeOf<"/posts/:id" | "/health" | "/posts">();
-  });
-
-  it("rejects a non-route-plugin element at the call site (no silent empty result)", () => {
-    // @ts-expect-error — `42` is not a RoutePlugin; the bound makes this a compile error, not a silent {}.
-    type _N = InferRoutes<[42]>;
-    // @ts-expect-error — a plain object lacks the route-plugin brand.
-    type _O = InferRouteTypes<{ nope: true }>;
-    expectTypeOf<[_N, _O]>().toBeArray();
-  });
-
-  it("composes different methods declared for the same path across plugins", () => {
-    type App = InferRoutes<[typeof postsList, typeof postsCreate]>;
-    expectTypeOf<keyof App["/posts"]>().toEqualTypeOf<"get" | "post">();
-  });
-
-  it("keeps the first plugin's endpoint when the same method is declared twice (first-wins)", () => {
-    type App = InferRoutes<[typeof postsList, typeof postsListDup]>;
-    // postsList's GET response (an array) wins over postsListDup's { shadowed: boolean }
-    expectTypeOf<App["/posts"]["get"]["response"]>().toEqualTypeOf<{ id: number }[]>();
-  });
-
-  it("exposes each endpoint's request/response shapes for a downstream typed client", () => {
-    type App = InferRoutes<[typeof posts]>;
-
-    // How a fetcher / codegen consumes the aggregate: pick a path+method, read its request + response.
-    type CreatePost = App["/posts/:id"]["post"];
-    expectTypeOf<CreatePost["params"]>().toEqualTypeOf<{ id: number }>();
-    expectTypeOf<CreatePost["query"]>().toEqualTypeOf<{ draft: boolean }>();
-    expectTypeOf<CreatePost["body"]>().toEqualTypeOf<{ title: string; tags: string }>();
-    expectTypeOf<CreatePost["response"]>().toEqualTypeOf<{ id: number }>();
-  });
-});
-
-// Runtime behaviour, co-located with the type assertions above.
-describe("defineRoute — runtime behavior of the typed surface", () => {
-  it("a single route's declared methods all dispatch (the real multi-method merge)", async () => {
-    const app = new H3();
-    app.register(posts);
-
-    // GET → its response shape
-    const get = await app.request("/posts/1");
-    expect(get.status).toBe(200);
-    expect(await get.json()).toEqual({ id: 1, title: "hello" });
-
-    // POST → body's input transform runs server-side (tags: "a,b,c" → 3 entries)
-    const post = await app.request("/posts/1?draft=true", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "t", tags: "a,b,c" }),
+      handler: (event) => event.context.validated.params,
     });
-    expect(post.status).toBe(200);
-    expect(await post.json()).toEqual({ id: 3 });
+    const app = new H3().register(
+      defineEndpoints({ "/p/:tenant": defineEndpoints({ "/x/:id": byTenant }) }),
+    );
+    expect(await (await app.request("/p/acme/x/1")).json()).toEqual({ tenant: "acme", id: "1" });
   });
 
-  it("an undeclared method on a declared route is 405 (matches the absent type key)", async () => {
-    const app = new H3();
-    app.register(posts);
-    expect((await app.request("/posts/1", { method: "DELETE" })).status).toBe(405);
+  it("normalizes the prefixes of nested records", async () => {
+    const inner = defineEndpoints({ "/health": health });
+    const app = new H3().register(defineEndpoints({ "/": inner, "/api/": inner }));
+    expect(app["~routes"].map((route) => route.route)).toEqual(["/health", "/api/health"]);
   });
 
-  it("validates the declared request body (400 on a contract breach)", async () => {
-    const app = new H3();
-    app.register(posts);
-    const bad = await app.request("/posts/1", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: 42 }),
-    });
-    expect(bad.status).toBe(400);
+  it("runs record middleware outermost first, only for its own routes", async () => {
+    const admin = defineEndpoints({ "/stats": health }, { middleware: [tag("admin")] });
+    const app = new H3().register(
+      defineEndpoints(
+        { "/admin": admin, "/health": health },
+        { middleware: [tag("root"), tag("app")] },
+      ),
+    );
+    const res = await app.request("/admin/stats");
+    expect(res.headers.get("x-trace")).toBe("root, app, admin");
+    expect((await app.request("/health")).headers.get("x-trace")).toBe("root, app");
+    const other = new H3().register(defineEndpoints({ "/echo": echo })).register(admin);
+    expect((await other.request("/echo")).headers.get("x-trace")).toBeNull();
   });
 
-  it("distinct-path plugins each dispatch, and harvest sees exactly those paths", async () => {
-    const app = new H3();
-    const health = defineRoute({ route: "/health", get: { handler: () => ({ ok: true }) } });
-    app.register(posts);
-    app.register(health);
-
-    expect((await app.request("/posts/1")).status).toBe(200);
-    expect(await (await app.request("/health")).json()).toEqual({ ok: true });
-
-    // the harvested (runtime) paths line up with what InferRoutes would aggregate at the type level
+  it("lets record middleware answer before the endpoint", async () => {
+    const guard: Middleware = (event) => {
+      if (event.req.headers.get("authorization") !== "admin") {
+        throw HTTPError.status(401, "Unauthorized");
+      }
+    };
+    const app = new H3().register(
+      defineEndpoints({ "/admin": defineEndpoints({ "/stats": health }, { middleware: [guard] }) }),
+    );
+    expect((await app.request("/admin/stats")).status).toBe(401);
     expect(
-      harvestRoutes(app)
-        .map((r) => r.route)
-        .sort(),
-    ).toEqual(["/health", "/posts/:id"]);
+      (await app.request("/admin/stats", { headers: { authorization: "admin" } })).status,
+    ).toBe(200);
+  });
+});
+
+describe("defineEndpoints params decoding", () => {
+  const Name = z.object({ name: z.string() });
+  const named = (def: { decodeParams?: boolean } = {}) =>
+    defineEndpoint({
+      ...def,
+      validate: { params: Name },
+      handler: (event) => event.context.validated.params,
+    });
+  const read = async (app: H3, path: string) => (await app.request(path)).json();
+
+  it("leaves it to each endpoint, raw by default as h3 reads params", async () => {
+    const app = new H3().register(
+      defineEndpoints({
+        "/raw/:name": named(),
+        "/decoded/:name": named({ decodeParams: true }),
+        "/nested": defineEndpoints({ "/:name": named() }),
+      }),
+    );
+    expect(await read(app, "/raw/a%20b")).toEqual({ name: "a%20b" });
+    expect(await read(app, "/decoded/a%20b")).toEqual({ name: "a b" });
+    expect(await read(app, "/nested/a%20b")).toEqual({ name: "a%20b" });
   });
 
-  it("composes different methods on the same path across plugins (cross-module merge)", async () => {
-    const app = new H3();
-    app.register(defineRoute({ route: "/dup", get: { handler: () => "got" } }));
-    app.register(defineRoute({ route: "/dup", post: { handler: () => "posted" } }));
-
-    expect(await (await app.request("/dup")).text()).toBe("got");
-    expect(await (await app.request("/dup", { method: "POST" })).text()).toBe("posted");
+  it("keeps the endpoint the registered handler", () => {
+    const ep = named();
+    const app = new H3().register(defineEndpoints({ "/:name": ep }));
+    expect(app["~routes"].map((route) => route.handler)).toEqual([ep]);
   });
 
-  it("is first-wins when the same method is declared twice on a path", async () => {
-    const app = new H3();
-    app.register(defineRoute({ route: "/dup", get: { handler: () => "first" } }));
-    app.register(defineRoute({ route: "/dup", get: { handler: () => "second" } }));
+  it("exposes its record and middleware as frozen data", () => {
+    const ep = named();
+    expect(defineEndpoints({ "/:name": ep })["~endpoints"]).toEqual({
+      routes: { "/:name": ep },
+      middleware: [],
+    });
+  });
+});
 
-    expect(await (await app.request("/dup")).text()).toBe("first");
+describe("typed client over a composed app", () => {
+  const v1 = defineEndpoints({ "/health": health });
+  const routes = defineEndpoints({
+    "/api": defineEndpoints({ "/projects/:project/issues": issues, "/v1": v1 }),
+    "/echo": echo,
+  });
+  const app = new H3().register(routes);
+  const $fetch = createEndpointFetch<InferRoutes<typeof routes>>({ fetch: app.request, retry: 0 });
+
+  it("reaches nested endpoints by their full path", async () => {
+    expect(
+      await $fetch("/api/projects/:project/issues", {
+        method: "POST",
+        routerParams: { project: "web" },
+        body: { title: "Bug" },
+      }),
+    ).toEqual({ id: 2, title: "Bug" });
+    expect(await $fetch("/api/v1/health")).toEqual({ ok: true });
+    expect(await $fetch("/echo", { method: "PATCH" })).toEqual({ method: "PATCH" });
   });
 
-  it("405 Allow unions methods from every plugin on the path (cross-module)", async () => {
-    const app = new H3();
-    app.register(defineRoute({ route: "/dup", get: { handler: () => "g" } }));
-    app.register(defineRoute({ route: "/dup", post: { handler: () => "p" } }));
-
-    const res = await app.request("/dup", { method: "DELETE" });
-    expect(res.status).toBe(405);
-    const allow = res.headers.get("Allow") ?? "";
-    expect(allow).toContain("GET");
-    expect(allow).toContain("POST");
+  it("follows sub-apps mounted with h3", async () => {
+    const mounted = new H3().mount("/v2", new H3().register(v1));
+    const client = createEndpointFetch<PrefixRoutes<"/v2", InferRoutes<typeof v1>>>({
+      fetch: mounted.request,
+      retry: 0,
+    });
+    expect(await client("/v2/health")).toEqual({ ok: true });
   });
 });

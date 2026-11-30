@@ -1,12 +1,12 @@
 {
   "name": "h3-route-tools",
   "version": "0.1.1",
-  "description": "Experimental library to generate typed routes for H3",
+  "description": "Validation, typing and OpenAPI for h3, nitro and Nuxt endpoints",
   "keywords": [
     "h3",
     "nitro",
+    "nuxt",
     "openapi",
-    "routes",
     "standard-schema",
     "type-safe",
     "typed-fetch",
@@ -35,61 +35,98 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
     },
+    "./fetch": {
+      "types": "./dist/fetch/index.d.mts",
+      "import": "./dist/fetch/index.mjs"
+    },
+    "./fetchdts": {
+      "types": "./dist/fetchdts/index.d.mts",
+      "import": "./dist/fetchdts/index.mjs"
+    },
     "./openapi": {
       "types": "./dist/openapi/index.d.mts",
       "import": "./dist/openapi/index.mjs"
     },
-    "./codegen": {
-      "types": "./dist/codegen.d.mts",
-      "import": "./dist/codegen.mjs"
-    },
     "./nitro": {
-      "types": "./dist/nitro.d.mts",
-      "import": "./dist/nitro.mjs"
+      "types": "./dist/nitro/index.d.mts",
+      "import": "./dist/nitro/index.mjs"
+    },
+    "./nuxt": {
+      "types": "./dist/nuxt/index.d.mts",
+      "import": "./dist/nuxt/index.mjs"
+    },
+    "./nuxt/runtime": {
+      "types": "./dist/nuxt/runtime/app/client.d.mts",
+      "import": "./dist/nuxt/runtime/app/client.mjs"
     }
   },
   "scripts": {
     "build": "obuild",
     "stub": "obuild --stub",
-    "dev:h3": "pnpm -F playground-h3 dev",
-    "dev:vue": "pnpm -F playground-nitro-vue dev",
-    "dev:prepare": "obuild --stub && pnpm simple-git-hooks",
+    "dev:prepare": "obuild --stub && pnpm simple-git-hooks && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && nuxt prepare test/nuxt/fixtures/app && nuxt prepare test/nuxt/fixtures/defaults && pnpm -r --filter \"./playgrounds/*\" dev:prepare",
     "lint": "oxlint . && oxfmt --check .",
     "fmt": "oxlint --fix . && oxfmt .",
     "prepack": "pnpm build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc",
-    "typecheck:playgrounds": "pnpm -F playground-nitro-vue typecheck",
-    "bench": "vitest bench --run"
+    "test:runtimes": "pnpm build && node test/runtime/matrix.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry && tsc --noEmit -p src/nuxt/runtime/app && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && tsc --noEmit -p test/nitro/fixtures/app && nuxt prepare test/nuxt/fixtures/app && tsc -b test/nuxt/fixtures/app && nuxt prepare test/nuxt/fixtures/defaults && tsc -b test/nuxt/fixtures/defaults",
+    "typecheck:playgrounds": "pnpm -r --filter \"./playgrounds/*\" typecheck"
+  },
+  "dependencies": {
+    "@standard-schema/spec": "^1.1.0",
+    "exsolve": "^1.2.0",
+    "pathe": "^2.0.3",
+    "rou3": "^1.0.0"
   },
   "devDependencies": {
-    "@standard-schema/spec": "^1.1.0",
-    "@types/node": "^24",
-    "@valibot/to-json-schema": "^1.7.1",
-    "@vitest/coverage-v8": "^4.1.10",
-    "nitro": "^3.0.260610-beta",
-    "obuild": "^0.4.38",
-    "oxfmt": "^0.60.0",
-    "oxlint": "^1.75.0",
-    "oxlint-tsgolint": "~7.0.2001",
-    "simple-git-hooks": "^2.13.1",
+    "@hyperjump/json-schema": "^1.18.1",
+    "@nuxt/kit": "4.7.0",
+    "@nuxt/nitro-v3-server": "4.7.0",
+    "@nuxt/schema": "4.7.0",
+    "@nuxt/test-utils": "4.4.0",
+    "@types/node": "^26",
+    "@valibot/to-json-schema": "^1.8.0",
+    "@vitest/coverage-v8": "^5.1.1",
+    "arktype": "^2.2.10",
+    "fetchdts": "^0.2.0",
+    "h3": "^2.0.8",
+    "h3-copy": "npm:h3@2.0.7",
+    "miniflare": "^4.20260730.0",
+    "nitro": "npm:nitro-nightly@3.0.1-20261125-025754-925c1355",
+    "nuxt": "4.7.0",
+    "obuild": "^0.4.45",
+    "ofetch": "^1.5.1",
+    "oxfmt": "^0.79.0",
+    "oxlint": "^1.94.0",
+    "oxlint-tsgolint": "~7.0.2008",
+    "playwright-core": "1.65.1",
+    "rolldown": "^1.3.3",
+    "simple-git-hooks": "^2.14.0",
     "typescript": "~7.0.2",
-    "valibot": "^1.4.2",
-    "vitest": "^4.1.10",
-    "zod": "^4.4.3"
+    "valibot": "^1.5.0",
+    "vitest": "^5.1.1",
+    "vue": "^3.5.46",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "h3": ">=2.0.1-rc.25 || ^2.0.1",
-    "nitro": ">=3.0.1",
-    "srvx": "^0.11.22",
-    "typescript": ">=7.0.0"
+    "@nuxt/kit": ">=4.7.0",
+    "fetchdts": "^0.2.0",
+    "h3": "^2.0.8",
+    "nitro": "^3.0.261103-rc",
+    "ofetch": "^1.5.1"
   },
   "peerDependenciesMeta": {
+    "@nuxt/kit": {
+      "optional": true
+    },
+    "fetchdts": {
+      "optional": true
+    },
     "nitro": {
       "optional": true
     },
-    "typescript": {
+    "ofetch": {
       "optional": true
     }
   },
@@ -102,14 +139,14 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "11.15.1",
+      "version": "12.23.0",
       "onFail": "download"
     },
     "runtime": {
       "name": "node",
-      "version": ">=24.17.0",
+      "version": ">=26.13.0",
       "onFail": "error"
     }
   },
-  "packageManager": "pnpm@11.15.1"
+  "packageManager": "pnpm@12.23.0"
 }

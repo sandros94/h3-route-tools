@@ -1,101 +1,80 @@
-import type {
-  HTTPErrorPayload,
-  StandardJSONSchemaV1,
-  UnsupportedMediaTypePayload,
-  ValidationErrorPayload,
-} from "../internal/types.ts";
+import type { SchemaObject } from "./types.ts";
 
-const VENDOR = "h3-route-tools";
-
-/**
- * Build a documentation-only `StandardJSONSchemaV1` from a hardcoded JSON Schema body.
- * Result intentionally has no `~standard.validate` — these schemas describe error envelopes
- * the server produces, not bodies the server accepts.
- */
-function staticSchema<Payload>(
-  body: Readonly<Record<string, unknown>>,
-): StandardJSONSchemaV1<Payload, Payload> {
-  return {
-    "~standard": {
-      version: 1,
-      vendor: VENDOR,
-      jsonSchema: {
-        input: () => body,
-        output: () => body,
-      },
+const ISSUE_PATH_KEY: SchemaObject = {
+  anyOf: [
+    { type: "string" },
+    { type: "number" },
+    {
+      type: "object",
+      properties: { key: { type: ["string", "number"] } },
+      required: ["key"],
     },
-  };
-}
-
-const issueSchema = {
-  type: "object",
-  properties: {
-    message: { type: "string" },
-    path: {
-      type: "array",
-      items: {
-        oneOf: [
-          { type: "string" },
-          { type: "number" },
-          {
-            type: "object",
-            properties: { key: {} },
-            required: ["key"],
-          },
-        ],
-      },
-    },
-  },
-  required: ["message"],
+  ],
 };
 
-/** Canonical JSON Schema for any `HTTPError` envelope. Generic over `data`. */
-export const HTTPErrorSchema = staticSchema<HTTPErrorPayload>({
-  $id: "HTTPError",
-  type: "object",
-  properties: {
-    status: { type: "integer", minimum: 100, maximum: 599 },
-    statusText: { type: "string" },
-    message: { type: "string" },
-    data: {},
+/**
+ * The JSON bodies of the errors h3 answers on its own, documented under `components.schemas`:
+ *
+ * - `ValidationError`: the 400 of a request part failing its schema, or of an unreadable body
+ * - `HTTPError`: any other h3 error, such as the 415 of an undeclared media type
+ * - `InternalServerError`: the opaque 500 of any thrown error that is not an `HTTPError`, such as a handler return failing its response schema. h3 sends a `message`, nitro's production error handler does not.
+ *
+ * @example
+ * ERROR_SCHEMAS.ValidationError; // { type: "object", properties: { status, statusText, message, data }, ... }
+ */
+export const ERROR_SCHEMAS = {
+  HTTPError: {
+    type: "object",
+    properties: {
+      status: { type: "integer" },
+      statusText: { type: "string" },
+      message: { type: "string" },
+      data: {},
+    },
+    required: ["status", "message"],
   },
-  required: ["status", "statusText", "message"],
-});
-
-/** Canonical JSON Schema for the 400 envelope thrown by validation failures. */
-export const ValidationErrorSchema = staticSchema<ValidationErrorPayload>({
-  $id: "ValidationError",
-  type: "object",
-  properties: {
-    status: { type: "integer", const: 400 },
-    statusText: { type: "string" },
-    message: { type: "string" },
-    data: {
-      type: "object",
-      properties: {
-        issues: { type: "array", items: issueSchema },
-        message: { type: "string" },
+  InternalServerError: {
+    type: "object",
+    properties: {
+      status: { type: "integer", const: 500 },
+      unhandled: { type: "boolean", const: true },
+      message: { type: "string" },
+    },
+    required: ["status", "unhandled"],
+  },
+  ValidationError: {
+    type: "object",
+    properties: {
+      status: { type: "integer" },
+      statusText: { type: "string" },
+      message: { type: "string" },
+      data: {
+        type: "object",
+        properties: {
+          message: { type: "string" },
+          issues: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                message: { type: "string" },
+                path: { type: "array", items: ISSUE_PATH_KEY },
+              },
+              required: ["message"],
+            },
+          },
+        },
+        required: ["message", "issues"],
       },
     },
+    required: ["status", "message"],
   },
-  required: ["status", "statusText", "message"],
-});
+} as const satisfies Record<string, SchemaObject>;
 
-/** Canonical JSON Schema for the 415 envelope thrown when no declared content-type matches. */
-export const UnsupportedMediaTypeSchema = staticSchema<UnsupportedMediaTypePayload>({
-  $id: "UnsupportedMediaType",
-  type: "object",
-  properties: {
-    status: { type: "integer", const: 415 },
-    statusText: { type: "string" },
-    message: { type: "string" },
-    data: {
-      type: "object",
-      properties: {
-        received: { type: ["string", "null"] },
-      },
-      required: ["received"],
-    },
-  },
-  required: ["status", "statusText", "message", "data"],
-});
+/**
+ * The name of a shared error schema, see {@link ERROR_SCHEMAS}.
+ *
+ * @example
+ * const name: ErrorSchemaName = "ValidationError";
+ */
+export type ErrorSchemaName = keyof typeof ERROR_SCHEMAS;

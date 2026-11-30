@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "h3-bookmarks",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "BOOKMARKS", "class_name": "Bookmarks" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Bookmarks"] }],
+}
