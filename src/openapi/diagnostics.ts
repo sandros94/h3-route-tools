@@ -25,7 +25,8 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `path-template-conflict`: a route naming the params of an earlier template differently, or
  *   sharing the template and a method with an earlier route that matches other paths, not
  *   documented
- * - `operation-id-conflict`: an `operationId` an earlier operation already documents, left out
+ * - `operation-id-conflict`: an `operationId` an operation of the base document or an earlier
+ *   generated one already documents, left out
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which
  *   OpenAPI ignores as a parameter

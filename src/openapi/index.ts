@@ -29,7 +29,7 @@ export type { MergeStrategy, OpenAPIPatch, OperationPatch } from "./merge.ts";
 export { ERROR_SCHEMAS } from "./error-schemas.ts";
 export type { ErrorSchemaName } from "./error-schemas.ts";
 
-export { toOpenAPIPath } from "./paths.ts";
+export { toOpenAPIPath, toOpenAPIPaths } from "./paths.ts";
 export type { OpenAPIPath, RouteTemplateLoss } from "./paths.ts";
 
 export { convertSchema, hasJSONSchema } from "./json-schema.ts";

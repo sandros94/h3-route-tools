@@ -226,8 +226,9 @@ interface Origin {
  * HEAD registration of an endpoint answering GET documents its GET operation, as the endpoint
  * answers HEAD with it. A route is documented at the template of each route its optional syntax
  * expands into, as rou3 adds them. An object-valued query param is documented as JSON, as the
- * client sends it. Of two operations sharing an `operationId`, the later one is documented without
- * it. A diagnostic about a location that a hook or a layer changes is dropped.
+ * client sends it. An operation of the base document keeps its `operationId`, and a generated
+ * operation sharing an `operationId` with one of the base document or an earlier generated one is
+ * documented without it. A diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
  * const { document, diagnostics } = await generateOpenAPIDocument(
@@ -290,7 +291,7 @@ export async function generateOpenAPIDocument(
   }
   const paths = new Map<string, Map<string, OperationObject>>();
   const reported = new Set<string>();
-  const ids = new Map<string, Site>();
+  const ids = baseOperationIds(config.document.paths);
   for (const { entry, site, operation, built } of operations) {
     const { path, method } = site;
     if (path.losses.length > 0 && !reported.has(`${entry.route} ${path.path}`)) {
@@ -305,9 +306,10 @@ export async function generateOpenAPIDocument(
     const item = paths.get(path.path) ?? new Map<string, OperationObject>();
     paths.set(path.path, item);
     const customized = customize(built, { site, operation, generator });
-    const id = customized.operationId;
+    const manual = baseOperation(config.document.paths, { path: path.path, method });
+    const id = manual && Object.hasOwn(manual, "operationId") ? undefined : customized.operationId;
     const first = id === undefined ? undefined : ids.get(id);
-    if (id !== undefined && !first) ids.set(id, site);
+    if (id !== undefined && !first) ids.set(id, { path: path.path, method, base: false });
     if (!first) {
       item.set(method, customized);
       continue;
@@ -316,12 +318,49 @@ export async function generateOpenAPIDocument(
       route: entry.route,
       method,
       pointer: toPointer(site.at),
-      message: `${method} ${path.path} is documented without its operationId '${id}', which ${first.method} ${first.path.path} documents first`,
+      message: `${method} ${path.path} is documented without its operationId '${id}', which ${first.method} ${first.path} ${first.base ? "of the base document documents" : "documents first"}`,
     });
     const { operationId: _, ...documented } = customized;
     item.set(method, documented);
   }
   return { document: assemble(paths, { base: config.document, schemas }), diagnostics };
+}
+
+/** The operation documenting an `operationId` first. */
+interface IdOwner {
+  readonly path: string;
+  readonly method: string;
+  /** Whether the operation is one of the base document's own. */
+  readonly base: boolean;
+}
+
+/** The `operationId` of each operation of the base document's paths, the first one owning it. */
+function baseOperationIds(paths: PathsObject | undefined): Map<string, IdOwner> {
+  const ids = new Map<string, IdOwner>();
+  for (const [path, item] of Object.entries(paths ?? {})) {
+    const operations: (readonly [string, OperationObject | undefined])[] = [
+      ...METHOD_FIELDS.map((field) => [field.toUpperCase(), item[field]] as const),
+      ...Object.entries(item.additionalOperations ?? {}),
+    ];
+    for (const [method, operation] of operations) {
+      const id = operation?.operationId;
+      if (id !== undefined && !ids.has(id)) ids.set(id, { path, method, base: true });
+    }
+  }
+  return ids;
+}
+
+/** The base document's operation a generated operation merges with, as `assemble` merges them. */
+function baseOperation(
+  paths: PathsObject | undefined,
+  { path, method }: { path: string; method: string },
+): OperationObject | undefined {
+  const item = paths && Object.hasOwn(paths, path) ? paths[path] : undefined;
+  if (!item) return undefined;
+  const field = method.toLowerCase();
+  if ((METHOD_FIELDS as readonly string[]).includes(field)) return item[field as MethodField];
+  const additional = item.additionalOperations;
+  return additional && Object.hasOwn(additional, method) ? additional[method] : undefined;
 }
 
 interface Claim {

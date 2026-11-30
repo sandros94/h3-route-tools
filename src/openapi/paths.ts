@@ -34,10 +34,11 @@ export interface OpenAPIPath {
  * `1`...). A `{...}` group is documented as its text, a trailing `/` is dropped as rou3 ignores
  * it, and literal text is percent-encoded as rou3 matches it. A route whose optional syntax
  * expands into several routes is templated as its fullest one, a param the others lack reported
- * as `optional`.
+ * as `optional`. {@link toOpenAPIPaths} lists the template of each of those routes.
  *
  * @example
  * toOpenAPIPath("/files/**:path"); // { path: "/files/{path}", params: ["path"], losses: [{ kind: "catch-all", param: "path" }] }
+ * toOpenAPIPath("/opt/:x?"); // { path: "/opt/{x}", params: ["x"], losses: [{ kind: "optional", param: "x" }] }
  */
 export function toOpenAPIPath(route: string): OpenAPIPath {
   const { variants } = readRoute(route);
@@ -46,6 +47,20 @@ export function toOpenAPIPath(route: string): OpenAPIPath {
     optional: (capture) =>
       capture.optional || variants.some((variant) => !captures(variant, capture.key)),
   });
+}
+
+/**
+ * Converts a rou3 route into every OpenAPI path template the generator documents it at: one for
+ * each route its optional syntax expands into (`:name?`, `:name*`, `{...}?`), fullest first, each
+ * templated as {@link toOpenAPIPath} templates a route without optional syntax. Of two expansions
+ * sharing a template, the first is kept, as rou3 matches it.
+ *
+ * @example
+ * toOpenAPIPaths("/opt/:x?"); // [{ path: "/opt/{x}", params: ["x"], losses: [] }, { path: "/opt", params: [], losses: [] }]
+ * toOpenAPIPaths("/issues/:id"); // [{ path: "/issues/{id}", params: ["id"], losses: [] }]
+ */
+export function toOpenAPIPaths(route: string): OpenAPIPath[] {
+  return scanRoute(route).templates.map(({ path, params, losses }) => ({ path, params, losses }));
 }
 
 /**

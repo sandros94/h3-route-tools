@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { scanRoute, toOpenAPIPath } from "../../src/openapi/paths.ts";
+import { scanRoute, toOpenAPIPath, toOpenAPIPaths } from "../../src/openapi/paths.ts";
 
 describe("toOpenAPIPath", () => {
   it.each([
@@ -121,6 +121,25 @@ describe("toOpenAPIPath", () => {
       losses: [],
     });
     expect(toOpenAPIPath("/p/:id(\\d{2})").path).toBe("/p/{id}");
+  });
+});
+
+describe("toOpenAPIPaths", () => {
+  it("templates a route without optional syntax once, as toOpenAPIPath does", () => {
+    expect(toOpenAPIPaths("/files/**:path")).toEqual([toOpenAPIPath("/files/**:path")]);
+  });
+
+  it("templates each route an optional route expands into, fullest first, each exact for its own", () => {
+    expect(toOpenAPIPaths("/two/:a?/:b?")).toEqual([
+      { path: "/two/{a}/{b}", params: ["a", "b"], losses: [] },
+      { path: "/two/{a}", params: ["a"], losses: [] },
+      { path: "/two", params: [], losses: [] },
+    ]);
+    expect(toOpenAPIPaths("/mul/:rest*")).toEqual([
+      { path: "/mul/{rest}", params: ["rest"], losses: [{ kind: "catch-all", param: "rest" }] },
+      { path: "/mul", params: [], losses: [] },
+    ]);
+    expect(toOpenAPIPaths("/book{s}?").map(({ path }) => path)).toEqual(["/books", "/book"]);
   });
 });
 

@@ -8,7 +8,11 @@ import { z } from "zod";
 
 import { defineEndpoint } from "../../src/index.ts";
 import type { AnyEndpoint, OpenAPIOperationOverride } from "../../src/index.ts";
-import { DIAGNOSTIC_SEVERITY, generateOpenAPIDocument } from "../../src/openapi/index.ts";
+import {
+  DIAGNOSTIC_SEVERITY,
+  generateOpenAPIDocument,
+  toOpenAPIPaths,
+} from "../../src/openapi/index.ts";
 import type {
   GeneratedOpenAPIDocument,
   JSONSchemaConverter,
@@ -1292,6 +1296,17 @@ describe("customization layers", () => {
   });
 });
 
+describe("toOpenAPIPaths", () => {
+  it("lists the templates the generator documents a route at", async () => {
+    const result = await generate([{ route: "/two/:a?/:b?", handler: listIssues }]);
+    expect(Object.keys(result.document.paths!).sort()).toEqual(
+      toOpenAPIPaths("/two/:a?/:b?")
+        .map(({ path }) => path)
+        .sort(),
+    );
+  });
+});
+
 describe("operationId", () => {
   const named = (operationId: string) =>
     defineEndpoint({ method: "GET", openapi: { operationId }, handler: () => "" });
@@ -1356,6 +1371,89 @@ describe("operationId", () => {
     expect(result.document.paths!["/opt"]!.get).not.toHaveProperty("operationId");
     expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toMatchObject([
       { route: "/opt/:x?", method: "GET", pointer: "/paths/~1opt/get" },
+    ]);
+  });
+
+  it("keeps the operationIds of the base document's operations, reporting a generated one repeating them", async () => {
+    const health = { operationId: "health", responses: { "200": { description: "Up" } } };
+    const result = await generate(
+      [
+        { route: "/a", handler: named("health") },
+        {
+          route: "/b",
+          method: "PURGE",
+          handler: defineEndpoint({ openapi: { operationId: "purge" }, handler: () => "" }),
+        },
+        { route: "/c", handler: named("kept") },
+      ],
+      {
+        document: {
+          info,
+          paths: {
+            "/health": { get: health },
+            "/cache": {
+              additionalOperations: {
+                PURGE: { operationId: "purge", responses: { "204": { description: "Purged" } } },
+              },
+            },
+          },
+        },
+      },
+    );
+    expect(result.document.paths!["/health"]!.get!.operationId).toBe("health");
+    expect(result.document.paths!["/cache"]!.additionalOperations!.PURGE!.operationId).toBe(
+      "purge",
+    );
+    expect(result.document.paths!["/a"]!.get).not.toHaveProperty("operationId");
+    expect(result.document.paths!["/b"]!.additionalOperations!.PURGE).not.toHaveProperty(
+      "operationId",
+    );
+    expect(result.document.paths!["/c"]!.get!.operationId).toBe("kept");
+    expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toEqual([
+      {
+        code: "operation-id-conflict",
+        severity: "error",
+        route: "/a",
+        method: "GET",
+        pointer: "/paths/~1a/get",
+        message:
+          "GET /a is documented without its operationId 'health', which GET /health of the base document documents",
+      },
+      {
+        code: "operation-id-conflict",
+        severity: "error",
+        route: "/b",
+        method: "PURGE",
+        pointer: "/paths/~1b/additionalOperations/PURGE",
+        message:
+          "PURGE /b is documented without its operationId 'purge', which PURGE /cache of the base document documents",
+      },
+    ]);
+  });
+
+  it("takes the operationId of a base document's operation over the generated one it merges into", async () => {
+    const result = await generate(
+      [
+        { route: "/a", handler: named("generated") },
+        { route: "/b", handler: named("generated") },
+        { route: "/c", handler: named("manual") },
+      ],
+      {
+        document: {
+          info,
+          paths: { "/a": { get: { operationId: "manual", responses: {} } } },
+        },
+      },
+    );
+    expect(result.document.paths!["/a"]!.get!.operationId).toBe("manual");
+    expect(result.document.paths!["/b"]!.get!.operationId).toBe("generated");
+    expect(result.document.paths!["/c"]!.get).not.toHaveProperty("operationId");
+    expect(result.diagnostics.filter((d) => d.code === "operation-id-conflict")).toMatchObject([
+      {
+        route: "/c",
+        message:
+          "GET /c is documented without its operationId 'manual', which GET /a of the base document documents",
+      },
     ]);
   });
 
