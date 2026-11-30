@@ -52,7 +52,7 @@ Notes:
 
 ## Commands
 
-- Runtime: Node `>=26.13.0`, pnpm `11.29.0` (`devEngines`). `.ts` scripts run directly with `node` (no tsx).
+- Runtime: Node `>=26.13.0`, pnpm `12.23.0` (`devEngines`). `.ts` scripts run directly with `node` (no tsx).
 - Install: `pnpm install`.
 - Prepare: `pnpm dev:prepare` (stub build, git hooks, route types of the nitro fixture, `nuxt prepare` of the Nuxt fixtures, each playground's `dev:prepare`). Run it once after install. Typecheck and tests resolve `h3-route-tools/*` through `dist/`, so they need at least `pnpm stub`.
 - Build: `pnpm build` (obuild, `dist/`). `pnpm stub` for a stub build.
