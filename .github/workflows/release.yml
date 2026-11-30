@@ -58,6 +58,8 @@ jobs:
     steps:
       - id: pack
         uses: danielroe/uppt/pack@2c9a289359311b9661cc99886a71121209b89d17 # v0.6.14
+        with:
+          node-version: "26.13"
 
   # 4. Stage the tarball to npm via OIDC trusted publishing. Runs in the `npm`
   #    environment; the staged publish waits for maintainer 2FA approval.
