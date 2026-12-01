@@ -21,11 +21,18 @@ const NAME = "useEndpointSchemas";
 const RUNTIME_ENTRY = "h3-route-tools/nuxt/runtime";
 
 /**
- * A route's client module, and by operation why one without schemas could not be read (`unread`).
+ * A route's client module, by operation why one without schemas could not be read (`unread`), and the names its files use that only the server auto-imports (`serverOnly`), each with where it is used.
  */
 export interface RouteSchemas {
   readonly module: string;
   readonly unread: Readonly<Record<string, string>>;
+  readonly serverOnly: readonly ServerOnlyName[];
+}
+
+/** A name a schema uses that only the server auto-imports, and where it is used. */
+export interface ServerOnlyName {
+  readonly name: string;
+  readonly where: string;
 }
 
 /** A record whose paths could not be read: where it is mounted, and why. */
@@ -39,7 +46,7 @@ export interface UnreadRecord {
  * It runs before the other transforms, on the source as written: the `<script>` blocks of a `.vue` file and JavaScript or TypeScript modules.
  * It handles `useEndpointSchemas` imported from `runtime` or `h3-route-tools/nuxt/runtime`, and with `autoImported` from `#imports` or left for the auto-import.
  * It throws, failing the build, for a use in a `.vue` template, any other use than a direct call with a string literal, and a path no route is declared as: naming the route `pattern` matches it to, else the unread record that may serve it.
- * It reports to `warn` each operation of the route whose endpoint could not be read, once per version of a file.
+ * It reports to `warn` each operation of the route whose endpoint could not be read, and each name its files use that only the server auto-imports, which keeps the page from loading, once per version of a file.
  * Errors and warnings end with the location in the source, labelled by `name`.
  *
  * @example
@@ -201,6 +208,14 @@ export function schemaMacro({
                   : unread
                     ? `${NAME}: '${path}' may be served by the record mounted at '${unread.mount}', whose paths could not be read: ${unread.reason}`
                     : `${NAME}: no route serves '${path}'`,
+                start + call.start,
+              ),
+            );
+          }
+          for (const { name: global, where } of schemas.serverOnly) {
+            report(
+              at(
+                `${NAME}: \`${global}\`, used in ${where}, is a server auto-import the app does not have, so this page fails to load the schemas of '${path}'. If you need it in both the app and the server, move it to \`shared/utils/\``,
                 start + call.start,
               ),
             );

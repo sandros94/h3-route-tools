@@ -16,7 +16,7 @@ import { extractInputSchemas } from "./extract.ts";
 import type { SchemaExtraction } from "./extract.ts";
 import { fileNamer, positionOf } from "./link.ts";
 import { schemaMacro } from "./macro.ts";
-import type { RouteSchemas, UnreadRecord } from "./macro.ts";
+import type { RouteSchemas, ServerOnlyName, UnreadRecord } from "./macro.ts";
 import { renderRouteModule, renderSchemaModule } from "./render.ts";
 import type { RefusedSchema } from "./render.ts";
 
@@ -41,7 +41,7 @@ interface Generation {
 
 /**
  * Generates the client schemas, a module per endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `useEndpointSchemas`.
- * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning, and a name a schema uses that only the server auto-imports gets one too.
+ * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `useEndpointSchemas` call of a route its file serves.
  * Returns the template filenames to regenerate when nitro recompiles during dev, a directory standing for the files under it.
  *
  * @example
@@ -148,6 +148,7 @@ function generate(
   };
   const refused: string[] = [];
   const unreadRecords: UnreadRecord[] = [];
+  const serverOnlyOf = new Map<string, ServerOnlyName[]>();
   const files = new Map<
     string,
     { module: string; extraction: SchemaExtraction; unread: (path: string) => string | undefined }
@@ -178,12 +179,13 @@ function generate(
       const { path, method, reason } = item!;
       refused.push(message(more.length > 0 ? { path, method, reason } : item!, at(item!.at)));
     }
-    for (const [name, offset] of rendered.globals) {
-      if (!serverOnly.has(name)) continue;
-      refused.push(
-        `client schemas: \`${name}\`, used in ${at(offset)}, is a server auto-import the app does not have, so a page using these schemas fails to load. If you need it in both the app and the server, move it to \`shared/utils/\`.`,
-      );
-    }
+    // Reported at each call of a route this file serves, as its module fails to load in the app
+    serverOnlyOf.set(
+      `../files/${name}`,
+      [...rendered.globals]
+        .filter(([global]) => serverOnly.has(global))
+        .map(([global, offset]) => ({ name: global, where: at(offset) })),
+    );
     const unread = (path: string) => {
       const found = extraction.unread.find((item) => !item.record && item.path === path);
       return found && `${at(found.at)}: ${found.reason}`;
@@ -269,8 +271,10 @@ function generate(
       path,
       renderRouteModule([...operations].map(([method, entry]) => ({ method, ...entry }))),
     );
+    const fileModules = new Set([...operations.values()].flatMap(({ module }) => module ?? []));
     modules.set(route, {
       module: `#build/${path}`,
+      serverOnly: [...fileModules].flatMap((module) => serverOnlyOf.get(module) ?? []),
       unread: Object.fromEntries(
         [...operations].flatMap(([method, { unread }]) => (unread ? [[method, unread]] : [])),
       ),

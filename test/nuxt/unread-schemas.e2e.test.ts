@@ -15,8 +15,8 @@ const buildDirs: string[] = [];
 
 afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
 
-/** Builds the app with the unread record registered at `/api/unread`, and `page` served at `/unread`. */
-async function build(page: string): Promise<void> {
+/** Builds the app with the unread record registered at `/api/unread`, and each page served under `/unread/`. */
+async function build(...pages: string[]): Promise<void> {
   const buildDir = join(rootDir, ".nuxt/test", randomUUID());
   buildDirs.push(buildDir);
   const overrides: NuxtConfig & { routeTools: ModuleOptions } = {
@@ -26,8 +26,10 @@ async function build(page: string): Promise<void> {
     // Added to the fixture's own registered records
     routeTools: { register: [{ route: "/api/unread", handler: join(records, "record.ts") }] },
     hooks: {
-      "pages:extend"(pages) {
-        pages.push({ path: "/unread", file: join(records, page) });
+      "pages:extend"(routes) {
+        for (const page of pages) {
+          routes.push({ path: `/unread/${page.replace(".vue", "")}`, file: join(records, page) });
+        }
       },
     },
     nitro: { output: { dir: join(buildDir, "output") } },
@@ -40,31 +42,40 @@ async function build(page: string): Promise<void> {
   }
 }
 
+/** What a build prints, through the process streams or `console`, which Nuxt's logger may write to instead. */
+async function printed(...pages: string[]): Promise<string> {
+  const spies = [
+    vi.spyOn(process.stderr, "write"),
+    vi.spyOn(process.stdout, "write"),
+    ...(["log", "info", "warn", "error"] as const).map((method) => vi.spyOn(console, method)),
+  ];
+  try {
+    await build(...pages);
+    return spies
+      .flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(" ")))
+      .join("\n");
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+}
+
 describe("client schemas of a registered record the extraction cannot read", () => {
-  it("warns of what it cannot read and of a server-only name, and builds", async () => {
-    const stderr = vi.spyOn(process.stderr, "write");
-    const stdout = vi.spyOn(process.stdout, "write");
-    try {
-      await build("item.vue");
-      const output = [...stderr.mock.calls, ...stdout.mock.calls]
-        .map(([chunk]) => String(chunk))
-        .join("");
-      expect(output).toContain(
-        "useEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas",
-      );
-      // One warning for the parts an imported `validate` leaves out
-      expect(
-        output.match(/\/api\/unread\/note POST: `validate` is not an object literal/g),
-      ).toHaveLength(1);
-      expect(output).toMatch(
-        /client schemas: `products`, used in \S*record\.ts:\d+:\d+, is a server auto-import the app does not have/,
-      );
-      // A shared util both sides auto-import is not one
-      expect(output).not.toContain("`NoteText`, used in");
-    } finally {
-      stderr.mockRestore();
-      stdout.mockRestore();
-    }
+  it("warns of what it cannot read, and of a server-only name at the call of its route, and builds", async () => {
+    const output = await printed("item.vue", "stock.vue");
+    expect(output).toContain(
+      "useEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas",
+    );
+    // One warning for the parts an imported `validate` leaves out
+    expect(
+      output.match(/\/api\/unread\/note POST: `validate` is not an object literal/g),
+    ).toHaveLength(1);
+    // Only at the call of the route its file serves
+    expect(output.match(/`products`, used in/g)).toHaveLength(1);
+    expect(output).toMatch(
+      /useEndpointSchemas: `products`, used in \S*record\.ts:\d+:\d+, is a server auto-import the app does not have, so this page fails to load the schemas of '\/api\/unread\/stock'/,
+    );
+    // A shared util both sides auto-import is not one
+    expect(output).not.toContain("`NoteText`, used in");
   });
 
   it("fails the build at the call of a path a nested record it cannot read may serve", async () => {

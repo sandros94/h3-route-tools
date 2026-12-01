@@ -435,10 +435,16 @@ describe("renderRouteModule", () => {
 
 describe("schemaMacro", () => {
   const routes: Record<string, RouteSchemas> = {
-    "/api/x": { module: "#build/route-tools/schemas/routes/abc", unread: {} },
+    "/api/x": { module: "#build/route-tools/schemas/routes/abc", unread: {}, serverOnly: [] },
     "/api/u": {
       module: "#build/route-tools/schemas/routes/def",
       unread: { ALL: "server/api/u.ts: `method` is not a string literal or a list of them" },
+      serverOnly: [],
+    },
+    "/api/s": {
+      module: "#build/route-tools/schemas/routes/ghi",
+      unread: {},
+      serverOnly: [{ name: "isTaken", where: "server/api/s.ts:4:20" }],
     },
   };
   const warnings: string[] = [];
@@ -592,6 +598,16 @@ describe("schemaMacro", () => {
     ).toThrow(
       "useEndpointSchemas: call it in a `<script>` block, not in the template (at pages/x.vue:6:24)",
     );
+  });
+
+  it("warns at the call of a route whose file uses a name only the server auto-imports", () => {
+    warnings.length = 0;
+    transform(`${head}useEndpointSchemas("/api/x");`);
+    expect(warnings).toEqual([]);
+    transform(`${head}const { POST } = useEndpointSchemas("/api/s");`);
+    expect(warnings).toEqual([
+      "useEndpointSchemas: `isTaken`, used in server/api/s.ts:4:20, is a server auto-import the app does not have, so this page fails to load the schemas of '/api/s'. If you need it in both the app and the server, move it to `shared/utils/` (at composables/x.ts:2:18)",
+    ]);
   });
 
   it("warns once per version of a file, which webpack passes once per block", () => {
