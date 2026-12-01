@@ -50,6 +50,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 - [Our choices](#our-choices)
   - [Concrete paths that may or may not reach a route](#concrete-paths-that-may-or-may-not-reach-a-route)
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
+  - [A validated body is read through the request](#a-validated-body-is-read-through-the-request)
   - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
   - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
   - [The JIT document imports every handler](#the-jit-document-imports-every-handler)
@@ -76,6 +77,12 @@ await $fetch("/u/12"); // type error: '/u/12' may or may not match '/u/:id(\d+)'
 ### Bodies are decoded as UTF-8
 
 Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors h3 and the Fetch spec. A `charset` parameter in `content-type` is not used to decode.
+
+### A validated body is read through the request
+
+An endpoint validates its body when the handler reads it through the request: `event.req.json()`, `text()` or `formData()`, or h3's `readBody`, which reads `event.req`. A reader that takes the raw bytes gets them unvalidated: `event.req.arrayBuffer()`, `bytes()` and `blob()`, and Nuxt's auto-imported `readBody`, `readRawBody`, `readFormData`, `readMultipartFormData` and `readValidatedBody`, which read a clone of the request as bytes.
+
+- **Instead:** read the body with `event.req.json()` (or `text()`, `formData()`), and the params, query and headers with `getEndpointInput(event)`.
 
 ### Defaults that change what a call resolves to
 

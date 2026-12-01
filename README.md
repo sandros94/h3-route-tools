@@ -72,7 +72,7 @@ export const app = new H3().register(endpoints);
 ```
 
 - `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call. `event.context.validated` holds the same values, for advanced uses.
-- `validate.body` is validated when the handler reads it: `await event.req.json()` resolves to the schema OUTPUT. A bare schema means `application/json`. A map declares one schema per media type:
+- `validate.body` is validated when the handler reads it: `await event.req.json()` resolves to the schema OUTPUT. Read it through `event.req` (or h3's `readBody`): Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). A bare schema means `application/json`. A map declares one schema per media type:
 
   ```ts
   body: {
