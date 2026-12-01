@@ -12,6 +12,6 @@ import type { EndpointSchemas } from "h3-route-tools/nuxt/runtime";
 export function useEndpointSchemas<P extends keyof EndpointSchemas>(path: P): EndpointSchemas[P];
 export function useEndpointSchemas(path: string): never {
   throw new TypeError(
-    `useEndpointSchemas('${path}'): the call was not rewritten at build time: pass the path as a string literal`,
+    `useEndpointSchemas('${path}'): this call was not rewritten at build time. Call it in a <script> block or a JavaScript or TypeScript module, with \`routeTools.experimental.clientSchemas\` enabled in your \`nuxt.config.ts\`.`,
   );
 }

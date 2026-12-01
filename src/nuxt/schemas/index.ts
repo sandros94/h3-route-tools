@@ -4,11 +4,13 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { addBuildPlugin, addTypeTemplate, useLogger } from "@nuxt/kit";
-import type { Nuxt } from "@nuxt/schema";
+import type { Nuxt, NuxtHooks } from "@nuxt/schema";
 import { resolveModulePath } from "exsolve";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
-import { routeNodeKeys } from "rou3";
+import { addRoute, createRouter, findRoute, routeNodeKeys } from "rou3";
 import { transformSync } from "rolldown/utils";
+import { createUnimport, scanDirExports } from "unimport";
+import type { Unimport } from "unimport";
 
 import { extractInputSchemas } from "./extract.ts";
 import type { SchemaExtraction } from "./extract.ts";
@@ -17,6 +19,8 @@ import { schemaMacro } from "./macro.ts";
 import type { RouteSchemas, UnreadRecord } from "./macro.ts";
 import { renderRouteModule, renderSchemaModule } from "./render.ts";
 import type { RefusedSchema } from "./render.ts";
+
+type ServerImports = Parameters<NuxtHooks["nitro:config"]>[0]["imports"];
 
 const DIR = "route-tools/schemas";
 const TYPES = "route-tools/schemas.d.ts";
@@ -37,7 +41,7 @@ interface Generation {
 
 /**
  * Generates the client schemas, a module per endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `useEndpointSchemas`.
- * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning.
+ * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning, and a name a schema uses that only the server auto-imports gets one too.
  * Returns the template filenames to regenerate when nitro recompiles during dev, a directory standing for the files under it.
  *
  * @example
@@ -59,9 +63,18 @@ export function setupClientSchemas(
 ): string[] {
   const logger = useLogger("route-tools");
   let current: Generation = { templates: [], routes: new Map(), records: [], refused: [] };
-  nuxt.hook("app:templates", (app) => {
+  let appImports: Unimport | undefined;
+  let serverImports: ServerImports;
+  nuxt.hook("imports:context", (context) => {
+    appImports = context;
+  });
+  nuxt.hook("nitro:config", (config) => {
+    serverImports = config.imports;
+  });
+  nuxt.hook("app:templates", async (app) => {
     const previous = new Set(current.refused);
-    current = generate(nuxt, { routes: routes(), records: records() });
+    const serverOnly = await serverOnlyNames(appImports, serverImports);
+    current = generate(nuxt, { routes: routes(), records: records(), serverOnly });
     for (const message of current.refused) if (!previous.has(message)) logger.warn(message);
     for (const { filename, contents } of current.templates) {
       app.templates.push({ filename, write: true, getContents: () => contents });
@@ -95,6 +108,7 @@ export function setupClientSchemas(
       autoImported,
       name: fileNamer(nuxt),
       route: (path) => current.routes.get(path),
+      pattern: (path) => patternOf(current, path),
       record: (path) => mountOf(current.records, path),
       warn: (message) => logger.warn(message),
     }),
@@ -104,7 +118,15 @@ export function setupClientSchemas(
 
 function generate(
   nuxt: Nuxt,
-  { routes, records }: { routes: readonly ServedRoute[]; records: readonly RegisteredRecord[] },
+  {
+    routes,
+    records,
+    serverOnly,
+  }: {
+    routes: readonly ServedRoute[];
+    records: readonly RegisteredRecord[];
+    serverOnly: ReadonlySet<string>;
+  },
 ): Generation {
   const { rootDir } = nuxt.options;
   const fileName = fileNamer(nuxt);
@@ -146,7 +168,22 @@ function generate(
     });
     script(`${DIR}/files/${name}`, rendered.code);
     const at = (offset: number) => fileName(file, positionOf(code, offset));
-    for (const item of rendered.refused) refused.push(message(item, at(item.at)));
+    // One warning for the parts left out for the same reason, such as an unread `validate`
+    const grouped = new Map<string, RefusedSchema[]>();
+    for (const item of rendered.refused) {
+      const key = [item.path, item.method, item.at, item.reason].join("\0");
+      grouped.set(key, [...(grouped.get(key) ?? []), item]);
+    }
+    for (const [item, ...more] of grouped.values()) {
+      const { path, method, reason } = item!;
+      refused.push(message(more.length > 0 ? { path, method, reason } : item!, at(item!.at)));
+    }
+    for (const [name, offset] of rendered.globals) {
+      if (!serverOnly.has(name)) continue;
+      refused.push(
+        `client schemas: \`${name}\`, used in ${at(offset)}, is a server auto-import the app does not have, so a page using these schemas fails to load. If you need it in both the app and the server, move it to \`shared/utils/\`.`,
+      );
+    }
     const unread = (path: string) => {
       const found = extraction.unread.find((item) => !item.record && item.path === path);
       return found && `${at(found.at)}: ${found.reason}`;
@@ -252,11 +289,43 @@ function mountOf(records: readonly UnreadRecord[], path: string): UnreadRecord |
     );
 }
 
-function message({ path, method, part, mediaType, reason }: RefusedSchema, file: string): string {
+function message(
+  { path, method, part, mediaType, reason }: Omit<RefusedSchema, "at">,
+  file: string,
+): string {
   const where = [file, path, method, part, mediaType].filter(Boolean).join(" ");
   return `client schema left out: ${where}: ${reason}`;
 }
 
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 12);
+}
+
+// The names the server auto-imports and the app does not, read as Nuxt reads the server's auto-imports
+async function serverOnlyNames(
+  app: Unimport | undefined,
+  server: ServerImports,
+): Promise<ReadonlySet<string>> {
+  if (!server || server.autoImport === false) return new Set();
+  const context = createUnimport({ presets: server.presets ?? [], imports: server.imports ?? [] });
+  const scanned = server.dirs?.length ? await scanDirExports(server.dirs) : [];
+  const shared = new Set(((await app?.getImports()) ?? []).map(({ as, name }) => as ?? name));
+  return new Set(
+    [...(await context.getImports()), ...scanned]
+      .map(({ as, name }) => as ?? name)
+      .filter((name) => !shared.has(name)),
+  );
+}
+
+const routers = new WeakMap<Generation, ReturnType<typeof createRouter<string>>>();
+
+// The route pattern a filled path matches, as the router matches it
+function patternOf(generation: Generation, path: string): string | undefined {
+  let router = routers.get(generation);
+  if (!router) {
+    router = createRouter<string>();
+    for (const route of generation.routes.keys()) addRoute(router, "", route, route);
+    routers.set(generation, router);
+  }
+  return findRoute(router, "", path)?.data;
 }

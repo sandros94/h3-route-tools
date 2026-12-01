@@ -156,6 +156,6 @@ The client schemas modules are ordinary app code, which the builder and Nuxt bui
 - a package is the copy the app resolves
 - a `shared/utils` auto-import is the same module on both sides
 - a composable both sides auto-import, such as `useRuntimeConfig`, is the app's, so it reads only the public runtime config
-- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser: during dev a warning in the browser console names it, and the schema throws at runtime as the same code would in a component. `nuxi typecheck` reports it as a name it cannot find in the generated module
+- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser. The schemas module throws when it loads, so a page using that route's schemas fails to load, as the same code would in a component. A server auto-import gets a build warning naming it, and during dev the console names any such name. `nuxi typecheck` does not catch it: Nuxt types the server auto-imports in the app too
 
 - **Instead:** keep the input schemas to values the browser has, import what they use from `shared/`, and validate the rest in the handler.

@@ -20,7 +20,7 @@ interface ImportLine {
 }
 
 /**
- * Renders the client module of an endpoint or record file: the imports and top-level declarations its schemas need, then a default export of `{ [path]: { [method]: { params, query, headers, body } } }`, `body` keyed by media type. Returns the schemas it left out in `refused`.
+ * Renders the client module of an endpoint or record file: the imports and top-level declarations its schemas need, then a default export of `{ [path]: { [method]: { params, query, headers, body } } }`, `body` keyed by media type. Returns the schemas it left out in `refused`, and the names the file uses without importing them in `globals`, with the offset of their first use.
  * `resolve` gives the specifier to import each dependency from, and `code` is the file's source, which the names the module adds do not clash with.
  * For each name the file uses without importing it, the module logs a dev-only console warning naming `file` when the name is undefined where it runs.
  *
@@ -34,7 +34,11 @@ export function renderSchemaModule(
     file,
     resolve,
   }: { code: string; file: string; resolve: (dependency: SchemaImport) => string },
-): { code: string; refused: readonly RefusedSchema[] } {
+): {
+  code: string;
+  refused: readonly RefusedSchema[];
+  globals: ReadonlyMap<string, number>;
+} {
   const refused: RefusedSchema[] = extraction.unread.map(({ path, reason, at }) => ({
     path,
     reason,
@@ -43,7 +47,7 @@ export function renderSchemaModule(
   const free = freeName(original);
   const imports = new Map<string, ImportLine>();
   const units = new Set<number>();
-  const globals = new Set<string>();
+  const globals = new Map<string, number>();
   const schemas = new Map<string, string>();
   let bodyOf = false;
   const kept = (
@@ -63,7 +67,7 @@ export function renderSchemaModule(
       });
     }
     for (const start of slot.units) units.add(start);
-    for (const name of slot.globals) globals.add(name);
+    for (const { name, at } of slot.globals) if (!globals.has(name)) globals.set(name, at);
     let expression = slot.expression;
     if (slot.part === "body" && slot.mediaType === undefined) {
       bodyOf = true;
@@ -121,7 +125,7 @@ export function renderSchemaModule(
     lines.push(`import ${type}{ ${names.join(", ")} } from ${from};`);
   }
   // A dev-only warning for each name the file does not import, when it is undefined where the module runs
-  const checks = [...globals].map((name) => {
+  const checks = [...globals.keys()].map((name) => {
     const message = `useEndpointSchemas: \`${name}\`, used in ${file}, is not available in the app. If you need it in both the app and the server, move it to \`shared/utils/\`.`;
     return `if (import.meta.dev && typeof ${name} === "undefined") console.warn(${JSON.stringify(message)});`;
   });
@@ -141,7 +145,7 @@ export function renderSchemaModule(
   const code = [HEADER, ...lines, ...checks, ...body, "export default {", ...map, "};", ""].join(
     "\n",
   );
-  return { code, refused };
+  return { code, refused, globals };
 }
 
 /**

@@ -17,7 +17,7 @@ export interface SchemaImport {
 
 /**
  * One input schema of an operation, `mediaType` set for an entry of a body map literal.
- * Either kept: its `expression`, the top-level declarations it needs (`units`, by start offset), its `imports`, and the names it uses that the file neither imports nor declares (`globals`).
+ * Either kept: its `expression`, the top-level declarations it needs (`units`, by start offset), its `imports`, and the names it uses that the file neither imports nor declares (`globals`, each with the offset of its first use).
  * Or `refused`, with the reason and `at`, its offset in the file.
  */
 export type SchemaSlot = {
@@ -28,7 +28,7 @@ export type SchemaSlot = {
       readonly expression: string;
       readonly units: ReadonlySet<number>;
       readonly imports: readonly SchemaImport[];
-      readonly globals: readonly string[];
+      readonly globals: readonly { readonly name: string; readonly at: number }[];
       readonly refused?: undefined;
     }
   | { readonly refused: string; readonly at: number }
@@ -108,7 +108,7 @@ interface Reference {
 interface Needs {
   readonly units: Set<number>;
   readonly imports: Map<string, SchemaImport>;
-  readonly globals: Set<string>;
+  readonly globals: Map<string, number>;
 }
 
 /**
@@ -265,7 +265,7 @@ export function extractInputSchemas(
         (mode === "value" ? values : types).get(name) ??
         (mode === "value" ? types.get(name)?.filter(({ kind }) => kind === "import") : undefined);
       if (!bindings?.length) {
-        if (mode === "value") needs.globals.add(name);
+        if (mode === "value" && !needs.globals.has(name)) needs.globals.set(name, at);
         continue;
       }
       for (const binding of bindings) {
@@ -296,7 +296,7 @@ export function extractInputSchemas(
     render: (sources: readonly string[]) => string,
     where: { part: InputPart; mediaType?: string },
   ): SchemaSlot => {
-    const needs: Needs = { units: new Set(), imports: new Map(), globals: new Set() };
+    const needs: Needs = { units: new Set(), imports: new Map(), globals: new Map() };
     for (const expression of expressions) {
       const refused = need(expression, needs);
       if (refused) return { ...where, refused, at: expression.start };
@@ -306,7 +306,7 @@ export function extractInputSchemas(
       expression: render(expressions.map((expression) => `(${source(expression)})`)),
       units: needs.units,
       imports: [...needs.imports.values()],
-      globals: [...needs.globals],
+      globals: [...needs.globals].map(([name, at]) => ({ name, at })),
     };
   };
   const single = (expression: AnyNode, where: { part: InputPart; mediaType?: string }) =>

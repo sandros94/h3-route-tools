@@ -445,8 +445,10 @@ describe("schemaMacro", () => {
   const plugin = schemaMacro({
     runtime: "/pkg/runtime/app/schemas.mjs",
     autoImported: true,
-    name: (file, { line, column }) => `${relative("/app", file)}:${line}:${column}`,
+    name: (file, position) =>
+      relative("/app", file) + (position ? `:${position.line}:${position.column}` : ""),
     route: (path) => routes[path],
+    pattern: (path) => (/^\/api\/items\/[^/]+$/.test(path) ? "/api/items/:id" : undefined),
     record: (path) =>
       path.startsWith("/api/admin/")
         ? { mount: "/api/admin", reason: "server/admin.ts: the record is not an object literal" }
@@ -454,9 +456,9 @@ describe("schemaMacro", () => {
     warn: (message) => warnings.push(message),
   }).raw(undefined, { framework: "vite", versions: {} });
   const { transform: hook } = plugin as { transform: { handler: (...args: never[]) => unknown } };
-  const transform = (code: string) =>
+  const transform = (code: string, id = "/app/composables/x.ts", context: object = {}) =>
     (
-      hook.handler.call({} as never, code as never, "/app/pages/x.vue?macro=true" as never) as
+      hook.handler.call(context as never, code as never, id as never) as
         | { code: string }
         | undefined
     )?.code;
@@ -531,7 +533,7 @@ describe("schemaMacro", () => {
 
   it("fails the build for a path an unread record may serve, naming the record and why", () => {
     expect(() => transform(`${head}useEndpointSchemas("/api/admin/users");`)).toThrow(
-      "useEndpointSchemas: '/api/admin/users' may be served by the record mounted at '/api/admin', whose paths could not be read: server/admin.ts: the record is not an object literal (at pages/x.vue:2:1)",
+      "useEndpointSchemas: '/api/admin/users' may be served by the record mounted at '/api/admin', whose paths could not be read: server/admin.ts: the record is not an object literal (at composables/x.ts:2:1)",
     );
   });
 
@@ -542,7 +544,64 @@ describe("schemaMacro", () => {
     );
     expect(code).toContain("const { ALL } = __routeSchemas0;");
     expect(warnings).toEqual([
-      "useEndpointSchemas: the endpoint serving ALL '/api/u' could not be read, so ALL has no schemas: server/api/u.ts: `method` is not a string literal or a list of them (at pages/x.vue:2:17)",
+      "useEndpointSchemas: the endpoint serving ALL '/api/u' could not be read, so ALL has no schemas: server/api/u.ts: `method` is not a string literal or a list of them (at composables/x.ts:2:17)",
     ]);
+  });
+
+  it("suggests the route pattern for a filled path", () => {
+    expect(() => transform(`${head}useEndpointSchemas("/api/items/42");`)).toThrow(
+      "useEndpointSchemas: no route is declared as '/api/items/42'. Pass the route's pattern: '/api/items/:id' (at composables/x.ts:2:1)",
+    );
+  });
+
+  it("rewrites the script blocks of a .vue file as written, which share its module scope", () => {
+    const sfc = [
+      '<script lang="ts">',
+      'import { useEndpointSchemas as schemasOf } from "h3-route-tools/nuxt/runtime";',
+      "</script>",
+      "",
+      '<script setup lang="ts">',
+      'const { POST } = schemasOf("/api/x");',
+      "const count: number = 1;",
+      "</script>",
+      "",
+      "<template><p>{{ count }}</p></template>",
+    ].join("\n");
+    const code = transform(sfc, "/app/pages/x.vue")!;
+    expect(code).toContain(
+      '<script setup lang="ts">\nimport __routeSchemas0 from "#build/route-tools/schemas/routes/abc";\n',
+    );
+    expect(code).toContain("const { POST } = __routeSchemas0;");
+    // Vite's compiled script module, whose source the `.vue` file gave
+    expect(
+      transform(
+        'const { POST } = useEndpointSchemas("/api/x");',
+        "/app/pages/x.vue?vue&type=script&setup=true&lang.ts",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("locates a call at its line in the .vue file, and refuses one in the template", () => {
+    const sfc = (call: string, template = "") =>
+      `<script setup lang="ts">\nconst a: number = 1;\n${call}\n</script>\n\n<template><p>{{ a }}${template}</p></template>\n`;
+    expect(() => transform(sfc('useEndpointSchemas("/api/nope");'), "/app/pages/x.vue")).toThrow(
+      "no route serves '/api/nope' (at pages/x.vue:3:1)",
+    );
+    expect(() =>
+      transform(sfc("", '{{ useEndpointSchemas("/api/x") }}'), "/app/pages/x.vue"),
+    ).toThrow(
+      "useEndpointSchemas: call it in a `<script>` block, not in the template (at pages/x.vue:6:24)",
+    );
+  });
+
+  it("warns once per version of a file, which webpack passes once per block", () => {
+    warnings.length = 0;
+    const sfc =
+      '<script setup lang="ts">\nconst { ALL } = useEndpointSchemas("/api/u");\n</script>\n';
+    transform(sfc, "/app/pages/u.vue");
+    transform(sfc, "/app/pages/u.vue?vue&type=script&setup=true&lang.ts");
+    expect(warnings).toHaveLength(1);
+    transform(`${sfc}\n`, "/app/pages/u.vue");
+    expect(warnings).toHaveLength(2);
   });
 });

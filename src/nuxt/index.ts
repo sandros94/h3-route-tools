@@ -126,7 +126,7 @@ export default defineNuxtModule<ModuleOptions>({
 async function setupImports(
   nuxt: Nuxt,
   {
-    options: { autoImports },
+    options: { autoImports, experimental },
     resolver,
   }: { options: ResolvedModuleOptions; resolver: ReturnType<typeof createResolver> },
 ): Promise<void> {
@@ -141,8 +141,12 @@ async function setupImports(
     useEndpointSchemas: schemas,
   };
   const typed = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
+  // Without the client schemas, nothing rewrites `useEndpointSchemas` calls
+  const app = autoImports.app.filter(
+    (name) => name !== "useEndpointSchemas" || experimental.clientSchemas,
+  );
   addImports(
-    autoImports.app.map((name) => ({
+    app.map((name) => ({
       name,
       from: sources[name],
       ...(name === "useEndpointFetch" && { typeFrom: typed }),

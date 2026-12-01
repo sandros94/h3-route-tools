@@ -41,15 +41,26 @@ async function build(page: string): Promise<void> {
 }
 
 describe("client schemas of a registered record the extraction cannot read", () => {
-  it("warns at the call of an endpoint the record serves, and builds", async () => {
+  it("warns of what it cannot read and of a server-only name, and builds", async () => {
     const stderr = vi.spyOn(process.stderr, "write");
     const stdout = vi.spyOn(process.stdout, "write");
     try {
       await build("item.vue");
-      const output = [...stderr.mock.calls, ...stdout.mock.calls].map(([chunk]) => String(chunk));
-      expect(output.join("")).toContain(
+      const output = [...stderr.mock.calls, ...stdout.mock.calls]
+        .map(([chunk]) => String(chunk))
+        .join("");
+      expect(output).toContain(
         "useEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas",
       );
+      // One warning for the parts an imported `validate` leaves out
+      expect(
+        output.match(/\/api\/unread\/note POST: `validate` is not an object literal/g),
+      ).toHaveLength(1);
+      expect(output).toMatch(
+        /client schemas: `products`, used in \S*record\.ts:\d+:\d+, is a server auto-import the app does not have/,
+      );
+      // A shared util both sides auto-import is not one
+      expect(output).not.toContain("`NoteText`, used in");
     } finally {
       stderr.mockRestore();
       stdout.mockRestore();
