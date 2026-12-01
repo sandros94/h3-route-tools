@@ -139,12 +139,14 @@ The Nuxt module reads the input schemas from the endpoint file's source, without
 - `validate` is imported, or has a spread or a computed key, which also leaves out the shared `query` and `headers` of a method whose own `validate` is one
 - a `body` map has a spread or a computed key
 - the schema or a declaration it references awaits at the top level, imports with `import()`, or references a class or a binding the file reassigns
-- a type it references has a labelled tuple member or a function type with named parameters, whose names oxc-walker reads as references
+
+A type a schema references with a labelled tuple member (`[session: string]`) reads the label as a value reference, as oxc-walker does: the schema keeps the import or top-level declaration of the same name, or, without one, gets a dev check for it as a name the file does not import.
 
 An endpoint it cannot read at all still serves its route, with no schemas: `useEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.
 
 - **Instead:** write `validate` inline or in a top-level `const` of the endpoint file, declare the schemas it references at the top level of the file or in `shared/`, and import what they use explicitly. Define a record's endpoints and nested records in the record's own file.
-- **Upstream:** oxc-walker's `isReferenceIdentifier` leaving tuple labels and the parameters of function types out of value references.
+- **Instead:** name a tuple member's label apart from the file's imports and top-level declarations, or leave it unlabelled.
+- **Upstream:** oxc-walker's `isReferenceIdentifier` leaving tuple labels out of value references.
 
 ### Client schemas leave the file's side effects out
 

@@ -8,17 +8,30 @@ import { extractInputSchemas } from "../../src/nuxt/schemas/extract.ts";
 import type { SchemaImport } from "../../src/nuxt/schemas/extract.ts";
 import { schemaMacro } from "../../src/nuxt/schemas/macro.ts";
 import type { RouteSchemas } from "../../src/nuxt/schemas/macro.ts";
-import { renderRouteModule, renderSchemaModule } from "../../src/nuxt/schemas/render.ts";
+import {
+  refusedSchemas,
+  renderRouteModule,
+  renderSchemaModule,
+} from "../../src/nuxt/schemas/render.ts";
 
 /** Resolves as the module does: as written, a relative source made absolute. */
 function resolve({ source }: SchemaImport): string {
   return source.startsWith(".") ? join(dirname("/app/server/api/x.ts"), source) : source;
 }
 
-function render(code: string, { route = "/api/x", record = false } = {}) {
+/** Renders the module of `path`, the route by default. */
+function render(
+  code: string,
+  {
+    route = "/api/x",
+    record = false,
+    path = route,
+  }: { route?: string; record?: boolean; path?: string } = {},
+) {
   const extraction = extractInputSchemas(code, "/app/server/api/x.ts", { route, record });
-  const rendered = renderSchemaModule(extraction, { code, file: "server/api/x.ts", resolve });
-  return { extraction, ...rendered, reasons: rendered.refused.map(({ reason }) => reason) };
+  const rendered = renderSchemaModule(extraction, { path, code, file: "server/api/x.ts", resolve });
+  const refused = refusedSchemas(extraction);
+  return { extraction, ...rendered, refused, reasons: refused.map(({ reason }) => reason) };
 }
 
 async function evaluate(code: string) {
@@ -45,7 +58,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     expect(refused).toEqual([]);
     expect(code).toContain('import { z } from "zod";');
     expect(code).toContain("const Title = z.string().min(1);");
-    expect(code).toContain('"/api/x": { "POST": { params: __schema0, body: __schema1 } }');
+    expect(code).toContain('  "POST": { params: __schema0, body: __schema1 },');
     expect(code).not.toMatch(/useDatabase|SELECT|\bdb\b|response|ok:/);
   });
 
@@ -59,7 +72,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     expect(code).toContain("const Body = z.object({ title: z.string() });");
     expect(code).not.toContain("type Body");
     const schemas = await evaluate(code);
-    const body = schemas["/api/x"].POST.body["application/json"];
+    const body = schemas.POST.body["application/json"];
     expect(await body["~standard"].validate({ title: "a" })).toEqual({ value: { title: "a" } });
   });
 
@@ -194,7 +207,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
       export default defineEndpoint({ method: "POST", validate: { query: schema0, body: __schema0 }, handler: () => null });
     `);
     const schemas = await evaluate(code);
-    expect(Object.keys(schemas["/api/x"].POST)).toEqual(["query", "body"]);
+    expect(Object.keys(schemas.POST)).toEqual(["query", "body"]);
   });
 
   it("layers the shared schemas of a multi-method endpoint under each method, the own ones first, and keeps them under ALL", async () => {
@@ -208,10 +221,10 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     `);
     expect(code).toContain("(z.object({ dry: z.boolean() })) ?? (z.object({ q: z.string() }))");
     const schemas = await evaluate(code);
-    expect(Object.keys(schemas["/api/x"])).toEqual(["ALL", "GET", "PATCH"]);
-    expect(Object.keys(schemas["/api/x"].ALL)).toEqual(["params", "query"]);
-    expect(Object.keys(schemas["/api/x"].GET)).toEqual(["params", "query"]);
-    expect(Object.keys(schemas["/api/x"].PATCH)).toEqual(["params", "query", "body"]);
+    expect(Object.keys(schemas)).toEqual(["ALL", "GET", "PATCH"]);
+    expect(Object.keys(schemas.ALL)).toEqual(["params", "query"]);
+    expect(Object.keys(schemas.GET)).toEqual(["params", "query"]);
+    expect(Object.keys(schemas.PATCH)).toEqual(["params", "query", "body"]);
   });
 
   it("reads an object a top-level const binds as if written inline, keeping its other keys out", async () => {
@@ -225,7 +238,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     `);
     expect(code).not.toMatch(/rating|audit/);
     const schemas = await evaluate(code);
-    expect(Object.keys(schemas["/api/x"].POST)).toEqual(["query", "body"]);
+    expect(Object.keys(schemas.POST)).toEqual(["query", "body"]);
   });
 
   it("refuses a method's own query, headers and body when its validate cannot be read", () => {
@@ -256,8 +269,8 @@ describe("extractInputSchemas and renderSchemaModule", () => {
       });
     `);
     const schemas = await evaluate(code);
-    expect(Object.keys(schemas["/api/x"].PUT.body)).toEqual(["application/json", "text/plain"]);
-    expect(Object.keys(schemas["/api/x"].POST.body)).toEqual(["application/json"]);
+    expect(Object.keys(schemas.PUT.body)).toEqual(["application/json", "text/plain"]);
+    expect(Object.keys(schemas.POST.body)).toEqual(["application/json"]);
   });
 
   it("refuses a whole body map with a spread", () => {
@@ -288,6 +301,29 @@ describe("extractInputSchemas and renderSchemaModule", () => {
       "GET /api/admin",
       "GET /api/v1/x",
     ]);
+  });
+
+  it("renders a path of a record with only its own operations and what they need", async () => {
+    const source = `
+      import { z } from "zod";
+      import { Secret } from "~~/server/utils/admin";
+      const Id = z.string();
+      export default defineEndpoints({
+        "/public/:id": defineEndpoint({ method: "GET", validate: { params: z.object({ id: Id }) }, handler: () => null }),
+        "/admin/:id": defineEndpoint({ method: "POST", validate: { params: z.object({ id: Id }), body: Secret.extend({ key: secretKey }) }, handler: () => null }),
+      });
+    `;
+    const { code, globals } = render(source, {
+      route: "/api",
+      record: true,
+      path: "/api/public/:id",
+    });
+    expect(code).not.toMatch(/Secret|secretKey|POST/);
+    expect(globals).toEqual(new Map());
+    expect(Object.keys(await evaluate(code))).toEqual(["GET"]);
+    const admin = render(source, { route: "/api", record: true, path: "/api/admin/:id" });
+    expect(admin.code).toContain('import { Secret } from "~~/server/utils/admin";');
+    expect([...admin.globals.keys()]).toEqual(["secretKey"]);
   });
 
   it("tells an unread endpoint of a record, at its path, from an unread record, mounted over its paths", () => {
@@ -408,14 +444,53 @@ export default defineEndpoint({
     `);
     expect(extraction.operations.map(({ method }) => method)).toEqual(["GET"]);
   });
+
+  it("checks no constant of the global object and no name the file reads with `typeof`", () => {
+    const { code, globals } = render(`
+      import { z } from "zod";
+      const Tz = typeof Intl === "undefined" ? z.string() : z.enum(Intl.supportedValuesOf("timeZone"));
+      export default defineEndpoint({ method: "GET", validate: { query: z.object({ tz: Tz, n: z.number().max(Infinity), q: z.string().transform((t) => (t === "" ? undefined : t)) }) }, handler: () => null });
+    `);
+    expect([...globals.keys()]).toEqual([]);
+    expect(code).not.toContain("console.warn");
+  });
+
+  it("reads an import of defineEndpoint or defineEndpoints under another name", () => {
+    const record = render(
+      `
+      import { defineEndpoint as endpoint, defineEndpoints as endpoints } from "h3-route-tools";
+      import { z } from "zod";
+      export default endpoints({ "/x": endpoint({ method: "GET", validate: { query: z.object({ q: z.string() }) }, handler: () => null }) });
+    `,
+      { route: "/api", record: true },
+    );
+    expect(record.extraction.unread).toEqual([]);
+    expect(record.extraction.operations.map(({ path, method }) => `${method} ${path}`)).toEqual([
+      "GET /api/x",
+    ]);
+  });
+
+  it("reads the last of a repeated key, as the object literal holds at runtime", async () => {
+    const { extraction, code } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({
+        validate: { query: z.object({ a: z.string() }), query: z.object({ b: z.string() }) },
+        get: { handler: () => null },
+        get: { validate: { body: z.object({ c: z.string() }) }, handler: () => null },
+      });
+    `);
+    expect(extraction.operations.map(({ method }) => method)).toEqual(["ALL", "GET"]);
+    expect(code).not.toContain("a: z.string()");
+    expect(Object.keys((await evaluate(code)).GET)).toEqual(["query", "body"]);
+  });
 });
 
 describe("renderRouteModule", () => {
   it("maps each operation to its file module, and one without schemas to {}", () => {
     expect(
       renderRouteModule([
-        { method: "GET", module: "../files/a", path: "/api/x", operation: "GET" },
-        { method: "HEAD", module: "../files/a", path: "/api/x", operation: "GET" },
+        { method: "GET", module: "../files/a", operation: "GET" },
+        { method: "HEAD", module: "../files/a", operation: "GET" },
         { method: "POST" },
       ]),
     ).toBe(
@@ -423,8 +498,8 @@ describe("renderRouteModule", () => {
         "// Generated by h3-route-tools/nuxt. Do not edit.",
         'import file0 from "../files/a";',
         "export default {",
-        '  "GET": file0["/api/x"]!["GET"]!,',
-        '  "HEAD": file0["/api/x"]!["GET"]!,',
+        '  "GET": file0["GET"]!,',
+        '  "HEAD": file0["GET"]!,',
         '  "POST": {},',
         "};",
         "",
@@ -491,6 +566,39 @@ describe("schemaMacro", () => {
         `import * as runtime from "h3-route-tools/nuxt/runtime";\nconst schemas = runtime.useEndpointSchemas("/api/x");`,
       ),
     ).toContain(call);
+  });
+
+  it("reads a namespace import's function under a literal key, and fails the build for any other way to reach it", () => {
+    const namespace = `import * as runtime from "h3-route-tools/nuxt/runtime";\n`;
+    expect(transform(`${namespace}const s = runtime["useEndpointSchemas"]("/api/x");`)).toContain(
+      "const s = __routeSchemas0;",
+    );
+    expect(transform(`${namespace}runtime.useEndpointFetch("/api/x");`)).toBeUndefined();
+    for (const use of ["runtime[key]", "f(runtime)", "const { useEndpointSchemas: u } = runtime"]) {
+      // Before the bare use of the next line
+      expect(() => transform(`${namespace}${use};\nuseEndpointSchemas;`)).toThrow(
+        /call it directly, with the path as a string literal \(at composables\/x\.ts:2:\d+\)/,
+      );
+    }
+  });
+
+  it("leaves a use in a type alone", () => {
+    expect(
+      transform(
+        `${head}type Polls = ReturnType<typeof useEndpointSchemas<"/api/x">>;\nlet s: typeof useEndpointSchemas;\nconst t = s as typeof useEndpointSchemas;`,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("fails the build for code using it that it cannot parse", () => {
+    expect(() => transform(`${head}const a = ;\nuseEndpointSchemas("/api/x");`)).toThrow(
+      "useEndpointSchemas: the code calling it could not be read: Unexpected token (at composables/x.ts:2:11)",
+    );
+    // As Nuxt finds the `<script>` blocks, a `>` in an attribute cuts the tag short
+    const sfc = `<script setup lang="ts" generic="T extends Record<string, unknown>">\nconst s = useEndpointSchemas("/api/x");\n</script>\n`;
+    expect(() => transform(sfc, "/app/pages/x.vue")).toThrow(
+      "useEndpointSchemas: the code calling it could not be read",
+    );
   });
 
   it("imports each route's module once", () => {
@@ -598,6 +706,28 @@ describe("schemaMacro", () => {
     ).toThrow(
       "useEndpointSchemas: call it in a `<script>` block, not in the template (at pages/x.vue:6:24)",
     );
+    // A mention that is no call, or in a comment
+    for (const template of [
+      "<code>useEndpointSchemas</code>",
+      '<!-- useEndpointSchemas("/api/x") -->',
+    ]) {
+      expect(transform(sfc("", template), "/app/pages/x.vue")).toBeUndefined();
+    }
+    // Nor one in a file not importing it, without the auto-import
+    const plain = schemaMacro({
+      runtime: "/pkg/runtime/app/schemas.mjs",
+      autoImported: false,
+      name: (file) => file,
+      route: (path) => routes[path],
+      pattern: () => undefined,
+      record: () => undefined,
+      warn: () => {},
+    }).raw(undefined, { framework: "vite", versions: {} }) as {
+      transform: { handler: (code: string, id: string) => unknown };
+    };
+    expect(
+      plain.transform.handler(sfc("", '{{ useEndpointSchemas("/api/x") }}'), "/app/pages/x.vue"),
+    ).toBeUndefined();
   });
 
   it("warns at the call of a route whose file uses a name only the server auto-imports", () => {

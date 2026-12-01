@@ -17,7 +17,7 @@ export interface SchemaImport {
 
 /**
  * One input schema of an operation, `mediaType` set for an entry of a body map literal.
- * Either kept: its `expression`, the top-level declarations it needs (`units`, by start offset), its `imports`, and the names it uses that the file neither imports nor declares (`globals`, each with the offset of its first use).
+ * Either kept: its `expression`, the top-level declarations it needs (`units`, by start offset), its `imports`, and the names it uses that the file neither imports, declares nor reads with `typeof` (`globals`, each with the offset of its first use), the global object's constants aside.
  * Or `refused`, with the reason and `at`, its offset in the file.
  */
 export type SchemaSlot = {
@@ -36,11 +36,12 @@ export type SchemaSlot = {
 
 /**
  * An operation of an endpoint: its full route path, its method and its input schemas.
- * The method is `ALL` for an endpoint answering every method, or for the schemas the methods of an endpoint share.
+ * The method is `ALL` for an endpoint answering every method, or with `shared` for the schemas the methods of an endpoint share.
  */
 export interface SchemaOperation {
   readonly path: string;
   readonly method: string;
+  readonly shared?: true;
   readonly slots: readonly SchemaSlot[];
 }
 
@@ -104,6 +105,9 @@ interface Reference {
   readonly name: string;
   readonly mode: "value" | "type";
 }
+
+// The global object's constants, never undefined (ECMA-262, 19.1)
+const CONSTANTS = new Set(["globalThis", "Infinity", "NaN", "undefined"]);
 
 interface Needs {
   readonly units: Set<number>;
@@ -213,6 +217,8 @@ export function extractInputSchemas(
   const awaits: number[] = [];
   const dynamicImports: number[] = [];
   const reassigned = new Set<string>();
+  // The names the file reads with `typeof`, knowing they may be undefined
+  const guarded = new Set<string>();
   const topLevel = (name: string, mode: "value" | "type") => {
     const declaration = scope.getDeclaration(name, { mode });
     return declaration === null || declaration.scope === "";
@@ -246,6 +252,13 @@ export function extractInputSchemas(
         if (!isReferenceIdentifier(node as never, parent as never, { mode })) continue;
         if (topLevel(node.name, mode)) references.push({ at: node.start, name: node.name, mode });
       }
+      if (
+        parent?.type === "UnaryExpression" &&
+        parent.operator === "typeof" &&
+        topLevel(node.name, "value")
+      ) {
+        guarded.add(node.name);
+      }
     },
     leave(node: AnyNode) {
       if (FUNCTION.test(node.type)) depth--;
@@ -265,7 +278,8 @@ export function extractInputSchemas(
         (mode === "value" ? values : types).get(name) ??
         (mode === "value" ? types.get(name)?.filter(({ kind }) => kind === "import") : undefined);
       if (!bindings?.length) {
-        if (mode === "value" && !needs.globals.has(name)) needs.globals.set(name, at);
+        const known = needs.globals.has(name) || guarded.has(name) || CONSTANTS.has(name);
+        if (mode === "value" && !known) needs.globals.set(name, at);
         continue;
       }
       for (const binding of bindings) {
@@ -314,11 +328,18 @@ export function extractInputSchemas(
 
   const unread: UnreadEndpoint[] = [];
   const operations: SchemaOperation[] = [];
+  // The properties of an object literal by key, the last of a repeated key as at runtime
+  const entries = (object: AnyNode): Map<string, AnyNode> => {
+    const map = new Map<string, AnyNode>();
+    for (const item of object.properties as AnyNode[]) {
+      if (item.type === "Property" && !item.computed) {
+        map.set(String(item.key.name ?? item.key.value), item);
+      }
+    }
+    return map;
+  };
   const property = (object: AnyNode, key: string): AnyNode | undefined =>
-    (object.properties as AnyNode[]).find(
-      (item) =>
-        item.type === "Property" && !item.computed && (item.key.name ?? item.key.value) === key,
-    )?.value;
+    entries(object).get(key)?.value;
   // Follows a never-reassigned top-level const to its initializer, else returns the node
   const follow = (node: AnyNode): AnyNode => {
     const value = unwrap(node);
@@ -345,9 +366,8 @@ export function extractInputSchemas(
     if (follow(value).type !== "ObjectExpression") return [single(value, { part: "body" })];
     const map = literal(value, "`body`");
     if (typeof map !== "object") return [{ part: "body", refused: map!, at: value.start }];
-    return (map.properties as AnyNode[]).flatMap((item): SchemaSlot[] => {
-      const mediaType = item.key.value ?? item.key.name;
-      if (typeof mediaType !== "string" || !MEDIA_TYPE.test(mediaType)) {
+    return [...entries(map)].flatMap(([mediaType, item]): SchemaSlot[] => {
+      if (!MEDIA_TYPE.test(mediaType)) {
         return [
           {
             part: "body",
@@ -418,11 +438,10 @@ export function extractInputSchemas(
       const slots = (["params", "query", "headers"] as const).flatMap(
         (part) => layered(part, undefined, shared, sharedAt) ?? [],
       );
-      if (slots.length > 0) operations.push({ path, method: "ALL", slots });
+      if (slots.length > 0) operations.push({ path, method: "ALL", shared: true, slots });
     }
-    for (const item of definition.properties as AnyNode[]) {
-      const key = item.key.name ?? item.key.value;
-      if (typeof key !== "string" || !Object.hasOwn(METHOD_KEYS, key)) continue;
+    for (const [key, item] of entries(definition)) {
+      if (!Object.hasOwn(METHOD_KEYS, key)) continue;
       const operation = literal(item.value, `\`${key}\``);
       const own =
         typeof operation === "object"
@@ -451,11 +470,14 @@ export function extractInputSchemas(
     }
   };
 
-  const callOf = (node: AnyNode): AnyNode | undefined => {
+  // A call of a named function, and the function's name, the imported one for an import
+  const callOf = (node: AnyNode): { call: AnyNode; name: string } | undefined => {
     const value = follow(node);
-    return value.type === "CallExpression" && value.callee.type === "Identifier"
-      ? value
-      : undefined;
+    if (value.type !== "CallExpression" || value.callee.type !== "Identifier") return undefined;
+    const [binding, ...more] = values.get(value.callee.name) ?? [];
+    const name =
+      binding?.kind === "import" && more.length === 0 ? binding.imported : value.callee.name;
+    return { call: value, name };
   };
 
   // A record mounted at `base`, its paths read, else it stands unread for every path under it
@@ -472,12 +494,11 @@ export function extractInputSchemas(
       }
       return;
     }
-    for (const item of routes.properties as AnyNode[]) {
-      const key = item.key.value ?? item.key.name;
+    for (const [key, item] of entries(routes)) {
       const path = recordPath(base, key);
       const inner = callOf(item.value);
-      if (inner?.callee.name === "defineEndpoints") records(inner, recordBase(path));
-      else if (inner?.callee.name === "defineEndpoint") endpoint(inner, path);
+      if (inner?.name === "defineEndpoints") records(inner.call, recordBase(path));
+      else if (inner?.name === "defineEndpoint") endpoint(inner.call, path);
       else {
         // An endpoint or a record: either way, it may serve the path and any under it
         unread.push({
@@ -492,7 +513,7 @@ export function extractInputSchemas(
 
   const call = defaultExport && callOf(defaultExport);
   if (record) {
-    if (call?.callee.name === "defineEndpoints") records(call, recordBase(route));
+    if (call?.name === "defineEndpoints") records(call.call, recordBase(route));
     else {
       unread.push({
         path: recordBase(route) || "/",
@@ -501,7 +522,7 @@ export function extractInputSchemas(
         at: defaultExport?.start ?? 0,
       });
     }
-  } else if (call?.callee.name === "defineEndpoint") endpoint(call, route);
+  } else if (call?.name === "defineEndpoint") endpoint(call.call, route);
   return { operations, units, unread };
 }
 

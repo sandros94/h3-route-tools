@@ -45,7 +45,7 @@ export interface UnreadRecord {
  * The build plugin, for every builder Nuxt supports, replacing each `useEndpointSchemas(path)` call with an import of the route's client module.
  * It runs before the other transforms, on the source as written: the `<script>` blocks of a `.vue` file and JavaScript or TypeScript modules.
  * It handles `useEndpointSchemas` imported from `runtime` or `h3-route-tools/nuxt/runtime`, and with `autoImported` from `#imports` or left for the auto-import.
- * It throws, failing the build, for a use in a `.vue` template, any other use than a direct call with a string literal, and a path no route is declared as: naming the route `pattern` matches it to, else the unread record that may serve it.
+ * It throws, failing the build, for a call in a `.vue` template, code it cannot parse in a file using the function, any other use than a direct call with a string literal, and a path no route is declared as: naming the route `pattern` matches it to, else the unread record that may serve it. A namespace import passed on as a value or read with a key that is not a literal is a use too.
  * It reports to `warn` each operation of the route whose endpoint could not be read, and each name its files use that only the server auto-imports, which keeps the page from loading, once per version of a file.
  * Errors and warnings end with the location in the source, labelled by `name`.
  *
@@ -100,23 +100,27 @@ export function schemaMacro({
           warn(message);
         };
 
-        if (file.endsWith(".vue")) {
-          for (const match of code.matchAll(USE)) {
-            if (sources.some(({ start, content }) => inside(match.index, start, content))) continue;
+        const blocks = sources.map((source) => {
+          const scope = new ScopeTracker({ preserveExitedScopes: true });
+          const { program, errors } = parseAndWalk(source.content, `module.${source.lang}`, {
+            scopeTracker: scope,
+          }) as unknown as { program: AnyNode; errors: ParseError[] };
+          scope.freeze();
+          return { ...source, scope, program, errors };
+        });
+        // A use the parse missed would be left as it is, failing only when it runs
+        if (sources.some(({ content }) => content.includes(NAME))) {
+          for (const { start, errors } of blocks) {
+            const [error] = errors;
+            if (!error) continue;
             throw new Error(
-              at(`${NAME}: call it in a \`<script>\` block, not in the template`, match.index),
+              at(
+                `${NAME}: the code calling it could not be read: ${error.message}`,
+                start + (error.labels?.[0]?.start ?? 0),
+              ),
             );
           }
         }
-
-        const blocks = sources.map((source) => {
-          const scope = new ScopeTracker({ preserveExitedScopes: true });
-          const { program } = parseAndWalk(source.content, `module.${source.lang}`, {
-            scopeTracker: scope,
-          }) as unknown as { program: AnyNode };
-          scope.freeze();
-          return { ...source, scope, program };
-        });
         // The blocks of a `.vue` file share its module scope
         const locals = new Set<string>();
         const namespaces = new Set<string>();
@@ -127,6 +131,7 @@ export function schemaMacro({
             if (statement.type !== "ImportDeclaration" || !ours(statement.source.value)) continue;
             for (const specifier of statement.specifiers as AnyNode[]) {
               const imported = specifier.imported?.name ?? specifier.imported?.value;
+              if (specifier.importKind === "type" || statement.importKind === "type") continue;
               if (specifier.type === "ImportSpecifier" && imported === NAME) {
                 locals.add(specifier.local.name);
               }
@@ -136,6 +141,27 @@ export function schemaMacro({
           }
         }
         if (locals.size === 0 && namespaces.size === 0 && !autoImported) return undefined;
+
+        // A call in the template, outside the `<script>` blocks and HTML comments
+        if (file.endsWith(".vue")) {
+          const template = code.replace(COMMENT, (comment) => " ".repeat(comment.length));
+          const names = [...locals, ...(autoImported && !declared.has(NAME) ? [NAME] : [])];
+          const callee = [
+            ...names.map(escape),
+            ...[...namespaces].map((namespace) => `${escape(namespace)}\\s*\\.\\s*${NAME}`),
+            ...[...namespaces].map(
+              (namespace) =>
+                `${escape(namespace)}\\s*\\[\\s*(?:"${NAME}"|'${NAME}'|\`${NAME}\`)\\s*\\]`,
+            ),
+          ];
+          const calls = new RegExp(`(?<![\\w$.])(?:${callee.join("|")})\\s*\\(`, "g");
+          for (const match of callee.length > 0 ? template.matchAll(calls) : []) {
+            if (sources.some(({ start, content }) => inside(match.index, start, content))) continue;
+            throw new Error(
+              at(`${NAME}: call it in a \`<script>\` block, not in the template`, match.index),
+            );
+          }
+        }
 
         // Every use of the function, each a direct call or a build error, at its offset in the file
         const uses: { node: AnyNode; call?: AnyNode; start: number }[] = [];
@@ -152,21 +178,33 @@ export function schemaMacro({
               // A re-export names another module's export, not a use
               if (node.type === "ExportNamedDeclaration" && node.source) return this.skip();
               if (node.type === "ExportAllDeclaration") return this.skip();
+              // A type reads the function's type, not the function
+              if (TYPES.test(node.type) || (node.type === "TSModuleDeclaration" && node.declare)) {
+                return this.skip();
+              }
               const call =
                 parent?.type === "CallExpression" && parent.callee === node ? parent : undefined;
               if (
                 node.type === "MemberExpression" &&
-                !node.computed &&
                 node.object.type === "Identifier" &&
                 namespaces.has(node.object.name) &&
-                topLevel(node.object.name, "Import") &&
-                node.property.name === NAME
+                topLevel(node.object.name, "Import")
               ) {
-                uses.push({ node, start, ...(call && { call }) });
+                // A computed key may be the function's name
+                const key = node.computed ? literalOf(node.property) : node.property.name;
+                if (key === undefined || key === NAME)
+                  uses.push({ node, start, ...(call && { call }) });
                 return;
               }
               if (node.type !== "Identifier" || node.name === undefined) return;
               if (!isReferenceIdentifier(node as never, parent as never)) return;
+              // The namespace passed on as a value may reach the function
+              if (namespaces.has(node.name) && topLevel(node.name, "Import")) {
+                if (parent?.type !== "MemberExpression" || parent.object !== node) {
+                  uses.push({ node, start });
+                }
+                return;
+              }
               const bound = locals.has(node.name) && topLevel(node.name, "Import");
               const unbound = autoImported && node.name === NAME && !topLevel(NAME, "any");
               if (bound || unbound) uses.push({ node, start, ...(call && { call }) });
@@ -259,7 +297,19 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 // As Nuxt finds the `<script>` blocks of a `.vue` file
 const SFC_SCRIPT = /<script(?=\s|>)(?<attrs>[^>]*)>(?<content>[\s\S]*?)<\/script\s*>/dgi;
 const LANG = /\blang\s*=\s*["']?([a-z]+)/i;
-const USE = new RegExp(`\\b${NAME}\\b`, "g");
+const COMMENT = /<!--[\s\S]*?-->/g;
+// The nodes of a type, whose names are never a value at runtime
+const TYPES =
+  /^TS(?:TypeAnnotation|TypeQuery|TypeAliasDeclaration|InterfaceDeclaration|TypeParameterInstantiation|TypeParameterDeclaration|DeclareFunction)$/;
+
+interface ParseError {
+  readonly message: string;
+  readonly labels?: readonly { readonly start: number }[];
+}
+
+function escape(name: string): string {
+  return name.replace(/\$/g, "\\$");
+}
 
 // The `<script>` blocks of a `.vue` file: their content, its offset in the file, and its language
 function scriptBlocks(sfc: string): { start: number; content: string; lang: string }[] {

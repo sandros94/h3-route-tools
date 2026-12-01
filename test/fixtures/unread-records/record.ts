@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { admin, definition, validate } from "./endpoints.ts";
 
-/** A record whose endpoints the client schemas cannot read in full, defined in other files or using a server-only name. */
+/** A record whose endpoints the client schemas cannot read in full, defined in other files or using a server-only name, next to one it reads. */
 export default defineEndpoints({
   "/item": defineEndpoint(definition),
   "/admin": admin,
@@ -16,6 +16,12 @@ export default defineEndpoints({
         sku: z.string().refine((sku) => products.some((item) => item.sku === sku)),
       }),
     },
+
+    handler: () => null,
+  }),
+  "/tag": defineEndpoint({
+    method: "POST",
+    validate: { body: z.object({ tag: z.string() }) },
 
     handler: () => null,
   }),

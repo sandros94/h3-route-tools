@@ -17,7 +17,7 @@ import type { SchemaExtraction } from "./extract.ts";
 import { fileNamer, positionOf } from "./link.ts";
 import { schemaMacro } from "./macro.ts";
 import type { RouteSchemas, ServerOnlyName, UnreadRecord } from "./macro.ts";
-import { renderRouteModule, renderSchemaModule } from "./render.ts";
+import { refusedSchemas, renderRouteModule, renderSchemaModule } from "./render.ts";
 import type { RefusedSchema } from "./render.ts";
 
 type ServerImports = Parameters<NuxtHooks["nitro:config"]>[0]["imports"];
@@ -27,7 +27,6 @@ const TYPES = "route-tools/schemas.d.ts";
 
 type Entry = {
   readonly module?: string;
-  readonly path?: string;
   readonly operation?: string;
   readonly unread?: string;
 };
@@ -40,8 +39,8 @@ interface Generation {
 }
 
 /**
- * Generates the client schemas, a module per endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `useEndpointSchemas`.
- * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `useEndpointSchemas` call of a route its file serves.
+ * Generates the client schemas, a module per route path of each endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `useEndpointSchemas`.
+ * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `useEndpointSchemas` call of its route.
  * Returns the template filenames to regenerate when nitro recompiles during dev, a directory standing for the files under it.
  *
  * @example
@@ -151,7 +150,11 @@ function generate(
   const serverOnlyOf = new Map<string, ServerOnlyName[]>();
   const files = new Map<
     string,
-    { module: string; extraction: SchemaExtraction; unread: (path: string) => string | undefined }
+    {
+      extraction: SchemaExtraction;
+      module: (path: string) => string;
+      unread: (path: string) => string | undefined;
+    }
   >();
 
   const read = (file: string, { route, record = false }: { route: string; record?: boolean }) => {
@@ -160,18 +163,10 @@ function generate(
     if (known) return known;
     const code = readFileSync(file, "utf8");
     const extraction = extractInputSchemas(code, file, { route, record });
-    const name = hash(key);
-    const rendered = renderSchemaModule(extraction, {
-      code,
-      file: relative(rootDir, file),
-      // Imported as written, a relative path made absolute since the module lives in the build dir
-      resolve: ({ source }) => (source.startsWith(".") ? join(dirname(file), source) : source),
-    });
-    script(`${DIR}/files/${name}`, rendered.code);
     const at = (offset: number) => fileName(file, positionOf(code, offset));
     // One warning for the parts left out for the same reason, such as an unread `validate`
     const grouped = new Map<string, RefusedSchema[]>();
-    for (const item of rendered.refused) {
+    for (const item of refusedSchemas(extraction)) {
       const key = [item.path, item.method, item.at, item.reason].join("\0");
       grouped.set(key, [...(grouped.get(key) ?? []), item]);
     }
@@ -179,22 +174,39 @@ function generate(
       const { path, method, reason } = item!;
       refused.push(message(more.length > 0 ? { path, method, reason } : item!, at(item!.at)));
     }
-    // Reported at each call of a route this file serves, as its module fails to load in the app
-    serverOnlyOf.set(
-      `../files/${name}`,
-      [...rendered.globals]
-        .filter(([global]) => serverOnly.has(global))
-        .map(([global, offset]) => ({ name: global, where: at(offset) })),
-    );
-    const unread = (path: string) => {
-      const found = extraction.unread.find((item) => !item.record && item.path === path);
-      return found && `${at(found.at)}: ${found.reason}`;
-    };
     for (const item of extraction.unread) {
       if (item.record)
         unreadRecords.push({ mount: item.path, reason: `${at(item.at)}: ${item.reason}` });
     }
-    const entry = { module: `../files/${name}`, extraction, unread };
+    // A module per path of the file, so a route ships only its own schemas
+    const modules = new Map<string, string>();
+    const module = (path: string) => {
+      const known = modules.get(path);
+      if (known) return known;
+      const name = hash(`${key}\0${path}`);
+      const rendered = renderSchemaModule(extraction, {
+        path,
+        code,
+        file: relative(rootDir, file),
+        // Imported as written, a relative path made absolute since the module lives in the build dir
+        resolve: ({ source }) => (source.startsWith(".") ? join(dirname(file), source) : source),
+      });
+      script(`${DIR}/files/${name}`, rendered.code);
+      // Reported at each call of the route, as its module fails to load in the app
+      serverOnlyOf.set(
+        `../files/${name}`,
+        [...rendered.globals]
+          .filter(([global]) => serverOnly.has(global))
+          .map(([global, offset]) => ({ name: global, where: at(offset) })),
+      );
+      modules.set(path, `../files/${name}`);
+      return `../files/${name}`;
+    };
+    const unread = (path: string) => {
+      const found = extraction.unread.find((item) => !item.record && item.path === path);
+      return found && `${at(found.at)}: ${found.reason}`;
+    };
+    const entry = { extraction, module, unread };
     files.set(key, entry);
     return entry;
   };
@@ -213,26 +225,29 @@ function generate(
     let any: { module: string; declared: readonly string[] } | undefined;
     for (const [method, handler] of methods) {
       const file = existsSync(handler) ? read(handler, { route }) : undefined;
-      const declared = (file?.extraction.operations ?? [])
-        .filter(({ path }) => path === route)
-        .map((operation) => operation.method);
+      const own = (file?.extraction.operations ?? []).filter(({ path }) => path === route);
+      const declared = own.map((operation) => operation.method);
       const unread = file?.unread(route);
       if (method === "") {
-        any = file && { module: file.module, declared };
+        any = file && { module: file.module(route), declared };
         if (declared.length === 0) operations.set("ALL", unread ? { unread } : {});
         continue;
       }
+      // A plain handler or an unread endpoint serves the method without schemas
+      if (own.length === 0) {
+        operations.set(method, unread ? { unread } : {});
+        continue;
+      }
+      // The ALL of an endpoint answering every method, not the schemas its methods share
       const operation = [method, method === "HEAD" ? "GET" : "", "ALL"].find((key) =>
-        declared.includes(key),
+        own.some((item) => item.method === key && !item.shared),
       );
-      operations.set(
-        method,
-        operation ? { module: file!.module, path: route, operation } : unread ? { unread } : {},
-      );
+      // An endpoint not answering the method has none, as the router answers 405
+      if (operation) operations.set(method, { module: file!.module(route), operation });
     }
     for (const method of any?.declared ?? []) {
       if (!operations.has(method)) {
-        operations.set(method, { module: any!.module, path: route, operation: method });
+        operations.set(method, { module: any!.module, operation: method });
       }
     }
   }
@@ -256,7 +271,7 @@ function generate(
       if (!operations.has(method)) operations.set(method, entry);
     };
     for (const { path, method } of extraction.operations) {
-      serve(path, method, { module, path, operation: method });
+      serve(path, method, { module: module(path), operation: method });
     }
     // An unread endpoint of the record still serves its path, under ALL since its methods are unknown
     for (const { path, record } of extraction.unread) {

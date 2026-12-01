@@ -38,7 +38,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, for the type of the auto-imported `useEndpointFetch` under the defaults, own `tsconfig.json`, no `package.json`
 - `test/registry/`: type tests for the route registry augmentation, own `tsconfig.json`
 - `test/runtime/`: runtime matrix (node, bun, deno, workerd) run against `dist/`
-- `test/fixtures/`: shared fixtures (nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test, the `unread-records/` record of the Nuxt `unread-schemas` e2e test)
+- `test/fixtures/`: shared fixtures (nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test, the `unread-records/` record of the Nuxt `unread-schemas` e2e test, the `protected-schemas/` record of the Nuxt `schemas-build` e2e test)
 - `docs/limitations/`: known limitations, an `index.md` (with the library's own design limits under "Our choices") and one page per upstream
 - `playgrounds/h3-*`: example h3 apps (pnpm workspace packages), used for typecheck
 - `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`, Valibot schemas) typing Nuxt's own `useFetch` and `$fetch`, without the endpoint clients, and validating its new-poll form before submitting with Formisch on the endpoint's own schema (`useEndpointSchemas`), used for typecheck

@@ -61,7 +61,7 @@ async function printed(...pages: string[]): Promise<string> {
 
 describe("client schemas of a registered record the extraction cannot read", () => {
   it("warns of what it cannot read, and of a server-only name at the call of its route, and builds", async () => {
-    const output = await printed("item.vue", "stock.vue");
+    const output = await printed("item.vue", "stock.vue", "tag.vue");
     expect(output).toContain(
       "useEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas",
     );
@@ -69,7 +69,7 @@ describe("client schemas of a registered record the extraction cannot read", () 
     expect(
       output.match(/\/api\/unread\/note POST: `validate` is not an object literal/g),
     ).toHaveLength(1);
-    // Only at the call of the route its file serves
+    // Only at the call of the route using it, not at another path of the same record
     expect(output.match(/`products`, used in/g)).toHaveLength(1);
     expect(output).toMatch(
       /useEndpointSchemas: `products`, used in \S*record\.ts:\d+:\d+, is a server auto-import the app does not have, so this page fails to load the schemas of '\/api\/unread\/stock'/,

@@ -20,44 +20,63 @@ interface ImportLine {
 }
 
 /**
- * Renders the client module of an endpoint or record file: the imports and top-level declarations its schemas need, then a default export of `{ [path]: { [method]: { params, query, headers, body } } }`, `body` keyed by media type. Returns the schemas it left out in `refused`, and the names the file uses without importing them in `globals`, with the offset of their first use.
- * `resolve` gives the specifier to import each dependency from, and `code` is the file's source, which the names the module adds do not clash with.
- * For each name the file uses without importing it, the module logs a dev-only console warning naming `file` when the name is undefined where it runs.
+ * Lists the schemas and endpoints of a file's extraction left out of the client schemas, each with why and where.
  *
  * @example
- * const { code, refused } = renderSchemaModule(extraction, { code: source, file: "server/api/issues.post.ts", resolve });
+ * for (const { path, method, reason } of refusedSchemas(extraction)) logger.warn(`${path} ${method}: ${reason}`);
  */
-export function renderSchemaModule(
-  extraction: SchemaExtraction,
-  {
-    code: original,
-    file,
-    resolve,
-  }: { code: string; file: string; resolve: (dependency: SchemaImport) => string },
-): {
-  code: string;
-  refused: readonly RefusedSchema[];
-  globals: ReadonlyMap<string, number>;
-} {
+export function refusedSchemas(extraction: SchemaExtraction): RefusedSchema[] {
   const refused: RefusedSchema[] = extraction.unread.map(({ path, reason, at }) => ({
     path,
     reason,
     at,
   }));
+  for (const { path, method, slots } of extraction.operations) {
+    for (const slot of slots) {
+      if (slot.refused === undefined) continue;
+      refused.push({
+        path,
+        method,
+        part: slot.part,
+        ...(slot.mediaType && { mediaType: slot.mediaType }),
+        reason: slot.refused,
+        at: slot.at,
+      });
+    }
+  }
+  return refused;
+}
+
+/**
+ * Renders the client module of a route path of an endpoint or record file: the imports and top-level declarations the schemas of its operations need, then a default export of `{ [method]: { params, query, headers, body } }`, `body` keyed by media type. Returns the names those schemas use without the file importing them in `globals`, with the offset of their first use.
+ * `resolve` gives the specifier to import each dependency from, and `code` is the file's source, which the names the module adds do not clash with.
+ * For each name the file uses without importing it, the module logs a dev-only console warning naming `file` when the name is undefined where it runs.
+ *
+ * @example
+ * const { code, globals } = renderSchemaModule(extraction, { path: "/api/issues", code: source, file: "server/api/issues.post.ts", resolve });
+ */
+export function renderSchemaModule(
+  extraction: SchemaExtraction,
+  {
+    path,
+    code: original,
+    file,
+    resolve,
+  }: {
+    path: string;
+    code: string;
+    file: string;
+    resolve: (dependency: SchemaImport) => string;
+  },
+): { code: string; globals: ReadonlyMap<string, number> } {
   const free = freeName(original);
   const imports = new Map<string, ImportLine>();
   const units = new Set<number>();
   const globals = new Map<string, number>();
   const schemas = new Map<string, string>();
   let bodyOf = false;
-  const kept = (
-    slot: SchemaSlot,
-    where: Omit<RefusedSchema, "reason" | "at">,
-  ): string | undefined => {
-    if (slot.refused !== undefined) {
-      refused.push({ ...where, reason: slot.refused, at: slot.at });
-      return undefined;
-    }
+  const kept = (slot: SchemaSlot): string | undefined => {
+    if (slot.refused !== undefined) return undefined;
     for (const dependency of slot.imports) {
       const known = imports.get(dependency.local);
       imports.set(dependency.local, {
@@ -80,18 +99,13 @@ export function renderSchemaModule(
     return id;
   };
 
-  const paths = new Map<string, string[]>();
-  for (const { path, method, slots } of extraction.operations) {
+  const operations: string[] = [];
+  for (const { method, slots } of extraction.operations.filter((item) => item.path === path)) {
     const parts: string[] = [];
     const media: string[] = [];
     let body: string | undefined;
     for (const slot of slots) {
-      const id = kept(slot, {
-        path,
-        method,
-        part: slot.part,
-        ...(slot.mediaType && { mediaType: slot.mediaType }),
-      });
+      const id = kept(slot);
       if (id === undefined) continue;
       if (slot.part !== "body") parts.push(`${slot.part}: ${id}`);
       else if (slot.mediaType === undefined) body = id;
@@ -99,9 +113,7 @@ export function renderSchemaModule(
     }
     if (body !== undefined) parts.push(`body: ${body}`);
     else if (media.length > 0) parts.push(`body: { ${media.join(", ")} }`);
-    const operations = paths.get(path) ?? [];
-    paths.set(path, operations);
-    operations.push(`${JSON.stringify(method)}: { ${parts.join(", ")} }`);
+    operations.push(`  ${JSON.stringify(method)}: { ${parts.join(", ")} },`);
   }
 
   const lines: string[] = [];
@@ -139,32 +151,35 @@ export function renderSchemaModule(
     );
   }
   for (const [expression, id] of schemas) body.push(`const ${id} = ${expression};`);
-  const map = [...paths].map(
-    ([path, operations]) => `  ${JSON.stringify(path)}: { ${operations.join(", ")} },`,
-  );
-  const code = [HEADER, ...lines, ...checks, ...body, "export default {", ...map, "};", ""].join(
-    "\n",
-  );
-  return { code, refused, globals };
+  const code = [
+    HEADER,
+    ...lines,
+    ...checks,
+    ...body,
+    "export default {",
+    ...operations,
+    "};",
+    "",
+  ].join("\n");
+  return { code, globals };
 }
 
 /**
- * Renders the client module of a route: each operation taken from the file module serving it, `{}` for one without readable schemas.
+ * Renders the client module of a route: each operation taken from the module of the file serving it, `{}` for one without readable schemas.
  *
  * @example
- * renderRouteModule([{ method: "GET", module: "../files/a1b2", path: "/api/notes", operation: "GET" }]);
+ * renderRouteModule([{ method: "GET", module: "../files/a1b2", operation: "GET" }]);
  */
 export function renderRouteModule(
   operations: readonly {
     readonly method: string;
     readonly module?: string;
-    readonly path?: string;
     readonly operation?: string;
   }[],
 ): string {
   const modules = new Map<string, string>();
-  const entries = operations.map(({ method, module, path, operation }) => {
-    if (module === undefined || path === undefined || operation === undefined) {
+  const entries = operations.map(({ method, module, operation }) => {
+    if (module === undefined || operation === undefined) {
       return `  ${JSON.stringify(method)}: {},`;
     }
     let id = modules.get(module);
@@ -172,7 +187,7 @@ export function renderRouteModule(
       id = `file${modules.size}`;
       modules.set(module, id);
     }
-    return `  ${JSON.stringify(method)}: ${id}[${JSON.stringify(path)}]![${JSON.stringify(operation)}]!,`;
+    return `  ${JSON.stringify(method)}: ${id}[${JSON.stringify(operation)}]!,`;
   });
   const lines = [...modules].map(([module, id]) => `import ${id} from ${JSON.stringify(module)};`);
   return [HEADER, ...lines, "export default {", ...entries, "};", ""].join("\n");
