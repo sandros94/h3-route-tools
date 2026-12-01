@@ -159,6 +159,18 @@ describe("single form", () => {
     expectTypeOf(many).toExtend<AnyEndpoint>();
   });
 
+  it("types an endpoint whose handler is any by its schemas, with an unknown return", () => {
+    // As Nuxt's auto-imported `defineEventHandler` returns it
+    const untyped: any = () => "ok";
+    const note = defineEndpoint({
+      method: "POST",
+      validate: { body: z.object({ text: z.string() }) },
+      handler: untyped,
+    });
+    expectTypeOf<keyof Operations<typeof note>>().toEqualTypeOf<"POST">();
+    expectTypeOf<ResponseOf<typeof note>>().toEqualTypeOf<unknown>();
+  });
+
   it("accepts every h3 method and nothing else", () => {
     const query = defineEndpoint({ method: "QUERY", handler: () => 1 });
     expectTypeOf<keyof Operations<typeof query>>().toEqualTypeOf<"QUERY">();

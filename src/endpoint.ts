@@ -908,9 +908,10 @@ export function defineEndpoint<
   const VQuery extends MethodValidate = {},
   const SQuery extends EndpointRaw = {},
   const RQuery extends HandlerReturn<MergedValidate<VS, VQuery>, SQuery> | Absent = Absent,
+  const H = unknown,
 >(
   def:
-    | (SingleEndpointDef<V, M, St, R> & NotMulti)
+    | (SingleEndpointDef<V, M, St, R> & { readonly handler: H } & NotMulti)
     | (MultiEndpointDef<
         VS,
         VGet,
@@ -946,42 +947,45 @@ export function defineEndpoint<
       > &
         NotSingle),
 ): IsAbsent<R> extends true
-  ? Endpoint<
-      MultiOperations<
-        VS,
-        VGet,
-        SGet,
-        RGet,
-        VHead,
-        SHead,
-        RHead,
-        VPatch,
-        SPatch,
-        RPatch,
-        VPost,
-        SPost,
-        RPost,
-        VPut,
-        SPut,
-        RPut,
-        VDelete,
-        SDelete,
-        RDelete,
-        VConnect,
-        SConnect,
-        RConnect,
-        VOptions,
-        SOptions,
-        ROptions,
-        VTrace,
-        STrace,
-        RTrace,
-        VQuery,
-        SQuery,
-        RQuery
-      >,
-      "multi"
-    >
+  ? // A handler typed `any`, such as Nuxt's auto-imported `defineEventHandler`, returns `unknown`
+    [0] extends [1 & H]
+    ? Endpoint<SingleOperations<V, M, St, unknown>, "single">
+    : Endpoint<
+        MultiOperations<
+          VS,
+          VGet,
+          SGet,
+          RGet,
+          VHead,
+          SHead,
+          RHead,
+          VPatch,
+          SPatch,
+          RPatch,
+          VPost,
+          SPost,
+          RPost,
+          VPut,
+          SPut,
+          RPut,
+          VDelete,
+          SDelete,
+          RDelete,
+          VConnect,
+          SConnect,
+          RConnect,
+          VOptions,
+          SOptions,
+          ROptions,
+          VTrace,
+          STrace,
+          RTrace,
+          VQuery,
+          SQuery,
+          RQuery
+        >,
+        "multi"
+      >
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
 export function defineEndpoint(def: object): AnyEndpoint {
   const definition = buildEndpointDefinition(def);
