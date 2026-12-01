@@ -30,19 +30,19 @@ async function vote(option: number) {
 </script>
 
 <template>
-  <main v-if="poll">
-    <h1>{{ poll.question }}</h1>
-    <p v-if="poll.closesAt">
+  <main v-if="poll" class="space-y-4">
+    <h1 class="text-2xl font-semibold">{{ poll.question }}</h1>
+    <p v-if="poll.closesAt" class="text-muted">
       {{ poll.status === "open" ? "Closes" : "Closed" }}
       {{ new Date(poll.closesAt).toLocaleString() }}
     </p>
-    <ul>
-      <li v-for="(option, index) in poll.options" :key="index">
-        <button v-if="poll.status === 'open'" type="button" @click="vote(index)">Vote</button>
-        {{ option.label }}: {{ option.votes }}
+    <ul class="space-y-2">
+      <li v-for="(option, index) in poll.options" :key="index" class="flex items-center gap-3">
+        <UButton v-if="poll.status === 'open'" size="sm" @click="vote(index)">Vote</UButton>
+        <span class="flex-1">{{ option.label }}: {{ option.votes }}</span>
         <meter :value="option.votes" :max="total || 1" />
       </li>
     </ul>
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error" class="text-error">{{ error }}</p>
   </main>
 </template>

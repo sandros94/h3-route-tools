@@ -6,6 +6,7 @@ allowBuilds:
   '@parcel/watcher': false
   esbuild: false
   simple-git-hooks: true
+  vue-demi: false
   workerd: false
 
 ignoreWorkspaceRootCheck: true
@@ -18,3 +19,6 @@ minimumReleaseAgeExclude:
   - '@nuxt/vite-builder@4.7.0'
   - '@nuxt/vite-server@4.7.0'
   - nuxt@4.7.0
+
+overrides:
+  vue>typescript: '-'

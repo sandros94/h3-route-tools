@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { Field, FieldArray, Form, insert, remove, reset, setErrors, useForm } from "@formisch/vue";
-import type { SubmitHandler } from "@formisch/vue";
-
 /** The polls of a page of the list. */
 const PAGE_SIZE = 20;
 
@@ -16,13 +13,10 @@ function show(next: PollStatus | undefined) {
   offset.value = 0;
 }
 
-// The schema the endpoint validates the new poll with, checked here before sending it
+// The schema the endpoint validates the new poll with, rendered and checked here before sending it
 const { POST } = useEndpointSchemas("/api/polls");
 const schema = POST.body["application/json"];
-const pollForm = useForm({
-  schema,
-  initialInput: { options: Array.from({ length: POLL_OPTIONS.min }, () => "") },
-});
+const autoForm = useTemplateRef("autoForm");
 
 const create: SubmitHandler<typeof schema> = async (poll) => {
   const previous = polls.value;
@@ -48,12 +42,12 @@ const create: SubmitHandler<typeof schema> = async (poll) => {
         message = issues.map((issue) => issue.message).join(", ") || response._data?.message;
       },
     });
-    reset(pollForm);
+    if (autoForm.value) reset(autoForm.value.form);
     await refresh();
   } catch (cause) {
     polls.value = previous;
-    if (!message) throw cause;
-    setErrors(pollForm, { errors: [message] });
+    if (!message || !autoForm.value) throw cause;
+    setErrors(autoForm.value.form, { errors: [message] });
   }
 };
 
@@ -65,99 +59,78 @@ function localInput(timestamp: string | undefined): string {
 }
 
 /** The timestamp of a `datetime-local` input, read in the browser's time zone. */
-function timestampOf(event: Event): string | undefined {
-  const { value } = event.target as HTMLInputElement;
-  return value ? new Date(value).toISOString() : undefined;
+function timestampOf(value: string | number): string | undefined {
+  return value ? new Date(String(value)).toISOString() : undefined;
 }
 </script>
 
 <template>
-  <main>
-    <nav>
-      <button type="button" :disabled="!status" @click="show(undefined)">All</button>
-      <button
+  <main class="space-y-6">
+    <nav class="flex gap-2">
+      <UButton :disabled="!status" variant="outline" @click="show(undefined)">All</UButton>
+      <UButton
         v-for="option in POLL_STATUSES"
         :key="option"
-        type="button"
         :disabled="status === option"
+        variant="outline"
         @click="show(option)"
       >
         {{ option }}
-      </button>
+      </UButton>
     </nav>
 
-    <ul>
+    <ul class="space-y-1">
       <li v-for="poll in polls" :key="poll.id">
-        <NuxtLink v-if="poll.id" :to="`/polls/${poll.id}`">{{ poll.question }}</NuxtLink>
+        <NuxtLink v-if="poll.id" :to="`/polls/${poll.id}`" class="underline">
+          {{ poll.question }}
+        </NuxtLink>
         <template v-else>{{ poll.question }}</template>
         ({{ poll.id ? poll.status : "saving…" }})
       </li>
     </ul>
-    <p v-if="polls?.length === 0">No polls here.</p>
-    <nav>
-      <button type="button" :disabled="offset === 0" @click="offset -= PAGE_SIZE">Newer</button>
-      <button
-        type="button"
+    <p v-if="polls?.length === 0" class="text-muted">No polls here.</p>
+    <nav class="flex gap-2">
+      <UButton :disabled="offset === 0" variant="ghost" @click="offset -= PAGE_SIZE">
+        Newer
+      </UButton>
+      <UButton
         :disabled="(polls?.length ?? 0) < PAGE_SIZE"
+        variant="ghost"
         @click="offset += PAGE_SIZE"
       >
         Older
-      </button>
+      </UButton>
     </nav>
 
-    <h2>New poll</h2>
-    <Form :of="pollForm" @submit="create">
-      <Field v-slot="field" :of="pollForm" :path="['question']">
-        <input v-model="field.input" v-bind="field.props" placeholder="Question" />
-        <p v-if="field.errors" class="error">{{ field.errors[0] }}</p>
-      </Field>
-      <FieldArray v-slot="list" :of="pollForm" :path="['options']">
-        <Field
-          v-for="(item, index) in list.items"
-          :key="item"
-          v-slot="field"
-          :of="pollForm"
-          :path="['options', index]"
-        >
-          <div class="option">
-            <input
-              v-model="field.input"
-              v-bind="field.props"
-              :placeholder="`Option ${index + 1}`"
+    <h2 class="text-lg font-semibold">New poll</h2>
+    <FAutoForm
+      ref="autoForm"
+      :schema
+      :initial-input="{ options: Array.from({ length: POLL_OPTIONS.min }, () => '') }"
+      :field-config="{
+        question: { placeholder: 'What should we vote on?' },
+        options: { label: 'Options' },
+        closesAt: { label: 'Closes at' },
+      }"
+      @submit="create"
+    >
+      <!-- The endpoint takes an ISO timestamp, a datetime-local input reads local time -->
+      <template #field:closesAt="{ field, form }">
+        <FField v-slot="closes" :of="form" :path="['closesAt']">
+          <UFormField :label="field.label" :error="closes.errors?.[0]">
+            <UInput
+              v-bind="closes.props"
+              type="datetime-local"
+              :model-value="localInput(closes.input)"
+              @update:model-value="closes.input = timestampOf($event)"
             />
-            <button
-              type="button"
-              :disabled="list.items.length <= POLL_OPTIONS.min"
-              @click="remove(pollForm, { path: ['options'], at: index })"
-            >
-              Remove
-            </button>
-          </div>
-          <p v-if="field.errors" class="error">{{ field.errors[0] }}</p>
-        </Field>
-        <button
-          type="button"
-          :disabled="list.items.length >= POLL_OPTIONS.max"
-          @click="insert(pollForm, { path: ['options'], initialInput: '' })"
-        >
-          Add an option
-        </button>
-        <p v-if="list.errors" class="error">{{ list.errors[0] }}</p>
-      </FieldArray>
-      <Field v-slot="field" :of="pollForm" :path="['closesAt']">
-        <label>
-          Closes at
-          <input
-            v-bind="field.props"
-            type="datetime-local"
-            :value="localInput(field.input)"
-            @input="field.input = timestampOf($event)"
-          />
-        </label>
-        <p v-if="field.errors" class="error">{{ field.errors[0] }}</p>
-      </Field>
-      <button type="submit" :disabled="pollForm.isSubmitting">Create</button>
-      <p v-if="pollForm.errors" class="error">{{ pollForm.errors[0] }}</p>
-    </Form>
+          </UFormField>
+        </FField>
+      </template>
+
+      <template #actions="{ form }">
+        <UButton type="submit" :loading="form.isSubmitting">Create</UButton>
+      </template>
+    </FAutoForm>
   </main>
 </template>
