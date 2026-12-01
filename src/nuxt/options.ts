@@ -33,6 +33,7 @@ const APP_IMPORTS = [
   "useRequestEndpointFetch",
   "useEndpointFetch",
   "endpointClient",
+  "useEndpointSchemas",
 ] as const;
 const SERVER_IMPORTS = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
 const AUTO_IMPORTS: readonly AutoImportName[] = [...APP_IMPORTS, ...SERVER_IMPORTS];
@@ -77,6 +78,13 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
    * The names to auto-import, `true` for all of them and `false` for none. Defaults to `true`. The app names left out stay importable from `h3-route-tools/nuxt/runtime`, `useEndpointFetch` aside, and the server names from `h3-route-tools`.
    */
   autoImports?: boolean | AutoImportName[];
+  experimental?: {
+    /**
+     * Makes the endpoints' input schemas available in the app through `useEndpointSchemas`, to validate forms before sending them. Defaults to `true`.
+     * A schema the module cannot read is left out with a build warning naming the file and the reason.
+     */
+    clientSchemas?: boolean;
+  };
 }
 
 /**
@@ -90,6 +98,7 @@ export interface ResolvedModuleOptions extends ResolvedOptions {
     readonly app: readonly AppImportName[];
     readonly server: readonly ServerImportName[];
   };
+  readonly experimental: { readonly clientSchemas: boolean };
 }
 
 const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
@@ -101,7 +110,20 @@ const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
  * const options = resolveModuleOptions({ openapi: { mode: "jit" }, autoImports: ["useEndpointFetch"] });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
-  const { openapi = false, autoImports = true, ...rest } = options;
+  const {
+    openapi = false,
+    autoImports = true,
+    experimental: { clientSchemas = true, ...unknownExperimental } = {},
+    ...rest
+  } = options;
+  for (const key of Object.keys(unknownExperimental)) {
+    throw new TypeError(`routeTools.experimental: '${key}' is not an experimental option`);
+  }
+  if (typeof clientSchemas !== "boolean") {
+    throw new TypeError(
+      `routeTools.experimental.clientSchemas: '${String(clientSchemas)}' is not a boolean`,
+    );
+  }
   const mode = openapi ? (openapi.mode ?? "build") : "build";
   if (!MODES.includes(mode)) {
     throw new TypeError(`routeTools.openapi.mode: '${mode}' is not one of ${MODES.join(", ")}`);
@@ -111,6 +133,7 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
   return {
     ...resolved,
     autoImports: imports,
+    experimental: { clientSchemas },
   };
 }
 

@@ -1,11 +1,11 @@
 import { useDatabase } from "nitro/database";
 import { HTTPError } from "nitro/h3";
-import { z } from "zod";
+import * as v from "valibot";
 
 export default defineEndpoint({
   validate: {
     params: PollParams,
-    body: z.object({ option: z.number().int().min(0) }),
+    body: v.object({ option: v.pipe(v.number(), v.integer(), v.minValue(0)) }),
     response: { 200: Poll, 404: ApiError, 409: ApiError, 422: ApiError },
   },
 

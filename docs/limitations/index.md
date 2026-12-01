@@ -27,6 +27,8 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [QUERY through Nuxt's `$fetch` and `useFetch`](./nuxt.md#query-through-nuxts-fetch-and-usefetch)
   - [`useFetch` options typed by another client](./nuxt.md#usefetch-options-typed-by-another-client)
   - [Nuxt's own route types during `nuxt dev`](./nuxt.md#nuxts-own-route-types-during-nuxt-dev)
+  - [Client schemas during `nuxt dev` with webpack or rspack](./nuxt.md#client-schemas-during-nuxt-dev-with-webpack-or-rspack)
+  - [Auto-imports in the client schemas with rspack](./nuxt.md#auto-imports-in-the-client-schemas-with-rspack)
   - [Nuxt typecheck on TypeScript 7](./nuxt.md#nuxt-typecheck-on-typescript-7)
 - [ofetch](./ofetch.md)
   - [Body serialization](./ofetch.md#body-serialization)
@@ -56,6 +58,9 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [An app route its nitro route reaches in part is documented whole](#an-app-route-its-nitro-route-reaches-in-part-is-documented-whole)
   - [nitro's `head: false` handler option](#nitros-head-false-handler-option)
   - [Redirects the endpoint does not declare](#redirects-the-endpoint-does-not-declare)
+  - [Client schemas the extraction cannot read](#client-schemas-the-extraction-cannot-read)
+  - [Client schemas leave the file's side effects out](#client-schemas-leave-the-files-side-effects-out)
+  - [Client schemas run in the browser as written](#client-schemas-run-in-the-browser-as-written)
 
 ## Our choices
 
@@ -119,3 +124,38 @@ nitro serves HEAD by a GET route unless its handler sets `head: false`, which on
 The client, fetchdts and Nuxt types treat an operation as redirecting only when it declares a `301`, `302`, `303`, `307` or `308`. A redirect from elsewhere (a proxy sending HTTP to HTTPS, a trailing-slash rule) reaches the target as the declared operation's response, and is typed as one. nitro's in-process fetch, which Nuxt's `$fetch` and `useFetch` use during SSR, never follows a redirect by design, so the same call resolves to the redirect itself during SSR and to its target in the browser.
 
 - **Instead:** declare the redirect statuses an operation answers, and read `redirected` on the client's `raw` response.
+
+### Client schemas the extraction cannot read
+
+The Nuxt module reads the input schemas from the endpoint file's source, without running it. It reads a default export that is a `defineEndpoint` or `defineEndpoints` call, or a top-level identifier bound to one, with a `validate` (and for a record, each path) written as an object literal, or as a top-level `const` the file never reassigns bound to one. It leaves a schema out with a build warning when:
+
+- `validate` is imported, or has a spread or a computed key, which also leaves out the shared `query` and `headers` of a method whose own `validate` is one
+- a `body` map has a spread or a computed key
+- the schema or a declaration it references awaits at the top level, imports with `import()`, or references a class or a binding the file reassigns
+- a type it references has a labelled tuple member or a function type with named parameters, whose names oxc-walker reads as references
+
+An endpoint it cannot read at all still serves its route, with no schemas: `useEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.
+
+- **Instead:** write `validate` inline or in a top-level `const` of the endpoint file, declare the schemas it references at the top level of the file or in `shared/`, and import what they use explicitly. Define a record's endpoints and nested records in the record's own file.
+- **Upstream:** oxc-walker's `isReferenceIdentifier` leaving tuple labels and the parameters of function types out of value references.
+
+### Client schemas leave the file's side effects out
+
+A client schema keeps only the imports and top-level declarations its expression references. A side-effect import (`import "@valibot/i18n/de"`), a top-level call (`v.setGlobalConfig({ lang: "de" })`) or a property assignment (`Body.meta = ...`) of the endpoint file does not reach the client, so the client schema validates without it.
+
+- **Instead:** repeat the setup in the app, such as in a plugin.
+
+### Client schemas run in the browser as written
+
+The client schemas modules are ordinary app code, which the builder and Nuxt build as every module of Nuxt's build dir. Each import a schema needs is kept as written, a relative one made absolute, and resolves as the app resolves it. A name the endpoint file uses without importing it gets the app's auto-import of that name (not with rspack, see [Auto-imports in the client schemas with rspack](./nuxt.md#auto-imports-in-the-client-schemas-with-rspack)), else the browser's global. Both then mean what they mean in the app, not on the server:
+
+- an import from a server handler (`server/api`, `routes`, `middleware`, `plugins`) or `#server` fails the build through Nuxt's import protection
+- a `server/utils` module imported explicitly ships to the browser, with what it imports, as from any app module
+- `#imports` and nitro's runtime config resolve to the app's, and nitro's other runtime subpaths, such as `nitro/database`, to nitro's stubs, which warn and throw in the browser
+- a Node.js built-in is Vite's browser stub, which warns on use during dev and is empty in production. Webpack and rspack fail the build on it
+- a package is the copy the app resolves
+- a `shared/utils` auto-import is the same module on both sides
+- a composable both sides auto-import, such as `useRuntimeConfig`, is the app's, so it reads only the public runtime config
+- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser: during dev a warning in the browser console names it, and the schema throws at runtime as the same code would in a component. `nuxi typecheck` reports it as a name it cannot find in the generated module
+
+- **Instead:** keep the input schemas to values the browser has, import what they use from `shared/`, and validate the rest in the handler.

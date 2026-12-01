@@ -27,7 +27,8 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `src/openapi/` (`h3-route-tools/openapi`): OpenAPI document generation
 - `src/nitro/` (`h3-route-tools/nitro`): nitro module (`routeTools` options, typegen, `register` records, OpenAPI). `src/nitro/runtime/`: the document handlers nitro bundles (`jit`, `prerender`)
 - `src/nuxt/` (`h3-route-tools/nuxt`): Nuxt module built on the nitro module, typing Nuxt's own `$fetch` and `useFetch` (request type extractors, a `ServerRoutes` augmentation)
-- `src/nuxt/runtime/app/` (`h3-route-tools/nuxt/runtime`, entry `client.ts`): app-side endpoint clients (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch`, `endpointClient`), own `tsconfig.json`
+- `src/nuxt/schemas/`: the client schemas of the Nuxt module, extracting the endpoints' input schemas from their source into `#build/route-tools/schemas/` templates, and the build plugin (unplugin, for every builder Nuxt supports) rewriting `useEndpointSchemas` calls to them
+- `src/nuxt/runtime/app/` (`h3-route-tools/nuxt/runtime`, entry `client.ts`): app-side endpoint clients (`$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch`, `endpointClient`) and the client schemas lookup (`useEndpointSchemas`), own `tsconfig.json`
 - `src/cli.ts`: the `h3-route-tools` bin (`h3-route-tools nitro prepare [dir]` writes the route types of a nitro app)
 - `src/_internal/`: shared internals, not exported as a subpath
 - `test/`: vitest suites, mirroring `src/` (`test/openapi/`, `test/_internal/`, `test/nitro/`, `test/nuxt/`)
@@ -37,16 +38,16 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, for the type of the auto-imported `useEndpointFetch` under the defaults, own `tsconfig.json`, no `package.json`
 - `test/registry/`: type tests for the route registry augmentation, own `tsconfig.json`
 - `test/runtime/`: runtime matrix (node, bun, deno, workerd) run against `dist/`
-- `test/fixtures/`: shared fixtures (nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test)
+- `test/fixtures/`: shared fixtures (nitro and Nuxt type fixtures, the broken `conflicting-handlers/` of the nitro and Nuxt `failOn` tests, the `shadowing-handlers/` of the nitro `record-shadowed` e2e test, the `unread-records/` record of the Nuxt `unread-schemas` e2e test)
 - `docs/limitations/`: known limitations, an `index.md` (with the library's own design limits under "Our choices") and one page per upstream
 - `playgrounds/h3-*`: example h3 apps (pnpm workspace packages), used for typecheck
-- `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`) typing Nuxt's own `useFetch` and `$fetch`, without the endpoint clients, used for typecheck
+- `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`, Valibot schemas) typing Nuxt's own `useFetch` and `$fetch`, without the endpoint clients, and validating its new-poll form before submitting with Formisch on the endpoint's own schema (`useEndpointSchemas`), used for typecheck
 - `playgrounds/nuxt-tracker/`: a full-stack Nuxt issue tracker (accounts, sessions, SQLite through nitro's `useDatabase`) on the Nuxt module, used for typecheck. Its built server needs `NUXT_APP_SECRET` (see its `.env.example`)
 - `playgrounds/nitro-links/`: a nitro link shortener API (accounts, sessions, SQLite through `useDatabase`, `302` redirects recording clicks, an NDJSON click report, an HTML admin page) on the nitro module, used for typecheck. Its server needs `NITRO_SESSION_PASSWORD` (see its `.env.example`)
 
 Notes:
 
-- Public subpaths are declared in `package.json` `exports` and in `build.config.ts` `entries`. Keep both in sync. The nitro, Nuxt and CLI entries are a separate node bundle that keeps `h3-route-tools/*` external, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file.
+- Public subpaths are declared in `package.json` `exports` and in `build.config.ts` `entries`. Keep both in sync. The nitro and Nuxt entries share the core's bundle, keeping `h3-route-tools/*` external, so the `src/_internal/` modules they use land in shared chunks instead of copies. The CLI is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file.
 - `src/fetch/route-pattern.ts` reads the expansions of a route on rou3's public API (rou3 is a dependency, kept external by the build).
 
 ## Commands
@@ -70,7 +71,7 @@ Notes:
 - Type tests are checked by `pnpm typecheck` (tsc includes `test/**`), not by vitest typecheck mode.
 - The nitro and Nuxt fixtures use `*.check.ts` files: type-level assertions checked by their `typecheck`. The fixtures' probes use `expectTypeOf` and `@ts-expect-error` with a reason. The nitro fixture's probes sit at its root, the Nuxt fixture's in `app/` or `server/`, which picks the `.nuxt` tsconfig checking them.
 - nitro module e2e tests: `test/nitro/*.e2e.test.ts`, run with `test/nitro/harness.ts` against `test/nitro/fixtures/app/`, each app with its own build and output dirs in the gitignored `test/nitro/.tmp/`. Config variants are config overrides of the fixture. Dev tests run on a copy of the fixture in `test/nitro/.tmp/`.
-- Nuxt module e2e tests: `test/nuxt/*.e2e.test.ts`, run with `@nuxt/test-utils/e2e` (`setup`, `$fetch`, `createPage`) or `@nuxt/kit` (`loadNuxt`, `buildNuxt`) against `test/nuxt/fixtures/app/`. Config variants are `nuxtConfig` overrides of the fixture. Dev tests run on a copy of the fixture in the gitignored `test/nuxt/.tmp/`.
+- Nuxt module e2e tests: `test/nuxt/*.e2e.test.ts`, run with `@nuxt/test-utils/e2e` (`setup`, `$fetch`, `createPage`) or `@nuxt/kit` (`loadNuxt`, `buildNuxt`) against `test/nuxt/fixtures/app/`. Config variants are `nuxtConfig` overrides of the fixture, the webpack and rspack builders (dev dependencies) included. Dev tests run on a copy of the fixture in the gitignored `test/nuxt/.tmp/`.
 - `test/fetch.route-pattern.test.ts` checks the route reader against the installed `rou3`, on listed patterns and a generated corpus.
 - `test/packaging.test.ts` builds with `build.config.ts` into a temp dir and checks chunk boundaries between subpaths.
 - OpenAPI output is validated with `test/openapi/oas-validator.ts` (also used by the nitro build and workerd e2e tests).

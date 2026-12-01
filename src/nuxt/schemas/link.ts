@@ -1,0 +1,39 @@
+import type { Nuxt } from "@nuxt/schema";
+import { link } from "clickable-path";
+import { reverseResolveAlias } from "pathe/utils";
+
+/** A 1-based line and column in a file. */
+export interface Position {
+  readonly line: number;
+  readonly column: number;
+}
+
+/**
+ * The 1-based line and column of an offset in `code`.
+ *
+ * @example
+ * positionOf("a\nbc", 3); // { line: 2, column: 2 }
+ */
+export function positionOf(code: string, offset: number): Position {
+  const before = code.slice(0, offset);
+  return { line: before.split("\n").length, column: offset - before.lastIndexOf("\n") };
+}
+
+/**
+ * Returns a namer of files for the terminal, as Nuxt names them: an alias label such as `~~/server/api/notes.post.ts:3:5`, which opens the file where the terminal supports links.
+ *
+ * @example
+ * const name = fileNamer(nuxt);
+ * logger.warn(`left out: ${name(file, positionOf(code, offset))}`);
+ */
+export function fileNamer(nuxt: Nuxt): (file: string, position?: Position) => string {
+  const aliases = { ...nuxt.options.alias, "@": "", "@@": "" };
+  return (file, position) =>
+    link(file, {
+      ...position,
+      cwd: nuxt.options.rootDir,
+      formatter: (absolute, line, column) =>
+        (reverseResolveAlias(absolute, aliases).pop() || absolute) +
+        (line === undefined ? "" : `:${line}${column === undefined ? "" : `:${column}`}`),
+    });
+}

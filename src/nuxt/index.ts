@@ -26,6 +26,7 @@ import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
 import { nitroOptions, resolveModuleOptions } from "./options.ts";
 import type { AppImportName, ModuleOptions, ResolvedModuleOptions } from "./options.ts";
 import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
+import { setupClientSchemas } from "./schemas/index.ts";
 
 export type {
   AutoImportName,
@@ -63,6 +64,7 @@ const CHECKS = "route-tools/routes.check.ts";
  * - It checks the params schemas, the methods of method files, and the record paths other routes take.
  * - It auto-imports the endpoint clients in the app, as `routeTools.autoImports` lists them: `$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` typed by the endpoint client, and the `endpointClient` add-on of `createUseFetch`. It auto-imports the endpoint helpers in the server.
  * - It serves the `defineEndpoints` records of `routeTools.register` under their routes, and an OpenAPI document with `routeTools.openapi`.
+ * - It makes the endpoints' input schemas available in the app through `useEndpointSchemas`, unless `routeTools.experimental.clientSchemas` is `false`.
  *
  * A `register` handler path resolves against the app's root dir, as Nuxt resolves the paths of a layer's config. A layer names its own files through its `#layers/<name>` alias.
  *
@@ -96,15 +98,26 @@ export default defineNuxtModule<ModuleOptions>({
     }
     await setupImports(nuxt, { options, resolver });
     const from = join(nuxt.options.buildDir, "route-tools");
-    const generated = new Set([
+    const generated = [
       ...setupTypes(nuxt, { from }),
       ...setupNuxtFetch(nuxt, { routes, records, from }),
-    ]);
+      ...(options.experimental.clientSchemas
+        ? setupClientSchemas(nuxt, {
+            routes,
+            records,
+            runtime: await resolver.resolvePath("./runtime/app/schemas"),
+            autoImported: options.autoImports.app.includes("useEndpointSchemas"),
+          })
+        : []),
+    ];
     setupServerRoutes(nuxt, { routes, own });
     if (!nuxt.options.dev) return;
     nuxt.hook("nitro:init", (nitro) => {
       nitro.hooks.hook("compiled", () =>
-        updateTemplates({ filter: ({ filename }) => generated.has(filename) }),
+        updateTemplates({
+          filter: ({ filename }) =>
+            generated.some((name) => filename === name || filename.startsWith(`${name}/`)),
+        }),
       );
     });
   },
@@ -119,11 +132,13 @@ async function setupImports(
 ): Promise<void> {
   const client = await resolver.resolvePath("./runtime/app/client");
   const composable = await resolver.resolvePath("./runtime/app/use-endpoint-fetch");
+  const schemas = await resolver.resolvePath("./runtime/app/schemas");
   const sources: Record<AppImportName, string> = {
     $endpointFetch: client,
     useRequestEndpointFetch: client,
     useEndpointFetch: composable,
     endpointClient: client,
+    useEndpointSchemas: schemas,
   };
   const typed = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
   addImports(

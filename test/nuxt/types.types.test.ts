@@ -204,6 +204,7 @@ describe("AutoImportName", () => {
       | "useRequestEndpointFetch"
       | "useEndpointFetch"
       | "endpointClient"
+      | "useEndpointSchemas"
       | "defineEndpoint"
       | "defineEndpoints"
       | "getEndpointInput"

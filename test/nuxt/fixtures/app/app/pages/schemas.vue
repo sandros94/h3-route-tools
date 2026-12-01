@@ -1,0 +1,22 @@
+<script setup lang="ts">
+const { POST: order } = useEndpointSchemas("/api/orders");
+const invalid = await order.body["application/json"]["~standard"].validate({
+  sku: "",
+  quantity: 0,
+});
+const valid = await order.body["application/json"]["~standard"].validate({
+  sku: "mug",
+  quantity: 1,
+});
+const { POST: notes } = useEndpointSchemas("/api/notes");
+const note = await notes.body["application/json"]["~standard"].validate({ note: "" });
+</script>
+
+<template>
+  <main>
+    <p id="invalid">{{ invalid.issues?.length ?? 0 }}</p>
+    <p id="valid">{{ valid.issues ? "no" : "yes" }}</p>
+    <p id="note-media">{{ Object.keys(notes.body).join(",") }}</p>
+    <p id="note-invalid">{{ note.issues?.length ?? 0 }}</p>
+  </main>
+</template>

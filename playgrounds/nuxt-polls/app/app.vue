@@ -17,6 +17,13 @@ form {
   gap: 0.5rem;
   margin: 1rem 0;
 }
+.option {
+  display: flex;
+  gap: 0.5rem;
+}
+.option input {
+  flex: 1;
+}
 .error {
   color: #b60205;
 }

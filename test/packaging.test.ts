@@ -17,6 +17,7 @@ const openapiSrc = join(srcDir, "openapi") + sep;
 const fetchSrc = join(srcDir, "fetch") + sep;
 const nitroSrc = join(srcDir, "nitro") + sep;
 const nuxtSrc = join(srcDir, "nuxt") + sep;
+const internalSrc = join(srcDir, "_internal") + sep;
 
 interface EmittedChunk {
   fileName: string;
@@ -76,6 +77,18 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (outDir) await rm(outDir, { recursive: true, force: true });
+});
+
+describe("the build", () => {
+  it("emits each source module in one chunk only", () => {
+    const owners = new Map<string, string[]>();
+    for (const chunk of chunks.values()) {
+      for (const id of chunk.moduleIds.filter((id) => id.startsWith(srcDir))) {
+        owners.set(id, [...(owners.get(id) ?? []), chunk.fileName]);
+      }
+    }
+    expect([...owners].filter(([, files]) => files.length > 1)).toEqual([]);
+  });
 });
 
 describe("package exports", () => {
@@ -176,14 +189,18 @@ describe.each([
     imports: ["nitro/builder", "h3-route-tools/nitro"],
   },
 ])("$entry", ({ entry, own, imports }) => {
-  it("is emitted as an entry chunk sharing no chunk", () => {
+  it("is emitted as an entry chunk reaching no other entry", () => {
     expect(chunks.get(entry)?.isEntry).toBe(true);
-    expect(closure(entry).map((chunk) => chunk.fileName)).toEqual([entry]);
+    const entries = closure(entry).filter((chunk) => chunk.isEntry);
+    expect(entries.map((chunk) => chunk.fileName)).toEqual([entry]);
   });
 
-  it("bundles only its own modules, the core imported through its subpaths", () => {
+  it("bundles only its own modules and shared internals, the core imported through its subpaths", () => {
     const modules = closure(entry).flatMap((chunk) => chunk.moduleIds);
-    expect(modules.filter((id) => id.startsWith(srcDir) && !id.startsWith(own))).toEqual([]);
+    const foreign = modules.filter(
+      (id) => id.startsWith(srcDir) && !id.startsWith(own) && !id.startsWith(internalSrc),
+    );
+    expect(foreign).toEqual([]);
     const imported = [...chunks.get(entry)!.imports, ...chunks.get(entry)!.dynamicImports];
     expect(imported).toEqual(expect.arrayContaining(imports));
   });
@@ -191,7 +208,7 @@ describe.each([
 
 const RUNTIME = {
   "nitro/runtime": ["document", "jit", "prerender"],
-  "nuxt/runtime/app": ["client", "endpoint-use-fetch", "use-endpoint-fetch"],
+  "nuxt/runtime/app": ["client", "endpoint-use-fetch", "schemas", "use-endpoint-fetch"],
 };
 
 describe.each(Object.entries(RUNTIME))("%s", (dir, names) => {
@@ -201,12 +218,11 @@ describe.each(Object.entries(RUNTIME))("%s", (dir, names) => {
   });
 });
 
-/** The built module code: the module and CLI entries and the runtime files. */
+/** The built module code: the module and CLI entries with the chunks they reach, and the runtime files. */
 async function moduleCode(): Promise<Map<string, string>> {
+  const entries = ["nitro/index.mjs", "nuxt/index.mjs", "cli.mjs"];
   const files = [
-    "nitro/index.mjs",
-    "nuxt/index.mjs",
-    "cli.mjs",
+    ...new Set(entries.flatMap((entry) => closure(entry).map((chunk) => chunk.fileName))),
     ...Object.entries(RUNTIME).flatMap(([dir, names]) => names.map((name) => `${dir}/${name}.mjs`)),
   ];
   return new Map(
@@ -257,7 +273,7 @@ describe("built module code", () => {
       "h3-route-tools",
     ]);
     const packages = [...(await moduleCode())].flatMap(([file, source]) =>
-      [...source.matchAll(/(?:from|import)\s*\(?\s*"([^".#][^"]*)"/g)]
+      [...source.matchAll(/\b(?:from\s+|import\s+|import\s*\(\s*)"([^".#][^"]*)"/g)]
         .map(([, specifier]) => specifier!)
         .filter((specifier) => !specifier.startsWith("node:"))
         .map((specifier) => {

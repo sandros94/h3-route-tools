@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Field, FieldArray, Form, insert, remove, reset, setErrors, useForm } from "@formisch/vue";
+import type { SubmitHandler } from "@formisch/vue";
+
 /** The polls of a page of the list. */
 const PAGE_SIZE = 20;
 
@@ -13,50 +16,58 @@ function show(next: PollStatus | undefined) {
   offset.value = 0;
 }
 
-const optionCount = ref<number>(POLL_OPTIONS.min);
-const error = ref<string>();
+// The schema the endpoint validates the new poll with, checked here before sending it
+const { POST } = useEndpointSchemas("/api/polls");
+const schema = POST.body["application/json"];
+const pollForm = useForm({
+  schema,
+  initialInput: { options: Array.from({ length: POLL_OPTIONS.min }, () => "") },
+});
 
-async function create(event: SubmitEvent) {
-  const form = event.currentTarget;
-  if (!(form instanceof HTMLFormElement)) return;
-
-  const fields = new FormData(form);
-  const question = String(fields.get("question"));
-  const options = fields.getAll("options").map(String);
-  const closing = fields.get("closesAt");
-  const closesAt =
-    typeof closing === "string" && closing ? new Date(closing).toISOString() : undefined;
-
+const create: SubmitHandler<typeof schema> = async (poll) => {
   const previous = polls.value;
   if (status.value !== "closed" && offset.value === 0) {
     // Shown until the server answers, with no id yet.
     const draft = {
       id: 0,
-      question,
-      options: options.map((label) => ({ label, votes: 0 })),
+      question: poll.question,
+      options: poll.options.map((label) => ({ label, votes: 0 })),
       status: "open" as const,
-      closesAt: closesAt ?? null,
+      closesAt: poll.closesAt ?? null,
       createdAt: new Date().toISOString(),
     };
     polls.value = [draft, ...(previous ?? [])];
   }
-  error.value = undefined;
+  let message: string | undefined;
   try {
     await $fetch("/api/polls", {
       method: "POST",
-      body: { question, options, closesAt },
+      body: poll,
       onResponseError({ response }) {
         const issues: { message: string }[] = response._data?.data?.issues ?? [];
-        error.value = issues.map((issue) => issue.message).join(", ") || response._data?.message;
+        message = issues.map((issue) => issue.message).join(", ") || response._data?.message;
       },
     });
-    form.reset();
-    optionCount.value = POLL_OPTIONS.min;
+    reset(pollForm);
     await refresh();
   } catch (cause) {
     polls.value = previous;
-    if (!error.value) throw cause;
+    if (!message) throw cause;
+    setErrors(pollForm, { errors: [message] });
   }
+};
+
+/** The value of a `datetime-local` input for a timestamp, in the browser's time zone. */
+function localInput(timestamp: string | undefined): string {
+  if (!timestamp) return "";
+  const date = new Date(timestamp);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** The timestamp of a `datetime-local` input, read in the browser's time zone. */
+function timestampOf(event: Event): string | undefined {
+  const { value } = event.target as HTMLInputElement;
+  return value ? new Date(value).toISOString() : undefined;
 }
 </script>
 
@@ -95,21 +106,58 @@ async function create(event: SubmitEvent) {
     </nav>
 
     <h2>New poll</h2>
-    <form @submit.prevent="create">
-      <input name="question" placeholder="Question" required />
-      <input
-        v-for="index in optionCount"
-        :key="index"
-        name="options"
-        :placeholder="`Option ${index}`"
-        required
-      />
-      <button type="button" :disabled="optionCount >= POLL_OPTIONS.max" @click="optionCount++">
-        Add an option
-      </button>
-      <label>Closes at <input name="closesAt" type="datetime-local" /></label>
-      <button type="submit">Create</button>
-      <p v-if="error" class="error">{{ error }}</p>
-    </form>
+    <Form :of="pollForm" @submit="create">
+      <Field v-slot="field" :of="pollForm" :path="['question']">
+        <input v-model="field.input" v-bind="field.props" placeholder="Question" />
+        <p v-if="field.errors" class="error">{{ field.errors[0] }}</p>
+      </Field>
+      <FieldArray v-slot="list" :of="pollForm" :path="['options']">
+        <Field
+          v-for="(item, index) in list.items"
+          :key="item"
+          v-slot="field"
+          :of="pollForm"
+          :path="['options', index]"
+        >
+          <div class="option">
+            <input
+              v-model="field.input"
+              v-bind="field.props"
+              :placeholder="`Option ${index + 1}`"
+            />
+            <button
+              type="button"
+              :disabled="list.items.length <= POLL_OPTIONS.min"
+              @click="remove(pollForm, { path: ['options'], at: index })"
+            >
+              Remove
+            </button>
+          </div>
+          <p v-if="field.errors" class="error">{{ field.errors[0] }}</p>
+        </Field>
+        <button
+          type="button"
+          :disabled="list.items.length >= POLL_OPTIONS.max"
+          @click="insert(pollForm, { path: ['options'], initialInput: '' })"
+        >
+          Add an option
+        </button>
+        <p v-if="list.errors" class="error">{{ list.errors[0] }}</p>
+      </FieldArray>
+      <Field v-slot="field" :of="pollForm" :path="['closesAt']">
+        <label>
+          Closes at
+          <input
+            v-bind="field.props"
+            type="datetime-local"
+            :value="localInput(field.input)"
+            @input="field.input = timestampOf($event)"
+          />
+        </label>
+        <p v-if="field.errors" class="error">{{ field.errors[0] }}</p>
+      </Field>
+      <button type="submit" :disabled="pollForm.isSubmitting">Create</button>
+      <p v-if="pollForm.errors" class="error">{{ pollForm.errors[0] }}</p>
+    </Form>
   </main>
 </template>

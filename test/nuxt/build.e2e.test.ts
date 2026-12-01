@@ -7,6 +7,8 @@ import { $fetch, createPage, setup, useTestContext } from "@nuxt/test-utils/e2e"
 import { describe, expect, it } from "vitest";
 
 const GENERATOR_MARKERS = /generateOpenAPIDocument|path-template-conflict/;
+// Text of the fixture's handlers and server utilities, which the client schemas leave out
+const SERVER_MARKERS = /Not enough stock|randomUUID|Keeps coffee warm|requireProduct|saved: true/;
 
 function rendered(html: string): Record<string, string | undefined> {
   return Object.fromEntries(
@@ -104,6 +106,7 @@ describe("a built app", async () => {
       "/api/go",
       "/api/hop",
       "/api/me",
+      "/api/notes",
       "/api/orders",
       "/api/search",
     ]);
@@ -120,6 +123,24 @@ describe("a built app", async () => {
     const prerendered = JSON.parse(await readFile(join(output, "public/_openapi.json"), "utf8"));
     expect(await $fetch("/_openapi.json")).toEqual(prerendered);
     expect(await filesMatching(join(output, "server"), GENERATOR_MARKERS)).toEqual([]);
+  });
+
+  it("validates on the client with the endpoints' input schemas, without their server code", async () => {
+    expect(await render("/schemas")).toEqual({
+      "invalid": "2",
+      "valid": "yes",
+      // The stocked schema imports a server util, which ships to the browser as from any app module
+      "note-media": "application/json,application/x-stocked+json",
+      // The shared util the endpoint auto-imports, which the app auto-imports too
+      "note-invalid": "1",
+    });
+    const output = nuxtOptions().nitro.output!.dir!;
+    expect(await filesMatching(join(output, "public"), /sku: string\(\)|\.min\(1\)/)).not.toEqual(
+      [],
+    );
+    expect(await filesMatching(join(output, "public"), SERVER_MARKERS)).toEqual([]);
+    // Only the schemas of the routes a page reads ship, not the reviews' the page never reads
+    expect(await filesMatching(join(output, "public"), /\brating\b/)).toEqual([]);
   });
 
   it("leaves the route types to the Nuxt module, the nitro module it installs writing none", () => {

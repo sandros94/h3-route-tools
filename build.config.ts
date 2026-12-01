@@ -9,17 +9,12 @@ export default defineBuildConfig({
         "./src/fetch/index.ts",
         "./src/fetchdts/index.ts",
         "./src/openapi/index.ts",
+        "./src/nitro/index.ts",
+        "./src/nuxt/index.ts",
       ],
       rolldown: {
         platform: "neutral",
-      },
-    },
-    {
-      type: "bundle",
-      input: ["./src/nitro/index.ts", "./src/nuxt/index.ts"],
-      rolldown: {
-        platform: "node",
-        external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//],
+        external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//, /^node:/],
       },
     },
     {

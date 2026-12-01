@@ -1,9 +1,9 @@
 import { useDatabase } from "nitro/database";
-import { z } from "zod";
+import * as v from "valibot";
 
 export default defineEndpoint({
   validate: {
-    response: z.object({ open: z.number(), closed: z.number() }),
+    response: v.object({ open: v.number(), closed: v.number() }),
   },
 
   handler: async () => {

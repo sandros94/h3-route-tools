@@ -57,6 +57,20 @@ Nuxt regenerates its own `server-routes.d.ts` from its file watcher, which can r
 - **Instead:** none needed for the endpoint clients. For Nuxt's `$fetch`, the next change or a restart catches up.
 - **Upstream:** Nuxt regenerating `server-routes.d.ts` on nitro's `compiled` hook in dev, which nitro fires after each rescan.
 
+## Client schemas during `nuxt dev` with webpack or rspack
+
+The module regenerates the client schemas modules on every server rebuild of `nuxt dev`. Vite reloads them, but Nuxt's webpack and rspack builders do not reload a regenerated module of Nuxt's build dir, so the app keeps the schemas of the dev server's start.
+
+- **Instead:** restart `nuxt dev` after changing an endpoint's input schemas.
+- **Upstream:** Nuxt's webpack and rspack builders reloading the build dir's modules Nuxt regenerates, as its Vite builder does.
+
+## Auto-imports in the client schemas with rspack
+
+With rspack, the modules of Nuxt's build dir live under `node_modules/.virtual/`, which Nuxt's auto-import transform skips as a dependency. A name an endpoint file uses without importing it is then not defined in its client schemas: during dev a warning names it, and the schema throws at runtime. Vite and webpack auto-import it.
+
+- **Instead:** import the name explicitly in the endpoint file, such as `import { NoteText } from "~~/shared/utils/notes"`.
+- **Upstream:** Nuxt's auto-import transform reaching the modules of its build dir under rspack, as its default `imports.transform.include` does under Vite and webpack.
+
 ## Nuxt typecheck on TypeScript 7
 
 The library is checked with TypeScript 7 (`tsc` native). `nuxi typecheck` runs vue-tsc, which needs TypeScript's JavaScript API, and TypeScript 7.0 does not ship one. The Nuxt playgrounds alias `typescript` to `typescript-native-bridge` for it.

@@ -362,7 +362,7 @@ export default defineNuxtConfig({
 
 It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared error bodies (400 and up) of every endpoint, method files (`orders.post.ts`) included.
 
-It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus `autoImports`: `true` (default), `false`, or a list of names.
+It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus `autoImports`: `true` (default), `false`, or a list of names, and `experimental.clientSchemas`: `true` (default) or `false`.
 
 The server auto-imports `defineEndpoint`, `defineEndpoints` and `getEndpointInput`:
 
@@ -401,6 +401,31 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
 
   export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
   ```
+
+### Client schemas
+
+Validate a form in the browser with the same schemas your endpoint validates on the server, before sending the request:
+
+```vue
+<script setup lang="ts">
+const { POST } = useEndpointSchemas("/api/issues");
+const schema = POST.body["application/json"];
+const form = reactive({ title: "", priority: 1 });
+const issues = ref<readonly { message: string }[]>([]);
+
+async function submit() {
+  const result = await schema["~standard"].validate(form);
+  issues.value = result.issues ?? [];
+  if (!result.issues) await $endpointFetch("/api/issues", { method: "POST", body: result.value });
+}
+</script>
+```
+
+`useEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, ...), each with the `params`, `query`, `headers` and `body` its endpoint validates. `body` is keyed by media type, and a body declared as a single schema is under `application/json`. `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method. Pass the path as a string literal: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other use fails the build.
+
+The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import is not available in the browser: during dev the browser console names it, and the schema throws when it runs. Importing from a server route file fails the build.
+
+A schema the module cannot read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](./docs/limitations/nuxt.md)). The feature is experimental: `experimental.clientSchemas: false` turns it off.
 
 ## Limitations
 

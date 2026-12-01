@@ -83,20 +83,25 @@
     "@hyperjump/json-schema": "^1.18.1",
     "@nuxt/kit": "4.7.0",
     "@nuxt/nitro-v3-server": "4.7.0",
+    "@nuxt/rspack-builder": "4.7.0",
     "@nuxt/schema": "4.7.0",
     "@nuxt/test-utils": "4.4.0",
+    "@nuxt/webpack-builder": "4.7.0",
     "@types/node": "^26",
     "@valibot/to-json-schema": "^1.8.0",
     "@vitest/coverage-v8": "^5.1.1",
     "arktype": "^2.2.10",
+    "clickable-path": "^0.1.1",
     "fetchdts": "^0.2.0",
     "h3": "^2.0.8",
     "h3-copy": "npm:h3@2.0.7",
+    "magic-string": "^1.4.5",
     "miniflare": "^4.20260730.0",
     "nitro": "npm:nitro-nightly@3.0.1-20261125-025754-925c1355",
     "nuxt": "4.7.0",
     "obuild": "^0.4.45",
     "ofetch": "^1.5.1",
+    "oxc-walker": "^1.1.1",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
     "oxlint-tsgolint": "~7.0.2008",
@@ -104,6 +109,7 @@
     "rolldown": "^1.3.3",
     "simple-git-hooks": "^2.14.0",
     "typescript": "~7.0.2",
+    "unplugin": "^3.7.0",
     "valibot": "^1.5.0",
     "vitest": "^5.1.1",
     "vue": "^3.5.46",
@@ -111,22 +117,42 @@
   },
   "peerDependencies": {
     "@nuxt/kit": ">=4.7.0",
+    "clickable-path": "^0.1.1",
     "fetchdts": "^0.2.0",
     "h3": "^2.0.8",
+    "magic-string": "^1.4.5",
     "nitro": "^3.0.261103-rc",
-    "ofetch": "^1.5.1"
+    "ofetch": "^1.5.1",
+    "oxc-walker": "^1.1.1",
+    "rolldown": "^1.1.5",
+    "unplugin": "^3.7.0"
   },
   "peerDependenciesMeta": {
     "@nuxt/kit": {
       "optional": true
     },
+    "clickable-path": {
+      "optional": true
+    },
     "fetchdts": {
+      "optional": true
+    },
+    "magic-string": {
       "optional": true
     },
     "nitro": {
       "optional": true
     },
     "ofetch": {
+      "optional": true
+    },
+    "oxc-walker": {
+      "optional": true
+    },
+    "rolldown": {
+      "optional": true
+    },
+    "unplugin": {
       "optional": true
     }
   },

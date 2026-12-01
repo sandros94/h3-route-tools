@@ -1,9 +1,9 @@
-import { normalizeRoute } from "h3";
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
+import { recordBase, recordPath } from "./_internal/record-path.ts";
 import { decodeParamsMeta } from "./_internal/route-meta.ts";
 import type { UnionToIntersection } from "./_internal/types.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
@@ -402,10 +402,10 @@ function flatRoutes(
 ): FlatRoute[] {
   const layers = [...middleware, ...definition.middleware];
   return Object.entries(definition.routes).flatMap(([key, value]) => {
-    const path = key === "/" ? base || "/" : base + key;
+    const path = recordPath(base, key);
     return Object.hasOwn(value, ENDPOINTS_KEY)
       ? flatRoutes((value as EndpointsPlugin)[ENDPOINTS_KEY], {
-          base: path === "/" ? "" : normalizeRoute(path).replace(/\/$/, ""),
+          base: recordBase(path),
           middleware: layers,
         })
       : [{ path, endpoint: value as AnyEndpoint, middleware: layers }];

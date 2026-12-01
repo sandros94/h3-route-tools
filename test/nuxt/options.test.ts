@@ -9,14 +9,35 @@ describe("resolveModuleOptions", () => {
     expect(options).not.toHaveProperty("types");
     expect(options).not.toHaveProperty("checks");
     expect(options.autoImports).toEqual({
-      app: ["$endpointFetch", "useRequestEndpointFetch", "useEndpointFetch", "endpointClient"],
+      app: [
+        "$endpointFetch",
+        "useRequestEndpointFetch",
+        "useEndpointFetch",
+        "endpointClient",
+        "useEndpointSchemas",
+      ],
       server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
     });
+    expect(options.experimental).toEqual({ clientSchemas: true });
     expect(resolveModuleOptions({ openapi: {} }).openapi).toMatchObject({
       route: "/_openapi.json",
       mode: "build",
       failOn: "error",
     });
+  });
+
+  it("refuses unknown experimental options and other values", () => {
+    expect(resolveModuleOptions({ experimental: { clientSchemas: false } }).experimental).toEqual({
+      clientSchemas: false,
+    });
+    expect(() =>
+      resolveModuleOptions({
+        experimental: { strictEndpointFetch: true } as { clientSchemas?: boolean },
+      }),
+    ).toThrow("routeTools.experimental: 'strictEndpointFetch' is not an experimental option");
+    expect(() => resolveModuleOptions({ experimental: { clientSchemas: "yes" as never } })).toThrow(
+      "routeTools.experimental.clientSchemas: 'yes' is not a boolean",
+    );
   });
 
   it("refuses the nitro-only mode `auto` and other unknown values", () => {
@@ -44,7 +65,7 @@ describe("autoImports", () => {
     expect(() =>
       resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
     ).toThrow(
-      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, defineEndpoint, defineEndpoints, getEndpointInput",
+      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
     );
     expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
       "routeTools.autoImports: 'all' is neither a boolean nor a list of names",

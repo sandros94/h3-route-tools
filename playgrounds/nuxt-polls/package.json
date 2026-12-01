@@ -10,12 +10,13 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
+    "@formisch/vue": "^1.2.0",
     "db0": "^0.4.2",
     "h3-route-tools": "workspace:*",
     "nitro": "npm:nitro-nightly@3.0.1-20261125-025754-925c1355",
     "nuxt": "4.7.0",
-    "vue": "^3.5.46",
-    "zod": "^4.6.7"
+    "valibot": "^1.5.0",
+    "vue": "^3.5.46"
   },
   "devDependencies": {
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2",
