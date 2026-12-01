@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
 
-  "plugins": ["unicorn", "typescript", "oxc", "vitest"],
+  "plugins": ["unicorn", "typescript", "oxc", "vitest", "vue"],
   "options": { "typeAware": true, "typeCheck": true },
 
   "ignorePatterns": [
