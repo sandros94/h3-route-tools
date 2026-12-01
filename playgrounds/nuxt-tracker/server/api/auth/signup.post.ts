@@ -5,9 +5,12 @@ import { z } from "zod";
 export default defineEndpoint({
   openapi: { tags: ["auth"], summary: "Create an account and sign in" },
   validate: {
-    body: z.object({
-      username: z.string().regex(/^[a-z0-9_-]{3,20}$/, "3 to 20 lowercase letters, digits, - or _"),
-      password: z.string().min(8).max(128),
+    // The shared format checks, then the data checks only the server can run
+    body: SignUp.extend({
+      username: SignUp.shape.username.check(async (ctx) => {
+        const { username } = await signUpIssues({ username: ctx.value });
+        if (username) ctx.issues.push({ code: "custom", message: username, input: ctx.value });
+      }),
     }),
     response: { 201: User, 409: ApiError },
   },
@@ -16,6 +19,7 @@ export default defineEndpoint({
     const { username, password } = await event.req.json();
     const passwordHash = await hashPassword(password);
 
+    // Two sign-ups can still race for the same username past the check
     const { rows } = await useDatabase().sql<{ rows: z.infer<typeof User>[] }> /* sql */ `
       INSERT INTO users (username, passwordHash) VALUES (${username}, ${passwordHash})
       ON CONFLICT (username) DO NOTHING

@@ -42,7 +42,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `docs/limitations/`: known limitations, an `index.md` (with the library's own design limits under "Our choices") and one page per upstream
 - `playgrounds/h3-*`: example h3 apps (pnpm workspace packages), used for typecheck
 - `playgrounds/nuxt-polls/`: a Nuxt poll app (SQLite through nitro's `useDatabase`, Valibot schemas) typing Nuxt's own `useFetch` and `$fetch`, without the endpoint clients, and validating its new-poll form before submitting with Formisch on the endpoint's own schema (`useEndpointSchemas`), used for typecheck
-- `playgrounds/nuxt-tracker/`: a full-stack Nuxt issue tracker (accounts, sessions, SQLite through nitro's `useDatabase`) on the Nuxt module, used for typecheck. Its built server needs `NUXT_APP_SECRET` (see its `.env.example`)
+- `playgrounds/nuxt-tracker/`: a full-stack Nuxt issue tracker (accounts, sessions, SQLite through nitro's `useDatabase`) on the Nuxt module, used for typecheck. Its sign-up shares a `shared/utils` schema that each side extends with the data checks only it can run: the server against the database, the app through `/api/auth/_check`. Its built server needs `NUXT_APP_SECRET` (see its `.env.example`)
 - `playgrounds/nitro-links/`: a nitro link shortener API (accounts, sessions, SQLite through `useDatabase`, `302` redirects recording clicks, an NDJSON click report, an HTML admin page) on the nitro module, used for typecheck. Its server needs `NITRO_SESSION_PASSWORD` (see its `.env.example`)
 
 Notes:
