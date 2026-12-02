@@ -61,7 +61,8 @@ export function gateRequest(event: H3Event, gate: BodyGate): void {
  * Wraps a request so that its body is validated when read, once, whatever the reader:
  *
  * - `json()` resolves to the schema OUTPUT of a JSON body
- * - `text()` and `formData()` resolve to the original body, once it is valid
+ * - `text()` resolves to the schema OUTPUT of a text body, `formData()` to a `FormData` of the schema OUTPUT of a form body, and both refuse an OUTPUT of another shape
+ * - `text()` resolves to the original text of a body of another kind, once it is valid, and `formData()` rejects such a body with a `400`, as h3's `readBody` does
  * - `arrayBuffer()`, `bytes()` and `blob()` resolve to the raw, unvalidated body
  * - `clone()` is a copy wrapped alike
  * - `body` is the raw stream, which bypasses every reader above
@@ -182,11 +183,48 @@ function schemaReaders(
         gate.kind === "json" || gate.kind === undefined
           ? validated()
           : Promise.reject(invalidBody("Invalid JSON body")),
-      text: () => validated().then(readText),
-      formData: () => validated().then(readForm),
+      text: () => validated().then(gate.kind === "text" ? textOutput : readText),
+      formData: () =>
+        validated().then(
+          gate.kind === "form-data" || gate.kind === "urlencoded" ? formOutput : readForm,
+        ),
     },
     output: validated,
   };
+}
+
+/** The OUTPUT of a text body schema as `text()` resolves to it: a string, else the reader refuses. */
+function textOutput(output: unknown): string {
+  if (typeof output === "string") return output;
+  throw new TypeError(
+    "req.text(): the body OUTPUT is not a string: read it with getEndpointInput(event).body()",
+  );
+}
+
+/** The OUTPUT of a form body schema as `formData()` resolves to it: a new `FormData` of its fields, else the reader refuses. */
+function formOutput(output: unknown): FormData {
+  const form = output === undefined ? new FormData() : formOf(output);
+  if (form) return form;
+  throw new TypeError(
+    "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
+  );
+}
+
+/** A `FormData` of a plain object's fields: a list as a repeated field, an `undefined` field left out. `undefined` when a value is no string or `Blob`. */
+function formOf(output: unknown): FormData | undefined {
+  if (typeof output !== "object" || output === null) return undefined;
+  const prototype: unknown = Object.getPrototypeOf(output);
+  if (prototype !== Object.prototype && prototype !== null) return undefined;
+  const form = new FormData();
+  for (const [name, field] of Object.entries(output)) {
+    if (field === undefined) continue;
+    for (const value of Array.isArray(field) ? field : [field]) {
+      if (typeof value === "string") form.append(name, value);
+      else if (value instanceof Blob) form.append(name, value);
+      else return undefined;
+    }
+  }
+  return form;
 }
 
 /** Collects entries like h3's body parsers: a repeated key becomes an array of its values. */

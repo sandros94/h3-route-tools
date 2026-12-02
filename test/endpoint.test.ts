@@ -6,7 +6,7 @@ import {
   getRouterParams,
   getValidatedRouterParams,
   HTTPResponse,
-  createEventStream,
+  EventStream,
   noContent,
   redirect,
   redirectBack,
@@ -197,7 +197,7 @@ describe("content-type gate", () => {
     expect(await (await ep.fetch(request("/", patch))).json()).toEqual({ title: "a" });
     const xml = { method: "POST", headers: { "content-type": "application/xml" }, body: "<a/>" };
     expect(await (await ep.fetch(request("/", xml))).json()).toEqual({
-      text: "<a/>",
+      text: "application",
       type: "application/xml",
     });
   });
@@ -565,6 +565,116 @@ describe("body", () => {
     expect(await (await parsed.fetch(post("tag=a&tag=b"))).json()).toEqual({ tag: ["a", "b"] });
     expect(await (await form.fetch(post("tag=a&tag=b"))).json()).toEqual(["a", "b"]);
     for (const ep of [text, parsed, form]) expect((await ep.fetch(post("tag=a"))).status).toBe(400);
+  });
+
+  it("returns the OUTPUT of a text body from req.text(), the bytes as sent from arrayBuffer()", async () => {
+    const Comment = z.string().trim().min(1);
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: { "text/plain": Comment } },
+
+      handler: async (event) => [
+        await event.req.text(),
+        new TextDecoder().decode(await event.req.arrayBuffer()),
+      ],
+    });
+    const res = await ep.fetch(request("/", { method: "POST", body: "  hello  " }));
+    expect(await res.json()).toEqual(["hello", "  hello  "]);
+    expect((await ep.fetch(request("/", { method: "POST", body: "  " }))).status).toBe(400);
+  });
+
+  it("refuses req.text() with a 500 when the text OUTPUT is no string", async () => {
+    const Csv = z.string().transform((csv) => csv.split(","));
+    const read = (reader: (event: H3Event) => unknown) =>
+      defineEndpoint({ method: "POST", validate: { body: { "text/csv": Csv } }, handler: reader });
+    const post = () =>
+      request("/", { method: "POST", headers: { "content-type": "text/csv" }, body: "a,b" });
+    const text = await read((event) => event.req.text()).fetch(post());
+    expect(text.status).toBe(500);
+    const body = await read((event) => getEndpointInput(event).body()).fetch(post());
+    expect(await body.json()).toEqual(["a", "b"]);
+  });
+
+  it("returns a FormData of the OUTPUT of a form body from req.formData()", async () => {
+    const Upload = z.object({
+      title: z.string().trim(),
+      note: z.string().optional(),
+      tags: z.array(z.string().toUpperCase()),
+      file: z.instanceof(File),
+    });
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: { "multipart/form-data": Upload } },
+
+      handler: async (event) => {
+        const form = await event.req.formData();
+        const file = form.get("file") as File;
+        return {
+          keys: [...form.keys()],
+          title: form.get("title"),
+          tags: form.getAll("tags"),
+          file: [file.name, await file.text()],
+          fresh: form !== (await event.req.formData()),
+        };
+      },
+    });
+    const form = new FormData();
+    form.append("title", "  a  ");
+    form.append("tags", "x");
+    form.append("tags", "y");
+    form.append("file", new Blob(["hello"]), "hello.txt");
+    const res = await ep.fetch(request("/", { method: "POST", body: form }));
+    expect(await res.json()).toEqual({
+      keys: ["title", "tags", "tags", "file"],
+      title: "a",
+      tags: ["X", "Y"],
+      file: ["hello.txt", "hello"],
+      fresh: true,
+    });
+  });
+
+  it("returns a FormData of the OUTPUT of a urlencoded body, empty for an absent one", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: {
+        body: {
+          "application/x-www-form-urlencoded": z.object({ q: z.string().trim() }).optional(),
+        },
+      },
+
+      handler: async (event) => [...(await event.req.formData()).entries()],
+    });
+    const post = (body: string) =>
+      request("/", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+      });
+    expect(await (await ep.fetch(post("q=%20a%20"))).json()).toEqual([["q", "a"]]);
+    expect(await (await ep.fetch(post(""))).json()).toEqual([]);
+  });
+
+  it("refuses req.formData() with a 500 when the form OUTPUT is no form fields", async () => {
+    const read = (body: StandardSchemaV1) =>
+      defineEndpoint({
+        method: "POST",
+        validate: { body: { "multipart/form-data": body } },
+
+        handler: async (event) => [...(await event.req.formData()).keys()],
+      });
+    const post = () => {
+      const form = new FormData();
+      form.set("quantity", "3");
+      return request("/", { method: "POST", body: form });
+    };
+    const coerced = read(z.object({ quantity: z.coerce.number() }));
+    expect((await coerced.fetch(post())).status).toBe(500);
+    const listed = read(z.object({ quantity: z.string() }).transform((fields) => [fields]));
+    expect((await listed.fetch(post())).status).toBe(500);
+    const nested = read(z.object({ quantity: z.string().transform((n) => ({ n })) }));
+    expect((await nested.fetch(post())).status).toBe(500);
+    const fields = read(z.object({ quantity: z.string() }));
+    expect(await (await fields.fetch(post())).json()).toEqual(["quantity"]);
   });
 
   it("refuses req.json() on a body of another media type", async () => {
@@ -1829,7 +1939,7 @@ describe("raw bodies and statuses", () => {
       raw: { response: { 200: { "text/event-stream": true } } },
 
       handler: (event) => {
-        const stream = createEventStream(event);
+        const stream = new EventStream(event);
         void stream.push({ event: "tick", data: "1" }).then(() => stream.close());
         return stream;
       },

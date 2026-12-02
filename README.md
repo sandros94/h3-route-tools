@@ -72,7 +72,7 @@ export const app = new H3().register(endpoints);
 ```
 
 - `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call, next to a `body()` reader. `event.context.validated` holds the same values, for advanced uses.
-- `validate.body` is validated when the handler reads it: `await getEndpointInput(event).body()` resolves to the OUTPUT of the schema the request's media type matched, whatever its shape, and `await event.req.json()` to the OUTPUT of a JSON body. Read it through these, `event.req` or h3's `readBody`: Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them. A bare schema means `application/json`. A map declares one schema per media type:
+- `validate.body` is validated when the handler reads it: `await getEndpointInput(event).body()` resolves to the OUTPUT of the schema the request's media type matched, whatever its shape. `event.req.json()`, `text()` and `formData()` resolve to the OUTPUT of a JSON, text or form body, and a text or form OUTPUT that is not a string or form fields answers `500`. Read it through these or h3's `readBody`: Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them. A bare schema means `application/json`. A map declares one schema per media type:
 
   ```ts
   body: {
@@ -132,7 +132,7 @@ const ticks = defineEndpoint({
   raw: { response: { 200: { "text/event-stream": true } } },
 
   handler: (event) => {
-    const stream = createEventStream(event);
+    const stream = new EventStream(event);
     const timer = setInterval(() => stream.push({ event: "tick", data: String(Date.now()) }), 1000);
     stream.onClosed(() => clearInterval(timer));
     return stream;

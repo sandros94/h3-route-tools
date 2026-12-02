@@ -184,9 +184,15 @@ type OrUnknown<T> = [T] extends [never] ? unknown : T;
 type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> : never;
 
 /**
- * The request of an endpoint's handler event. `json()` resolves to the OUTPUT of the body schema. `text()` and `formData()` resolve to the body as sent, once it is valid, and `clone()` validates the same way. `arrayBuffer()`, `bytes()`, `blob()` and `body` read the raw body, never validated.
+ * The request of an endpoint's handler event. Each reader validates the body once:
  *
- * For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`, so it resolves to the body as sent: read `getEndpointInput(event).body()` for the OUTPUT. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
+ * - `json()` resolves to the OUTPUT of a JSON body schema.
+ * - `text()` resolves to the OUTPUT of a text body schema, such as `text/plain` or `text/csv`, and to the text as sent for a body of another kind. An OUTPUT that is not a string rejects with a `500`.
+ * - `formData()` resolves to a new `FormData` of the OUTPUT of a `multipart/form-data` or `application/x-www-form-urlencoded` body schema: a list becomes a repeated field, and an `undefined` field is left out. An OUTPUT whose fields are not strings, files or lists of them, as a coerced number, rejects with a `500`.
+ * - `clone()` is a copy validating the same way.
+ * - `arrayBuffer()`, `bytes()`, `blob()` and `body` read the raw body, never validated.
+ *
+ * `getEndpointInput(event).body()` resolves to the OUTPUT of any body schema, whatever its shape. For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`, so it shares their rules. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
  *
  * It stays assignable to h3's request. Like h3's own request proxies, `new Request(req)` and `fetch(req)` refuse it: build a new request from its `url`, `method`, `headers` and `body` instead.
  *
