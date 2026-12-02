@@ -6,13 +6,12 @@ export default defineEndpoint({
   openapi: { tags: ["projects"] },
   validate: { params: ProjectParams },
 
+  middleware: [signedIn],
+
   get: {
     openapi: { summary: "A project" },
     validate: { response: { 200: Project, 401: ApiError, 404: ApiError } },
-    handler: async (event) => {
-      await requireUserSession(event);
-      return requireProject(getEndpointInput(event).params.key);
-    },
+    handler: (event) => requireProject(getEndpointInput(event).params.key),
   },
   patch: {
     openapi: { summary: "Rename or describe a project, as its owner" },

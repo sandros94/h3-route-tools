@@ -5,6 +5,8 @@ export default defineEndpoint({
   openapi: { tags: ["issues"] },
   validate: { params: ProjectParams },
 
+  middleware: [signedIn],
+
   get: {
     openapi: { summary: "The issues of a project, newest first, filtered by the query" },
     validate: {
@@ -18,7 +20,6 @@ export default defineEndpoint({
       response: { 200: z.array(Issue), 401: ApiError, 404: ApiError },
     },
     handler: async (event) => {
-      await requireUserSession(event);
       const { params, query } = getEndpointInput(event);
       const project = await requireProject(params.key);
       const { status = null, priority = null, label = null, assignee = null } = query;

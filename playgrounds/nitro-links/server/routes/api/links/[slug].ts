@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { ApiError } from "../../../utils/errors.ts";
 import { Link, Target, requireLink, requireOwnLink } from "../../../utils/links.ts";
+import { signedIn } from "../../../utils/session.ts";
 
 export default defineEndpoint({
   openapi: { tags: ["links"] },
@@ -15,6 +16,7 @@ export default defineEndpoint({
       event.res.headers.set("cache-control", "private, no-store");
       event.res.errHeaders.set("cache-control", "private, no-store");
     }),
+    signedIn,
   ],
 
   get: {

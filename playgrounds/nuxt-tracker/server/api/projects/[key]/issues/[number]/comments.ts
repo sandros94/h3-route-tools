@@ -12,11 +12,12 @@ export default defineEndpoint({
   openapi: { tags: ["comments"] },
   validate: { params: IssueParams },
 
+  middleware: [signedIn],
+
   get: {
     openapi: { summary: "The comments of an issue, oldest first" },
     validate: { response: { 200: z.array(Comment), 401: ApiError, 404: ApiError } },
     handler: async (event) => {
-      await requireUserSession(event);
       const { key, number } = getEndpointInput(event).params;
       const issue = await requireIssue(key, number);
       const { rows } = await useDatabase().sql<{ rows: z.input<typeof Comment>[] }> /* sql */ `

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { ApiError } from "../../../utils/errors.ts";
 import { Link, Slug, Target, requireLink } from "../../../utils/links.ts";
 import type { LinkRow } from "../../../utils/links.ts";
-import { requireUserSession } from "../../../utils/session.ts";
+import { requireUserSession, signedIn } from "../../../utils/session.ts";
 
 interface NewLink {
   slug?: string;
@@ -18,6 +18,8 @@ interface NewLink {
 
 export default defineEndpoint({
   openapi: { tags: ["links"] },
+
+  middleware: [signedIn],
 
   get: {
     openapi: { summary: "The links of the signed-in user, newest first" },

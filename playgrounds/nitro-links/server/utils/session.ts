@@ -1,4 +1,4 @@
-import { HTTPError, useSession } from "nitro/h3";
+import { HTTPError, onRequest, useSession } from "nitro/h3";
 import type { H3Event } from "nitro/h3";
 import { useRuntimeConfig } from "nitro/runtime-config";
 import { z } from "zod";
@@ -40,3 +40,11 @@ export async function requireUserSession(event: H3Event): Promise<{ user: User }
   if (!data.user) throw HTTPError.status(401, "Unauthorized", { message: "Sign in first" });
   return { user: data.user };
 }
+
+/**
+ * Answers `401` without a signed-in session, before the endpoint validates its input. The session
+ * is unsealed once per request, so a handler's own `requireUserSession` reuses it.
+ */
+export const signedIn = onRequest(async (event) => {
+  await requireUserSession(event);
+});

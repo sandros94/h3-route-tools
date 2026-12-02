@@ -5,11 +5,12 @@ import { z } from "zod";
 export default defineEndpoint({
   openapi: { tags: ["projects"] },
 
+  middleware: [signedIn],
+
   get: {
     openapi: { summary: "Every project" },
     validate: { response: { 200: z.array(Project), 401: ApiError } },
-    handler: async (event) => {
-      await requireUserSession(event);
+    handler: async () => {
       const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `
         SELECT * FROM projectDetails ORDER BY createdAt DESC
       `;

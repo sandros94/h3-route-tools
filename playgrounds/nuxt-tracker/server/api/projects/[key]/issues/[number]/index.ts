@@ -6,11 +6,12 @@ export default defineEndpoint({
   openapi: { tags: ["issues"] },
   validate: { params: IssueParams },
 
+  middleware: [signedIn],
+
   get: {
     openapi: { summary: "An issue" },
     validate: { response: { 200: Issue, 401: ApiError, 404: ApiError } },
-    handler: async (event) => {
-      await requireUserSession(event);
+    handler: (event) => {
       const { key, number } = getEndpointInput(event).params;
       return requireIssue(key, number);
     },
@@ -22,7 +23,6 @@ export default defineEndpoint({
       response: { 200: Issue, 401: ApiError, 404: ApiError, 422: ApiError },
     },
     handler: async (event) => {
-      await requireUserSession(event);
       const { key, number } = getEndpointInput(event).params;
       const issue = await requireIssue(key, number);
       const patch = await event.req.json();
