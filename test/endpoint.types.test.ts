@@ -911,6 +911,28 @@ describe("getEndpointInput", () => {
     });
   });
 
+  it("types body() as one shape when every media type's schema outputs it", () => {
+    const Title = z.object({ title: z.string().min(1) });
+    defineEndpoint({
+      method: "POST",
+      validate: {
+        body: {
+          "application/json": Title,
+          "multipart/form-data": z.object({ title: z.string().trim() }).pipe(Title),
+          "text/plain": z
+            .string()
+            .transform((title) => ({ title }))
+            .pipe(Title),
+        },
+      },
+
+      handler: async (event) => {
+        expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<{ title: string }>();
+        return null;
+      },
+    });
+  });
+
   it("falls back to h3's raw shapes for a plain event", () => {
     type Input = ReturnType<typeof getEndpointInput<H3Event>>;
     expectTypeOf<Input["params"]>().toEqualTypeOf<Record<string, string>>();
