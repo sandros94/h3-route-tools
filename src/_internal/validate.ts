@@ -3,6 +3,7 @@ import { HTTPError } from "h3";
 import type { ErrorDetails } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
+import type { MaybePromise } from "./types.ts";
 
 /**
  * The request part a value was read from, passed to `validate.onError` as `_source`.
@@ -15,27 +16,43 @@ export type ValidationSource = "params" | "query" | "headers" | "body";
 const VALIDATION_FAILED = "Validation failed";
 
 /**
- * Validates a request part, resolving to the schema OUTPUT. A failure throws the error h3's validated handlers throw: a 400 `HTTPError`, or the one built from `onError`'s details.
+ * Passes a value to `next`, right away when it is not a promise, after it resolves when it is. A promise is anything with a `then` method, as h3 recognizes a handler's async return.
+ *
+ * @example
+ * return chain(handler(event), (value) => validatedResponse(value, { event, operation }));
+ */
+export function chain<T, R>(
+  value: MaybePromise<T>,
+  next: (value: T) => MaybePromise<R>,
+): MaybePromise<R> {
+  return typeof (value as Partial<Promise<T>> | undefined)?.then === "function"
+    ? (value as Promise<T>).then(next)
+    : next(value as T);
+}
+
+/**
+ * Validates a request part, returning the schema OUTPUT, synchronously when the schema validates synchronously. A failure throws the error h3's validated handlers throw: a 400 `HTTPError`, or the one built from `onError`'s details.
  *
  * @example
  * const query = await validate(Query, { data: getQuery(event), source: "query", onError });
  */
-export async function validate(
+export function validate(
   schema: StandardSchemaV1,
   {
     data,
     source,
     onError,
   }: { data: unknown; source: ValidationSource; onError: ValidationErrorHook | undefined },
-): Promise<unknown> {
-  const result = await schema["~standard"].validate(data);
-  if (!result.issues) return result.value;
-  throw validationError(
-    onError?.({ _source: source, ...result }) || {
-      message: VALIDATION_FAILED,
-      issues: result.issues,
-    },
-  );
+): MaybePromise<unknown> {
+  return chain(schema["~standard"].validate(data), (result) => {
+    if (!result.issues) return result.value;
+    throw validationError(
+      onError?.({ _source: source, ...result }) || {
+        message: VALIDATION_FAILED,
+        issues: result.issues,
+      },
+    );
+  });
 }
 
 function validationError(details: ErrorDetails & { issues?: unknown }): HTTPError {

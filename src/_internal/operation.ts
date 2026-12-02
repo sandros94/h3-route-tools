@@ -1,4 +1,5 @@
 import { assertMethod, defineHandler, getQuery, getRouterParams, requireContentType } from "h3";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { EventHandlerWithFetch, H3Event, HTTPMethod, Middleware } from "h3";
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";
@@ -7,7 +8,9 @@ import { gateRequest } from "./request.ts";
 import type { BodyGate } from "./request.ts";
 import { validatedResponse } from "./response.ts";
 import { bindDecodeParams } from "./route-meta.ts";
-import { missingContentType, validate } from "./validate.ts";
+import type { MaybePromise } from "./types.ts";
+import { chain, missingContentType, validate } from "./validate.ts";
+import type { ValidationSource } from "./validate.ts";
 
 /**
  * Builds the h3 handler of one operation. Per request it binds the event to the operation's `decodeParams` (see `getEndpointInput`) and runs `middleware`, then gates `method` (`405`, HEAD served by GET, every method when `undefined`) and the body media type (`415`), validates `params` (decoded with `decodeParams: true`, raw otherwise as h3 reads them), `query` and `headers` onto `event.context.validated`, makes `event.req` validate the body when read (a request assigned to `event.req` later included), calls the operation's `handler` and validates its return against `validate.response`.
@@ -29,12 +32,16 @@ export function operationHandler(
   ];
   return defineHandler({
     middleware: [(event) => bindDecodeParams(event, operation), ...middleware],
-    handler: async (event) => {
+    handler: (event) => {
       if (method) assertMethod(event, [...method], allowHead);
       const gate = declared.length > 0 ? bodyGate(event, { operation, declared }) : undefined;
-      event.context.validated = await validatedParts(event, operation);
-      if (gate) gateRequest(event, gate);
-      return validatedResponse(await operation.handler(event), { event, operation });
+      return chain(validatedParts(event, operation), (parts) => {
+        event.context.validated = parts;
+        if (gate) gateRequest(event, gate);
+        return chain(operation.handler(event), (value) =>
+          validatedResponse(value, { event, operation }),
+        );
+      });
     },
   });
 }
@@ -63,22 +70,30 @@ function announcesBody(headers: Headers): boolean {
   return headers.has("transfer-encoding") || (length !== null && length !== "0");
 }
 
-async function validatedParts(
+type PartCheck = [source: ValidationSource, schema: StandardSchemaV1, read: () => unknown];
+
+/** Validates `params`, `query` and `headers` in this order, each read once the previous one passed. */
+function validatedParts(
   event: H3Event,
   operation: OperationDefinition,
-): Promise<Record<string, unknown>> {
+): MaybePromise<Record<string, unknown>> {
   const { params, query, headers, onError } = operation;
-  const parts: Record<string, unknown> = {};
+  const checks: PartCheck[] = [];
   if (params) {
-    const data = { ...getRouterParams(event, { decode: operation.decodeParams ?? false }) };
-    parts.params = await validate(params, { data, source: "params", onError });
+    const decode = operation.decodeParams ?? false;
+    checks.push(["params", params, () => ({ ...getRouterParams(event, { decode }) })]);
   }
-  if (query) {
-    parts.query = await validate(query, { data: getQuery(event), source: "query", onError });
-  }
-  if (headers) {
-    const raw = Object.fromEntries(event.req.headers);
-    parts.headers = await validate(headers, { data: raw, source: "headers", onError });
-  }
-  return parts;
+  if (query) checks.push(["query", query, () => getQuery(event)]);
+  if (headers) checks.push(["headers", headers, () => Object.fromEntries(event.req.headers)]);
+  const parts: Record<string, unknown> = {};
+  const from = (index: number): MaybePromise<Record<string, unknown>> => {
+    const check = checks[index];
+    if (!check) return parts;
+    const [source, schema, read] = check;
+    return chain(validate(schema, { data: read(), source, onError }), (value) => {
+      parts[source] = value;
+      return from(index + 1);
+    });
+  };
+  return from(0);
 }

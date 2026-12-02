@@ -3,35 +3,38 @@ import { HTTPError, HTTPResponse } from "h3";
 import type { H3Event } from "h3";
 
 import type { OperationDefinition } from "../endpoint.ts";
+import type { MaybePromise } from "./types.ts";
+import { chain } from "./validate.ts";
 
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 
 /**
- * Validates a handler return against the `validate.response` schema of the status it responds with (a `Response`'s own status, else `event.res.status`, else 200), resolving to the schema OUTPUT. Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included), whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a body for a validated status is refused. The headers h3 sends with the return are validated against the `responseHeaders` schema of the status (see {@link sentHeaders}), whose OUTPUT is discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps the issues in its `data`.
+ * Validates a handler return against the `validate.response` schema of the status it responds with (a `Response`'s own status, else `event.res.status`, else 200), returning the schema OUTPUT, synchronously when the schemas validate synchronously. Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included), whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a body for a validated status is refused. The headers h3 sends with the return are validated against the `responseHeaders` schema of the status (see {@link sentHeaders}), whose OUTPUT is discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps the issues in its `data`.
  *
  * @example
- * return validatedResponse(await handler(event), { event, operation });
+ * return chain(handler(event), (value) => validatedResponse(value, { event, operation }));
  */
-export async function validatedResponse(
+export function validatedResponse(
   value: unknown,
   { event, operation }: { event: H3Event; operation: OperationDefinition },
-): Promise<unknown> {
+): MaybePromise<unknown> {
   const { response, responseHeaders } = operation;
   if (value instanceof Error || typeof value === "symbol") return value;
   if (!response && !responseHeaders) return value;
   const status = String(statusOf(value, { event }));
-  const body = response ? await validatedBody(value, { event, operation, status }) : value;
-  if (responseHeaders && Object.hasOwn(responseHeaders, status)) {
+  const body = response ? validatedBody(value, { event, operation, status }) : value;
+  if (!responseHeaders || !Object.hasOwn(responseHeaders, status)) return body;
+  const schema = responseHeaders[Number(status)]!;
+  return chain(body, (output) => {
     const headers = headerRecord(sentHeaders(value, { event, status }));
-    await validated(responseHeaders[Number(status)]!, { value: headers, status, part: "headers" });
-  }
-  return body;
+    return chain(validated(schema, { value: headers, status, part: "headers" }), () => output);
+  });
 }
 
-async function validatedBody(
+function validatedBody(
   value: unknown,
   { event, operation, status }: { event: H3Event; operation: OperationDefinition; status: string },
-): Promise<unknown> {
+): MaybePromise<unknown> {
   const { response, raw } = operation;
   if (!response) return value;
   const opaque = isResponse(value) ? "a Response" : isStream(value) ? "a stream" : undefined;
@@ -50,7 +53,7 @@ async function validatedBody(
   if (opaque) {
     if (rawStatus) return value;
     if (isBodyless(value) || isRedirectNote(value, { event, status })) {
-      return validated(schema, { value: null, status }).then(() => value);
+      return chain(validated(schema, { value: null, status }), () => value);
     }
     throw new TypeError(
       `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under raw.response`,
@@ -59,17 +62,18 @@ async function validatedBody(
   return validated(schema, { value, status });
 }
 
-async function validated(
+function validated(
   schema: StandardSchemaV1,
   { value, status, part = "body" }: { value: unknown; status: string; part?: "body" | "headers" },
-): Promise<unknown> {
-  const result = await schema["~standard"].validate(value);
-  if (!result.issues) return result.value;
-  throw new HTTPError({
-    status: 500,
-    unhandled: true,
-    message: "Response validation failed",
-    data: { status: Number(status), part, issues: result.issues },
+): MaybePromise<unknown> {
+  return chain(schema["~standard"].validate(value), (result) => {
+    if (!result.issues) return result.value;
+    throw new HTTPError({
+      status: 500,
+      unhandled: true,
+      message: "Response validation failed",
+      data: { status: Number(status), part, issues: result.issues },
+    });
   });
 }
 
