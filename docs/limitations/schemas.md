@@ -2,13 +2,6 @@
 
 Describes zod 4.6.7, valibot 1.5.0 with `@valibot/to-json-schema` 1.8.0, and ArkType 2.2.10.
 
-## zod documents a coerced input by its output type
-
-`z.coerce.number()` converts to `{ "type": "number" }` for its input too. This matters for a coerced field in a JSON body, which then accepts a string the document does not allow. For query, path and header parameters, `{ "type": "number" }` is the usual OpenAPI description, so rewriting them is optional.
-
-- **Instead:** rewrite the schema in a `hooks.schema` of the generator config, or with zod's `override` through `libraryOptions.zod`.
-- **Upstream:** zod's `io: "input"` ignores `coerce`, though its own option docs list coerced primitives.
-
 ## A schema the converter cannot represent
 
 A converter that throws is reported as `schema-conversion-failed` (an error) and documented as `{}`.
@@ -30,33 +23,6 @@ libraryOptions: {
 ```
 
 - **Instead:** the converter's options through `libraryOptions`, a `hooks.schema`, or the endpoint's `openapi` override.
-
-## ArkType emits no `default` keyword
-
-Through `~standard.jsonSchema`, ArkType emits no `default` keyword, while its own `toJsonSchema()` does.
-
-A converter listed under `arktype` in the `jsonSchema` option takes over every ArkType schema, so its input side can come from `toJsonSchema()`. Unlike `~standard.jsonSchema`, `toJsonSchema()` throws for a type it cannot represent (`Date`, a morph), reported as `schema-conversion-failed`, unless its `fallback` option documents it.
-
-```ts
-jsonSchema: {
-  arktype: (schema) => {
-    const ark = schema as Type;
-    const standard = ark["~standard"];
-    return {
-      "~standard": {
-        ...standard,
-        jsonSchema: {
-          ...standard.jsonSchema,
-          input: () => ({ ...ark.toJsonSchema({ fallback: (ctx) => ctx.base }) }),
-        },
-      },
-    };
-  },
-}
-```
-
-- **Instead:** that converter, or add `default` in a `hooks.schema` of the generator config.
-- **Upstream:** `default` in ArkType's Standard JSON Schema output, as `toJsonSchema()` emits it.
 
 ## Schemas without native JSON Schema
 

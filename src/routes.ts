@@ -173,7 +173,7 @@ export type EndpointRecord = {
  */
 export interface EndpointsOptions {
   /**
-   * Runs before every endpoint of the record, nested records included, outermost first. A middleware that returns a value answers instead of the endpoint, as h3 middleware does, and its value skips the endpoint's `validate.response`.
+   * Runs before every endpoint of the record checks the method and validates the request, nested records included, outermost first. A middleware that returns a value answers instead of the endpoint, as h3 middleware does, and its value skips the endpoint's `validate.response`.
    */
   middleware?: Middleware[];
 }

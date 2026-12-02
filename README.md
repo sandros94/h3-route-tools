@@ -171,6 +171,48 @@ What a request gets when it does not match:
 - `405` with an `Allow` header for a method the endpoint does not declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas reject, or a plain value for a status `validate.response` declares no body schema for. The issues stay on the server.
 
+### Check access before validation
+
+An endpoint answers a request in this order:
+
+1. `middleware`, outermost first: the record's, then the endpoint's.
+2. The method (`405`), then the method's own `middleware`.
+3. The body's media type (`415`).
+4. `validate.params`, `query` and `headers` (`400`).
+5. The handler. The body is validated when the handler reads it.
+6. `validate.response` (`500`).
+
+Put a check that must come before your schemas, such as a signed-in session, in `middleware`. A guest then gets `401` instead of `400` or `415`, and your schemas never run for them, database lookups in async checks included. h3's `onRequest` turns the check into a middleware:
+
+```ts
+import { HTTPError, onRequest, useSession } from "h3";
+import type { H3Event } from "h3";
+
+const useUserSession = (event: H3Event) =>
+  useSession<{ userId?: number }>(event, { password: process.env.SESSION_PASSWORD! });
+
+const signedIn = onRequest(async (event) => {
+  const { data } = await useUserSession(event);
+  if (!data.userId) throw HTTPError.status(401, "Unauthorized", { message: "Sign in first" });
+});
+
+const issues = defineEndpoint({
+  method: "POST",
+  validate: { body: z.object({ title: z.string().min(1) }) },
+
+  middleware: [signedIn],
+
+  handler: async (event) => {
+    const { data } = await useUserSession(event);
+    return createIssue(data.userId!, await event.req.json());
+  },
+});
+```
+
+- Throw to refuse the request, and return nothing to let it through. A middleware that returns a value answers with it instead of the endpoint, unvalidated. `onRequest` ignores what its function returns, so a check written with it can never answer by mistake.
+- h3 unseals a session once per request: the handler's `useUserSession` reuses the session the middleware read.
+- `defineEndpoints(record, { middleware: [signedIn] })` checks every endpoint of the record.
+
 ## Typed client
 
 `createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. The request goes through ofetch as given.
@@ -376,6 +418,8 @@ export default defineEndpoint({
   handler: (event) => ({ session: getCookie(event, "session") ?? null }),
 });
 ```
+
+To answer `401` before an endpoint validates its input, wrap a check such as nuxt-auth-utils' `requireUserSession` in an `onRequest` middleware (see [Check access before validation](#check-access-before-validation)).
 
 The app auto-imports the endpoint clients, typed by the app's endpoints:
 

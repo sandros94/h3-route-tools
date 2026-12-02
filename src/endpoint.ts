@@ -362,7 +362,7 @@ export interface SingleEndpointDef<
   validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
   raw?: St & CheckRaw<St>;
   /**
-   * Runs before the handler, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
+   * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
@@ -415,7 +415,7 @@ export interface MethodEndpointDef<
   validate?: V & CheckValidate<V, MethodValidate> & Pick<MethodValidate, "onError">;
   raw?: St & CheckRaw<St>;
   /**
-   * Runs before the handler, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
+   * Runs once the request method matches, before the request is validated, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
@@ -770,7 +770,7 @@ export interface MultiEndpointDef<
   decodeParams?: boolean;
   validate?: VS & CheckValidate<VS, SharedValidate> & Pick<SharedValidate, "onError">;
   /**
-   * Runs before the handler, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
+   * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
