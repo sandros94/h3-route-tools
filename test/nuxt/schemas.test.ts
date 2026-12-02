@@ -1,10 +1,13 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
+import type { Nuxt } from "@nuxt/schema";
 import { describe, expect, it } from "vitest";
 
 import { extractInputSchemas } from "../../src/nuxt/schemas/extract.ts";
+import { generateClientSchemas } from "../../src/nuxt/schemas/index.ts";
+import type { Generation } from "../../src/nuxt/schemas/index.ts";
 import type { SchemaImport } from "../../src/nuxt/schemas/extract.ts";
 import { schemaMacro } from "../../src/nuxt/schemas/macro.ts";
 import type { RouteSchemas } from "../../src/nuxt/schemas/macro.ts";
@@ -505,6 +508,53 @@ describe("renderRouteModule", () => {
         "",
       ].join("\n"),
     );
+  });
+});
+
+describe("generateClientSchemas", () => {
+  const rootDir = mkdtempSync(join(tmpdir(), "route-tools-generate-"));
+  const nuxt = { options: { rootDir, alias: {} } } as unknown as Nuxt;
+  const endpoint = (file: string, body: string) => {
+    const path = join(rootDir, "server/api", file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(
+      path,
+      `import { z } from "zod";\nexport default defineEndpoint({ method: "POST", validate: { body: ${body} }, handler: () => null });\n`,
+    );
+    return path;
+  };
+  const notes = endpoint("notes.post.ts", "z.object({ text: z.string() })");
+  const tags = endpoint("tags.post.ts", "z.object({ name: z.string() })");
+  const routes = [
+    { route: "/api/notes", method: "POST", handler: notes },
+    { route: "/api/tags", method: "POST", handler: tags },
+  ] as const;
+  const read = (generation: Generation, file: string) =>
+    [...generation.files].find(([key]) => key.endsWith(`\0${file}`))?.[1].extraction;
+
+  it("reuses the reads and renders of the files whose contents are the same", () => {
+    const first = generateClientSchemas(nuxt, { routes, records: [] });
+    const same = generateClientSchemas(nuxt, { routes, records: [], previous: first });
+    expect(same.templates).toEqual(first.templates);
+    expect(read(same, notes)).toBe(read(first, notes));
+    expect(read(same, tags)).toBe(read(first, tags));
+
+    endpoint("notes.post.ts", "z.object({ text: z.string().min(1) })");
+    const changed = generateClientSchemas(nuxt, { routes, records: [], previous: same });
+    expect(read(changed, notes)).not.toBe(read(same, notes));
+    expect(read(changed, tags)).toBe(read(same, tags));
+    expect([...changed.templates.values()].join("\n")).toContain("z.string().min(1)");
+    expect(changed.templates).not.toEqual(same.templates);
+  });
+
+  it("keeps only what the routes use", () => {
+    const both = generateClientSchemas(nuxt, { routes, records: [] });
+    const one = generateClientSchemas(nuxt, { routes: [routes[1]], records: [], previous: both });
+    expect(read(one, notes)).toBeUndefined();
+    expect(read(one, tags)).toBe(read(both, tags));
+    expect([...one.routes.keys()]).toEqual(["/api/tags"]);
+    expect([...one.scripts.keys()].every((source) => both.scripts.has(source))).toBe(true);
+    expect(one.scripts.size).toBeLessThan(both.scripts.size);
   });
 });
 

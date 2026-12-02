@@ -101,15 +101,15 @@ export default defineNuxtModule<ModuleOptions>({
     const generated = [
       ...setupTypes(nuxt, { from }),
       ...setupNuxtFetch(nuxt, { routes, records, from }),
-      ...(options.experimental.clientSchemas
-        ? setupClientSchemas(nuxt, {
-            routes,
-            records,
-            runtime: await resolver.resolvePath("./runtime/app/schemas"),
-            autoImported: options.autoImports.app.includes("useEndpointSchemas"),
-          })
-        : []),
     ];
+    if (options.experimental.clientSchemas) {
+      setupClientSchemas(nuxt, {
+        routes,
+        records,
+        runtime: await resolver.resolvePath("./runtime/app/schemas"),
+        autoImported: options.autoImports.app.includes("useEndpointSchemas"),
+      });
+    }
     setupServerRoutes(nuxt, { routes, own });
     if (!nuxt.options.dev) return;
     nuxt.hook("nitro:init", (nitro) => {
