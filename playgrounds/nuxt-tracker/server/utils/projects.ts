@@ -19,9 +19,6 @@ export interface ProjectRow extends z.infer<typeof Project> {
   ownerId: number;
 }
 
-/** The route params of the routes under `/api/projects/:key`. */
-export const ProjectParams = z.object({ key: z.string().regex(PROJECT_KEY) });
-
 /** The project of a key, or `undefined`. */
 export async function findProject(key: string): Promise<ProjectRow | undefined> {
   const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `

@@ -40,8 +40,12 @@ function render(
 async function evaluate(code: string) {
   const dir = mkdtempSync(join(tmpdir(), "route-tools-schemas-"));
   const file = join(dir, "schemas.ts");
-  const zod = JSON.stringify(import.meta.resolve("zod"));
-  writeFileSync(file, code.replaceAll('from "zod"', `from ${zod}`));
+  let resolved = code;
+  for (const library of ["zod", "valibot", "arktype"]) {
+    const specifier = JSON.stringify(import.meta.resolve(library));
+    resolved = resolved.replaceAll(`from "${library}"`, `from ${specifier}`);
+  }
+  writeFileSync(file, resolved);
   return (await import(file)).default;
 }
 
@@ -61,7 +65,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     expect(refused).toEqual([]);
     expect(code).toContain('import { z } from "zod";');
     expect(code).toContain("const Title = z.string().min(1);");
-    expect(code).toContain('  "POST": { params: __schema0, body: __schema1 },');
+    expect(code).toContain('  "POST": { params: __schema0, ...__schema1 },');
     expect(code).not.toMatch(/useDatabase|SELECT|\bdb\b|response|ok:/);
   });
 
@@ -210,7 +214,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
       export default defineEndpoint({ method: "POST", validate: { query: schema0, body: __schema0 }, handler: () => null });
     `);
     const schemas = await evaluate(code);
-    expect(Object.keys(schemas.POST)).toEqual(["query", "body"]);
+    expect(Object.keys(schemas.POST)).toEqual(["query", "body", "json"]);
   });
 
   it("layers the shared schemas of a multi-method endpoint under each method, the own ones first, and keeps them under ALL", async () => {
@@ -227,7 +231,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     expect(Object.keys(schemas)).toEqual(["ALL", "GET", "PATCH"]);
     expect(Object.keys(schemas.ALL)).toEqual(["params", "query"]);
     expect(Object.keys(schemas.GET)).toEqual(["params", "query"]);
-    expect(Object.keys(schemas.PATCH)).toEqual(["params", "query", "body"]);
+    expect(Object.keys(schemas.PATCH)).toEqual(["params", "query", "body", "json"]);
   });
 
   it("reads an object a top-level const binds as if written inline, keeping its other keys out", async () => {
@@ -241,7 +245,7 @@ describe("extractInputSchemas and renderSchemaModule", () => {
     `);
     expect(code).not.toMatch(/rating|audit/);
     const schemas = await evaluate(code);
-    expect(Object.keys(schemas.POST)).toEqual(["query", "body"]);
+    expect(Object.keys(schemas.POST)).toEqual(["query", "body", "json"]);
   });
 
   it("refuses a method's own query, headers and body when its validate cannot be read", () => {
@@ -484,7 +488,130 @@ export default defineEndpoint({
     `);
     expect(extraction.operations.map(({ method }) => method)).toEqual(["ALL", "GET"]);
     expect(code).not.toContain("a: z.string()");
-    expect(Object.keys((await evaluate(code)).GET)).toEqual(["query", "body"]);
+    expect(Object.keys((await evaluate(code)).GET)).toEqual(["query", "body", "json"]);
+  });
+});
+
+describe("body shortcuts", () => {
+  it("gives a bare schema as json, the very schema body holds under application/json", async () => {
+    const { code } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({ method: "POST", validate: { body: z.object({ title: z.string() }) }, handler: () => null });
+    `);
+    const { POST } = await evaluate(code);
+    expect(Object.keys(POST)).toEqual(["body", "json"]);
+    expect(POST.json).toBe(POST.body["application/json"]);
+  });
+
+  it("keeps each library's schema as it is: an ArkType type callable, a valibot schema with its internals", async () => {
+    const { code } = render(`
+      import { type } from "arktype";
+      import * as v from "valibot";
+      export default defineEndpoint({
+        post: { validate: { body: type({ title: "string" }) }, handler: () => null },
+        put: { validate: { body: v.object({ title: v.string() }) }, handler: () => null },
+      });
+    `);
+    const { POST, PUT } = await evaluate(code);
+    expect(POST.json({ title: "a" })).toEqual({ title: "a" });
+    expect(PUT.json.kind).toBe("schema");
+    expect(PUT.json).toBe(PUT.body["application/json"]);
+  });
+
+  it("picks for each the schema the server validates a JSON, FormData or string body with", async () => {
+    const { code } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "application/json": z.object({ title: z.string() }),
+            "multipart/form-data": z.object({ file: z.file() }),
+            "text/plain": z.string(),
+            "application/x-www-form-urlencoded": z.object({ title: z.string() }),
+          },
+        },
+        handler: () => null,
+      });
+    `);
+    const { POST } = await evaluate(code);
+    expect(POST.json).toBe(POST.body["application/json"]);
+    expect(POST.formData).toBe(POST.body["multipart/form-data"]);
+    expect(POST.text).toBe(POST.body["text/plain"]);
+  });
+
+  it("picks the most specific declared range, as the server does", async () => {
+    const { code } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({
+        method: "POST",
+        validate: { body: { "*/*": z.string(), "application/*": z.unknown(), "application/merge-patch+json": z.object({}) } },
+        handler: () => null,
+      });
+    `);
+    const { POST } = await evaluate(code);
+    expect(POST.json).toBe(POST.body["application/*"]);
+    expect(POST.formData).toBe(POST.body["*/*"]);
+    expect(POST.text).toBe(POST.body["*/*"]);
+  });
+
+  it("leaves out a shortcut whose body the server answers with 415", async () => {
+    const { code } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "application/merge-patch+json": z.object({}),
+            "application/x-www-form-urlencoded": z.object({}),
+            "text/csv": z.string(),
+          },
+        },
+        handler: () => null,
+      });
+    `);
+    expect(Object.keys((await evaluate(code)).POST)).toEqual(["body"]);
+  });
+
+  it("leaves out a shortcut whose schema is left out, never falling back to a range", async () => {
+    const { code, reasons } = render(`
+      import { z } from "zod";
+      let calls = 0;
+      calls++;
+      export default defineEndpoint({
+        method: "POST",
+        validate: { body: { "application/json": z.object({}).refine(() => calls > 0), "*/*": z.string() } },
+        handler: () => null,
+      });
+    `);
+    expect(reasons).toEqual(["`calls` is reassigned at the top level"]);
+    const { POST } = await evaluate(code);
+    expect(Object.keys(POST)).toEqual(["body", "formData", "text"]);
+    expect(POST.formData).toBe(POST.body["*/*"]);
+  });
+
+  it("gives no shortcut when a key of the body cannot be read", async () => {
+    const { code, reasons } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({
+        method: "POST",
+        validate: { body: { "application/json;charset=utf-8": z.object({}), "*/*": z.string() } },
+        handler: () => null,
+      });
+    `);
+    expect(reasons).toEqual(["`body` has a key that is not a media type"]);
+    expect(code).toContain('  "POST": { body: { "*/*": __schema0 } },');
+  });
+
+  it("gives no shortcut for a body map it reads only at runtime", async () => {
+    const { code } = render(`
+      import { z } from "zod";
+      const bodies = () => ({ "application/json": z.object({}) });
+      export default defineEndpoint({ method: "POST", validate: { body: bodies() }, handler: () => null });
+    `);
+    const { POST } = await evaluate(code);
+    expect(Object.keys(POST)).toEqual(["body"]);
+    expect(Object.keys(POST.body)).toEqual(["application/json"]);
   });
 });
 

@@ -30,24 +30,24 @@ export default defineEndpoint({
     },
   },
   post: {
-    openapi: { summary: "Comment on an issue" },
+    openapi: { summary: "Comment on an issue, in plain text" },
     validate: {
-      body: z.object({ body: z.string().trim().min(1).max(10_000) }),
+      body: { "text/plain": z.string().trim().min(1, "Write a comment").max(10_000) },
       response: { 201: Comment, 401: ApiError, 404: ApiError },
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
-      const { key, number } = getEndpointInput(event).params;
-      const issue = await requireIssue(key, number);
-      const { body } = await event.req.json();
+      const { params, body } = getEndpointInput(event);
+      const issue = await requireIssue(params.key, params.number);
+      const text = await body();
       const { rows } = await useDatabase().sql<{
         rows: { id: number; createdAt: string }[];
       }> /* sql */ `
-        INSERT INTO comments (issueId, authorId, body) VALUES (${issue.id}, ${user.id}, ${body})
+        INSERT INTO comments (issueId, authorId, body) VALUES (${issue.id}, ${user.id}, ${text})
         RETURNING id, createdAt
       `;
       event.res.status = 201;
-      return { ...rows[0]!, author: user.username, body };
+      return { ...rows[0]!, author: user.username, body: text };
     },
   },
 });

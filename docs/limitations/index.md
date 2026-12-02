@@ -144,6 +144,8 @@ The Nuxt module reads the input schemas from the endpoint file's source, without
 - a `body` map has a spread or a computed key
 - the schema or a declaration it references awaits at the top level, imports with `import()`, or references a class or a binding the file reassigns
 
+A `body` shortcut (`json`, `formData`, `text`) whose schema is left out is left out too. A `body` map with a key it cannot read gets no shortcut at all, as that key may be the one the server picks: its other schemas stay under `body`.
+
 A type a schema references with a labelled tuple member (`[session: string]`) reads the label as a value reference, as oxc-walker does: the schema keeps the import or top-level declaration of the same name, or, without one, gets a dev check for it as a name the file does not import.
 
 An endpoint it cannot read at all still serves its route, with no schemas: `useEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.

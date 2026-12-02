@@ -27,9 +27,6 @@ export interface IssueRow extends Omit<Issue, "labels"> {
   labels: string;
 }
 
-/** The route params of the routes under `/api/projects/:key/issues/:number`. */
-export const IssueParams = ProjectParams.extend({ number: z.coerce.number().int().positive() });
-
 /** The fields of an issue a client sets, on create and on edit. */
 export const IssueFields = z.object({
   title: z.string().trim().min(1).max(200),

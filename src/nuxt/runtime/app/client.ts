@@ -113,7 +113,7 @@ export const endpointClient: UseFetchAddon<EndpointClientOptions> =
  * The input schemas of the app's routes, by path, then by method (`ALL` for what every method shares). The Nuxt module fills it from the endpoints, and {@link useEndpointSchemas} returns one route of it.
  *
  * @example
- * type Body = EndpointSchemas["/api/issues"]["POST"]["body"]["application/json"];
+ * type Body = EndpointSchemas["/api/issues"]["POST"]["json"];
  */
 export interface EndpointSchemas {}
 

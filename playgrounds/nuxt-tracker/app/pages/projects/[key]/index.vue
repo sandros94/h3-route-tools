@@ -64,6 +64,34 @@ async function open(event: SubmitEvent) {
   await refresh();
 }
 
+// The file is checked with the endpoint's own schema before uploading it
+const importSchemas = useEndpointSchemas("/api/projects/:key/issues/import");
+const importError = ref<string>();
+
+async function importIssues(event: SubmitEvent) {
+  const form = event.currentTarget;
+  if (!(form instanceof HTMLFormElement)) return;
+
+  const fields = new FormData(form);
+  const result = await importSchemas.POST.formData["~standard"].validate({
+    file: fields.get("file"),
+  });
+  importError.value = result.issues?.[0]?.message;
+  if (result.issues) return;
+  const res = await $endpointFetch.raw("/api/projects/:key/issues/import", {
+    method: "POST",
+    routerParams: { key: key.value },
+    body: fields,
+    ignoreResponseError: true,
+  });
+  if (res.status !== 201) {
+    importError.value = res._data?.message;
+    return;
+  }
+  form.reset();
+  await refresh();
+}
+
 async function remove() {
   if (!confirm(`Delete ${key.value} and all its issues?`)) return;
   await $endpointFetch("/api/projects/:key", {
@@ -137,6 +165,13 @@ async function remove() {
       <input name="labels" placeholder="Labels, comma separated" />
       <button type="submit">Open issue</button>
       <p v-if="error" class="error">{{ error }}</p>
+    </form>
+
+    <h2>Import issues</h2>
+    <form novalidate @submit.prevent="importIssues">
+      <input name="file" type="file" accept=".txt,text/plain" />
+      <button type="submit">Import</button>
+      <p v-if="importError" class="error">{{ importError }}</p>
     </form>
   </main>
 </template>

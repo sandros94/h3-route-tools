@@ -82,14 +82,24 @@ async function remove() {
   await navigateTo(`/projects/${route.params.key}`);
 }
 
+// A comment is plain text, checked with the endpoint's own schema before sending it
+const commentSchemas = useEndpointSchemas("/api/projects/:key/issues/:number/comments");
+const commentError = ref<string>();
+
 async function addComment(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
 
+  const result = await commentSchemas.POST.text["~standard"].validate(
+    String(new FormData(form).get("body")),
+  );
+  commentError.value = result.issues?.[0]?.message;
+  if (result.issues) return;
   await $endpointFetch("/api/projects/:key/issues/:number/comments", {
     method: "POST",
     routerParams: routerParams.value,
-    body: { body: String(new FormData(form).get("body")) },
+    headers: { "content-type": "text/plain" },
+    body: result.value,
   });
   form.reset();
   await refreshComments();
@@ -149,9 +159,10 @@ async function addComment(event: SubmitEvent) {
       <p><strong>{{ entry.author }}</strong> <small>{{ entry.createdAt }}</small></p>
       <p>{{ entry.body }}</p>
     </article>
-    <form @submit.prevent="addComment">
-      <textarea name="body" placeholder="Leave a comment" required />
+    <form novalidate @submit.prevent="addComment">
+      <textarea name="body" placeholder="Leave a comment" />
       <button type="submit">Comment</button>
+      <p v-if="commentError" class="error">{{ commentError }}</p>
     </form>
   </main>
 </template>

@@ -1,13 +1,13 @@
 import type { EndpointSchemas } from "h3-route-tools/nuxt/runtime";
 
 /**
- * Returns a route's input schemas by method, to validate a form before sending it. Each method holds the `params`, `query`, `headers` and `body` schemas its endpoint validates, `body` keyed by media type. `ALL` holds the schemas every method shares, or those of an endpoint answering every method.
+ * Returns a route's input schemas by method, to validate a form before sending it. Each method holds the `params`, `query`, `headers` and `body` schemas its endpoint validates, `body` keyed by media type. `json`, `formData` and `text` are the schemas of `body` the endpoint validates a JSON, `FormData` or string body with, absent when it answers that body with `415`. `ALL` holds the schemas every method shares, or those of an endpoint answering every method.
  *
  * Pass the path as a string literal: the call is replaced at build time, and any other use fails the build.
  *
  * @example
  * const { POST } = useEndpointSchemas("/api/issues");
- * const result = await POST.body["application/json"]["~standard"].validate(form);
+ * const result = await POST.json["~standard"].validate(form);
  */
 export function useEndpointSchemas<P extends keyof EndpointSchemas>(path: P): EndpointSchemas[P];
 export function useEndpointSchemas(path: string): never {

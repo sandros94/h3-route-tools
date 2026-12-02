@@ -453,7 +453,7 @@ Validate a form in the browser with the same schemas your endpoint validates on 
 ```vue
 <script setup lang="ts">
 const { POST } = useEndpointSchemas("/api/issues");
-const schema = POST.body["application/json"];
+const schema = POST.json;
 const form = reactive({ title: "", priority: 1 });
 const issues = ref<readonly { message: string }[]>([]);
 
@@ -465,7 +465,9 @@ async function submit() {
 </script>
 ```
 
-`useEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, ...), each with the `params`, `query`, `headers` and `body` its endpoint validates. `body` is keyed by media type, and a body declared as a single schema is under `application/json`. `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method. Pass the route's pattern as a string literal, such as `"/api/polls/:id"`: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other use fails the build.
+`useEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, ...), each with the `params`, `query`, `headers` and `body` its endpoint validates. `json`, `formData` and `text` are the body schemas for what you send: the one the endpoint validates a plain object sent by `$fetch`, a `FormData` or a string with. Each is the schema itself, so a library's own API, such as Formisch on a valibot schema, works on it. A shortcut is missing when the endpoint answers that kind of body with `415`, or when its schema cannot be shipped (see below).
+
+`body` holds every body schema, keyed by media type, for the media types the shortcuts don't cover, such as `application/merge-patch+json` or `application/x-www-form-urlencoded`. A body declared as a single schema is under `application/json`. `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method. Pass the route's pattern as a string literal, such as `"/api/polls/:id"`: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other use fails the build.
 
 The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import is not available in the browser: a page calling `useEndpointSchemas` on that route fails to load, and the build warns at the call. Importing from a server route file fails the build.
 
