@@ -1,6 +1,6 @@
 {
   "name": "h3-route-tools",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Validation, typing and OpenAPI for h3, nitro and Nuxt endpoints",
   "keywords": [
     "h3",
