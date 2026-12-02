@@ -342,6 +342,22 @@ type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, "is not a raw key"> &
       }
     : {});
 
+type BodylessMethod = "GET" | "HEAD" | "get" | "head";
+
+type AnswersOnlyBodyless<M> = [M] extends [undefined]
+  ? false
+  : [M extends readonly MethodName[] ? M[number] : M] extends [BodylessMethod]
+    ? true
+    : false;
+
+type RefusedBody<T> = UnknownKeys<
+  T,
+  Exclude<keyof T, "body">,
+  "is never sent: Fetch sends no body with GET or HEAD"
+>;
+
+type CheckBodyless<T, M> = AnswersOnlyBodyless<M> extends true ? RefusedBody<T> : {};
+
 /**
  * A single-form endpoint definition.
  *
@@ -359,8 +375,11 @@ export interface SingleEndpointDef<
    * Passes `validate.params` the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
   decodeParams?: boolean;
-  validate?: V & CheckValidate<V, EndpointValidate> & Pick<EndpointValidate, "onError">;
-  raw?: St & CheckRaw<St>;
+  validate?: V &
+    CheckValidate<V, EndpointValidate> &
+    CheckBodyless<V, M> &
+    Pick<EndpointValidate, "onError">;
+  raw?: St & CheckRaw<St> & CheckBodyless<St, M>;
   /**
    * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
@@ -774,8 +793,8 @@ export interface MultiEndpointDef<
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
-  get?: MethodEndpointDef<VGet, SGet, RGet, VS>;
-  head?: MethodEndpointDef<VHead, SHead, RHead, VS>;
+  get?: MethodEndpointDef<VGet, SGet, RGet, VS> & BodylessDef<VGet, SGet>;
+  head?: MethodEndpointDef<VHead, SHead, RHead, VS> & BodylessDef<VHead, SHead>;
   patch?: MethodEndpointDef<VPatch, SPatch, RPatch, VS>;
   post?: MethodEndpointDef<VPost, SPost, RPost, VS>;
   put?: MethodEndpointDef<VPut, SPut, RPut, VS>;
@@ -785,6 +804,8 @@ export interface MultiEndpointDef<
   trace?: MethodEndpointDef<VTrace, STrace, RTrace, VS>;
   query?: MethodEndpointDef<VQuery, SQuery, RQuery, VS>;
 }
+
+type BodylessDef<V, St> = { validate?: RefusedBody<V>; raw?: RefusedBody<St> };
 
 type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
 

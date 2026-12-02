@@ -437,6 +437,31 @@ describe("refusals", () => {
       /raw\.body: 'text\/plain; charset=utf-8' is not a media type: declare it without parameters/,
     ],
     [
+      "a body on GET",
+      { method: "GET", validate: { body: Body }, handler },
+      /defineEndpoint: validate\.body: is never sent: Fetch sends no body with GET or HEAD/,
+    ],
+    [
+      "a body on GET and HEAD",
+      { method: ["get", "HEAD"], validate: { body: { "text/plain": Body } }, handler },
+      /validate\.body: is never sent/,
+    ],
+    [
+      "a raw body on HEAD",
+      { method: "HEAD", raw: { body: { "application/octet-stream": true } }, handler },
+      /raw\.body: is never sent/,
+    ],
+    [
+      "a body in a GET slot",
+      { get: { validate: { body: Body }, handler } },
+      /get\.validate\.body: is never sent/,
+    ],
+    [
+      "a raw body in a HEAD slot",
+      { head: { raw: { body: { "image/*": true } }, handler }, post: { handler } },
+      /head\.raw\.body: is never sent/,
+    ],
+    [
       "a response key that is no status code",
       { validate: { response: { ok: Issue } }, handler },
       /validate\.response: 'ok' is not a status code/,
@@ -467,6 +492,16 @@ describe("refusals", () => {
   ])("refuses %s", (_, def, message) => {
     expect(() => defineEndpoint(def as never)).toThrow(TypeError);
     expect(() => defineEndpoint(def as never)).toThrow(message);
+  });
+
+  it("keeps a body on an operation answering another method too, or every method", () => {
+    expect(() =>
+      defineEndpoint({ method: ["GET", "POST"], validate: { body: Body }, handler }),
+    ).not.toThrow();
+    expect(() => defineEndpoint({ validate: { body: Body }, handler })).not.toThrow();
+    expect(() =>
+      defineEndpoint({ method: "DELETE", validate: { body: Body }, handler }),
+    ).not.toThrow();
   });
 
   it("ignores keys set to undefined", () => {

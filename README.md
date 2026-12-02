@@ -72,7 +72,7 @@ export const app = new H3().register(endpoints);
 ```
 
 - `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call. `event.context.validated` holds the same values, for advanced uses.
-- `validate.body` is validated when the handler reads it: `await event.req.json()` resolves to the schema OUTPUT. Read it through `event.req` (or h3's `readBody`): Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). A bare schema means `application/json`. A map declares one schema per media type:
+- `validate.body` is validated when the handler reads it: `await event.req.json()` resolves to the schema OUTPUT. Read it through `event.req` (or h3's `readBody`): Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them. A bare schema means `application/json`. A map declares one schema per media type:
 
   ```ts
   body: {
@@ -94,7 +94,7 @@ export const app = new H3().register(endpoints);
 
   The OpenAPI document lists each header, so patch `openapi.responses[status].headers` with the lowercase name.
 
-- In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method.
+- In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method, other than `get` and `head`.
 - `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
 - The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against the full path. A record whose params schemas require keys its paths do not capture is open: `register()` refuses it until a record nests it under a prefix capturing those keys.
 

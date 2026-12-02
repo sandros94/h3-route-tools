@@ -504,6 +504,42 @@ describe("multi form", () => {
     ).toThrow(TypeError);
   });
 
+  it("refuses a body on an operation answering only GET or HEAD", () => {
+    expect(() =>
+      defineEndpoint({
+        method: "GET",
+        // @ts-expect-error Fetch sends no body with GET
+        validate: { body: Body },
+
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineEndpoint({
+        method: ["get", "HEAD"],
+        // @ts-expect-error Fetch sends no body with GET or HEAD
+        raw: { body: { "application/octet-stream": true } },
+
+        handler: () => null,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineEndpoint({
+        // @ts-expect-error Fetch sends no body with GET
+        get: { validate: { body: Body }, handler: () => null },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      defineEndpoint({
+        // @ts-expect-error Fetch sends no body with HEAD
+        head: { raw: { body: { "image/*": true } }, handler: () => null },
+        post: { validate: { body: Body }, handler: () => null },
+      }),
+    ).toThrow(TypeError);
+    defineEndpoint({ method: ["GET", "POST"], validate: { body: Body }, handler: () => null });
+    defineEndpoint({ validate: { body: Body }, handler: () => null });
+  });
+
   it("refuses a shared body", () => {
     expect(() =>
       defineEndpoint({

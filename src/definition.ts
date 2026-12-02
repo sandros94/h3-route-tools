@@ -41,6 +41,8 @@ const METHODS = {
   query: "QUERY",
 } as const satisfies { readonly [M in HTTPMethod as Lowercase<M>]: M };
 
+const BODYLESS: ReadonlySet<HTTPMethod> = new Set(["GET", "HEAD"]);
+
 const METHOD_NAMES = new Map(
   Object.values(METHODS).flatMap((method): [string, HTTPMethod][] => [
     [method, method],
@@ -168,6 +170,7 @@ function singleDefinition(def: Raw): EndpointDefinition {
     middleware: [],
   };
   const operation = operationOf(def, { at: "", known: isValidateKey, layers });
+  if (method?.every((m) => BODYLESS.has(m))) refuseBody(operation, { at: "" });
   return Object.freeze({
     version: VERSION,
     form: "single",
@@ -206,6 +209,7 @@ function multiDefinition(def: Raw): EndpointDefinition {
     const def = record(slot, { at });
     checkKeys(def, { at, known: isMethodDefKey, what: "an endpoint key" });
     operations[method] = operationOf(def, { at, known: isMethodValidateKey, layers });
+    if (BODYLESS.has(method)) refuseBody(operations[method], { at });
   }
   const method = Object.keys(operations) as HTTPMethod[];
   if (method.length === 0) refuse({ at: "", reason: "declares no method" });
@@ -257,6 +261,13 @@ function operationOf(
       handler: def.handler,
     }),
   ) as OperationDefinition;
+}
+
+/** Refuses a body on an operation answering only methods Fetch sends no body with. */
+function refuseBody({ body, raw }: OperationDefinition, { at }: At): void {
+  const reason = "is never sent: Fetch sends no body with GET or HEAD";
+  if (body) refuse({ at: `${at}validate.body.`, reason });
+  if (raw?.body) refuse({ at: `${at}raw.body.`, reason });
 }
 
 function methodList(value: unknown, { at }: At): readonly HTTPMethod[] {
