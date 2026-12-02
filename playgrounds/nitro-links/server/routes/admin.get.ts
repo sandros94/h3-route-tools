@@ -11,28 +11,31 @@ const STYLE = /* css */ `
 `;
 
 /**
- * Posts each `form[data-api]` as JSON to its `data-api` endpoint, reloading the page on success.
- * `call` shows the message of an error answer and resolves to `undefined`.
+ * Posts each form, reloading the page on success: a `form[data-api]` as JSON to its `data-api`
+ * endpoint, any other one urlencoded to its `action`, as the browser posts it without JavaScript.
+ * `call` sends a plain object as JSON, shows the message of an error answer and resolves to
+ * `undefined`.
  */
 const FORMS = /* javascript */ `
   const output = document.querySelector("output");
   async function call(method, url, body) {
+    const json = body !== undefined && !(body instanceof URLSearchParams);
     const res = await fetch(url, {
       method,
-      headers: body ? { "content-type": "application/json" } : {},
-      body: body && JSON.stringify(body),
+      headers: json ? { "content-type": "application/json" } : {},
+      body: json ? JSON.stringify(body) : body,
     });
     if (res.ok) return res;
     const error = await res.json();
     output.textContent = error.data?.issues?.[0]?.message ?? error.message;
   }
-  for (const form of document.querySelectorAll("form[data-api]")) {
+  for (const form of document.querySelectorAll("form")) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const fields = Object.fromEntries(
-        [...new FormData(form)].filter(([, value]) => value !== ""),
-      );
-      if (await call("POST", form.dataset.api, fields)) location.reload();
+      const posted = form.dataset.api
+        ? [form.dataset.api, Object.fromEntries([...new FormData(form)].filter(([, value]) => value !== ""))]
+        : [form.action, new URLSearchParams(new FormData(form))];
+      if (await call("POST", ...posted)) location.reload();
     });
   }
 `;
@@ -139,7 +142,7 @@ export default defineHandler(async (event) => {
         <h1>Links</h1>
         <p>Signed in as <strong>${user.username}</strong> <button id="logout">Sign out</button></p>
         <h2>Shorten a URL</h2>
-        <form data-api="/api/links">
+        <form method="post" action="/api/links">
           <input name="target" type="url" placeholder="https://example.com/long/path" required />
           <input name="slug" placeholder="custom slug (optional)" />
           <button>Shorten</button>
