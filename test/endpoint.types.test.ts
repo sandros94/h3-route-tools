@@ -446,7 +446,10 @@ describe("multi form", () => {
         validate: { body: Body, response: Issue },
         handler: async (event) => {
           expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
-          expectTypeOf(event.context.validated).toEqualTypeOf<{ params: { id: number } }>();
+          expectTypeOf(event.context.validated).toEqualTypeOf<{
+            params: { id: number };
+            body: () => Promise<{ title: string; due: Date }>;
+          }>();
           return { id: 1, status: "closed", tags: [] };
         },
       },
@@ -871,7 +874,39 @@ describe("getEndpointInput", () => {
         expectTypeOf(input.query).toEqualTypeOf<Partial<Record<string, string | string[]>>>();
         expectTypeOf(input.req).toEqualTypeOf(event.req);
         expectTypeOf(await input.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
+        expectTypeOf(await input.body()).toEqualTypeOf<{ title: string; due: Date }>();
         return null;
+      },
+    });
+  });
+
+  it("types body() as the union of every body schema's OUTPUT", () => {
+    defineEndpoint({
+      method: "POST",
+      validate: {
+        body: {
+          "application/json": Body,
+          "text/csv": z.string().transform((csv) => csv.split(",")),
+          "multipart/form-data": z.object({ quantity: z.coerce.number() }),
+        },
+      },
+
+      handler: async (event) => {
+        expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<
+          { title: string; due: Date } | string[] | { quantity: number }
+        >();
+        return null;
+      },
+    });
+    defineEndpoint({
+      post: {
+        validate: { body: Body.optional() },
+        handler: async (event) => {
+          expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<
+            { title: string; due: Date } | undefined
+          >();
+          return null;
+        },
       },
     });
   });
@@ -880,6 +915,7 @@ describe("getEndpointInput", () => {
     type Input = ReturnType<typeof getEndpointInput<H3Event>>;
     expectTypeOf<Input["params"]>().toEqualTypeOf<Record<string, string>>();
     expectTypeOf<Input["headers"]>().toEqualTypeOf<Record<string, string>>();
+    expectTypeOf<Input["body"]>().toEqualTypeOf<() => Promise<unknown>>();
   });
 });
 
@@ -1010,6 +1046,7 @@ describe("schema libraries", () => {
         expectTypeOf(event.context.validated).toEqualTypeOf<{
           params: { id: number };
           query: { status?: "open" | "closed" | undefined };
+          body: () => Promise<{ title: string }>;
         }>();
         expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string }>();
         return { id: event.context.validated.params.id, status: "open" };

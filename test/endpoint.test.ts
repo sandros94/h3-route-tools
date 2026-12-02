@@ -834,8 +834,143 @@ describe("getEndpointInput", () => {
       params: { id: 3 },
       query: { tag: ["a", "b"] },
       headers: { "x-tenant": "acme" },
+      body: expect.any(Function),
       req,
     });
+  });
+});
+
+describe("getEndpointInput body", () => {
+  it("resolves to the OUTPUT of the matched schema, validated once with req.json()", async () => {
+    const validate = vi.spyOn(Body["~standard"], "validate");
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+
+      handler: async (event) => {
+        const output = await getEndpointInput(event).body();
+        expect(await event.req.json()).toBe(output);
+        expect(await getEndpointInput(event).body()).toBe(output);
+        return { isDate: output.due instanceof Date };
+      },
+    });
+    const res = await ep.fetch(request("/", json({ title: "a", due: DATE })));
+    expect(await res.json()).toEqual({ isDate: true });
+    expect(validate).toHaveBeenCalledTimes(1);
+    validate.mockRestore();
+    expect((await ep.fetch(request("/", json({ title: 1 })))).status).toBe(400);
+  });
+
+  it("resolves to the OUTPUT of any media type, whatever its shape", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: {
+        body: {
+          "text/csv": z.string().transform((csv) => csv.trim().split(",")),
+          "multipart/form-data": z.object({ quantity: z.coerce.number() }),
+          "application/x-www-form-urlencoded": z.object({ tag: z.array(z.string()) }),
+        },
+      },
+
+      handler: (event) => getEndpointInput(event).body(),
+    });
+    const csv = await ep.fetch(
+      request("/", { method: "POST", headers: { "content-type": "text/csv" }, body: " a,b " }),
+    );
+    expect(await csv.json()).toEqual(["a", "b"]);
+    const form = new FormData();
+    form.set("quantity", "3");
+    const multipart = await ep.fetch(request("/", { method: "POST", body: form }));
+    expect(await multipart.json()).toEqual({ quantity: 3 });
+    const params = new URLSearchParams([
+      ["tag", "a"],
+      ["tag", "b"],
+    ]);
+    const urlencoded = await ep.fetch(request("/", { method: "POST", body: params }));
+    expect(await urlencoded.json()).toEqual({ tag: ["a", "b"] });
+  });
+
+  it("rejects a media type declared under raw.body with a 415", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: Body },
+      raw: { body: { "application/octet-stream": true } },
+
+      handler: (event) => getEndpointInput(event).body(),
+    });
+    const res = await ep.fetch(
+      request("/", {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: "x",
+      }),
+    );
+    expect(res.status).toBe(415);
+  });
+
+  it("reads the request h3's assertBodySize assigns", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      validate: { body: z.object({ title: z.string() }) },
+
+      handler: async (event) => {
+        assertBodySize(event, 64);
+        return getEndpointInput(event).body();
+      },
+    });
+    expect(await (await ep.fetch(request("/", json({ title: "a" })))).json()).toEqual({
+      title: "a",
+    });
+    expect((await ep.fetch(request("/", json({ title: "a".repeat(100) })))).status).toBe(413);
+  });
+
+  it("reads as h3's readBody without a body schema", async () => {
+    const ep = defineEndpoint({
+      method: "POST",
+      middleware: [
+        async (event) => {
+          event.context.early = await getEndpointInput(event).body();
+        },
+      ],
+
+      handler: async (event) => ({ early: event.context.early }),
+    });
+    const res = await ep.fetch(request("/", json({ due: DATE })));
+    expect(await res.json()).toEqual({ early: { due: DATE } });
+  });
+
+  it("rejects in a middleware before the body schema validates, leaving the body to it", async () => {
+    const errors: unknown[] = [];
+    const tap: Middleware = async (event) => {
+      await getEndpointInput(event)
+        .body()
+        .catch((error: unknown) => errors.push(error));
+    };
+    const inner = defineEndpoints({
+      "/own": defineEndpoint({
+        method: "POST",
+        validate: { body: Body },
+        middleware: [tap],
+
+        handler: async (event) => (await getEndpointInput(event).body()).title,
+      }),
+      "/multi": defineEndpoint({
+        post: { validate: { body: Body }, handler: () => null },
+        put: { handler: () => null },
+      }),
+    });
+    const app = new H3().register(defineEndpoints({ "/r": inner }, { middleware: [tap] }));
+    const res = await fetchVia(app, "/r/own", json({ title: "a", due: DATE }));
+    expect(await res.text()).toBe("a");
+    await fetchVia(app, "/r/multi", json({ title: "a", due: DATE }));
+    expect(errors).toHaveLength(3);
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(TypeError);
+      expect(String(error)).toMatch(/getEndpointInput: body\(\) is read in the handler/);
+    }
+    errors.length = 0;
+    await fetchVia(app, "/r/multi", json({ title: "a" }, { method: "PUT" }));
+    expect(errors).toEqual([]);
   });
 });
 

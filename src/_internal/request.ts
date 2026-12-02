@@ -33,7 +33,11 @@ type Readers = {
 
 type ParsingReaders = Pick<Readers, "json" | "text" | "formData">;
 
+type GatedReaders = { readers: ParsingReaders; output: () => Promise<unknown> };
+
 const decoder = new TextDecoder();
+
+const outputs = new WeakMap<ServerRequest, () => Promise<unknown>>();
 
 /**
  * Makes `event.req` validate its body by `gate`: the request and every request later assigned to `event.req` (as h3's `assertBodySize` assigns its size-limited one) are wrapped by {@link validatedRequest}.
@@ -72,8 +76,10 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
   let bytes: Promise<ArrayBuffer> | undefined;
   const readBytes = () => (bytes ??= req.arrayBuffer());
 
+  const gated =
+    gate.kind === "raw" ? rawReaders(gate) : schemaReaders(gate, { contentType, readBytes });
   const readers: Readers = {
-    ...(gate.kind === "raw" ? rawReaders(gate) : schemaReaders(gate, { contentType, readBytes })),
+    ...gated.readers,
     arrayBuffer: () => readBytes().then((buffer) => buffer.slice(0)),
     bytes: () => readBytes().then((buffer) => new Uint8Array(buffer.slice(0))),
     blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
@@ -81,7 +87,7 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
 
   const clone = () => validatedRequest(req.clone(), gate);
   const bound = new WeakMap<Function, Function>();
-  return new Proxy(req, {
+  const proxy = new Proxy(req, {
     get(target, prop) {
       if (typeof prop === "string" && Object.hasOwn(readers, prop)) {
         return readers[prop as keyof Readers];
@@ -100,17 +106,30 @@ export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequ
       return Reflect.set(target, prop, value, target);
     },
   });
+  outputs.set(proxy, gated.output);
+  return proxy;
 }
 
-function rawReaders({ type, declared }: Extract<BodyGate, { kind: "raw" }>): ParsingReaders {
+/**
+ * Reads the body OUTPUT of a request wrapped by {@link validatedRequest}, validated once with its readers: the OUTPUT of the schema of the matched media type, a `415` for a media type declared under `raw.body`.
+ *
+ * @example
+ * const issue = await bodyOutput(event.req);
+ */
+export function bodyOutput(req: ServerRequest): Promise<unknown> {
+  const output = outputs.get(req);
+  return output ? output() : Promise.reject(new TypeError("The request validates no body"));
+}
+
+function rawReaders({ type, declared }: Extract<BodyGate, { kind: "raw" }>): GatedReaders {
   const refuse = () => Promise.reject(unsupportedMediaType(type, { declared }));
-  return { json: refuse, text: refuse, formData: refuse };
+  return { readers: { json: refuse, text: refuse, formData: refuse }, output: refuse };
 }
 
 function schemaReaders(
   gate: Exclude<BodyGate, { kind: "raw" }>,
   { contentType, readBytes }: { contentType: string; readBytes: () => Promise<ArrayBuffer> },
-): ParsingReaders {
+): GatedReaders {
   let text: Promise<string> | undefined;
   let form: Promise<FormData> | undefined;
   let output: Promise<unknown> | undefined;
@@ -158,12 +177,15 @@ function schemaReaders(
     ));
 
   return {
-    json: () =>
-      gate.kind === "json" || gate.kind === undefined
-        ? validated()
-        : Promise.reject(invalidBody("Invalid JSON body")),
-    text: () => validated().then(readText),
-    formData: () => validated().then(readForm),
+    readers: {
+      json: () =>
+        gate.kind === "json" || gate.kind === undefined
+          ? validated()
+          : Promise.reject(invalidBody("Invalid JSON body")),
+      text: () => validated().then(readText),
+      formData: () => validated().then(readForm),
+    },
+    output: validated,
   };
 }
 

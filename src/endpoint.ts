@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { getQuery, getRouterParams } from "h3";
+import { getQuery, getRouterParams, readBody } from "h3";
 import type {
   EventHandler,
   EventHandlerRequest,
@@ -24,7 +24,7 @@ import type {
 } from "./_internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
 import { endpointHandler } from "./_internal/dispatch.ts";
-import { endpointParamsDecoding } from "./_internal/route-meta.ts";
+import { endpointParamsDecoding, endpointValidatesBody } from "./_internal/route-meta.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
@@ -186,7 +186,7 @@ type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> :
 /**
  * The request of an endpoint's handler event. `json()` resolves to the OUTPUT of the body schema. `text()` and `formData()` resolve to the body as sent, once it is valid, and `clone()` validates the same way. `arrayBuffer()`, `bytes()`, `blob()` and `body` read the raw body, never validated.
  *
- * For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`, so it resolves to the body as sent: read `req.json()` for the OUTPUT. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
+ * For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`, so it resolves to the body as sent: read `getEndpointInput(event).body()` for the OUTPUT. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
  *
  * It stays assignable to h3's request. Like h3's own request proxies, `new Request(req)` and `fetch(req)` refuse it: build a new request from its `url`, `method`, `headers` and `body` instead.
  *
@@ -201,16 +201,19 @@ export interface EndpointRequest<Json = unknown> extends Omit<
   clone: (() => EndpointRequest<Json>) & TypedServerRequest["clone"];
 }
 
+type BodyOutput<B> = OutputOf<ValuesOf<BodySchemas<Exclude<B, undefined>>>>;
+
 /**
- * The validated OUTPUT of the `params`, `query` and `headers` schemas.
+ * The validated OUTPUT of the `params`, `query` and `headers` schemas, and a `body` reader resolving to the OUTPUT of the body schema the request matched.
  *
  * @example
  * type Parts = ValidatedInput<{ params: typeof IssueParams }>; // { params: { id: number } }
+ * type Body = ValidatedInput<{ body: typeof NewIssue }>; // { body: () => Promise<{ title: string }> }
  */
 export type ValidatedInput<V> = {
-  -readonly [K in keyof V as K extends "params" | "query" | "headers" ? K : never]-?: OutputOf<
-    Exclude<V[K], undefined>
-  >;
+  -readonly [
+    K in keyof V as K extends "params" | "query" | "headers" | "body" ? K : never
+  ]-?: K extends "body" ? () => Promise<BodyOutput<V[K]>> : OutputOf<Exclude<V[K], undefined>>;
 };
 
 type WithJsonBody<V> = [JsonOutput<V>] extends [never]
@@ -218,7 +221,7 @@ type WithJsonBody<V> = [JsonOutput<V>] extends [never]
   : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JsonOutput<V>> };
 
 /**
- * The event a handler receives: an h3 `H3Event` with the validated parts on `context.validated` and the body OUTPUT behind `req.json()`.
+ * The event a handler receives: an h3 `H3Event` with the validated parts and the body reader on `context.validated`, and the JSON body OUTPUT behind `req.json()`.
  *
  * @example
  * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
@@ -1030,7 +1033,7 @@ type PartOr<Parts, K extends string, Raw> = Parts extends { readonly [P in K]: i
   : Raw;
 
 /**
- * The input of an endpoint's handler event: the validated `params`, `query` and `headers`, and the request. Parts without a schema hold h3's raw values.
+ * The input of an endpoint's handler event: the validated `params`, `query` and `headers`, a `body` reader resolving to the body OUTPUT, and the request. Parts without a schema hold h3's raw values.
  *
  * @example
  * type Input = EndpointInput<EndpointEvent<{ params: typeof IssueParams }>>;
@@ -1039,26 +1042,30 @@ export interface EndpointInput<E extends H3Event = H3Event> {
   params: PartOr<ValidatedOf<E>, "params", RawParams>;
   query: PartOr<ValidatedOf<E>, "query", RawQuery>;
   headers: PartOr<ValidatedOf<E>, "headers", RawHeaders>;
+  body: PartOr<ValidatedOf<E>, "body", () => Promise<unknown>>;
   req: E["req"];
 }
 
 /**
- * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and `headers`, and the request. Parts without a schema hold h3's values. Params without a schema are read as a params schema receives them: decoded once with `decodeParams: true`, raw otherwise.
+ * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and `headers`, a `body()` reader, and the request. Parts without a schema hold h3's values. Params without a schema are read as a params schema receives them: decoded once with `decodeParams: true`, raw otherwise.
  *
- * Endpoint and record `middleware` run before validation, so there every part is read this way, unvalidated.
+ * `body()` resolves to the OUTPUT of the body schema the request matched, whatever its media type and its shape, typed as the union of every body schema's OUTPUT. It validates once, sharing the result with `req.json()`. A body sent as a media type declared under `raw.body` rejects with a `415`: read it with `req.arrayBuffer()`, `req.bytes()`, `req.blob()` or `req.body`. Without a body schema, `body()` reads as h3's `readBody(event)`.
+ *
+ * Endpoint and record `middleware` run before validation, so there every part is read this way, unvalidated. On an operation with a body schema, `body()` there rejects instead, since reading the body would leave none to validate.
  *
  * @example
  * defineEndpoint({
- *   validate: { params: IssueParams },
+ *   method: "POST",
+ *   validate: { params: ProjectParams, body: NewIssue },
  *
- *   handler: (event) => {
- *     const { params, query, req } = getEndpointInput(event);
- *     return findIssue(params.id);
+ *   handler: async (event) => {
+ *     const { params, body } = getEndpointInput(event);
+ *     return createIssue(params.key, await body());
  *   },
  * });
  */
 export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> {
-  const validated: Partial<Record<keyof ValidatedInput<EndpointValidate>, unknown>> =
+  const validated: Partial<Record<"params" | "query" | "headers" | "body", unknown>> =
     (event.context as { validated?: object }).validated ?? {};
   return {
     params: Object.hasOwn(validated, "params")
@@ -1068,6 +1075,16 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers
       : Object.fromEntries(event.req.headers),
+    body: Object.hasOwn(validated, "body") ? validated.body : () => unvalidatedBody(event),
     req: event.req,
   } as EndpointInput<E>;
+}
+
+async function unvalidatedBody(event: H3Event): Promise<unknown> {
+  if (endpointValidatesBody(event)) {
+    throw new TypeError(
+      "getEndpointInput: body() is read in the handler, once its schema validated it: a middleware reading it would leave no body to validate",
+    );
+  }
+  return readBody(event);
 }

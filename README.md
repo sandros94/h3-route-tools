@@ -56,9 +56,9 @@ const issues = defineEndpoint({
       response: { 201: Issue, 404: z.object({ message: z.string() }) },
     },
     handler: async (event) => {
-      const input = await event.req.json();
+      const { params, body } = getEndpointInput(event);
       event.res.status = 201;
-      return createIssue(getEndpointInput(event).params.projectId, input);
+      return createIssue(params.projectId, await body());
     },
   },
 });
@@ -71,8 +71,8 @@ export const endpoints = defineEndpoints({
 export const app = new H3().register(endpoints);
 ```
 
-- `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call. `event.context.validated` holds the same values, for advanced uses.
-- `validate.body` is validated when the handler reads it: `await event.req.json()` resolves to the schema OUTPUT. Read it through `event.req` (or h3's `readBody`): Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them. A bare schema means `application/json`. A map declares one schema per media type:
+- `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call, next to a `body()` reader. `event.context.validated` holds the same values, for advanced uses.
+- `validate.body` is validated when the handler reads it: `await getEndpointInput(event).body()` resolves to the OUTPUT of the schema the request's media type matched, whatever its shape, and `await event.req.json()` to the OUTPUT of a JSON body. Read it through these, `event.req` or h3's `readBody`: Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them. A bare schema means `application/json`. A map declares one schema per media type:
 
   ```ts
   body: {
@@ -179,7 +179,7 @@ An endpoint answers a request in this order:
 2. The method (`405`), then the method's own `middleware`.
 3. The body's media type (`415`).
 4. `validate.params`, `query` and `headers` (`400`).
-5. The handler. The body is validated when the handler reads it.
+5. The handler. The body is validated when the handler reads it, so `body()` rejects in a middleware of an endpoint with a body schema.
 6. `validate.response` (`500`).
 
 Put a check that must come before your schemas, such as a signed-in session, in `middleware`. A guest then gets `401` instead of `400` or `415`, and your schemas never run for them, database lookups in async checks included. h3's `onRequest` turns the check into a middleware:
@@ -204,7 +204,7 @@ const issues = defineEndpoint({
 
   handler: async (event) => {
     const { data } = await useUserSession(event);
-    return createIssue(data.userId!, await event.req.json());
+    return createIssue(data.userId!, await getEndpointInput(event).body());
   },
 });
 ```

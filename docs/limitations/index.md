@@ -84,9 +84,9 @@ Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors 
 
 ### A validated body is read through the request
 
-An endpoint validates its body when the handler reads it through the request: `event.req.json()`, `text()` or `formData()`, or h3's `readBody`, which reads `event.req`. A reader that takes the raw bytes gets them unvalidated: `event.req.arrayBuffer()`, `bytes()` and `blob()`, and Nuxt's auto-imported `readBody`, `readRawBody`, `readFormData`, `readMultipartFormData` and `readValidatedBody`, which read a clone of the request as bytes.
+An endpoint validates its body when the handler reads it with `getEndpointInput(event).body()` or through the request: `event.req.json()`, `text()` or `formData()`, or h3's `readBody`, which reads `event.req`. A reader that takes the raw bytes gets them unvalidated: `event.req.arrayBuffer()`, `bytes()` and `blob()`, and Nuxt's auto-imported `readBody`, `readRawBody`, `readFormData`, `readMultipartFormData` and `readValidatedBody`, which read a clone of the request as bytes.
 
-- **Instead:** read the body with `event.req.json()` (or `text()`, `formData()`), and the params, query and headers with `getEndpointInput(event)`.
+- **Instead:** read the body with `getEndpointInput(event).body()`, next to the params, query and headers.
 
 ### Defaults that change what a call resolves to
 

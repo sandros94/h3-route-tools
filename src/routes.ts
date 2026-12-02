@@ -4,7 +4,7 @@ import type { InferRouteParams } from "rou3";
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
 import { recordBase, recordPath } from "./_internal/record-path.ts";
-import { decodeParamsMeta } from "./_internal/route-meta.ts";
+import { operationsMeta } from "./_internal/route-meta.ts";
 import type { UnionToIntersection } from "./_internal/types.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
 
@@ -378,7 +378,7 @@ export function defineEndpoints<const R extends EndpointRecord>(
     for (const route of flatRoutes(definition, { base: "", middleware: [] })) {
       app.all(route.path, route.endpoint, {
         middleware: route.middleware,
-        meta: decodeParamsMeta(getEndpointDefinition(route.endpoint)),
+        meta: operationsMeta(getEndpointDefinition(route.endpoint)),
       });
     }
   };
