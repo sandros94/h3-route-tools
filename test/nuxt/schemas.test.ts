@@ -599,8 +599,34 @@ describe("body shortcuts", () => {
         handler: () => null,
       });
     `);
-    expect(reasons).toEqual(["`body` has a key that is not a media type"]);
+    expect(reasons).toEqual([
+      "`body` has a key that is not a media type: declare it without parameters",
+    ]);
     expect(code).toContain('  "POST": { body: { "*/*": __schema0 } },');
+  });
+
+  it("refuses the body keys defineEndpoint refuses, with its hint", () => {
+    const { reasons } = render(`
+      import { z } from "zod";
+      export default defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "application/*+json": z.object({}),
+            "*/json": z.object({}),
+            "json": z.object({}),
+            "Application/JSON": z.object({}),
+          },
+        },
+        handler: () => null,
+      });
+    `);
+    const wildcard = "`*` stands only for a whole subtype (type/*) or for both (*/*)";
+    expect(reasons).toEqual([
+      `\`body\` has a key that is not a media type: ${wildcard}`,
+      `\`body\` has a key that is not a media type: ${wildcard}`,
+      "`body` has a key that is not a media type",
+    ]);
   });
 
   it("gives no shortcut for a body map it reads only at runtime", async () => {

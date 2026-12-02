@@ -1,5 +1,6 @@
 import { ScopeTracker, isReferenceIdentifier, parseAndWalk, walk } from "oxc-walker";
 
+import { isMediaTypeKey, mediaTypeKeyHint } from "../../_internal/media-type.ts";
 import { recordBase, recordPath } from "../../_internal/record-path.ts";
 
 /** An input part of an endpoint whose schema the client can validate with. */
@@ -78,7 +79,6 @@ const METHOD_KEYS: Readonly<Record<string, string>> = {
   query: "QUERY",
 };
 
-const MEDIA_TYPE = /^[^\s/;]+\/[^\s/;]+$/;
 const FUNCTION = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 // The nodes writing to an existing binding: assignments, updates and the heads of `for…in` and `for…of`
 const WRITES = /^(?:AssignmentExpression|UpdateExpression|ForInStatement|ForOfStatement)$/;
@@ -367,11 +367,12 @@ export function extractInputSchemas(
     const map = literal(value, "`body`");
     if (typeof map !== "object") return [{ part: "body", refused: map!, at: value.start }];
     return [...entries(map)].flatMap(([mediaType, item]): SchemaSlot[] => {
-      if (!MEDIA_TYPE.test(mediaType)) {
+      if (!isMediaTypeKey(mediaType)) {
+        const hint = mediaTypeKeyHint(mediaType);
         return [
           {
             part: "body",
-            refused: "`body` has a key that is not a media type",
+            refused: `\`body\` has a key that is not a media type${hint ? `: ${hint}` : ""}`,
             at: item.key.start,
           },
         ];

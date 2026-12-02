@@ -40,6 +40,29 @@ function specificity(range: string, { type }: { type: string }): number {
 }
 
 /**
+ * Whether a media type key of a body or response map is one the endpoint can match: `type/subtype` without parameters or whitespace, a `*` standing only for a whole subtype, as in `text/*`, or for both type and subtype.
+ *
+ * @example
+ * isMediaTypeKey("application/*"); // true
+ * isMediaTypeKey("application/json;charset=utf-8"); // false
+ */
+export function isMediaTypeKey(key: string): boolean {
+  return /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
+}
+
+/**
+ * Why a key {@link isMediaTypeKey} refuses is not a media type, when it looks like one: it has parameters, or a `*` in the wrong place.
+ *
+ * @example
+ * mediaTypeKeyHint("application/json;charset=utf-8"); // "declare it without parameters"
+ */
+export function mediaTypeKeyHint(key: string): string | undefined {
+  if (key.includes(";")) return "declare it without parameters";
+  if (key.includes("*")) return "`*` stands only for a whole subtype (type/*) or for both (*/*)";
+  return undefined;
+}
+
+/**
  * How a body of some media type is read for validation.
  *
  * @example

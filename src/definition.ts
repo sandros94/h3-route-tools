@@ -16,6 +16,7 @@ import type {
   StatusSchemas,
   RawMediaTypes,
 } from "./endpoint.ts";
+import { isMediaTypeKey, mediaTypeKeyHint } from "./_internal/media-type.ts";
 import { defined } from "./_internal/object.ts";
 
 /**
@@ -95,14 +96,6 @@ const isSharedValidateKey = knownKeys<SharedValidate>({
 });
 const isResponseKey = knownKeys<ResponseDescriptor>({ headers: true, body: true });
 const isRawKey = knownKeys<EndpointRaw>({ body: true, response: true });
-const isMediaType = (key: string) =>
-  /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
-const mediaTypeHint = (key: string) =>
-  key.includes(";")
-    ? "declare it without parameters"
-    : key.includes("*")
-      ? "`*` stands only for a whole subtype (type/*) or for both (*/*)"
-      : undefined;
 const isStatus = (key: string) => /^[1-5]\d\d$/.test(key);
 
 type Raw = { readonly [key: string]: unknown };
@@ -238,9 +231,9 @@ function operationOf(
       headers: optionalSchema(validate.headers, { at: `${validateAt}headers.` }) ?? layers.headers,
       body: schemasOf(validate.body, {
         at: `${validateAt}body.`,
-        known: isMediaType,
+        known: isMediaTypeKey,
         what: "a media type",
-        hint: mediaTypeHint,
+        hint: mediaTypeKeyHint,
         bare: "application/json",
       }),
       ...mergedResponses(
@@ -370,9 +363,9 @@ function rawOf(value: unknown, { at }: At): Readonly<EndpointRaw> | undefined {
 function rawMediaTypes(value: unknown, { at }: At): RawMediaTypes {
   return mapOf(value, {
     at,
-    known: isMediaType,
+    known: isMediaTypeKey,
     what: "a media type",
-    hint: mediaTypeHint,
+    hint: mediaTypeKeyHint,
     item: (item, { at: itemAt }) =>
       item === true || isObject(item)
         ? item
