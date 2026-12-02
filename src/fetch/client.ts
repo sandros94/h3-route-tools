@@ -5,6 +5,7 @@ import { addRoute, createRouter, findRoute } from "rou3";
 import type { RouterContext } from "rou3";
 
 import type { MethodName } from "../endpoint.ts";
+import type { ForbiddenMethod } from "../_internal/types.ts";
 import type { UnhandledErrorWire } from "../wire.ts";
 import type {
   IsResolved,
@@ -145,9 +146,19 @@ type RouteOf<Routes, Path extends string, Method> = [
   ? Answering<Routes, FirstReaching<Routes, PathMatches<Routes, Path>, Lookup<Method>>, Method>
   : Path;
 
+/**
+ * A method a call can send, in uppercase or lowercase: every h3 method but `CONNECT` and `TRACE`, which Fetch refuses to send.
+ *
+ * @example
+ * const method: FetchMethodName = "query";
+ */
+export type FetchMethodName = Exclude<MethodName, ForbiddenMethod | Lowercase<ForbiddenMethod>>;
+
 type MethodsAt<Routes, Path extends string> = {
-  [M in HTTPMethod]: [RouteOf<Routes, Path, M>] extends [never] ? never : M;
-}[HTTPMethod];
+  [M in Exclude<HTTPMethod, ForbiddenMethod>]: [RouteOf<Routes, Path, M>] extends [never]
+    ? never
+    : M;
+}[Exclude<HTTPMethod, ForbiddenMethod>];
 
 type Upper<M> = Uppercase<M & string>;
 
@@ -391,6 +402,8 @@ type Reached<Routes, Path extends string, M> = Operation<
  *
  * A body is typed per declared media type: a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types. Any other media type needs its lowercase `content-type` header. Headers the route does not declare are passed as sent.
  *
+ * `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
+ *
  * A call resolves to the response body below status 400 and throws a `FetchError` from 400 up, unless `ignoreResponseError` is set. An operation declaring a redirect resolves to `unknown`: the redirect itself or its target's response, which `raw` tells apart by `redirected`. A HEAD call is typed by the operation the route answers HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
  *
  * @example
@@ -400,7 +413,7 @@ type Reached<Routes, Path extends string, M> = Operation<
 export interface EndpointFetch<Routes> {
   <
     Path extends string,
-    M extends MethodName = "GET",
+    M extends FetchMethodName = "GET",
     R extends ResponseType = "json",
     E extends boolean = false,
   >(
@@ -409,7 +422,7 @@ export interface EndpointFetch<Routes> {
   ): Promise<Data<Reached<Routes, Path, M>, M, R, E>>;
   raw<
     Path extends string,
-    M extends MethodName = "GET",
+    M extends FetchMethodName = "GET",
     R extends ResponseType = "json",
     E extends boolean = false,
   >(

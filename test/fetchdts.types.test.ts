@@ -61,6 +61,10 @@ const search = defineEndpoint({
 
   handler: () => [],
 });
+const tunnel = defineEndpoint({
+  method: ["CONNECT", "TRACE"],
+  handler: () => null,
+});
 const fallback = defineEndpoint({ handler: () => "any" as const });
 const remove = defineEndpoint({ method: "DELETE", handler: () => "deleted" as const });
 const file = defineEndpoint({ method: "GET", handler: () => "content" as const });
@@ -71,6 +75,7 @@ type IR = InferRoutes<{
   "/projects/:id/issues": typeof issues;
   "/projects/:id/issues/:number": typeof issue;
   "/search": typeof search;
+  "/tunnel": typeof tunnel;
   "/any": typeof fallback;
   "/files/**:path": typeof file;
 }> &
@@ -80,7 +85,7 @@ type Tree = ToFetchdts<IR>;
 describe("ToFetchdts", () => {
   it("nests static segments, anonymous params and wildcards", () => {
     expectTypeOf<keyof Tree>().toEqualTypeOf<
-      typeof Endpoint | "/projects" | "/search" | "/any" | "/files"
+      typeof Endpoint | "/projects" | "/search" | "/tunnel" | "/any" | "/files"
     >();
     expectTypeOf<keyof Tree["/projects"]>().toEqualTypeOf<typeof DynamicParam>();
     expectTypeOf<keyof Tree["/projects"][typeof DynamicParam]["/issues"]>().toEqualTypeOf<
@@ -138,6 +143,12 @@ describe("ToFetchdts", () => {
 
   it("drops QUERY, which fetchdts has no method for", () => {
     expectTypeOf<keyof Tree["/search"][typeof Endpoint]>().toBeNever();
+  });
+
+  it("drops CONNECT and TRACE, which Fetch refuses to send", () => {
+    expectTypeOf<keyof Tree["/tunnel"][typeof Endpoint]>().toBeNever();
+    expectTypeOf<"CONNECT" | "TRACE">().not.toExtend<keyof Tree["/any"][typeof Endpoint]>();
+    expectTypeOf<"OPTIONS">().toExtend<keyof Tree["/any"][typeof Endpoint]>();
   });
 
   it("matches wildcards and rejects unknown paths", () => {

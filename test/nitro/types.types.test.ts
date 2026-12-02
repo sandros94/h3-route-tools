@@ -401,9 +401,9 @@ describe("NitroRoutes with ToFetchdts", () => {
     }>();
   });
 
-  it("declares every method of a plain handler but HEAD, which fetchdts answers by GET", () => {
+  it("declares every method of a plain handler Fetch sends but HEAD, which fetchdts answers by GET", () => {
     expectTypeOf<keyof Tree["/p"][typeof Endpoint]>().toEqualTypeOf<
-      Exclude<FetchdtsMethod, "HEAD">
+      Exclude<FetchdtsMethod, "HEAD" | "CONNECT" | "TRACE">
     >();
     expectTypeOf<TypedFetchResponseBody<Tree, "/p", "PUT">>().toEqualTypeOf<"plain">();
   });

@@ -99,3 +99,11 @@ export type ConstCompatible<T> = T extends Opaque
 export type UnknownKeys<T, Known, Message extends string> = {
   [K in Exclude<keyof T, Known>]: { [M in `'${K & (string | number)}' ${Message}`]: never };
 };
+
+/**
+ * The h3 methods Fetch forbids: `fetch()` and `new Request()` refuse to send them.
+ *
+ * @example
+ * type Sendable = Exclude<HTTPMethod, ForbiddenMethod>;
+ */
+export type ForbiddenMethod = "CONNECT" | "TRACE";

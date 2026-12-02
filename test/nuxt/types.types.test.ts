@@ -107,7 +107,7 @@ describe("PreciseServerRoutes of a record route answering every method on a meth
     : never);
 
   it("leaves the method a file serves and HEAD of a GET file to Nuxt's own types", () => {
-    type Behind = Exclude<HTTPMethod, "GET" | "HEAD">;
+    type Behind = Exclude<HTTPMethod, "GET" | "HEAD" | "CONNECT" | "TRACE">;
     expectTypeOf<
       Methods<
         PreciseServerRoutes<

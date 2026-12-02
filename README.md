@@ -215,7 +215,7 @@ const issues = defineEndpoint({
 
 ## Typed client
 
-`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. The request goes through ofetch as given.
+`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send. The request goes through ofetch as given.
 
 ```ts
 import type { InferRoutes } from "h3-route-tools";
@@ -253,7 +253,7 @@ type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;
 type Issues = TypedFetchResponseBody<Tree, "/projects/web/issues", "GET">;
 ```
 
-The routes the nitro and Nuxt modules register project the same way: `ToFetchdts<EndpointRoutes>`, with `EndpointRoutes` from `h3-route-tools/fetch`.
+The tree leaves out `QUERY`, which fetchdts has no method for, and `CONNECT` and `TRACE`, which Fetch refuses to send. The routes the nitro and Nuxt modules register project the same way: `ToFetchdts<EndpointRoutes>`, with `EndpointRoutes` from `h3-route-tools/fetch`.
 
 ## OpenAPI
 

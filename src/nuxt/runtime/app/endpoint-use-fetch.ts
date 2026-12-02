@@ -1,5 +1,9 @@
-import type { MethodName } from "h3-route-tools";
-import type { EndpointFetch, EndpointRoutes, FetchInstance } from "h3-route-tools/fetch";
+import type {
+  EndpointFetch,
+  EndpointRoutes,
+  FetchInstance,
+  FetchMethodName,
+} from "h3-route-tools/fetch";
 import type {
   AsyncData,
   AsyncDataOptions,
@@ -12,18 +16,18 @@ import type { MaybeRefOrGetter } from "vue";
 
 declare const client: EndpointFetch<EndpointRoutes>;
 
-type Args<P extends string, M extends MethodName> = Parameters<typeof client<P, M>>;
+type Args<P extends string, M extends FetchMethodName> = Parameters<typeof client<P, M>>;
 
-type Data<P extends string, M extends MethodName> = Awaited<ReturnType<typeof client<P, M>>>;
+type Data<P extends string, M extends FetchMethodName> = Awaited<ReturnType<typeof client<P, M>>>;
 
-type Raw<P extends string, M extends MethodName, E extends boolean> = Awaited<
+type Raw<P extends string, M extends FetchMethodName, E extends boolean> = Awaited<
   ReturnType<typeof client.raw<P, M, "json", E>>
 >;
 
 type Bodies<R> = R extends { readonly _data?: infer D } ? D : never;
 
 // A followed redirect fails with the error of its target, of any body
-type ErrorData<P extends string, M extends MethodName> = [
+type ErrorData<P extends string, M extends FetchMethodName> = [
   Extract<Raw<P, M, false>, { readonly redirected: true }>,
 ] extends [never]
   ? Bodies<Exclude<Raw<P, M, true>, Raw<P, M, false>>> extends infer D
@@ -51,7 +55,7 @@ type OptionArgs<Rest, Extra> = Rest extends [options: infer O]
 
 type ComposableOptions<
   P extends string,
-  M extends MethodName,
+  M extends FetchMethodName,
   DataT,
   PickKeys extends KeysOf<DataT>,
   DefaultT,
@@ -67,7 +71,7 @@ type ComposableOptions<
 export interface EndpointUseFetch {
   <
     const P extends string,
-    const M extends MethodName = "GET",
+    const M extends FetchMethodName = "GET",
     DataT = Data<P, M>,
     PickKeys extends KeysOf<DataT> = KeysOf<DataT>,
     DefaultT = undefined,

@@ -1,6 +1,6 @@
 import type { DynamicParam, Endpoint, HTTPMethod, WildcardParam } from "fetchdts";
 
-import type { UnionToIntersection } from "../_internal/types.ts";
+import type { ForbiddenMethod, UnionToIntersection } from "../_internal/types.ts";
 import type {
   IsResolved,
   NodeRoutes,
@@ -48,12 +48,14 @@ type FetchdtsEndpoint<Op, Method> = Declared<Op, "query" | "headers"> &
   BodyOf<Op> &
   (Op extends { response: infer R } ? Responses<R, Method> : {});
 
+type SentMethod = Exclude<HTTPMethod, ForbiddenMethod>;
+
 // HEAD without its own operation is left to fetchdts, which answers it by GET
 type FetchdtsMethods<Methods> = {
   [
     M in keyof Methods as M extends "*"
-      ? Exclude<HTTPMethod, keyof Methods | "HEAD">
-      : M extends HTTPMethod
+      ? Exclude<SentMethod, keyof Methods | "HEAD">
+      : M extends SentMethod
         ? M
         : never
   ]: FetchdtsEndpoint<Methods[M], M>;
@@ -82,7 +84,7 @@ type Project<Routes, Tree> = {
  * - Params become anonymous segments, and a body is the union of its media types.
  * - A `204`, `205` or `304` response and every response of a HEAD operation have no body.
  * - `"*"` answers every method the route does not declare, but HEAD, which fetchdts answers by GET.
- * - `QUERY` is left out.
+ * - `QUERY` is left out, which fetchdts has no method for, and so are `CONNECT` and `TRACE`, which Fetch refuses to send.
  * - Responses below status 400 become `response`, the others `errorResponse`. An operation declaring a redirect has both typed as `unknown`.
  *
  * A route lands on the rou3 nodes its modifiers and groups expand into, and fetchdts matches a path against them by its own rules.

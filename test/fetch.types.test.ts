@@ -8,7 +8,6 @@ import type {
   EndpointOperation,
   EndpointRoute,
   InferRoutes,
-  MethodName,
   TypedFormData,
   TypedSearchParams,
 } from "../src/index.ts";
@@ -18,6 +17,7 @@ import type {
   EndpointFetchResponse,
   EndpointRouterParams,
   EndpointRoutes,
+  FetchMethodName,
 } from "../src/fetch/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 import { useRequestFetch } from "./fixtures/nuxt-typed-fetch.ts";
@@ -84,6 +84,8 @@ const events = defineEndpoint({
 
   handler: () => new ReadableStream(),
 });
+const tunnel = defineEndpoint({ method: "CONNECT", handler: () => null });
+const loopback = defineEndpoint({ method: "TRACE", handler: () => null });
 const files = defineEndpoint({ handler: () => "file" as const });
 const health = defineHandler(() => ({ ok: true }));
 const blob = defineEndpoint({ method: "GET", handler: () => new Blob(["x"]) });
@@ -261,6 +263,25 @@ describe("createEndpointFetch", () => {
       >();
       // @ts-expect-error `/search` answers QUERY only
       await $fetch("/search");
+    }),
+  );
+
+  it(
+    "refuses CONNECT and TRACE, which Fetch never sends",
+    typecheck(async () => {
+      const methods = createEndpointFetch<
+        InferRoutes<{
+          "/tunnel": typeof tunnel;
+          "/loopback": typeof loopback;
+        }>
+      >();
+      // @ts-expect-error Fetch refuses to send CONNECT
+      await methods("/tunnel", { method: "CONNECT" });
+      // @ts-expect-error Fetch refuses to send TRACE
+      await methods("/loopback", { method: "trace" });
+      // @ts-expect-error Fetch refuses to send TRACE
+      await $fetch("/health", { method: "TRACE" });
+      expectTypeOf(await $fetch("/health", { method: "options" })).toEqualTypeOf<{ ok: boolean }>();
     }),
   );
 
@@ -748,7 +769,9 @@ describe("createEndpointFetch rou3 route grammar", () => {
   );
 
   it("names the route a refused concrete path may reach and the way out, the path alone taken", () => {
-    type PathOf<P extends string, M extends MethodName = "GET"> = Parameters<typeof g<P, M>>[0];
+    type PathOf<P extends string, M extends FetchMethodName = "GET"> = Parameters<
+      typeof g<P, M>
+    >[0];
     expectTypeOf<
       PathOf<"/re/12">
     >().toEqualTypeOf<"'/re/12' may or may not match '/re/:id(\\d+)': call the route with routerParams">();

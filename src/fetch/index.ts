@@ -6,5 +6,6 @@ export type {
   EndpointRouterParams,
   EndpointRoutes,
   FetchInstance,
+  FetchMethodName,
 } from "./client.ts";
 export type { IsOpaqueRoute, IsResolved, RedirectStatus, RouteNodes, Segments } from "./paths.ts";
