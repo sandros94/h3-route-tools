@@ -23,10 +23,9 @@ import type {
   PrefixRoutes,
   TypedFormData,
 } from "../src/index.ts";
+import { defineNamedGet, sku } from "./fixtures/fetch-endpoints.ts";
+import { Issue, NotFound } from "./fixtures/issue-api.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
-
-const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
-const Problem = z.object({ message: z.string() });
 
 const issues = defineEndpoint({
   validate: { params: z.object({ id: z.string() }) },
@@ -42,7 +41,7 @@ const issues = defineEndpoint({
       response: {
         201: Issue,
         202: z.object({ queued: z.literal(true) }),
-        404: Problem,
+        404: NotFound,
         409: z.null(),
       },
     },
@@ -63,6 +62,7 @@ const search = defineEndpoint({
 });
 const tunnel = defineEndpoint({
   method: ["CONNECT", "TRACE"],
+
   handler: () => null,
 });
 const fallback = defineEndpoint({ handler: () => "any" as const });
@@ -70,7 +70,7 @@ const remove = defineEndpoint({ method: "DELETE", handler: () => "deleted" as co
 const file = defineEndpoint({ method: "GET", handler: () => "content" as const });
 const root = defineEndpoint({ method: "GET", handler: () => "root" as const });
 
-type IR = InferRoutes<{
+type Routes = InferRoutes<{
   "/": typeof root;
   "/projects/:id/issues": typeof issues;
   "/projects/:id/issues/:number": typeof issue;
@@ -80,7 +80,7 @@ type IR = InferRoutes<{
   "/files/**:path": typeof file;
 }> &
   InferRoutes<{ "/any": typeof remove }>;
-type Tree = ToFetchdts<IR>;
+type Tree = ToFetchdts<Routes>;
 
 describe("ToFetchdts", () => {
   it("nests static segments, anonymous params and wildcards", () => {
@@ -162,204 +162,207 @@ describe("ToFetchdts", () => {
 
   it("projects generated route modules and mounted maps alike", () => {
     type Nitro = ToFetchdts<NitroRoutes>;
+
     expectTypeOf<
       TypedFetchResponseBody<Nitro, "/api/projects/web", "DELETE">
     >().toEqualTypeOf<undefined>();
     expectTypeOf<TypedFetchErrorBody<Nitro, "/api/projects/web", "GET">>().toEqualTypeOf<{
       message: string;
     }>();
-    type Mounted = ToFetchdts<PrefixRoutes<"/api", IR>>;
+
+    type Mounted = ToFetchdts<PrefixRoutes<"/api", Routes>>;
+
     expectTypeOf<TypedFetchResponseBody<Mounted, "/api/any", "PUT">>().toEqualTypeOf<"any">();
     expectTypeOf<TypedFetchResponseBody<Mounted, "/api", "GET">>().toEqualTypeOf<"root">();
   });
-});
 
-describe("ToFetchdts HEAD", () => {
-  const headed = defineEndpoint({
-    get: { handler: () => "got" as const },
-    head: {
-      validate: { response: { 200: z.literal("headed"), 404: Problem } },
-      handler: () => "headed" as const,
-    },
-  });
-  type Heads = ToFetchdts<InferRoutes<{ "/h": typeof headed; "/any": typeof fallback }>>;
-
-  it("types a HEAD operation without a body, as ofetch resolves it", () => {
-    expectTypeOf<TypedFetchResponseBody<Heads, "/h", "HEAD">>().toEqualTypeOf<undefined>();
-    expectTypeOf<TypedFetchErrorBody<Heads, "/h", "HEAD">>().toEqualTypeOf<undefined>();
-    expectTypeOf<TypedFetchResponseBody<Heads, "/h", "GET">>().toEqualTypeOf<"got">();
-  });
-
-  it("leaves HEAD of a method-less endpoint to fetchdts, which answers it by GET", () => {
-    expectTypeOf<
-      "HEAD" extends keyof Heads["/any"][typeof Endpoint] ? true : false
-    >().toEqualTypeOf<false>();
-    expectTypeOf<TypedFetchResponseBody<Heads, "/any", "HEAD">>().toEqualTypeOf<"any">();
-    expectTypeOf<TypedFetchResponseBody<Heads, "/any", "PUT">>().toEqualTypeOf<"any">();
-  });
-});
-
-const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const });
-const create = defineEndpoint({ method: "POST", handler: () => "created" as const });
-
-describe("ToFetchdts raw responses", () => {
-  const streams = defineEndpoint({
-    get: {
-      validate: { response: { 404: Problem } },
-      raw: { response: { 200: { "text/event-stream": true } } },
-      handler: () => new ReadableStream(),
-    },
-    post: {
-      validate: { response: { 404: Problem } },
-      raw: { response: { 200: { "text/csv": true } } },
-      handler: () => new ReadableStream(),
-    },
-    put: {
-      validate: { response: { 404: Problem } },
-      raw: { response: { 200: { "application/octet-stream": true } } },
-      handler: () => new ReadableStream(),
-    },
-  });
-  type Streams = ToFetchdts<InferRoutes<{ "/s": typeof streams }>>;
-
-  it("types a non-JSON raw status as ofetch detects its response type", () => {
-    expectTypeOf<TypedFetchResponseBody<Streams, "/s", "GET">>().toEqualTypeOf<
-      ReadableStream<Uint8Array>
-    >();
-    expectTypeOf<TypedFetchResponseBody<Streams, "/s", "POST">>().toEqualTypeOf<string>();
-    expectTypeOf<TypedFetchResponseBody<Streams, "/s", "PUT">>().toEqualTypeOf<Blob>();
-  });
-});
-
-describe("ToFetchdts request bodies", () => {
-  const upload = defineEndpoint({
-    method: "POST",
-    validate: {
-      body: {
-        "application/json": z.object({ title: z.string() }),
-        "multipart/form-data": z.object({ title: z.string(), file: z.file() }),
+  describe("HEAD", () => {
+    const headed = defineEndpoint({
+      get: { handler: () => "got" as const },
+      head: {
+        validate: { response: { 200: z.literal("headed"), 404: NotFound } },
+        handler: () => "headed" as const,
       },
-    },
+    });
+    type Heads = ToFetchdts<InferRoutes<{ "/h": typeof headed; "/any": typeof fallback }>>;
 
-    handler: () => null,
-  });
-  type Routes = InferRoutes<{ "/uploads": typeof upload }>;
-  type Uploads = ToFetchdts<Routes>;
-  type Body = Routes["/uploads"]["POST"]["body"];
+    it("types a HEAD operation without a body, as ofetch resolves it", () => {
+      expectTypeOf<TypedFetchResponseBody<Heads, "/h", "HEAD">>().toEqualTypeOf<undefined>();
+      expectTypeOf<TypedFetchErrorBody<Heads, "/h", "HEAD">>().toEqualTypeOf<undefined>();
+      expectTypeOf<TypedFetchResponseBody<Heads, "/h", "GET">>().toEqualTypeOf<"got">();
+    });
 
-  it("types a body of several media types as the union of their bodies", () => {
-    expectTypeOf<TypedFetchRequestBody<Uploads, "/uploads", "POST", never>>().toEqualTypeOf<
-      Body["application/json"] | Body["multipart/form-data"]
-    >();
-  });
-
-  it("ties no body to a content-type", () => {
-    type Request = TypedFetchRequestBody<Uploads, "/uploads", "POST", never>;
-    expectTypeOf({ title: "Bug" }).toExtend<Request>();
-    expectTypeOf<TypedFormData<{ title: string; file: File }>>().toExtend<Request>();
-    expectTypeOf<FormData>().toExtend<Request>();
-    expectTypeOf<URLSearchParams>().not.toExtend<Request>();
-  });
-});
-
-describe("ToFetchdts router precedence", () => {
-  type Shadow = ToFetchdts<
-    InferRoutes<{
-      "/c/search": typeof search;
-      "/c/:sku": typeof sku;
-      "/w/:one": typeof create;
-      "/w/**:rest": typeof sku;
-    }>
-  >;
-
-  it("lets fetchdts fall through to a less specific route answering the method", () => {
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "GET">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/x", "GET">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "GET">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "POST">>().toEqualTypeOf<"created">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "GET">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "HEAD">>().toEqualTypeOf<"sku">();
-    expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "HEAD">>().toEqualTypeOf<"sku">();
+    it("leaves HEAD of a method-less endpoint to fetchdts, which answers it by GET", () => {
+      expectTypeOf<
+        "HEAD" extends keyof Heads["/any"][typeof Endpoint] ? true : false
+      >().toEqualTypeOf<false>();
+      expectTypeOf<TypedFetchResponseBody<Heads, "/any", "HEAD">>().toEqualTypeOf<"any">();
+      expectTypeOf<TypedFetchResponseBody<Heads, "/any", "PUT">>().toEqualTypeOf<"any">();
+    });
   });
 
-  it("projects each route with its own methods only", () => {
-    expectTypeOf<keyof Shadow["/c"]["/search"][typeof Endpoint]>().toBeNever();
-    expectTypeOf<
-      keyof Shadow["/w"][typeof DynamicParam][typeof Endpoint]
-    >().toEqualTypeOf<"POST">();
+  describe("raw responses", () => {
+    const streams = defineEndpoint({
+      get: {
+        validate: { response: { 404: NotFound } },
+        raw: { response: { 200: { "text/event-stream": true } } },
+        handler: () => new ReadableStream(),
+      },
+      post: {
+        validate: { response: { 404: NotFound } },
+        raw: { response: { 200: { "text/csv": true } } },
+        handler: () => new ReadableStream(),
+      },
+      put: {
+        validate: { response: { 404: NotFound } },
+        raw: { response: { 200: { "application/octet-stream": true } } },
+        handler: () => new ReadableStream(),
+      },
+    });
+    type Streams = ToFetchdts<InferRoutes<{ "/s": typeof streams }>>;
+
+    it("types a non-JSON raw status as ofetch detects its response type", () => {
+      expectTypeOf<TypedFetchResponseBody<Streams, "/s", "GET">>().toEqualTypeOf<
+        ReadableStream<Uint8Array>
+      >();
+      expectTypeOf<TypedFetchResponseBody<Streams, "/s", "POST">>().toEqualTypeOf<string>();
+      expectTypeOf<TypedFetchResponseBody<Streams, "/s", "PUT">>().toEqualTypeOf<Blob>();
+    });
   });
 
-  it("falls through a route not registered for the method", () => {
-    type Methods = ToFetchdts<{
-      "/m/search": {
-        "QUERY": EndpointOperation<typeof search, "/m/search", "QUERY">;
-        "~registered": "QUERY";
-      };
-      "/m/:sku": EndpointRoute<typeof sku, "/m/:sku">;
-    }>;
-    expectTypeOf<TypedFetchResponseBody<Methods, "/m/search", "GET">>().toEqualTypeOf<"sku">();
-  });
-});
+  describe("request bodies", () => {
+    const upload = defineEndpoint({
+      method: "POST",
+      validate: {
+        body: {
+          "application/json": z.object({ title: z.string() }),
+          "multipart/form-data": z.object({ title: z.string(), file: z.file() }),
+        },
+      },
 
-const named = <const T extends string>(value: T) =>
-  defineEndpoint({ method: "GET", handler: () => value });
+      handler: () => null,
+    });
+    type UploadRoutes = InferRoutes<{ "/uploads": typeof upload }>;
+    type Uploads = ToFetchdts<UploadRoutes>;
+    type UploadBody = UploadRoutes["/uploads"]["POST"]["body"];
 
-describe("ToFetchdts rou3 route grammar", () => {
-  type Grammar = ToFetchdts<
-    InferRoutes<{
-      "/opt/:id?": ReturnType<typeof named<"opt">>;
-      "/star/:rest*": ReturnType<typeof named<"star">>;
-      "/grp{/:x}?/end": ReturnType<typeof named<"grp">>;
-      "/re/:id(\\d+)": ReturnType<typeof named<"re">>;
-      "/re/list": ReturnType<typeof named<"re-list">>;
-      "/mix/:name.:ext": ReturnType<typeof named<"mix">>;
-      "/catch/:path(.*)": ReturnType<typeof named<"catch">>;
-    }>
-  >;
+    it("types a body of several media types as the union of their bodies", () => {
+      expectTypeOf<TypedFetchRequestBody<Uploads, "/uploads", "POST", never>>().toEqualTypeOf<
+        UploadBody["application/json"] | UploadBody["multipart/form-data"]
+      >();
+    });
 
-  it("lands a route on the nodes its modifiers and groups expand into", () => {
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/opt", "GET">>().toEqualTypeOf<"opt">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/opt/1", "GET">>().toEqualTypeOf<"opt">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/star", "GET">>().toEqualTypeOf<"star">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/star/a/b", "GET">>().toEqualTypeOf<"star">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/end", "GET">>().toEqualTypeOf<"grp">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/1/end", "GET">>().toEqualTypeOf<"grp">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/catch", "GET">>().toEqualTypeOf<"catch">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/catch/a/b", "GET">>().toEqualTypeOf<"catch">();
+    it("ties no body to a content-type", () => {
+      type UploadRequestBody = TypedFetchRequestBody<Uploads, "/uploads", "POST", never>;
+
+      expectTypeOf({ title: "Bug" }).toExtend<UploadRequestBody>();
+      expectTypeOf<TypedFormData<{ title: string; file: File }>>().toExtend<UploadRequestBody>();
+      expectTypeOf<FormData>().toExtend<UploadRequestBody>();
+      expectTypeOf<URLSearchParams>().not.toExtend<UploadRequestBody>();
+    });
   });
 
-  it("projects a route a path may or may not reach as fetchdts matches it", () => {
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/re/12", "GET">>().toEqualTypeOf<"re">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/mix/a.b", "GET">>().toEqualTypeOf<"mix">();
-    expectTypeOf<TypedFetchResponseBody<Grammar, "/re/list", "GET">>().toEqualTypeOf<"re-list">();
+  describe("router precedence", () => {
+    const created = defineEndpoint({ method: "POST", handler: () => "created" as const });
+    type Shadow = ToFetchdts<
+      InferRoutes<{
+        "/c/search": typeof search;
+        "/c/:sku": typeof sku;
+        "/w/:one": typeof created;
+        "/w/**:rest": typeof sku;
+      }>
+    >;
+
+    it("lets fetchdts fall through to a less specific route answering the method", () => {
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "GET">>().toEqualTypeOf<"sku">();
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/c/x", "GET">>().toEqualTypeOf<"sku">();
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "GET">>().toEqualTypeOf<"sku">();
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "POST">>().toEqualTypeOf<"created">();
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a/b", "GET">>().toEqualTypeOf<"sku">();
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/c/search", "HEAD">>().toEqualTypeOf<"sku">();
+      expectTypeOf<TypedFetchResponseBody<Shadow, "/w/a", "HEAD">>().toEqualTypeOf<"sku">();
+    });
+
+    it("projects each route with its own methods only", () => {
+      expectTypeOf<keyof Shadow["/c"]["/search"][typeof Endpoint]>().toBeNever();
+      expectTypeOf<
+        keyof Shadow["/w"][typeof DynamicParam][typeof Endpoint]
+      >().toEqualTypeOf<"POST">();
+    });
+
+    it("falls through a route not registered for the method", () => {
+      type MethodTree = ToFetchdts<{
+        "/m/search": {
+          "QUERY": EndpointOperation<typeof search, "/m/search", "QUERY">;
+          "~registered": "QUERY";
+        };
+        "/m/:sku": EndpointRoute<typeof sku, "/m/:sku">;
+      }>;
+
+      expectTypeOf<TypedFetchResponseBody<MethodTree, "/m/search", "GET">>().toEqualTypeOf<"sku">();
+    });
   });
-});
 
-describe("ToFetchdts redirects", () => {
-  const Problem = z.object({ message: z.string() });
-  const mixed = defineEndpoint({
-    method: "GET",
-    validate: { response: { 200: z.object({ id: z.number() }), 302: z.null(), 404: Problem } },
+  describe("rou3 route grammar", () => {
+    type Grammar = ToFetchdts<
+      InferRoutes<{
+        "/opt/:id?": ReturnType<typeof defineNamedGet<"opt">>;
+        "/star/:rest*": ReturnType<typeof defineNamedGet<"star">>;
+        "/grp{/:x}?/end": ReturnType<typeof defineNamedGet<"grp">>;
+        "/re/:id(\\d+)": ReturnType<typeof defineNamedGet<"re">>;
+        "/re/list": ReturnType<typeof defineNamedGet<"re-list">>;
+        "/mix/:name.:ext": ReturnType<typeof defineNamedGet<"mix">>;
+        "/catch/:path(.*)": ReturnType<typeof defineNamedGet<"catch">>;
+      }>
+    >;
 
-    handler: () => null,
+    it("lands a route on the nodes its modifiers and groups expand into", () => {
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/opt", "GET">>().toEqualTypeOf<"opt">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/opt/1", "GET">>().toEqualTypeOf<"opt">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/star", "GET">>().toEqualTypeOf<"star">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/star/a/b", "GET">>().toEqualTypeOf<"star">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/end", "GET">>().toEqualTypeOf<"grp">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/grp/1/end", "GET">>().toEqualTypeOf<"grp">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/catch", "GET">>().toEqualTypeOf<"catch">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/catch/a/b", "GET">>().toEqualTypeOf<"catch">();
+    });
+
+    it("projects a route a path may or may not reach as fetchdts matches it", () => {
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/re/12", "GET">>().toEqualTypeOf<"re">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/mix/a.b", "GET">>().toEqualTypeOf<"mix">();
+      expectTypeOf<TypedFetchResponseBody<Grammar, "/re/list", "GET">>().toEqualTypeOf<"re-list">();
+    });
   });
-  const conditional = defineEndpoint({
-    method: "GET",
-    validate: { response: { 200: z.object({ id: z.number() }), 304: z.null(), 404: Problem } },
 
-    handler: () => null,
-  });
-  type Tree = ToFetchdts<InferRoutes<{ "/mixed": typeof mixed; "/cond": typeof conditional }>>;
+  describe("redirects", () => {
+    const mixed = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: z.object({ id: z.number() }), 302: z.null(), 404: NotFound } },
 
-  it("type the data and errors of an operation declaring a redirect as unknown", () => {
-    expectTypeOf<TypedFetchResponseBody<Tree, "/mixed">>().toEqualTypeOf<unknown>();
-    expectTypeOf<TypedFetchErrorBody<Tree, "/mixed">>().toEqualTypeOf<unknown>();
-  });
+      handler: () => null,
+    });
+    const conditional = defineEndpoint({
+      method: "GET",
+      validate: { response: { 200: z.object({ id: z.number() }), 304: z.null(), 404: NotFound } },
 
-  it("resolve a 304 without body, its errors as declared", () => {
-    expectTypeOf<TypedFetchResponseBody<Tree, "/cond">>().toEqualTypeOf<
-      { id: number } | undefined
-    >();
-    expectTypeOf<TypedFetchErrorBody<Tree, "/cond">>().toEqualTypeOf<{ message: string }>();
+      handler: () => null,
+    });
+    type RedirectTree = ToFetchdts<
+      InferRoutes<{ "/mixed": typeof mixed; "/cond": typeof conditional }>
+    >;
+
+    it("type the data and errors of an operation declaring a redirect as unknown", () => {
+      expectTypeOf<TypedFetchResponseBody<RedirectTree, "/mixed">>().toEqualTypeOf<unknown>();
+      expectTypeOf<TypedFetchErrorBody<RedirectTree, "/mixed">>().toEqualTypeOf<unknown>();
+    });
+
+    it("resolve a 304 without body, its errors as declared", () => {
+      expectTypeOf<TypedFetchResponseBody<RedirectTree, "/cond">>().toEqualTypeOf<
+        { id: number } | undefined
+      >();
+      expectTypeOf<TypedFetchErrorBody<RedirectTree, "/cond">>().toEqualTypeOf<{
+        message: string;
+      }>();
+    });
   });
 });
