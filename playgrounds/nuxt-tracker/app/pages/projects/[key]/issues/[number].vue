@@ -23,10 +23,15 @@ if (fetchError) {
   throw createError({ status: fetchError.status, statusText: fetchError.statusText, fatal: true });
 }
 
+// The author edits the title and body and closes or reopens the issue, the owner of the project edits anything
+const isOwner = computed(() => project.value?.owner === user.value?.username);
+const isAuthor = computed(() => issue.value?.author === user.value?.username);
+
 const isEditing = ref(false);
 const draft = reactive({
   title: "",
   body: "",
+  status: "open" as IssueStatus,
   priority: "medium" as IssuePriority,
   labels: "",
   assignee: "",
@@ -35,11 +40,12 @@ const error = ref<string>();
 
 function startEditing() {
   if (!issue.value) return;
-  const { title, body, priority, labels, assignee } = issue.value;
+  const { title, body, status, priority, labels, assignee } = issue.value;
 
   Object.assign(draft, {
     title,
     body,
+    status,
     priority,
     labels: labels.join(", "),
     assignee: assignee ?? "",
@@ -70,6 +76,8 @@ async function save(patch: IssuePatch) {
 }
 
 function saveDraft() {
+  if (!isOwner.value) return save({ title: draft.title, body: draft.body });
+
   return save({
     ...draft,
     labels: splitLabels(draft.labels),
@@ -91,6 +99,9 @@ async function removeIssue() {
 const commentSchemas = getEndpointSchemas("/api/projects/:key/issues/:number/comments");
 const commentError = ref<string>();
 
+const editedComment = reactive({ id: 0, body: "" });
+const editedCommentSchemas = getEndpointSchemas("/api/projects/:key/issues/:number/comments/:id");
+
 async function addComment(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
@@ -110,6 +121,37 @@ async function addComment(event: SubmitEvent) {
   form.reset();
   await refreshComments();
 }
+
+function editComment({ id, body }: { id: number; body: string }) {
+  Object.assign(editedComment, { id, body });
+}
+
+async function saveComment() {
+  const validation = await editedCommentSchemas.PATCH.text["~standard"].validate(
+    editedComment.body,
+  );
+  commentError.value = validation.issues?.[0]?.message;
+  if (validation.issues) return;
+
+  await $endpointFetch("/api/projects/:key/issues/:number/comments/:id", {
+    method: "PATCH",
+    routerParams: { ...routerParams.value, id: editedComment.id },
+    headers: { "content-type": "text/plain" },
+    body: validation.value,
+  });
+  editedComment.id = 0;
+  await refreshComments();
+}
+
+async function removeComment(id: number) {
+  if (!confirm("Delete this comment?")) return;
+
+  await $endpointFetch("/api/projects/:key/issues/:number/comments/:id", {
+    method: "DELETE",
+    routerParams: { ...routerParams.value, id },
+  });
+  await refreshComments();
+}
 </script>
 
 <template>
@@ -127,32 +169,43 @@ async function addComment(event: SubmitEvent) {
       </p>
       <p>{{ issue.body }}</p>
       <p>
-        <button type="button" @click="startEditing">Edit</button>
-        <button v-if="issue.status !== 'closed'" type="button" @click="save({ status: 'closed' })">
-          Close
-        </button>
-        <button v-else type="button" @click="save({ status: 'open' })">Reopen</button>
-        <button v-if="project.owner === user?.username" type="button" @click="removeIssue">
-          Delete
-        </button>
+        <template v-if="isOwner || isAuthor">
+          <button type="button" @click="startEditing">Edit</button>
+          <button
+            v-if="issue.status !== 'closed'"
+            type="button"
+            @click="save({ status: 'closed' })"
+          >
+            Close
+          </button>
+          <button v-else type="button" @click="save({ status: 'open' })">Reopen</button>
+        </template>
+        <button v-if="isOwner" type="button" @click="removeIssue">Delete</button>
       </p>
     </template>
 
     <form v-else @submit.prevent="saveDraft">
       <input v-model="draft.title" placeholder="Title" required />
       <textarea v-model="draft.body" placeholder="Description" />
-      <select v-model="draft.priority">
-        <option v-for="priority in ISSUE_PRIORITIES" :key="priority" :value="priority">
-          {{ priority }}
-        </option>
-      </select>
-      <select v-model="draft.assignee">
-        <option value="">nobody</option>
-        <option v-for="member in users" :key="member.id" :value="member.username">
-          {{ member.username }}
-        </option>
-      </select>
-      <input v-model="draft.labels" placeholder="Labels, comma separated" />
+      <template v-if="isOwner">
+        <select v-model="draft.status">
+          <option v-for="status in ISSUE_STATUSES" :key="status" :value="status">
+            {{ status }}
+          </option>
+        </select>
+        <select v-model="draft.priority">
+          <option v-for="priority in ISSUE_PRIORITIES" :key="priority" :value="priority">
+            {{ priority }}
+          </option>
+        </select>
+        <select v-model="draft.assignee">
+          <option value="">nobody</option>
+          <option v-for="member in users" :key="member.id" :value="member.username">
+            {{ member.username }}
+          </option>
+        </select>
+        <input v-model="draft.labels" placeholder="Labels, comma separated" />
+      </template>
       <p>
         <button type="submit">Save</button>
         <button type="button" @click="isEditing = false">Cancel</button>
@@ -162,8 +215,25 @@ async function addComment(event: SubmitEvent) {
 
     <h2>Comments</h2>
     <article v-for="entry in comments" :key="entry.id">
-      <p><strong>{{ entry.author }}</strong> <small>{{ entry.createdAt }}</small></p>
-      <p>{{ entry.body }}</p>
+      <p>
+        <strong>{{ entry.author }}</strong> <small>{{ entry.createdAt }}</small>
+        <button v-if="entry.author === user?.username" type="button" @click="editComment(entry)">
+          Edit
+        </button>
+        <button
+          v-if="entry.author === user?.username || isOwner"
+          type="button"
+          @click="removeComment(entry.id)"
+        >
+          Delete
+        </button>
+      </p>
+      <form v-if="editedComment.id === entry.id" novalidate @submit.prevent="saveComment">
+        <textarea v-model="editedComment.body" />
+        <button type="submit">Save</button>
+        <button type="button" @click="editedComment.id = 0">Cancel</button>
+      </form>
+      <p v-else>{{ entry.body }}</p>
     </article>
     <form novalidate @submit.prevent="addComment">
       <textarea name="body" placeholder="Leave a comment" />

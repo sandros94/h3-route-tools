@@ -5,7 +5,7 @@ import { z } from "zod";
 export default defineEndpoint({
   openapi: { tags: ["auth"], summary: "Sign in" },
   validate: {
-    body: z.object({ username: z.string(), password: z.string() }),
+    body: z.object({ username: z.string(), password: z.string().max(128) }),
     response: { 200: User, 401: APIError },
   },
 
@@ -34,7 +34,7 @@ async function tryLoadAccount(username: string) {
   const { rows } = await useDatabase().sql<{
     rows: (z.infer<typeof User> & { passwordHash: string })[];
   }> /* sql */ `
-    SELECT * FROM users WHERE username = ${username}
+    SELECT id, username, createdAt, passwordHash FROM users WHERE username = ${username}
   `;
   return rows[0];
 }

@@ -1,37 +1,35 @@
 import { definePlugin } from "nitro";
 import { useDatabase } from "nitro/database";
 
-const NOW = /* sql */ `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
-
 export default definePlugin(async () => {
   await useDatabase().exec(/* sql */ `
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       passwordHash TEXT NOT NULL,
-      createdAt TEXT NOT NULL DEFAULT ${NOW}
+      createdAt TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY,
       key TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
       ownerId INTEGER NOT NULL REFERENCES users (id),
-      createdAt TEXT NOT NULL DEFAULT ${NOW}
+      createdAt TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS issues (
       id INTEGER PRIMARY KEY,
       projectId INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
       number INTEGER NOT NULL,
       title TEXT NOT NULL,
-      body TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'open',
-      priority TEXT NOT NULL DEFAULT 'medium',
-      labels TEXT NOT NULL DEFAULT '[]',
+      body TEXT NOT NULL,
+      status TEXT NOT NULL,
+      priority TEXT NOT NULL,
+      labels TEXT NOT NULL,
       assigneeId INTEGER REFERENCES users (id) ON DELETE SET NULL,
       authorId INTEGER NOT NULL REFERENCES users (id),
-      createdAt TEXT NOT NULL DEFAULT ${NOW},
-      updatedAt TEXT NOT NULL DEFAULT ${NOW},
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
       UNIQUE (projectId, number)
     );
     CREATE TABLE IF NOT EXISTS comments (
@@ -39,7 +37,7 @@ export default definePlugin(async () => {
       issueId INTEGER NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
       authorId INTEGER NOT NULL REFERENCES users (id),
       body TEXT NOT NULL,
-      createdAt TEXT NOT NULL DEFAULT ${NOW}
+      createdAt TEXT NOT NULL
     );
     CREATE VIEW IF NOT EXISTS projectDetails AS
       SELECT projects.*, owner.username AS owner,

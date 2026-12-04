@@ -18,8 +18,9 @@ export default defineEndpoint({
     openapi: { summary: "Every project" },
     validate: { response: { 200: z.array(Project), 401: APIError } },
     handler: async () => {
-      const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `
-        SELECT * FROM projectDetails ORDER BY createdAt DESC
+      const { rows } = await useDatabase().sql<{ rows: z.infer<typeof Project>[] }> /* sql */ `
+        SELECT key, name, description, owner, openIssues, createdAt FROM projectDetails
+        ORDER BY createdAt DESC
       `;
       return rows;
     },
@@ -32,28 +33,30 @@ export default defineEndpoint({
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
-      const project = await event.req.json();
+      const fields = await event.req.json();
 
-      if (!(await addProject(project, user.id))) {
-        throw HTTPError.status(409, "Conflict", { message: `${project.key} is taken` });
-      }
+      const project = await tryAddProject(user.id, fields);
+      if (!project) throw HTTPError.status(409, "Conflict", { message: `${fields.key} is taken` });
 
       event.res.status = 201;
 
-      return requireProject(project.key);
+      return { ...project, owner: user.username, openIssues: 0 };
     },
   },
 });
 
-/** Adds a project owned by a user, and returns `false` when its key is taken. */
-async function addProject(
-  { key, name, description }: z.output<typeof NewProject>,
+/** Adds a project owned by a user, or returns `undefined` when its key is taken. */
+async function tryAddProject(
   ownerId: number,
-): Promise<boolean> {
-  const { changes } = await useDatabase().sql`
-    INSERT INTO projects (key, name, description, ownerId)
-    VALUES (${key}, ${name}, ${description}, ${ownerId})
+  { key, name, description }: z.output<typeof NewProject>,
+) {
+  const { rows } = await useDatabase().sql<{
+    rows: Omit<z.infer<typeof Project>, "owner" | "openIssues">[];
+  }> /* sql */ `
+    INSERT INTO projects (key, name, description, ownerId, createdAt)
+    VALUES (${key}, ${name}, ${description}, ${ownerId}, ${new Date().toISOString()})
     ON CONFLICT (key) DO NOTHING
+    RETURNING key, name, description, createdAt
   `;
-  return Boolean(changes);
+  return rows[0];
 }
