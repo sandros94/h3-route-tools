@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { registerRoute, resolveRecords } from "../../src/nitro/register.ts";
+import { toRecordRoute, resolveRecords } from "../../src/nitro/register.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const fixtures = join(root, "test/nitro/fixtures/app/lib");
@@ -42,8 +42,8 @@ describe("resolveRecords", () => {
   });
 });
 
-describe("registerRoute", () => {
+describe("toRecordRoute", () => {
   it("serves every path of a record registered at the root", () => {
-    expect(registerRoute({ route: "/" })).toBe("/**");
+    expect(toRecordRoute({ route: "/" })).toBe("/**");
   });
 });

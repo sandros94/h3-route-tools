@@ -57,16 +57,6 @@ export interface InlineConfig {
 }
 
 /**
- * The base document every merged document starts from: the info of nitro's own OpenAPI document.
- *
- * @example
- * const { title, version } = DEFAULT_DOCUMENT.info;
- */
-export const DEFAULT_DOCUMENT: OpenAPIBaseDocument = {
-  info: { title: "Nitro Server Routes", version: "1.0.0" },
-};
-
-/**
  * A handler module that failed to import.
  *
  * @example
@@ -101,6 +91,16 @@ export interface PrerenderedDocument extends DocumentBuild {
 }
 
 /**
+ * The base document every merged document starts from: the info of nitro's own OpenAPI document.
+ *
+ * @example
+ * const { title, version } = DEFAULT_DOCUMENT.info;
+ */
+export const DEFAULT_DOCUMENT: OpenAPIBaseDocument = {
+  info: { title: "Nitro Server Routes", version: "1.0.0" },
+};
+
+/**
  * Merges the config files over the inline options, each file over the ones after it, as `files` lists them highest priority first:
  *
  * - `document` through `mergeObject`, then over {@link DEFAULT_DOCUMENT} for what no source sets
@@ -115,23 +115,23 @@ export function resolveConfig(
   inline: InlineConfig,
   { files }: { files: readonly OpenAPIConfig[] },
 ): OpenAPIGeneratorConfig {
-  const { document, ...merged } = files.reduceRight<OpenAPIConfig>(
+  const { document, ...generatorConfig } = files.reduceRight<OpenAPIConfig>(
     (merged, file) => ({
       ...merged,
       ...file,
       document: file.document ? mergeObject(merged.document ?? {}, file.document) : merged.document,
       diagnostics: { ...merged.diagnostics, ...file.diagnostics },
-      jsonSchema: byVendor(merged.jsonSchema, file.jsonSchema),
-      libraryOptions: byVendor(merged.libraryOptions, file.libraryOptions),
+      jsonSchema: mergeByVendor(merged.jsonSchema, file.jsonSchema),
+      libraryOptions: mergeByVendor(merged.libraryOptions, file.libraryOptions),
     }),
     { document: inline.document, diagnostics: inline.diagnostics },
   );
-  const set = Object.entries(merged).filter(([, value]) => value !== undefined);
-  return { ...Object.fromEntries(set), document: mergeObject(DEFAULT_DOCUMENT, document ?? {}) };
-}
+  const definedEntries = Object.entries(generatorConfig).filter(([, value]) => value !== undefined);
 
-function byVendor<T extends object>(later: T | undefined, earlier: T | undefined): T | undefined {
-  return later && earlier ? { ...later, ...earlier } : (earlier ?? later);
+  return {
+    ...Object.fromEntries(definedEntries),
+    document: mergeObject(DEFAULT_DOCUMENT, document ?? {}),
+  };
 }
 
 /**
@@ -149,104 +149,46 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
   failures: LoadFailure[];
   shadowed: ShadowedOperation[];
 }> {
+  // The GET routes nitro also serves HEAD by, as its router copies them for HEAD: the first GET route of each pattern no HEAD route has.
+  const headPatterns = new Set(
+    routes.filter(({ method }) => method.toUpperCase() === "HEAD").map(({ route }) => route),
+  );
+  const headRoutes = new Set<RouteLoader>();
+  for (const route of routes) {
+    if (route.method.toUpperCase() !== "GET" || headPatterns.has(route.route)) continue;
+    headPatterns.add(route.route);
+    headRoutes.add(route);
+  }
+
   const failures: LoadFailure[] = [];
   const shadowed: ShadowedOperation[] = [];
-  const heads = headRoutes(routes);
   const loaded = await Promise.all(
     routes.map(async (loader) => {
       const { route, method, base = "", record, load } = loader;
       try {
         const handler = (await load()).default;
         if (!isApp(handler)) return [{ route, method, handler }];
-        const entries = subAppEntries(handler, { route, method, base });
+
+        const entries = getSubAppEntries(handler, { route, method, base });
         if (record === undefined) return entries;
-        const by = shadowingRoutes(loader, routes);
-        return entries.flatMap((entry) => unshadowed(entry, { record, by, heads, shadowed }));
+        const shadowing = getShadowingRoutes(loader, routes);
+
+        return entries.flatMap((entry) =>
+          dropShadowedMethods(entry, { record, shadowing, headRoutes, shadowed }),
+        );
       } catch (error) {
         failures.push({
           route,
           method,
           message: error instanceof Error ? error.message : String(error),
         });
+
         return [];
       }
     }),
   );
+
   return { entries: loaded.flat(), failures, shadowed };
-}
-
-/**
- * The nitro routes rou3 serves before the route of a record for the paths under its prefix: each route whose paths the record's route matches, off the catch-all the record's route lands on, or on it and outranking the record's bare `**` there. A bare `**` for every method ties with it, nitro serving the one registered first, and is left out.
- */
-function shadowingRoutes(loader: RouteLoader, routes: readonly RouteLoader[]): RouteLoader[] {
-  const wildcard = loader.route.replace(/\*\*$/, "**:_");
-  return routes.filter((other) => {
-    if (other === loader) return false;
-    const relation = compareRoutes(other.route, loader.route);
-    if (relation !== "subset" && relation !== "equal") return false;
-    if (!["equal", "superset"].includes(compareRoutes(other.route, wildcard))) {
-      return relation === "subset";
-    }
-    return !(other.route.endsWith("/**") && other.method === "");
-  });
-}
-
-function unshadowed(
-  entry: OpenAPIRouteEntry,
-  {
-    record,
-    by,
-    heads,
-    shadowed,
-  }: {
-    record: string;
-    by: readonly RouteLoader[];
-    heads: ReadonlySet<RouteLoader>;
-    shadowed: ShadowedOperation[];
-  },
-): OpenAPIRouteEntry[] {
-  const takers = by.filter((other) => compareRoutes(other.route, entry.route) === "superset");
-  if (takers.length === 0) return [entry];
-  const methods = entry.method
-    ? [entry.method.toUpperCase()]
-    : (getEndpointDefinition(entry.handler)?.method ?? [""]);
-  const kept = methods.filter((method) => {
-    const taker = takers.find((other) => serves(other, { method, heads }));
-    if (!taker) return true;
-    shadowed.push({
-      route: entry.route,
-      method,
-      record,
-      by: { route: taker.route, method: taker.method },
-    });
-    return false;
-  });
-  if (kept.length === methods.length) return [entry];
-  return kept.map((method) => ({ ...entry, method }));
-}
-
-function serves(
-  route: RouteLoader,
-  { method, heads }: { method: string; heads: ReadonlySet<RouteLoader> },
-): boolean {
-  const registered = route.method.toUpperCase();
-  return registered === "" || registered === method || (method === "HEAD" && heads.has(route));
-}
-
-/**
- * The GET routes nitro also serves HEAD by, as its router copies them for HEAD: the first GET route of each pattern no HEAD route has.
- */
-function headRoutes(routes: readonly RouteLoader[]): Set<RouteLoader> {
-  const handled = new Set(
-    routes.filter(({ method }) => method.toUpperCase() === "HEAD").map(({ route }) => route),
-  );
-  const copied = new Set<RouteLoader>();
-  for (const route of routes) {
-    if (route.method.toUpperCase() !== "GET" || handled.has(route.route)) continue;
-    handled.add(route.route);
-    copied.add(route);
-  }
-  return copied;
 }
 
 /**
@@ -268,9 +210,10 @@ export async function buildDocument(
   },
 ): Promise<DocumentBuild> {
   const { document, diagnostics } = await generateOpenAPIDocument(entries, config);
+
   const severity =
     config.diagnostics?.["record-shadowed"] ?? DIAGNOSTIC_SEVERITY["record-shadowed"];
-  const reported: Diagnostic[] =
+  const shadowDiagnostics: Diagnostic[] =
     severity === "off"
       ? []
       : shadowed.map(({ route, method, record, by }) => ({
@@ -280,7 +223,8 @@ export async function buildDocument(
           ...(method && { method }),
           message: `${method || "*"} ${route} of the record under ${record} is never served: nitro serves it by ${by.method || "*"} ${by.route}`,
         }));
-  return { document, diagnostics: [...diagnostics, ...reported], failures };
+
+  return { document, diagnostics: [...diagnostics, ...shadowDiagnostics], failures };
 }
 
 /**
@@ -294,20 +238,31 @@ export function formatReport({
   diagnostics,
   failures,
 }: Pick<DocumentBuild, "diagnostics" | "failures">): string | undefined {
+  const reported = diagnostics.filter(({ severity }) => severity !== "info");
+
   const lines = [
     ...failures.map(
       ({ route, method, message }) => `error load-failed ${method || "*"} ${route}: ${message}`,
     ),
-    ...(diagnostics.some(({ severity }) => severity !== "info")
-      ? [formatDiagnostics(diagnostics.filter(({ severity }) => severity !== "info"))]
-      : []),
+    ...(reported.length > 0 ? [formatDiagnostics(reported)] : []),
   ];
+
   return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
+// #region internal
+
+function mergeByVendor<T extends object>(
+  later: T | undefined,
+  earlier: T | undefined,
+): T | undefined {
+  return later && earlier ? { ...later, ...earlier } : (earlier ?? later);
 }
 
 function isApp(handler: unknown): handler is H3Core {
   if (typeof handler !== "object" || handler === null) return false;
   const app = handler as Partial<H3Core>;
+
   return (
     typeof app.handler === "function" &&
     Array.isArray(app["~routes"]) &&
@@ -315,11 +270,12 @@ function isApp(handler: unknown): handler is H3Core {
   );
 }
 
-function subAppEntries(
+function getSubAppEntries(
   app: H3Core,
   { route, method, base }: { route: string; method: string; base: string },
 ): OpenAPIRouteEntry[] {
   const outer = routeToRegExp(route);
+
   return getRouteEntries(app).flatMap((entry) => {
     const inner = (entry.method ?? "").toUpperCase();
     if (method && inner && inner !== method) return [];
@@ -330,6 +286,77 @@ function subAppEntries(
           ? entry.route.slice(base.length)
           : undefined;
     if (path === undefined || !outer.test(path)) return [];
+
     return [{ ...entry, route: path, method: inner || method }];
   });
 }
+
+/**
+ * The nitro routes rou3 serves before the route of a record for the paths under its prefix: each route whose paths the record's route matches, off the catch-all the record's route lands on, or on it and outranking the record's bare `**` there. A bare `**` for every method ties with it, nitro serving the one registered first, and is left out.
+ */
+function getShadowingRoutes(loader: RouteLoader, routes: readonly RouteLoader[]): RouteLoader[] {
+  const wildcard = loader.route.replace(/\*\*$/, "**:_");
+
+  return routes.filter((other) => {
+    if (other === loader) return false;
+    const relation = compareRoutes(other.route, loader.route);
+    if (relation !== "subset" && relation !== "equal") return false;
+    if (!["equal", "superset"].includes(compareRoutes(other.route, wildcard))) {
+      return relation === "subset";
+    }
+
+    return !(other.route.endsWith("/**") && other.method === "");
+  });
+}
+
+function dropShadowedMethods(
+  entry: OpenAPIRouteEntry,
+  {
+    record,
+    shadowing,
+    headRoutes,
+    shadowed,
+  }: {
+    record: string;
+    shadowing: readonly RouteLoader[];
+    headRoutes: ReadonlySet<RouteLoader>;
+    shadowed: ShadowedOperation[];
+  },
+): OpenAPIRouteEntry[] {
+  const takers = shadowing.filter(
+    (other) => compareRoutes(other.route, entry.route) === "superset",
+  );
+  if (takers.length === 0) return [entry];
+
+  const methods = entry.method
+    ? [entry.method.toUpperCase()]
+    : (getEndpointDefinition(entry.handler)?.method ?? [""]);
+  const kept = methods.filter((method) => {
+    const taker = takers.find((other) => isServing(other, { method, headRoutes }));
+    if (!taker) return true;
+    shadowed.push({
+      route: entry.route,
+      method,
+      record,
+      by: { route: taker.route, method: taker.method },
+    });
+
+    return false;
+  });
+  if (kept.length === methods.length) return [entry];
+
+  return kept.map((method) => ({ ...entry, method }));
+}
+
+function isServing(
+  loader: RouteLoader,
+  { method, headRoutes }: { method: string; headRoutes: ReadonlySet<RouteLoader> },
+): boolean {
+  const registered = loader.method.toUpperCase();
+
+  return (
+    registered === "" || registered === method || (method === "HEAD" && headRoutes.has(loader))
+  );
+}
+
+// #endregion

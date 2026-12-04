@@ -9,7 +9,7 @@ import type { ServedRoute } from "../../src/nitro/routes.ts";
 import {
   renderChecks,
   renderDeclarations,
-  typesFiles,
+  resolveTypesFiles,
   writeTypes,
 } from "../../src/nitro/typegen.ts";
 
@@ -163,7 +163,7 @@ undefined as unknown satisfies ParamsIssues<"/notes/:id", Module0>;
 describe("writeTypes", () => {
   it("writes the declarations, and the checks only while there is something to check", async () => {
     const buildDir = mkdtempSync(join(tmpdir(), "route-tools-write-"));
-    const files = typesFiles({ buildDir });
+    const files = resolveTypesFiles({ buildDir });
     expect(await writeTypes(routes, { buildDir })).toEqual([files.declarations, files.checks]);
     expect(await writeTypes(routes, { buildDir })).toEqual([]);
     expect(await writeTypes([], { buildDir })).toEqual([files.declarations, files.checks]);
