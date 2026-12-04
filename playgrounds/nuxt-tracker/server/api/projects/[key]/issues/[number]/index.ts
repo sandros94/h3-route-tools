@@ -104,7 +104,7 @@ async function tryEditIssue(userId: number, key: string, number: number, patch: 
         WHEN ${Number(assignee !== undefined)} THEN (SELECT id FROM users WHERE username = ${assignee ?? null})
         ELSE assigneeId
       END,
-      updatedAt = ${new Date().toISOString()}
+      updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     WHERE projectId = (SELECT id FROM projects WHERE key = ${key}) AND number = ${number}
       AND (
         ${userId} = (SELECT ownerId FROM projects WHERE id = issues.projectId)

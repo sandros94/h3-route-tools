@@ -62,7 +62,7 @@ export default defineEndpoint({
 /** Points a link of its owner to another target, or returns `undefined` when they own no such link. */
 async function tryRetargetLink(ownerId: number, slug: string, target: string) {
   const { rows } = await useDatabase().sql<{ rows: Link[] }> /* sql */ `
-    UPDATE links SET target = ${target}, updatedAt = ${new Date().toISOString()}
+    UPDATE links SET target = ${target}, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     WHERE slug = ${slug} AND ownerId = ${ownerId}
     RETURNING slug, target, (SELECT count(*) FROM clicks WHERE linkId = links.id) AS clicks,
       createdAt, updatedAt
