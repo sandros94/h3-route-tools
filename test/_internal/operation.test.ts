@@ -3,28 +3,57 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createOperationHandler } from "../../src/_internal/operation.ts";
-import type { OperationDefinition } from "../../src/index.ts";
+import type { OperationDefinition } from "../../src/endpoint.ts";
 
 describe("createOperationHandler", () => {
-  it("never skips validation for a media type h3 accepts", async () => {
-    const Body = z.object({ n: z.number() });
-    const handler = vi.fn<(event: H3Event) => Promise<unknown>>(async (event) => event.req.json());
-    const operation = createOperation({
-      body: { "application/json;charset=utf-8": Body },
-      handler,
+  describe("body gate", () => {
+    it("never skips validation for a media type h3 accepts", async () => {
+      const Body = z.object({ n: z.number() });
+      const handler = vi.fn<(event: H3Event) => Promise<unknown>>(async (event) =>
+        event.req.json(),
+      );
+      const operation = createOperation({
+        body: { "application/json;charset=utf-8": Body },
+        handler,
+      });
+      const handlePost = createOperationHandler(operation, { method: ["POST"], middleware: [] });
+
+      const response = await handlePost.fetch(
+        new Request("http://localhost/", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: '{"n":"x"}',
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ message: "Validation failed" });
     });
-    const handlePost = createOperationHandler(operation, { method: ["POST"], middleware: [] });
 
-    const response = await handlePost.fetch(
-      new Request("http://localhost/", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: '{"n":"x"}',
-      }),
-    );
+    it("refuses a body announced without Content-Type with a 415", async () => {
+      const operation = createOperation({
+        body: { "application/json": z.object({ n: z.number() }).optional() },
+        handler: () => "ok",
+      });
+      const handlePost = createOperationHandler(operation, { method: ["POST"], middleware: [] });
+      const send = (headers: Record<string, string>) =>
+        handlePost.fetch(new Request("http://localhost/", { method: "POST", headers }));
+      const announcing: Record<string, string>[] = [
+        { "transfer-encoding": "chunked" },
+        { "content-length": "3" },
+      ];
 
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ message: "Validation failed" });
+      for (const headers of announcing) {
+        const response = await send(headers);
+
+        expect(response.status).toBe(415);
+        expect(await response.json()).toMatchObject({
+          message: "Missing Content-Type. Expected one of: application/json",
+        });
+      }
+      expect((await send({ "content-length": "0" })).status).toBe(200);
+      expect((await send({})).status).toBe(200);
+    });
   });
 
   describe("timing", () => {

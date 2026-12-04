@@ -10,7 +10,13 @@ describe("Serialize", () => {
   it("drops undefined, function and symbol properties", () => {
     type Input = { id: number; note: undefined; run: () => void; tag: symbol };
 
-    expectTypeOf<Simplify<Serialize<Input>>>().toEqualTypeOf<{ id: number }>();
+    expectTypeOf<Serialize<Input>>().toEqualTypeOf<{ id: number }>();
+  });
+
+  it("resolves nested objects to their serialized shape", () => {
+    type Wire = Serialize<{ user: { createdAt: Date; tags: string[] } }>;
+
+    expectTypeOf<Wire>().toEqualTypeOf<{ user: { createdAt: string; tags: string[] } }>();
   });
 
   it("turns Map and Set into empty objects", () => {
@@ -37,18 +43,3 @@ describe("Serialize", () => {
     expectTypeOf<Serialize<unknown>>().toBeUnknown();
   });
 });
-
-describe("Simplify", () => {
-  it("resolves nested Serialize results to their concrete shape", () => {
-    type Wire = Simplify<Serialize<{ user: { createdAt: Date; tags: string[] } }>>;
-
-    expectTypeOf<Wire>().toEqualTypeOf<{ user: { createdAt: string; tags: string[] } }>();
-  });
-});
-
-/** Deeply resolves a type to its concrete shape, so nested results compare by structure. */
-type Simplify<T> = T extends unknown[] | Date
-  ? T
-  : T extends object
-    ? { [K in keyof T]: Simplify<T[K]> }
-    : T;
