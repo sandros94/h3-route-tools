@@ -144,8 +144,6 @@ describe("toOpenAPIPaths", () => {
 });
 
 describe("scanRoute", () => {
-  const paths = (route: string) => scanRoute(route).templates.map(({ path }) => path);
-
   it("templates a route without optional syntax once, as toOpenAPIPath does", () => {
     expect(scanRoute("/files/**:path")).toEqual({
       templates: [{ ...toOpenAPIPath("/files/**:path"), route: "/files/**:path" }],
@@ -161,9 +159,9 @@ describe("scanRoute", () => {
       ],
       captures: ["x"],
     });
-    expect(paths("/book{s}?")).toEqual(["/books", "/book"]);
-    expect(paths("/grp{/:x}?")).toEqual(["/grp/{x}", "/grp"]);
-    expect(paths("/a.b{.:ext}?")).toEqual(["/a.b.{ext}", "/a.b"]);
+    expect(toTemplatePaths("/book{s}?")).toEqual(["/books", "/book"]);
+    expect(toTemplatePaths("/grp{/:x}?")).toEqual(["/grp/{x}", "/grp"]);
+    expect(toTemplatePaths("/a.b{.:ext}?")).toEqual(["/a.b.{ext}", "/a.b"]);
     expect(scanRoute("/mul/:rest*").templates).toEqual([
       {
         path: "/mul/{rest}",
@@ -177,8 +175,9 @@ describe("scanRoute", () => {
 
   it("gives each expansion as a route rou3 reads back as it, an unnamed `(.*)` group included", () => {
     const { templates } = scanRoute("/x/:id(\\d+)(.*){/y}?");
+
     expect(templates.map(({ route }) => route)).toEqual(["/x/:id(\\d+)(.*)/y", "/x/:id(\\d+)(.*)"]);
-    for (const { path, route } of templates) expect(paths(route)).toEqual([path]);
+    for (const { path, route } of templates) expect(toTemplatePaths(route)).toEqual([path]);
   });
 
   it("keeps the first of the expansions sharing a template, as rou3 matches it", () => {
@@ -193,7 +192,7 @@ describe("scanRoute", () => {
   });
 
   it("reports a zero-width match within one rou3 node as a loss of its only template", () => {
-    expect(paths("/wild/**")).toEqual(["/wild/{_}"]);
+    expect(toTemplatePaths("/wild/**")).toEqual(["/wild/{_}"]);
     expect(
       scanRoute("/files/:path(.*)").templates.map(({ path, losses }) => [path, losses]),
     ).toEqual([["/files/{path}", [{ kind: "catch-all", param: "path" }]]]);
@@ -203,3 +202,7 @@ describe("scanRoute", () => {
     ]);
   });
 });
+
+function toTemplatePaths(route: string): string[] {
+  return scanRoute(route).templates.map(({ path }) => path);
+}

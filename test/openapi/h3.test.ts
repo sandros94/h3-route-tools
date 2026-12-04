@@ -14,9 +14,9 @@ import type {
   GeneratedOpenAPIDocument,
   OpenAPIGeneratorConfig,
 } from "../../src/openapi/index.ts";
+import { info } from "./generator.ts";
 import { openAPIErrors } from "./oas-validator.ts";
 
-const info = { title: "Tracker", version: "1.0.0" };
 const config: OpenAPIGeneratorConfig = { document: { info } };
 
 const Issue = z.object({ id: z.number(), title: z.string() });
@@ -36,12 +36,6 @@ const issues = defineEndpoint({
 const ping = defineEndpoint({ handler: () => "pong" });
 const health = defineHandler(() => ({ ok: true }));
 
-async function documentOf(app: H3, path = "/_openapi.json") {
-  const res = await app.request(path);
-  expect(res.status).toBe(200);
-  return (await res.json()) as GeneratedOpenAPIDocument["document"];
-}
-
 describe("getRouteEntries", () => {
   it("lists every registration of an app in registration order", () => {
     const v2 = new H3().get("/issues/:id", getIssue);
@@ -52,6 +46,7 @@ describe("getRouteEntries", () => {
       .get("/health", health)
       .register(defineEndpoints({ "/admin/issues": issues }))
       .mount("/v2", v2);
+
     expect(getRouteEntries(app)).toEqual([
       { route: "/issues/:id", method: "GET", handler: getIssue },
       { route: "/issues", method: "", handler: issues },
@@ -64,10 +59,12 @@ describe("getRouteEntries", () => {
 
   it("feeds the generator, which documents the endpoints only", async () => {
     const app = new H3().get("/issues/:id", getIssue).get("/health", health).all("/issues", issues);
+
     const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), {
       ...config,
       diagnostics: { "undocumented-route": "warning" },
     });
+
     expect(Object.keys(document.paths ?? {})).toEqual(["/issues", "/issues/{id}"]);
     expect(Object.keys(document.paths?.["/issues"] ?? {})).toEqual(["get", "post"]);
     expect(diagnostics.map(({ code, route }) => [code, route])).toEqual([
@@ -84,11 +81,13 @@ describe("defineOpenAPIHandler", () => {
   it("serves the generated document as compact JSON", async () => {
     const app = new H3().get("/issues/:id", getIssue).all("/issues", issues);
     app.get("/_openapi.json", defineOpenAPIHandler(config));
-    const res = await app.request("/_openapi.json");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("application/json;charset=UTF-8");
-    expect(res.headers.get("cache-control")).toBe("no-cache");
-    const body = await res.text();
+
+    const response = await app.request("/_openapi.json");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json;charset=UTF-8");
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+
+    const body = await response.text();
     const { document } = await generateOpenAPIDocument(getRouteEntries(app), config);
     expect(body).toBe(JSON.stringify(document));
     expect(openAPIErrors(JSON.parse(body))).toEqual([]);
@@ -103,8 +102,10 @@ describe("defineOpenAPIHandler", () => {
         },
       ],
     });
-    const res = await app.request("/_openapi.json");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+
+    const response = await app.request("/_openapi.json");
+
+    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
   });
 
   it("builds once until the route table changes", async () => {
@@ -114,18 +115,19 @@ describe("defineOpenAPIHandler", () => {
       "/_openapi.json",
       defineOpenAPIHandler({ ...config, onDiagnostics: builds.push.bind(builds) }),
     );
-    await documentOf(app);
-    const first = await documentOf(app);
+
+    await readDocument(app);
+    const first = await readDocument(app);
     expect(builds).toHaveLength(1);
     expect(Object.keys(first.paths ?? {})).toEqual(["/issues/{id}"]);
 
     app.all("/issues", issues);
-    expect(Object.keys((await documentOf(app)).paths ?? {})).toEqual(["/issues", "/issues/{id}"]);
+    expect(Object.keys((await readDocument(app)).paths ?? {})).toEqual(["/issues", "/issues/{id}"]);
     expect(builds).toHaveLength(2);
 
     removeRoute(app, "", "/issues");
-    expect(Object.keys((await documentOf(app)).paths ?? {})).toEqual(["/issues/{id}"]);
-    await documentOf(app);
+    expect(Object.keys((await readDocument(app)).paths ?? {})).toEqual(["/issues/{id}"]);
+    await readDocument(app);
     expect(builds).toHaveLength(3);
   });
 
@@ -136,15 +138,17 @@ describe("defineOpenAPIHandler", () => {
       "/_openapi.json",
       defineOpenAPIHandler({ ...config, onDiagnostics: builds.push.bind(builds) }),
     );
+
     const bodies = await Promise.all(
       [1, 2, 3].map(async () => (await app.request("/_openapi.json")).text()),
     );
+
     expect(builds).toHaveLength(1);
     expect(new Set(bodies).size).toBe(1);
   });
 
   it("builds again after a failed build", async () => {
-    let fail = true;
+    let shouldFail = true;
     const app = new H3({ silent: true }).get("/issues/:id", getIssue);
     app.get(
       "/_openapi.json",
@@ -152,31 +156,35 @@ describe("defineOpenAPIHandler", () => {
         ...config,
         hooks: {
           operation: () => {
-            if (fail) throw new Error("hook failed");
+            if (shouldFail) throw new Error("hook failed");
           },
         },
       }),
     );
+
     expect((await app.request("/_openapi.json")).status).toBe(500);
-    fail = false;
-    const res = await app.request("/_openapi.json");
-    expect(res.status).toBe(200);
-    expect(Object.keys((await res.json()).paths)).toEqual(["/issues/{id}"]);
+
+    shouldFail = false;
+    const response = await app.request("/_openapi.json");
+    expect(response.status).toBe(200);
+    expect(Object.keys((await response.json()).paths)).toEqual(["/issues/{id}"]);
   });
 
   it("documents each app it is registered on", async () => {
     const handler = defineOpenAPIHandler(config);
     const one = new H3().get("/issues/:id", getIssue).get("/_openapi.json", handler);
     const two = new H3().all("/issues", issues).get("/_openapi.json", handler);
-    expect(Object.keys((await documentOf(one)).paths ?? {})).toEqual(["/issues/{id}"]);
-    expect(Object.keys((await documentOf(two)).paths ?? {})).toEqual(["/issues"]);
-    expect(Object.keys((await documentOf(one)).paths ?? {})).toEqual(["/issues/{id}"]);
+
+    expect(Object.keys((await readDocument(one)).paths ?? {})).toEqual(["/issues/{id}"]);
+    expect(Object.keys((await readDocument(two)).paths ?? {})).toEqual(["/issues"]);
+    expect(Object.keys((await readDocument(one)).paths ?? {})).toEqual(["/issues/{id}"]);
   });
 
   it("documents the whole app a sub-app serving it is mounted in", async () => {
     const docs = new H3().get("/openapi.json", defineOpenAPIHandler(config));
     const app = new H3().get("/issues/:id", getIssue).mount("/docs", docs);
-    expect(Object.keys((await documentOf(app, "/docs/openapi.json")).paths ?? {})).toEqual([
+
+    expect(Object.keys((await readDocument(app, "/docs/openapi.json")).paths ?? {})).toEqual([
       "/issues/{id}",
     ]);
   });
@@ -189,8 +197,10 @@ describe("defineOpenAPIHandler", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const app = new H3().all("/ping", ping).get("/issues/:id", getIssue).all("/issues", issues);
     app.get("/_openapi.json", defineOpenAPIHandler(config));
-    await documentOf(app);
-    await documentOf(app);
+
+    await readDocument(app);
+    await readDocument(app);
+
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0]?.[0]).toBe(
       [
@@ -204,7 +214,9 @@ describe("defineOpenAPIHandler", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const app = new H3().get("/ping", ping);
     app.get("/_openapi.json", defineOpenAPIHandler(config));
-    await documentOf(app);
+
+    await readDocument(app);
+
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -213,7 +225,9 @@ describe("defineOpenAPIHandler", () => {
     const onDiagnostics = vi.fn<(diagnostics: Diagnostic[]) => void>();
     const app = new H3().all("/ping", ping).get("/pong", ping);
     app.get("/_openapi.json", defineOpenAPIHandler({ ...config, onDiagnostics }));
-    await documentOf(app);
+
+    await readDocument(app);
+
     expect(warn).not.toHaveBeenCalled();
     expect(onDiagnostics).toHaveBeenCalledOnce();
     expect(onDiagnostics.mock.calls[0]?.[0].map(({ code, severity }) => [code, severity])).toEqual([
@@ -259,3 +273,14 @@ describe("formatDiagnostics", () => {
     );
   });
 });
+
+/** Reads the document an app serves at `path`, asserting a 200. */
+async function readDocument(
+  app: H3,
+  path = "/_openapi.json",
+): Promise<GeneratedOpenAPIDocument["document"]> {
+  const response = await app.request(path);
+  expect(response.status).toBe(200);
+
+  return (await response.json()) as GeneratedOpenAPIDocument["document"];
+}

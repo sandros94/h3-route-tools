@@ -39,22 +39,26 @@ const PATH_TEMPLATE = new RegExp(String.raw`^/(?:${SEGMENT}/)*(?:${SEGMENT})?$`,
  * expect(openAPIErrors(document)).toEqual([]);
  */
 export function openAPIErrors(document: unknown): string[] {
-  const result = validator(document as Parameters<typeof validator>[0], BASIC);
-  if (!result.valid) {
-    const errors = (result.errors ?? []).map(
+  const output = validator(document as Parameters<typeof validator>[0], BASIC);
+  if (!output.valid) {
+    const schemaErrors = (output.errors ?? []).map(
       (error: OutputUnit) => `${error.instanceLocation} ${error.keyword}`,
     );
-    return errors.length > 0 ? errors : ["invalid"];
+
+    return schemaErrors.length > 0 ? schemaErrors : ["invalid"];
   }
+
   const errors: string[] = [];
-  for (const path of Object.keys(pathsOf(document))) {
-    if (!PATH_TEMPLATE.test(path)) errors.push(`${pathPointer(path)} path-template`);
+  for (const path of Object.keys(getPaths(document))) {
+    if (!PATH_TEMPLATE.test(path)) errors.push(`${toPathPointer(path)} path-template`);
   }
-  const ids = new Set<string>();
-  for (const { at, operationId } of operationsOf(document)) {
-    if (ids.has(operationId)) errors.push(`${at}/operationId unique`);
-    ids.add(operationId);
+
+  const seenIds = new Set<string>();
+  for (const { at, operationId } of getOperations(document)) {
+    if (seenIds.has(operationId)) errors.push(`${at}/operationId unique`);
+    seenIds.add(operationId);
   }
+
   return errors;
 }
 
@@ -65,31 +69,33 @@ export function openAPIErrors(document: unknown): string[] {
  * expect(operationIds(document)).toEqual(["getNote", "updateNote"]);
  */
 export function operationIds(document: unknown): string[] {
-  return operationsOf(document).map(({ operationId }) => operationId);
+  return getOperations(document).map(({ operationId }) => operationId);
 }
 
 type PathItem = Record<string, unknown> & { additionalOperations?: Record<string, unknown> };
 
-function pathsOf(document: unknown): Record<string, PathItem> {
+function getPaths(document: unknown): Record<string, PathItem> {
   return (document as { paths?: Record<string, PathItem> }).paths ?? {};
 }
 
-function pathPointer(path: string): string {
+function toPathPointer(path: string): string {
   return `#/paths/${path.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 }
 
-function operationsOf(document: unknown): { at: string; operationId: string }[] {
-  return Object.entries(pathsOf(document)).flatMap(([path, item]) => {
+function getOperations(document: unknown): { at: string; operationId: string }[] {
+  return Object.entries(getPaths(document)).flatMap(([path, pathItem]) => {
     const operations = [
-      ...METHOD_FIELDS.map((field) => [field, item[field]] as const),
-      ...Object.entries(item.additionalOperations ?? {}).map(
+      ...METHOD_FIELDS.map((field) => [field, pathItem[field]] as const),
+      ...Object.entries(pathItem.additionalOperations ?? {}).map(
         ([method, operation]) => [`additionalOperations/${method}`, operation] as const,
       ),
     ];
+
     return operations.flatMap(([field, operation]) => {
       const id = (operation as { operationId?: unknown } | undefined)?.operationId;
+
       return typeof id === "string"
-        ? [{ at: `${pathPointer(path)}/${field}`, operationId: id }]
+        ? [{ at: `${toPathPointer(path)}/${field}`, operationId: id }]
         : [];
     });
   });
