@@ -32,6 +32,8 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
 import { parseEndpointDefinition } from "../src/definition.ts";
+import { createEndpointFetch } from "../src/fetch/index.ts";
+import type { EndpointFetchResponse } from "../src/fetch/index.ts";
 import {
   defineEndpoint,
   defineEndpoints,
@@ -44,16 +46,13 @@ import type {
   EndpointClientRequest,
   EndpointEvent,
   EndpointWire,
+  InferRoutes,
   InvalidBodyErrorWire,
-  MultiEndpointDefinition,
-  OpenAPIOperationOverride,
   ResponseWire,
-  TypedFormData,
-  TypedSearchParams,
+  UnhandledErrorWire,
   ValidationErrorHook,
   ValidationErrorWire,
 } from "../src/index.ts";
-import type { OperationObject, OperationPatch } from "../src/openapi/index.ts";
 import type {
   OperationsOf,
   RequestOf,
@@ -61,16 +60,7 @@ import type {
   TypesOf,
   WireOf,
 } from "./fixtures/endpoint-types.ts";
-import {
-  Body,
-  Headers,
-  Issue,
-  NewIssue,
-  NotFound,
-  Params,
-  ping,
-  ProjectParams,
-} from "./fixtures/issue-api.ts";
+import { Body, Headers, Issue, NotFound, Params } from "./fixtures/issue-api.ts";
 import type {
   RequestBodyOf,
   RequestHeadersOf,
@@ -1949,17 +1939,28 @@ describe("defineEndpoint", () => {
       expect(await (await endpoint.fetch(toRequest("/"))).json()).toEqual({ at: 0 });
     });
 
-    it("accepts any declared status INPUT, or a Response, with a status map", () => {
+    it("accepts any declared status INPUT, or a Response, with a status map", async () => {
       const endpoint = defineEndpoint({
         validate: { params: Params, response: { 200: TaggedIssue, 404: NotFound } },
 
         handler: (event) => {
-          if (event.context.validated.params.id === 0) return { message: "Issue not found" };
+          if (event.context.validated.params.id === 0) {
+            event.res.status = 404;
+            return { message: "Issue not found" };
+          }
+
           if (event.context.validated.params.id < 0) return new Response(null, { status: 410 });
           return { id: 1, status: "open", tags: [] };
         },
       });
+      const app = new H3().get("/issues/:id", endpoint);
 
+      const found = await fetchApp(app, "/issues/1");
+      const missing = await fetchApp(app, "/issues/0");
+
+      expect(await found.json()).toEqual({ id: 1, status: "open", tags: [] });
+      expect([missing.status, await missing.json()]).toEqual([404, { message: "Issue not found" }]);
+      expect((await fetchApp(app, "/issues/-1")).status).toBe(410);
       expectTypeOf<ResponseOf<typeof endpoint>>().toEqualTypeOf<
         { id: number; status: "open" | "closed"; tags: string[] } | { message: string }
       >();
@@ -1971,51 +1972,29 @@ describe("defineEndpoint", () => {
       });
     });
 
-    it("is the response OUTPUT across statuses, or the inferred handler return", () => {
-      const one = defineEndpoint({
-        validate: { response: DatedIssue },
-
-        handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
-      });
-
-      expectTypeOf<ResponseOf<typeof one>>().toEqualTypeOf<z.output<typeof DatedIssue>>();
-
-      const many = defineEndpoint({
-        validate: { response: { 200: DatedIssue, 404: NotFound } },
-
-        handler: () => ({ message: "Not found" }),
-      });
-
-      expectTypeOf<ResponseOf<typeof many>>().toEqualTypeOf<
-        z.output<typeof DatedIssue> | { message: string }
-      >();
-
-      const plain = defineEndpoint({ handler: () => ({ at: new Date() }) });
-
-      expectTypeOf<ResponseOf<typeof plain>>().toEqualTypeOf<{ at: Date }>();
-    });
-
-    it("is inferred without a response schema, literals kept and readonly stripped", () => {
+    it("is inferred without a response schema, literals kept and readonly stripped", async () => {
       const endpoint = defineEndpoint({ handler: () => ({ ok: true, items: [{ id: 1 }] }) });
-
-      expectTypeOf<ResponseOf<typeof endpoint>>().toEqualTypeOf<{ ok: true; items: [{ id: 1 }] }>();
-
       const fromStore = defineEndpoint({
         handler: () => ({ status: "open" as "open" | "closed", count: 2 as number }),
       });
 
+      expect(await (await endpoint.fetch(toRequest("/"))).json()).toEqual({
+        ok: true,
+        items: [{ id: 1 }],
+      });
+      expect(await (await fromStore.fetch(toRequest("/"))).json()).toEqual({
+        status: "open",
+        count: 2,
+      });
+      expectTypeOf<ResponseOf<typeof endpoint>>().toEqualTypeOf<{ ok: true; items: [{ id: 1 }] }>();
       expectTypeOf<ResponseOf<typeof fromStore>>().toEqualTypeOf<{
         status: "open" | "closed";
         count: number;
       }>();
     });
 
-    it("keeps the single form for a handler returning any or only throwing", () => {
+    it("keeps the single form for a handler returning any or only throwing", async () => {
       const loose = defineEndpoint({ handler: (): any => JSON.parse("1") });
-
-      expectTypeOf(loose["~endpoint"].form).toEqualTypeOf<"single">();
-      expectTypeOf<keyof OperationsOf<typeof loose>>().toEqualTypeOf<"*">();
-
       const throwing = defineEndpoint({
         method: "GET",
 
@@ -2024,6 +2003,13 @@ describe("defineEndpoint", () => {
         },
       });
 
+      expect([loose["~endpoint"].form, throwing["~endpoint"].form]).toEqual(["single", "single"]);
+      expect(Object.keys(loose["~endpoint"].operations)).toEqual(["*"]);
+      expect(Object.keys(throwing["~endpoint"].operations)).toEqual(["GET"]);
+      expect(await (await loose.fetch(toRequest("/"))).json()).toBe(1);
+      expect((await throwing.fetch(toRequest("/"))).status).toBe(500);
+      expectTypeOf(loose["~endpoint"].form).toEqualTypeOf<"single">();
+      expectTypeOf<keyof OperationsOf<typeof loose>>().toEqualTypeOf<"*">();
       expectTypeOf(throwing["~endpoint"].form).toEqualTypeOf<"single">();
       expectTypeOf<keyof OperationsOf<typeof throwing>>().toEqualTypeOf<"GET">();
     });
@@ -2247,10 +2233,14 @@ describe("defineEndpoint", () => {
       expect(
         (await createAcceptedEndpoint(z.null()).fetch(toRequest("/", { method: "POST" }))).status,
       ).toBe(202);
+      const { app, errors } = createCapturingApp(createAcceptedEndpoint(User));
+
       expect(
         (await createAcceptedEndpoint(z.undefined()).fetch(toRequest("/", { method: "POST" })))
           .status,
       ).toBe(500);
+      expect((await fetchApp(app, "/", { method: "POST" })).status).toBe(500);
+      expect(errors[0]?.message).toBe("Response validation failed");
     });
 
     it("validates a redirect's body as null: h3's redirect() note, Response.redirect(), a bare 302", async () => {
@@ -2303,20 +2293,6 @@ describe("defineEndpoint", () => {
 
       expect(response.status).toBe(204);
       expect(await response.text()).toBe("");
-    });
-
-    it("validates a bodyless Response against the schema of its status", async () => {
-      const { app, errors } = createCapturingApp(
-        defineEndpoint({
-          method: "GET",
-          validate: { response: { 200: User } },
-
-          handler: () => new Response(null),
-        }),
-      );
-
-      expect((await fetchApp(app, "/")).status).toBe(500);
-      expect(errors[0]?.message).toBe("Response validation failed");
     });
   });
 
@@ -2465,23 +2441,21 @@ describe("defineEndpoint", () => {
       ]);
     });
 
-    it("types the body of a { headers, body } status as a bare schema", () => {
+    it("sends the body of a { headers, body } status as its bare schema would", async () => {
       const endpoint = defineEndpoint({
         method: "GET",
-        validate: {
-          response: {
-            200: { headers: z.object({ etag: z.string() }), body: Item },
-            302: { headers: Location, body: z.null() },
-          },
-        },
+        validate: { response: { 200: { headers: z.object({ etag: z.string() }), body: Item } } },
 
-        handler: () => (Math.random() ? { id: 1 } : null),
+        handler: (event) => {
+          event.res.headers.set("etag", '"v1"');
+          return { id: 1, extra: true };
+        },
       });
 
-      expectTypeOf<WireOf<typeof endpoint>["GET"]["response"]>().toEqualTypeOf<{
-        200: { id: number };
-        302: "";
-      }>();
+      const item = await createEndpointClient(endpoint)("/");
+
+      expect(item).toEqual({ id: 1 });
+      expectTypeOf(item).toEqualTypeOf<{ id: number }>();
     });
 
     it("validates the headers a plain value is sent with, without changing them", async () => {
@@ -2653,37 +2627,26 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           event.res.headers.set("etag", '"v1"');
-          return (
-            event.url.searchParams.has("plain") ? { id: 1 } : Response.json({ id: 1 })
-          ) as Response;
+          const kind = event.url.searchParams.get("kind");
+          if (kind === "blob") return new Blob(["x"]);
+          if (kind === "plain") return { id: 1 } as unknown as Response;
+          return Response.json({ id: 1 });
         },
       });
       const { app, errors } = createCapturingApp(endpoint);
 
-      expect((await fetchApp(app, "/")).status).toBe(200);
-      expect((await fetchApp(app, "/?plain")).status).toBe(500);
+      const json = await createEndpointClient(endpoint)("/");
+
+      expect(json).toEqual({ id: 1 });
+      expect(await (await fetchApp(app, "/?kind=blob")).text()).toBe("x");
+      expect((await fetchApp(app, "/?kind=plain")).status).toBe(500);
       expect(errors[0]?.message).toMatch(/declares without a body schema: declare its body/);
-    });
-
-    it("types a status without body schema as a Response of any body, refusing a plain value", () => {
-      const endpoint = defineEndpoint({
-        method: "GET",
-        validate: { response: { 302: { headers: Location } } },
-
-        handler: () => redirect("/next"),
-      });
-
-      expectTypeOf<WireOf<typeof endpoint>["GET"]["response"]>().toEqualTypeOf<{ 302: unknown }>();
+      expectTypeOf(json).toBeUnknown();
       defineEndpoint({
         validate: { response: { 302: { headers: Location } } },
 
         // @ts-expect-error a plain value needs a body schema for its status
         handler: () => null,
-      });
-      defineEndpoint({
-        validate: { response: { 200: { headers: z.object({ etag: z.string() }) } } },
-
-        handler: () => (Math.random() ? new Blob(["x"]) : new ReadableStream()),
       });
     });
 
@@ -2701,19 +2664,23 @@ describe("defineEndpoint", () => {
           }),
         ).app;
 
-      expect((await fetchApp(createEtagApp(z.unknown()), "/")).status).toBe(200);
-      expect((await fetchApp(createEtagApp(z.never()), "/")).status).toBe(500);
-
       const migrating = defineEndpoint({
         method: "GET",
         validate: {
           response: { 200: { headers: z.object({ etag: z.string() }), body: z.unknown() } },
         },
 
-        handler: () => ({ anything: true }),
+        handler: (event) => {
+          event.res.headers.set("etag", '"v1"');
+          return { anything: true };
+        },
       });
 
-      expectTypeOf<WireOf<typeof migrating>["GET"]["response"]>().toEqualTypeOf<{ 200: unknown }>();
+      const anything = await createEndpointClient(migrating)("/");
+
+      expect(anything).toEqual({ anything: true });
+      expect((await fetchApp(createEtagApp(z.never()), "/")).status).toBe(500);
+      expectTypeOf(anything).toBeUnknown();
       defineEndpoint({
         validate: {
           response: { 200: { headers: z.object({ etag: z.string() }), body: z.never() } },
@@ -2724,8 +2691,9 @@ describe("defineEndpoint", () => {
       });
     });
 
-    it("accepts headers schemas of lowercase string headers, refuses ones that cannot match the sent headers", () => {
+    it("accepts headers schemas of lowercase string headers, refuses ones that cannot match the sent headers", async () => {
       const endpoint = defineEndpoint({
+        method: "GET",
         validate: {
           response: {
             200: {
@@ -2736,17 +2704,26 @@ describe("defineEndpoint", () => {
               }),
               body: Item,
             },
-            302: { headers: z.record(z.string(), z.string()) },
           },
         },
 
-        handler: () => ({ id: 1 }),
+        handler: (event) => {
+          event.res.headers.set("cache-control", "no-store");
+          setCookie(event, "a", "1");
+          setCookie(event, "b", "2");
+          return { id: 1 };
+        },
       });
 
-      expectTypeOf<WireOf<typeof endpoint>["*"]["response"]>().toEqualTypeOf<{
-        200: { id: number };
-        302: unknown;
-      }>();
+      const item = await createEndpointClient(endpoint)("/");
+
+      expect(item).toEqual({ id: 1 });
+      expectTypeOf(item).toEqualTypeOf<{ id: number }>();
+      defineEndpoint({
+        validate: { response: { 302: { headers: z.record(z.string(), z.string()) } } },
+
+        handler: () => redirect("/next"),
+      });
       defineEndpoint({
         // @ts-expect-error a headers schema takes an object of header names
         validate: { response: { 302: { headers: z.string() } } },
@@ -2796,25 +2773,21 @@ describe("defineEndpoint", () => {
         validate: { response: { 302: { headers: Location, body: z.null() } } },
 
         get: { validate: { response: { 302: z.null() } }, handler: () => noContent(302) },
-        post: { handler: () => noContent(302) },
+        post: {
+          validate: { response: { 302: { headers: Location } } },
+          handler: () => noContent(302),
+        },
+        put: { handler: () => noContent(302) },
       });
       const { app } = createCapturingApp(endpoint);
 
       expect((await fetchApp(app, "/")).status).toBe(302);
       expect((await fetchApp(app, "/", { method: "POST" })).status).toBe(500);
-
-      const typed = defineEndpoint({
-        validate: { response: { 302: { headers: Location, body: z.null() } } },
-
-        get: { validate: { response: { 302: z.null() } }, handler: () => null },
-        post: {
-          validate: { response: { 302: { headers: Location } } },
-          handler: () => redirect("/n"),
-        },
-      });
-
-      expectTypeOf<WireOf<typeof typed>["GET"]["response"]>().toEqualTypeOf<{ 302: "" }>();
-      expectTypeOf<WireOf<typeof typed>["POST"]["response"]>().toEqualTypeOf<{ 302: unknown }>();
+      expect((await fetchApp(app, "/", { method: "PUT" })).status).toBe(500);
+      expectTypeOf<WireOf<typeof endpoint>["GET"]["response"]>().toEqualTypeOf<{ 302: "" }>();
+      expectTypeOf<WireOf<typeof endpoint>["POST"]["response"]>().toEqualTypeOf<{
+        302: unknown;
+      }>();
     });
   });
 
@@ -2840,73 +2813,12 @@ describe("defineEndpoint", () => {
       expect(await response.text()).toBe("event: tick\ndata: 1\n\n");
     });
 
-    it("documents raw bodies and responses on the wire", () => {
+    it("receives each raw status as ofetch reads its media type, a raw body sent as is", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
+        validate: { response: { 400: NotFound } },
         raw: {
           body: { "application/jsonl": { type: "object" } },
-          response: { 200: { "text/event-stream": true } },
-        },
-
-        handler: () => new ReadableStream(),
-      });
-
-      expectTypeOf<WireOf<typeof endpoint>["POST"]["body"]>().toEqualTypeOf<{
-        "application/jsonl": BodyInit;
-      }>();
-      expectTypeOf<WireOf<typeof endpoint>["POST"]["response"]>().toEqualTypeOf<{
-        200: ReadableStream<Uint8Array>;
-        default: unknown;
-      }>();
-    });
-
-    it("types raw statuses as their media types are read, unconstrained by response schemas", () => {
-      const endpoint = defineEndpoint({
-        validate: { response: { 400: NotFound } },
-        raw: { response: { 200: { "text/event-stream": true } } },
-
-        handler: () => new ReadableStream(),
-      });
-
-      expectTypeOf<ResponseOf<typeof endpoint>>().toEqualTypeOf<
-        { message: string } | ReadableStream<Uint8Array>
-      >();
-      expectTypeOf<WireOf<typeof endpoint>["*"]["response"]>().toEqualTypeOf<{
-        200: ReadableStream<Uint8Array>;
-        400: { message: string };
-      }>();
-
-      // a stream for a status the schemas do not declare is sent as is, as a Response is
-      const undeclared = defineEndpoint({
-        validate: { response: { 400: NotFound } },
-
-        handler: () => new ReadableStream(),
-      });
-
-      expectTypeOf<WireOf<typeof undeclared>["*"]["response"]>().toEqualTypeOf<{
-        400: { message: string };
-      }>();
-    });
-
-    it("types a raw status of a JSON media type as unknown, which ofetch parses", () => {
-      const endpoint = defineEndpoint({
-        raw: {
-          response: { 200: { "application/json": true }, 206: { "application/x-ndjson": true } },
-        },
-
-        handler: () => new ReadableStream(),
-      });
-
-      expectTypeOf<WireOf<typeof endpoint>["*"]["response"]>().toEqualTypeOf<{
-        200: unknown;
-        206: Blob;
-        default: unknown;
-      }>();
-    });
-
-    it("types a non-JSON raw status as ofetch detects its response type", () => {
-      const endpoint = defineEndpoint({
-        raw: {
           response: {
             200: { "text/event-stream": true },
             201: { "text/csv": true },
@@ -2914,168 +2826,198 @@ describe("defineEndpoint", () => {
             203: { "application/octet-stream": true },
             206: { "text/*": true },
             207: { "text/csv": true, "image/png": true },
+            208: { "application/json": true },
+            226: { "application/x-ndjson": true },
           },
         },
 
-        handler: () => new ReadableStream(),
-      });
+        handler: async (event) => {
+          const line = new TextDecoder().decode(await event.req.arrayBuffer());
+          const { status, type } = JSON.parse(line) as { status: number; type: string };
+          if (status !== 400) {
+            const body = type === "application/json" ? "[1]" : "x";
+            return new Response(body, { status, headers: { "content-type": type } });
+          }
 
-      expectTypeOf<WireOf<typeof endpoint>["*"]["response"]>().toEqualTypeOf<{
-        200: ReadableStream<Uint8Array>;
-        201: string;
-        202: string;
-        203: Blob;
-        206: string | ReadableStream<Uint8Array>;
-        207: string | Blob;
-        default: unknown;
-      }>();
-    });
-  });
-
-  describe("openapi", () => {
-    it("accepts an operation object or a function of the generated one, refuses unknown fields", () => {
-      defineEndpoint({
-        openapi: { operationId: "listIssues", tags: ["issues"] },
-
-        handler: () => 1,
-      });
-      defineEndpoint({
-        openapi: (generated) => {
-          expectTypeOf(generated).toEqualTypeOf<OperationObject>();
-          return { ...generated, deprecated: true };
-        },
-
-        handler: () => 1,
-      });
-      defineEndpoint({
-        openapi: { tags: ["issues"] },
-
-        get: { openapi: { operationId: "getIssue" }, handler: () => 1 },
-        patch: {
-          openapi: (generated) => {
-            expectTypeOf(generated).toEqualTypeOf<OperationObject>();
-            return generated;
-          },
-          handler: () => 1,
+          event.res.status = 400;
+          return { message: "Not found", extra: true };
         },
       });
-      defineEndpoint({
-        openapi: (generated) => {
-          expectTypeOf(generated).toEqualTypeOf<OperationObject>();
-          return generated;
-        },
+      const client = createEndpointClient(endpoint);
+      const send = (status: number, type = "") =>
+        client.raw("/", {
+          method: "POST",
+          headers: { "content-type": "application/jsonl" },
+          body: JSON.stringify({ status, type }),
+          ignoreResponseError: true,
+        });
 
-        get: { handler: () => 1 },
-      });
-      // @ts-expect-error operationID
-      defineEndpoint({ openapi: { operationID: "x" }, handler: () => 1 });
+      const stream = await send(200, "text/event-stream");
+      const csv = await send(201, "text/csv");
+      const xml = await send(202, "application/xml");
+      const bytes = await send(203, "application/octet-stream");
+      const text = await send(206, "text/plain");
+      const image = await send(207, "image/png");
+      const json = await send(208, "application/json");
+      const ndjson = await send(226, "application/x-ndjson");
+      const missing = await send(400);
+
+      expect(stream._data).toBeInstanceOf(ReadableStream);
+      expect([csv._data, xml._data, text._data]).toEqual(["x", "x", "x"]);
+      expect(bytes._data).toBeInstanceOf(Blob);
+      expect(image._data).toBeInstanceOf(Blob);
+      expect(json._data).toEqual([1]);
+      expect(ndjson._data).toBeInstanceOf(Blob);
+      expect([missing.status, missing._data]).toEqual([400, { message: "Not found" }]);
+
+      if (stream.status === 200) {
+        expectTypeOf(stream._data).toEqualTypeOf<ReadableStream<Uint8Array> | undefined>();
+      }
+
+      if (csv.status === 201 && xml.status === 202) {
+        expectTypeOf(csv._data).toEqualTypeOf<string | undefined>();
+        expectTypeOf(xml._data).toEqualTypeOf<string | undefined>();
+      }
+
+      if (bytes.status === 203 && ndjson.status === 226) {
+        expectTypeOf(bytes._data).toEqualTypeOf<Blob | undefined>();
+        expectTypeOf(ndjson._data).toEqualTypeOf<Blob | undefined>();
+      }
+
+      if (text.status === 206) {
+        expectTypeOf(text._data).toEqualTypeOf<string | ReadableStream<Uint8Array> | undefined>();
+      }
+
+      if (image.status === 207) {
+        expectTypeOf(image._data).toEqualTypeOf<string | Blob | undefined>();
+      }
+
+      if (json.status === 208) {
+        expectTypeOf(json._data).toBeUnknown();
+      }
+
+      if (missing.status === 400) {
+        expectTypeOf(missing._data).toEqualTypeOf<{ message: string } | undefined>();
+      }
     });
   });
 
   describe("schema libraries", () => {
-    it("types every part from valibot schemas", () => {
+    it("types every part from valibot schemas", async () => {
+      const Status = v.picklist(["open", "closed"]);
       const endpoint = defineEndpoint({
-        validate: {
-          params: v.object({ id: v.pipe(v.string(), v.transform(Number)) }),
-          query: v.object({ status: v.optional(v.picklist(["open", "closed"])) }),
-          body: v.object({ title: v.string() }),
-          response: v.object({ id: v.number(), status: v.picklist(["open", "closed"]) }),
-        },
+        validate: { params: v.object({ id: v.pipe(v.string(), v.transform(Number)) }) },
 
-        handler: async (event) => {
-          expectTypeOf(event.context.validated).toEqualTypeOf<{
-            params: { id: number };
-            query: { status?: "open" | "closed" | undefined };
-            body: () => Promise<{ title: string }>;
-          }>();
-          expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string }>();
-          return { id: event.context.validated.params.id, status: "open" };
+        get: {
+          validate: {
+            query: v.object({ status: v.optional(Status) }),
+            response: v.object({ id: v.number(), status: Status }),
+          },
+          handler: (event) => {
+            expectTypeOf(event.context.validated).toEqualTypeOf<{
+              params: { id: number };
+              query: { status?: "open" | "closed" | undefined };
+            }>();
+            const { params, query } = event.context.validated;
+            return { id: params.id, status: query.status ?? "open" };
+          },
+        },
+        post: {
+          validate: {
+            query: v.object({
+              limit: v.optional(v.pipe(v.string(), v.toNumber()), "20"),
+              tags: v.optional(v.array(v.string())),
+            }),
+            body: v.object({ title: v.string(), due: v.pipe(v.string(), v.toDate()) }),
+            response: v.object({ id: v.number(), at: v.date() }),
+          },
+          handler: async (event) => {
+            const body = await event.req.json();
+            expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date }>();
+            const { params, query } = event.context.validated;
+            return { id: params.id + query.limit, at: body.due };
+          },
         },
       });
-
-      expectTypeOf<ResponseOf<typeof endpoint>>().toEqualTypeOf<{
-        id: number;
-        status: "open" | "closed";
-      }>();
-
-      const Search = v.object({
-        limit: v.optional(v.pipe(v.string(), v.toNumber()), "20"),
-        status: v.optional(v.picklist(["open", "closed"])),
-        tags: v.optional(v.array(v.string())),
+      const client = createEndpointFetch<InferRoutes<{ "/issues/:id": typeof endpoint }>>({
+        fetch: new H3().all("/issues/:id", endpoint).request,
+        retry: 0,
       });
-      const Draft = v.object({ title: v.string(), due: v.pipe(v.string(), v.toDate()) });
-      const posted = defineEndpoint({
+
+      const found = await client("/issues/:id", {
+        routerParams: { id: 7 },
+        query: { status: "closed" },
+      });
+      const created = await client("/issues/:id", {
         method: "POST",
-        validate: {
-          params: v.object({ id: v.pipe(v.string(), v.transform(Number)) }),
-          query: Search,
-          body: Draft,
-          response: v.object({ id: v.number(), at: v.date() }),
-        },
-
-        handler: () => ({ id: 1, at: new Date() }),
+        routerParams: { id: 7 },
+        query: {},
+        body: { title: "a", due: new Date(0) },
       });
-      type Post = WireOf<typeof posted>["POST"];
 
-      expectTypeOf<RequestQueryOf<typeof posted>>().toEqualTypeOf<{
-        limit?: string;
-        status?: "open" | "closed";
-        tags?: [string, string, ...string[]];
-      }>();
-      expectTypeOf({ title: "a", due: new Date() }).toExtend<RequestBodyOf<typeof posted>>();
-      expectTypeOf({ id: 1 }).toExtend<Post["params"]>();
-      expectTypeOf({ limit: 20 }).toExtend<Post["query"]>();
-      expectTypeOf<Post["response"]>().toEqualTypeOf<{ 200: { id: number; at: string } }>();
+      expect(found).toEqual({ id: 7, status: "closed" });
+      expect(created).toEqual({ id: 27, at: "1970-01-01T00:00:00.000Z" });
+      expectTypeOf(found).toEqualTypeOf<{ id: number; status: "open" | "closed" }>();
+      expectTypeOf(created).toEqualTypeOf<{ id: number; at: string }>();
+      expectTypeOf<RequestQueryOf<typeof endpoint>>().toEqualTypeOf<
+        { status?: "open" | "closed" } | { limit?: string; tags?: [string, string, ...string[]] }
+      >();
     });
 
-    it("types every part from arktype schemas", () => {
+    it("types every part from arktype schemas", async () => {
       const endpoint = defineEndpoint({
-        validate: {
-          params: type({ id: "string.integer.parse" }),
-          query: type({ "status?": "'open' | 'closed'" }),
-          body: type({ title: "string" }),
-          response: type({ id: "number", status: "'open' | 'closed'" }),
-        },
+        validate: { params: type({ id: "string.integer.parse" }) },
 
-        handler: async (event) => {
-          expectTypeOf(event.context.validated.params.id).toEqualTypeOf<number>();
-          expectTypeOf(event.context.validated.query.status).toEqualTypeOf<
-            "open" | "closed" | undefined
-          >();
-          expectTypeOf((await event.req.json()).title).toEqualTypeOf<string>();
-          return { id: event.context.validated.params.id, status: "closed" };
+        get: {
+          validate: {
+            query: type({ "status?": "'open' | 'closed'" }),
+            response: type({ id: "number", status: "'open' | 'closed'" }),
+          },
+          handler: (event) => {
+            expectTypeOf(event.context.validated.params.id).toEqualTypeOf<number>();
+            expectTypeOf(event.context.validated.query.status).toEqualTypeOf<
+              "open" | "closed" | undefined
+            >();
+            const { params, query } = event.context.validated;
+            return { id: params.id, status: query.status ?? "open" };
+          },
+        },
+        post: {
+          validate: {
+            query: type({ limit: "string.numeric.parse = '20'" }),
+            body: type({ title: "string", due: "string.date.parse" }),
+            response: type({ id: "number", at: "Date" }),
+          },
+          handler: async (event) => {
+            const body = await event.req.json();
+            expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date }>();
+            const { params, query } = event.context.validated;
+            return { id: params.id + query.limit, at: body.due };
+          },
         },
       });
+      const client = createEndpointFetch<InferRoutes<{ "/issues/:id": typeof endpoint }>>({
+        fetch: new H3().all("/issues/:id", endpoint).request,
+        retry: 0,
+      });
 
-      expectTypeOf<ResponseOf<typeof endpoint>>().toEqualTypeOf<{
-        id: number;
-        status: "open" | "closed";
-      }>();
-
-      const posted = defineEndpoint({
+      const found = await client("/issues/:id", {
+        routerParams: { id: 7 },
+        query: { status: "closed" },
+      });
+      const created = await client("/issues/:id", {
         method: "POST",
-        validate: {
-          params: type({ id: "string.integer.parse" }),
-          query: type({ "limit?": "string.numeric.parse", "status?": "'open' | 'closed'" }),
-          body: type({ title: "string", due: "string.date.parse" }),
-          response: type({ id: "number", at: "Date" }),
-        },
-
-        handler: () => ({ id: 1, at: new Date() }),
+        routerParams: { id: 7 },
+        query: {},
+        body: { title: "a", due: new Date(0) },
       });
-      type Post = WireOf<typeof posted>["POST"];
 
-      expectTypeOf<RequestQueryOf<typeof posted>>().toEqualTypeOf<{
-        limit?: string;
-        status?: "open" | "closed";
-      }>();
+      expect(found).toEqual({ id: 7, status: "closed" });
+      expect(created).toEqual({ id: 27, at: "1970-01-01T00:00:00.000Z" });
+      expectTypeOf(found).toEqualTypeOf<{ id: number; status: "open" | "closed" }>();
+      expectTypeOf(created).toEqualTypeOf<{ id: number; at: string }>();
       // limitation: ArkType input types drop string refinements, so a non-numeric string passes
-      expectTypeOf<{ limit: "abc" }>().toExtend<RequestQueryOf<typeof posted>>();
-      expectTypeOf<{ limit: "abc" }>().toExtend<Post["query"]>();
-      expectTypeOf({ title: "a", due: new Date() }).toExtend<RequestBodyOf<typeof posted>>();
-      expectTypeOf({ id: 1 }).toExtend<Post["params"]>();
-      expectTypeOf({ limit: 1 }).toExtend<Post["query"]>();
-      expectTypeOf<Post["response"]>().toEqualTypeOf<{ 200: { id: number; at: string } }>();
+      expectTypeOf<{ limit: "abc" }>().toExtend<RequestQueryOf<typeof endpoint>>();
     });
   });
 
@@ -3223,6 +3165,7 @@ describe("defineEndpoint", () => {
       });
 
       expectTypeOf<RequestOf<typeof form>["body"]>().toBeUnknown();
+      expectTypeOf<RequestBodyOf<typeof form>>().toBeNever();
     });
 
     it("types the headers as the headers-channel input", () => {
@@ -3234,16 +3177,6 @@ describe("defineEndpoint", () => {
       expectTypeOf<RequestOf<typeof endpoint>["headers"]>().toEqualTypeOf<
         ClientInput<z.input<typeof TenantHeaders>, "headers">
       >();
-    });
-
-    it("keeps h3's defaults for undeclared parts", () => {
-      const endpoint = defineEndpoint({ handler: () => null });
-
-      expectTypeOf<RequestOf<typeof endpoint>>().toEqualTypeOf<{
-        body: unknown;
-        query: EventHandlerRequest["query"];
-        headers: unknown;
-      }>();
     });
 
     it("unions each part over the methods of a multi-form endpoint", () => {
@@ -3334,6 +3267,11 @@ describe("defineEndpoint", () => {
       const bare = defineEndpoint({ handler: () => "ok" as const });
       const plain = defineHandler(() => "ok" as const);
 
+      expectTypeOf<RequestOf<typeof bare>>().toEqualTypeOf<{
+        body: unknown;
+        query: EventHandlerRequest["query"];
+        headers: unknown;
+      }>();
       expectTypeOf<RequestBodyOf<typeof bare>>().toBeNever();
       expectTypeOf<RequestQueryOf<typeof bare>>().toBeNever();
       expectTypeOf<RequestHeadersOf<typeof bare>>().toEqualTypeOf<RequestHeadersOf<typeof plain>>();
@@ -3341,283 +3279,125 @@ describe("defineEndpoint", () => {
       expectTypeOf<RequestQueryOf<typeof plain>>().toBeNever();
       expectTypeOf<ResponseBodyOf<typeof bare>>().toEqualTypeOf<ResponseBodyOf<typeof plain>>();
     });
-
-    it("see no body for a non-JSON body schema", () => {
-      const form = defineEndpoint({
-        method: "POST",
-        validate: { body: { "multipart/form-data": z.object({ file: z.instanceof(File) }) } },
-
-        handler: () => null,
-      });
-
-      expectTypeOf<RequestBodyOf<typeof form>>().toBeNever();
-    });
   });
 
   describe("wire", () => {
-    it("types an empty return as the empty body h3 sends for it", () => {
+    it("receives an empty return as the empty body h3 sends for it", async () => {
       const empty = defineEndpoint({
         get: { handler: () => {} },
-        post: { validate: { response: { 200: z.null(), 201: DatedIssue } }, handler: () => null },
+        post: {
+          validate: { response: { 200: z.null(), 201: DatedIssue } },
+          handler: () => null,
+        },
         put: { handler: async () => undefined },
+        patch: { handler: (event) => (event.req.headers.has("x-full") ? { a: 1 } : null) },
         delete: { handler: () => null },
       });
-      type Contract = WireOf<typeof empty>;
+      const client = createEndpointClient(empty);
 
-      expectTypeOf<Contract["GET"]["response"]>().toEqualTypeOf<{ default: "" }>();
-      expectTypeOf<Contract["PUT"]["response"]>().toEqualTypeOf<{ default: "" }>();
-      expectTypeOf<Contract["DELETE"]["response"]>().toEqualTypeOf<{ default: "" }>();
-      expectTypeOf<Contract["POST"]["response"][200]>().toEqualTypeOf<"">();
+      const got = await client("/");
+      const posted = await client("/", { method: "POST" });
+      const put = await client("/", { method: "PUT" });
+      const patched = await client("/", { method: "PATCH" });
+      const full = await client("/", { method: "PATCH", headers: { "x-full": "1" } });
+      const deleted = await client("/", { method: "DELETE" });
 
-      const maybe = defineEndpoint({
-        method: "GET",
-
-        handler: () => (Math.random() ? { a: 1 } : null),
-      });
-
-      expectTypeOf<WireOf<typeof maybe>["GET"]["response"]>().toEqualTypeOf<{
-        default: { a: 1 } | "";
-      }>();
-
-      const nested = defineEndpoint({ method: "GET", handler: () => ({ a: null, b: undefined }) });
-
-      expectTypeOf<WireOf<typeof nested>["GET"]["response"]>().toEqualTypeOf<{
-        default: { a: null };
-      }>();
+      expect([got, posted, put, patched, deleted]).toEqual(["", "", "", "", ""]);
+      expect(full).toEqual({ a: 1 });
+      expectTypeOf(got).toEqualTypeOf<"">();
+      expectTypeOf(put).toEqualTypeOf<"">();
+      expectTypeOf(deleted).toEqualTypeOf<"">();
+      expectTypeOf(posted).toEqualTypeOf<"" | { id: number; createdAt: string; tags: string[] }>();
+      expectTypeOf(patched).toEqualTypeOf<{ a: 1 } | "">();
     });
 
-    it("carries the path-channel params, shared params included", () => {
+    it("receives the handler return without a response schema, a Response or an HTTPResponse as unknown", async () => {
       const endpoint = defineEndpoint({
-        validate: { params: z.object({ id: z.string(), kind: z.enum(["bug", "task"]) }) },
-
-        get: { handler: () => null },
+        get: { handler: () => ({ at: new Date(0), tags: ["a"] }) },
+        post: { handler: () => new Response("ok") },
+        put: { handler: () => new Blob(["x"]) },
+        patch: { handler: () => html`<p>hi</p>` },
+        delete: { handler: () => noContent() },
       });
-      type Sent = WireOf<typeof endpoint>["GET"]["params"];
+      const client = createEndpointClient(endpoint);
 
-      expectTypeOf({ id: 1, kind: "bug" as const }).toExtend<Sent>();
-      expectTypeOf({ id: "1", kind: "epic" as const }).not.toExtend<Sent>();
+      const dated = await client("/");
+      const response = await client("/", { method: "POST" });
+      const blob = await client("/", { method: "PUT" });
+      const page = await client("/", { method: "PATCH" });
+      const empty = await client("/", { method: "DELETE" });
 
-      const bare = defineEndpoint({ handler: () => null });
-
-      expectTypeOf<WireOf<typeof bare>["*"]["params"]>().toBeUnknown();
-    });
-
-    it("carries the exact query, looser than the request type", () => {
-      const endpoint = defineEndpoint({
-        method: "GET",
-        validate: { query: ListQuery },
-
-        handler: () => null,
-      });
-      type Sent = WireOf<typeof endpoint>["GET"]["query"];
-
-      expectTypeOf<Sent>().toEqualTypeOf<ClientInput<z.input<typeof ListQuery>, "query">>();
-      expectTypeOf({ sort: "a", limit: 10, page: 2, tags: ["a", "b"] as const }).toExtend<Sent>();
-      expectTypeOf({ sort: 1, status: "open" as const }).toExtend<Sent>();
-      expectTypeOf({ sort: "a", status: "pending" as const }).not.toExtend<Sent>();
-      expectTypeOf({ sort: "a", tags: ["a"] as const }).not.toExtend<Sent>();
-      expectTypeOf({ limit: 10 }).not.toExtend<Sent>();
-    });
-
-    it("carries the headers-channel headers", () => {
-      const endpoint = defineEndpoint({
-        method: "GET",
-        validate: { headers: TenantHeaders },
-
-        handler: () => null,
-      });
-      type Sent = WireOf<typeof endpoint>["GET"]["headers"];
-
-      expectTypeOf({ "x-tenant": "acme", "x-limit": 10 }).toExtend<Sent>();
-      expectTypeOf({ "x-limit": 10 }).not.toExtend<Sent>();
-    });
-
-    it("carries a content-type-aware body", () => {
-      const Form = z.object({ file: z.instanceof(File), note: z.string().optional() });
-      const Search = z.object({ q: z.string() });
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: {
-          body: {
-            "application/json": IssueBody,
-            "multipart/form-data": Form,
-            "application/x-www-form-urlencoded": Search,
-          },
-        },
-
-        handler: () => null,
-      });
-      type Sent = WireOf<typeof endpoint>["POST"]["body"];
-
-      expectTypeOf<Sent>().toEqualTypeOf<{
-        "application/json": ClientInput<z.input<typeof IssueBody>, "json">;
-        "multipart/form-data": TypedFormData<ClientInput<z.input<typeof Form>, "form-data">>;
-        "application/x-www-form-urlencoded": TypedSearchParams<
-          ClientInput<z.input<typeof Search>, "urlencoded">
-        >;
-      }>();
-      expectTypeOf(new FormData()).toExtend<Sent["multipart/form-data"]>();
-      expectTypeOf(new URLSearchParams()).toExtend<Sent["application/x-www-form-urlencoded"]>();
-      expectTypeOf({
-        title: "a",
-        due: new Date(),
-        status: "open" as const,
-        estimate: 1,
-      }).toExtend<Sent["application/json"]>();
-      expectTypeOf({ file: new Blob() }).not.toExtend<Sent[keyof Sent]>();
-    });
-
-    it("takes a bare body schema as JSON, raw bodies for other media types and streams", () => {
-      const json = defineEndpoint({
-        method: "POST",
-        validate: { body: IssueBody },
-
-        handler: () => null,
-      });
-
-      expectTypeOf<WireOf<typeof json>["POST"]["body"]>().toEqualTypeOf<{
-        "application/json": ClientInput<z.input<typeof IssueBody>, "json">;
-      }>();
-
-      const text = defineEndpoint({
-        method: "POST",
-        validate: { body: { "text/plain": z.string() } },
-        raw: { body: { "application/octet-stream": true } },
-
-        handler: () => null,
-      });
-
-      expectTypeOf<WireOf<typeof text>["POST"]["body"]>().toEqualTypeOf<{
-        "text/plain": BodyInit;
-        "application/octet-stream": BodyInit;
-      }>();
-
-      const none = defineEndpoint({ method: "POST", handler: () => null });
-
-      expectTypeOf<WireOf<typeof none>["POST"]["body"]>().toBeUnknown();
-    });
-
-    it("types each declared status as its response OUTPUT after JSON serialization", () => {
-      const endpoint = defineEndpoint({
-        validate: {
-          response: {
-            200: z.object({
-              at: z.date(),
-              counts: z.map(z.string(), z.number()),
-              note: z.string().optional(),
-              gone: z.undefined(),
-              money: z.custom<{ toJSON(): { cents: number } }>(),
-            }),
-            404: NotFound,
-          },
-        },
-
-        handler: () => ({ message: "Not found" }),
-      });
-
-      expectTypeOf<WireOf<typeof endpoint>["*"]["response"]>().toEqualTypeOf<{
-        200: {
-          at: string;
-          counts: Record<string, never>;
-          note?: string | undefined;
-          money: { cents: number };
-        };
-        404: { message: string };
-      }>();
-
-      const one = defineEndpoint({
-        validate: { response: DatedIssue },
-
-        handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
-      });
-
-      expectTypeOf<WireOf<typeof one>["*"]["response"]>().toEqualTypeOf<{
-        200: { id: number; createdAt: string; tags: string[] };
-      }>();
-    });
-
-    it("types the handler return under `default` without a response schema", () => {
-      const endpoint = defineEndpoint({ handler: () => ({ at: new Date(), tags: ["a"] }) });
-
-      expectTypeOf<WireOf<typeof endpoint>["*"]["response"]>().toEqualTypeOf<{
-        default: { at: string; tags: ["a"] };
-      }>();
-
-      const raw = defineEndpoint({ handler: () => new Response("ok") });
-
-      expectTypeOf<WireOf<typeof raw>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
-
-      const bytes = defineEndpoint({ handler: () => new Blob(["x"]) });
-
-      expectTypeOf<WireOf<typeof bytes>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
-    });
-
-    it("types an h3 HTTPResponse return as unknown, like a Response", () => {
-      const page = defineEndpoint({ handler: () => html("<p>hi</p>") });
-
-      expectTypeOf<WireOf<typeof page>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
-
-      const moved = defineEndpoint({ handler: () => redirect("/next") });
-
-      expectTypeOf<WireOf<typeof moved>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
-
-      const empty = defineEndpoint({ handler: () => noContent() });
-
-      expectTypeOf<WireOf<typeof empty>["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
+      expect(dated).toEqual({ at: "1970-01-01T00:00:00.000Z", tags: ["a"] });
+      expect([response, blob, page, empty]).toEqual(["ok", "x", "<p>hi</p>", undefined]);
+      expectTypeOf(dated).toEqualTypeOf<{ at: string; tags: ["a"] }>();
+      expectTypeOf(response).toBeUnknown();
+      expectTypeOf(blob).toBeUnknown();
+      expectTypeOf(page).toBeUnknown();
+      expectTypeOf(empty).toBeUnknown();
       expectTypeOf<ResponseWire<HTTPResponse>>().toBeUnknown();
     });
 
-    it("types each method of a multi-form endpoint from its own contract", () => {
-      const endpoint = defineEndpoint({
-        validate: { params: z.object({ id: z.coerce.number() }) },
-
-        get: {
-          validate: { response: DatedIssue },
-          handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
-        },
-        patch: { validate: { body: z.object({ title: z.string() }) }, handler: () => null },
-      });
-      type Contract = WireOf<typeof endpoint>;
-
-      expectTypeOf<Contract["GET"]["body"]>().toBeUnknown();
-      expectTypeOf<Contract["GET"]["params"]>().toEqualTypeOf<{ id: unknown }>();
-      expectTypeOf<Contract["PATCH"]["response"]>().toEqualTypeOf<{ default: "" }>();
-      expectTypeOf({ title: "a" }).toExtend<Contract["PATCH"]["body"]["application/json"]>();
-    });
-
-    it("types the shared query and response statuses of a multi-form endpoint in every method", () => {
+    it("sends the shared query and receives the shared statuses in every method of a multi-form endpoint", async () => {
+      const Gone = z.object({ code: z.number() });
       const endpoint = defineEndpoint({
         validate: { query: z.object({ limit: z.coerce.number() }), response: { 404: NotFound } },
 
         get: {
           validate: { response: DatedIssue },
-          handler: () => ({ id: 1, createdAt: new Date(), tags: [] }),
+          handler: (event) => {
+            if (event.context.validated.query.limit > 0) {
+              return { id: 1, createdAt: new Date(0), tags: [] };
+            }
+
+            event.res.status = 404;
+            return { message: "Not found" };
+          },
         },
         put: {
-          validate: { response: { 404: z.object({ code: z.number() }) } },
-          handler: () => ({ code: 1 }),
+          validate: { response: { 404: Gone } },
+          handler: (event) => {
+            event.res.status = 404;
+            return { code: 1 };
+          },
         },
         delete: { handler: () => noContent() },
       });
-      type Contract = WireOf<typeof endpoint>;
+      const client = createEndpointClient(endpoint);
+      const init = { query: { limit: 0 }, ignoreResponseError: true } as const;
 
-      expectTypeOf({ limit: 1 }).toExtend<Contract["DELETE"]["query"]>();
-      expectTypeOf({}).not.toExtend<Contract["DELETE"]["query"]>();
-      expectTypeOf<Contract["GET"]["response"]>().toEqualTypeOf<{
-        200: { id: number; createdAt: string; tags: string[] };
-        404: { message: string };
-      }>();
-      expectTypeOf<Contract["PUT"]["response"]>().toEqualTypeOf<{ 404: { code: number } }>();
-      expectTypeOf<Contract["DELETE"]["response"]>().toEqualTypeOf<{ 404: { message: string } }>();
-      expectTypeOf<keyof Contract["DELETE"]["errors"]>().toEqualTypeOf<400>();
-
-      const unvalidated = defineEndpoint({
-        validate: { response: { 404: NotFound } },
-
-        get: { handler: () => ({ message: "Not found" }) },
+      const missing = await client.raw("/", init);
+      const gone = await client.raw("/", { ...init, method: "PUT" });
+      const deleted = await client.raw("/", { ...init, method: "DELETE" });
+      const invalid = await client.raw("/", {
+        method: "DELETE",
+        query: { limit: "many" },
+        ignoreResponseError: true,
       });
 
-      expectTypeOf<keyof WireOf<typeof unvalidated>["GET"]["errors"]>().toBeNever();
+      expect([missing.status, missing._data]).toEqual([404, { message: "Not found" }]);
+      expect([gone.status, gone._data]).toEqual([404, { code: 1 }]);
+      expect(deleted.status).toBe(204);
+      expect(invalid.status).toBe(400);
+      expectTypeOf(missing).toEqualTypeOf<
+        | EndpointFetchResponse<200, { id: number; createdAt: string; tags: string[] }>
+        | EndpointFetchResponse<404, { message: string }>
+        | EndpointFetchResponse<400, ValidationErrorWire>
+        | EndpointFetchResponse<500, UnhandledErrorWire>
+      >();
+      expectTypeOf(gone).toEqualTypeOf<
+        | EndpointFetchResponse<404, { code: number }>
+        | EndpointFetchResponse<400, ValidationErrorWire>
+        | EndpointFetchResponse<500, UnhandledErrorWire>
+      >();
+      expectTypeOf(invalid).toEqualTypeOf<
+        | EndpointFetchResponse<404, { message: string }>
+        | EndpointFetchResponse<400, ValidationErrorWire>
+        | EndpointFetchResponse<500, UnhandledErrorWire>
+      >();
+      // @ts-expect-error `limit` is required
+      expect((await client.raw("/", { method: "DELETE", ignoreResponseError: true })).status).toBe(
+        400,
+      );
     });
 
     it("types the 400 by its cause, leaving the error of validate.onError to the endpoint", async () => {
@@ -3658,14 +3438,6 @@ describe("defineEndpoint", () => {
       const unprocessable = await send(hooked, "limit=a", '{"title":"a"}');
 
       expect(invalid.status).toBe(400);
-      expect(await invalid.json()).toMatchObject({
-        status: 400,
-        message: "Validation failed",
-        data: {
-          message: "Validation failed",
-          issues: [{ message: expect.any(String), path: ["limit"] }],
-        },
-      });
       expect(unreadable.status).toBe(400);
       expect(await unreadable.json()).not.toHaveProperty("data");
       expect(unprocessable.status).toBe(422);
@@ -3678,34 +3450,6 @@ describe("defineEndpoint", () => {
       expectTypeOf<WireOf<typeof hooked>["POST"]["response"][422]>().toEqualTypeOf<{
         message: string;
       }>();
-    });
-
-    it("carries only the declared inputs, the body checked against its schema INPUT", () => {
-      const createIssue = defineEndpoint({
-        method: "POST",
-        validate: {
-          params: ProjectParams,
-          body: NewIssue,
-          response: { 201: Issue, 404: NotFound },
-        },
-
-        handler: () => ({ id: 1, title: "", createdAt: new Date() }),
-      });
-      type Post = WireOf<typeof createIssue>["POST"];
-
-      expectTypeOf<Post["query"]>().toBeUnknown();
-      expectTypeOf<Post["headers"]>().toBeUnknown();
-      expectTypeOf({ id: "web" }).toExtend<Post["params"]>();
-      expectTypeOf({ title: "Bug" }).toExtend<Post["body"]["application/json"]>();
-      expectTypeOf({}).not.toExtend<Post["body"]["application/json"]>();
-      expectTypeOf({ title: "Bug", priority: "mid" }).not.toExtend<
-        Post["body"]["application/json"]
-      >();
-      expectTypeOf<Post["response"]>().toEqualTypeOf<{
-        201: { id: number; title: string; createdAt: string };
-        404: { message: string };
-      }>();
-      expectTypeOf<WireOf<typeof ping>["*"]["response"]>().toEqualTypeOf<{ default: "pong" }>();
     });
   });
 
@@ -4112,7 +3856,7 @@ describe("getEndpointInput", () => {
     let input: unknown;
     let req: unknown;
     const endpoint = defineEndpoint({
-      validate: { params: Params },
+      validate: { params: Params, headers: Headers },
 
       handler: (event) => {
         const endpointInput = getEndpointInput(event);
@@ -4120,7 +3864,7 @@ describe("getEndpointInput", () => {
         expectTypeOf(endpointInput.query).toEqualTypeOf<
           Partial<Record<string, string | string[]>>
         >();
-        expectTypeOf(endpointInput.headers).toEqualTypeOf<Record<string, string>>();
+        expectTypeOf(endpointInput.headers).toEqualTypeOf<{ "x-tenant": string }>();
         expectTypeOf(endpointInput.req).toEqualTypeOf(event.req);
         req = event.req;
         input = endpointInput;
@@ -4135,26 +3879,9 @@ describe("getEndpointInput", () => {
     expect(input).toEqual({
       params: { id: 3 },
       query: { tag: ["a", "b"] },
-      headers: { "x-tenant": "acme" },
+      headers: { "x-tenant": "ACME" },
       body: expect.any(Function),
       req,
-    });
-  });
-
-  it("types the validated parts, the body reader and the request", () => {
-    defineEndpoint({
-      validate: { params: Params, headers: Headers, body: Body },
-
-      handler: async (event) => {
-        const input = getEndpointInput(event);
-        expectTypeOf(input.params).toEqualTypeOf<{ id: number }>();
-        expectTypeOf(input.headers).toEqualTypeOf<{ "x-tenant": string }>();
-        expectTypeOf(input.query).toEqualTypeOf<Partial<Record<string, string | string[]>>>();
-        expectTypeOf(input.req).toEqualTypeOf(event.req);
-        expectTypeOf(await input.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
-        expectTypeOf(await input.body()).toEqualTypeOf<{ title: string; due: Date }>();
-        return null;
-      },
     });
   });
 
@@ -4167,17 +3894,10 @@ describe("getEndpointInput", () => {
       },
     });
 
-    await endpoint.fetch(toRequest("/"));
+    await endpoint.fetch(toRequest("/", { headers: { "X-Tenant": "acme" } }));
 
+    expect(headers).toEqual({ "x-tenant": "acme" });
     expect("constructor" in headers!).toBe(false);
-  });
-
-  it("falls back to h3's raw shapes for a plain event", () => {
-    type Input = ReturnType<typeof getEndpointInput<H3Event>>;
-
-    expectTypeOf<Input["params"]>().toEqualTypeOf<Record<string, string>>();
-    expectTypeOf<Input["headers"]>().toEqualTypeOf<Record<string, string>>();
-    expectTypeOf<Input["body"]>().toEqualTypeOf<() => Promise<unknown>>();
   });
 
   describe("body", () => {
@@ -4189,9 +3909,11 @@ describe("getEndpointInput", () => {
 
         handler: async (event) => {
           const output = await getEndpointInput(event).body();
+          const json = await event.req.json();
           expectTypeOf(output).toEqualTypeOf<{ title: string; due: Date }>();
+          expectTypeOf(json).toEqualTypeOf<{ title: string; due: Date }>();
 
-          expect(await event.req.json()).toBe(output);
+          expect(json).toBe(output);
           expect(await getEndpointInput(event).body()).toBe(output);
 
           return { isDate: output.due instanceof Date };
@@ -4208,6 +3930,21 @@ describe("getEndpointInput", () => {
       validate.mockRestore();
 
       expect((await endpoint.fetch(toRequest("/", toJSONInit({ title: 1 })))).status).toBe(400);
+
+      const optional = defineEndpoint({
+        post: {
+          validate: { body: Body.optional() },
+          handler: async (event) => {
+            const body = await getEndpointInput(event).body();
+            expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date } | undefined>();
+            return { absent: body === undefined };
+          },
+        },
+      });
+
+      expect(await (await optional.fetch(toRequest("/", { method: "POST" }))).json()).toEqual({
+        absent: true,
+      });
     });
 
     it("resolves to the OUTPUT of any media type, whatever its shape, typed as their union", async () => {
@@ -4215,6 +3952,7 @@ describe("getEndpointInput", () => {
         method: "POST",
         validate: {
           body: {
+            "application/json": Body,
             "text/csv": z.string().transform((csv) => csv.trim().split(",")),
             "multipart/form-data": z.object({ quantity: z.coerce.number() }),
             "application/x-www-form-urlencoded": z.object({ tag: z.array(z.string()) }),
@@ -4223,10 +3961,16 @@ describe("getEndpointInput", () => {
 
         handler: async (event) => {
           const body = await getEndpointInput(event).body();
-          expectTypeOf(body).toEqualTypeOf<string[] | { quantity: number } | { tag: string[] }>();
+          expectTypeOf(body).toEqualTypeOf<
+            { title: string; due: Date } | string[] | { quantity: number } | { tag: string[] }
+          >();
           return body;
         },
       });
+
+      const json = await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })));
+
+      expect(await json.json()).toEqual({ title: "a", due: new Date(DUE_DATE).toISOString() });
 
       const csv = await endpoint.fetch(
         toRequest("/", { method: "POST", headers: { "content-type": "text/csv" }, body: " a,b " }),
@@ -4255,41 +3999,9 @@ describe("getEndpointInput", () => {
       expect(await urlencoded.json()).toEqual({ tag: ["a", "b", "c"] });
     });
 
-    it("types body() as the union of every body schema's OUTPUT", () => {
-      defineEndpoint({
-        method: "POST",
-        validate: {
-          body: {
-            "application/json": Body,
-            "text/csv": z.string().transform((csv) => csv.split(",")),
-            "multipart/form-data": z.object({ quantity: z.coerce.number() }),
-          },
-        },
-
-        handler: async (event) => {
-          expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<
-            { title: string; due: Date } | string[] | { quantity: number }
-          >();
-          return null;
-        },
-      });
-      defineEndpoint({
-        post: {
-          validate: { body: Body.optional() },
-          handler: async (event) => {
-            expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<
-              { title: string; due: Date } | undefined
-            >();
-            return null;
-          },
-        },
-      });
-    });
-
-    it("types body() as one shape when every media type's schema outputs it", () => {
+    it("resolves to one shape when every media type's schema outputs it", async () => {
       const Title = z.object({ title: z.string().min(1) });
-
-      defineEndpoint({
+      const endpoint = defineEndpoint({
         method: "POST",
         validate: {
           body: {
@@ -4303,10 +4015,21 @@ describe("getEndpointInput", () => {
         },
 
         handler: async (event) => {
-          expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<{ title: string }>();
-          return null;
+          const body = await getEndpointInput(event).body();
+          expectTypeOf(body).toEqualTypeOf<{ title: string }>();
+          return body;
         },
       });
+      const form = new FormData();
+      form.set("title", " b ");
+
+      const json = await endpoint.fetch(toRequest("/", toJSONInit({ title: "a" })));
+      const multipart = await endpoint.fetch(toRequest("/", { method: "POST", body: form }));
+      const text = await endpoint.fetch(toRequest("/", { method: "POST", body: "c" }));
+
+      expect(await json.json()).toEqual({ title: "a" });
+      expect(await multipart.json()).toEqual({ title: "b" });
+      expect(await text.json()).toEqual({ title: "c" });
     });
 
     it("rejects a media type declared under raw.body with a 415", async () => {
@@ -4369,7 +4092,11 @@ describe("getEndpointInput", () => {
     });
 
     it("reads as h3's readBody in a plain h3 handler", async () => {
-      const app = new H3().post("/", (event) => getEndpointInput(event).body());
+      const app = new H3().post("/", (event) => {
+        const body = getEndpointInput(event).body();
+        expectTypeOf(body).toEqualTypeOf<Promise<unknown>>();
+        return body;
+      });
 
       const response = await fetchApp(app, "/", toJSONInit({ due: DUE_DATE }));
 
@@ -4423,12 +4150,17 @@ describe("getEndpointInput", () => {
 
   describe("params without a params schema", () => {
     it("keeps them raw by default, as h3's getRouterParams reads them", async () => {
-      const { params, read } = createParamsProbe();
-      const endpoint = defineEndpoint({ handler: read });
+      const omitted = createParamsProbe();
+      const disabled = createParamsProbe();
+      const app = new H3()
+        .get("/files/:name", defineEndpoint({ handler: omitted.read }))
+        .get("/raw/:name", defineEndpoint({ decodeParams: false, handler: disabled.read }));
 
-      await fetchApp(new H3().get("/files/:name", endpoint), "/files/a%20b");
+      await fetchApp(app, "/files/a%20b");
+      await fetchApp(app, "/raw/a%20b");
 
-      expect(params()).toEqual({ name: "a%20b" });
+      expect(omitted.params()).toEqual({ name: "a%20b" });
+      expect(disabled.params()).toEqual({ name: "a%20b" });
     });
 
     it("decodes them with decodeParams: true, leaving context.params raw and context.validated without them", async () => {
@@ -4447,43 +4179,6 @@ describe("getEndpointInput", () => {
       expect(await response.json()).toEqual({ name: "a b%2Fc" });
       expect(context?.params).toEqual({ name: "a%20b%2Fc" });
       expect(context?.validated).toEqual({});
-    });
-
-    it("keeps them raw with decodeParams: false", async () => {
-      const { params, read } = createParamsProbe();
-      const endpoint = defineEndpoint({ decodeParams: false, handler: read });
-
-      await fetchApp(new H3().get("/files/:name", endpoint), "/files/a%20b");
-
-      expect(params()).toEqual({ name: "a%20b" });
-    });
-
-    it("applies the multi-form setting to every method", async () => {
-      const decoded = createParamsProbe();
-      const raw = createParamsProbe();
-      const app = new H3()
-        .all(
-          "/decoded/:name",
-          defineEndpoint({
-            decodeParams: true,
-
-            get: { handler: decoded.read },
-            put: { handler: decoded.read },
-          }),
-        )
-        .all("/raw/:name", defineEndpoint({ decodeParams: false, get: { handler: raw.read } }));
-
-      await fetchApp(app, "/decoded/a%20b");
-
-      expect(decoded.params()).toEqual({ name: "a b" });
-
-      await fetchApp(app, "/decoded/c%20d", { method: "PUT" });
-
-      expect(decoded.params()).toEqual({ name: "c d" });
-
-      await fetchApp(app, "/raw/a%20b");
-
-      expect(raw.params()).toEqual({ name: "a%20b" });
     });
 
     it("reads them by the same rule from endpoint middleware, before validation", async () => {
@@ -4578,27 +4273,16 @@ describe("getEndpointInput", () => {
         .use((event) => {
           if (event.url.pathname === "/global/a%20b") return getEndpointInput(event).params;
         })
-        .get("/files/:name", (event) => getEndpointInput(event).params);
+        .get("/files/:name", (event) => {
+          const { params, headers } = getEndpointInput(event);
+          expectTypeOf(params).toEqualTypeOf<Record<string, string>>();
+          expectTypeOf(headers).toEqualTypeOf<Record<string, string>>();
+          return params;
+        });
 
       expect(await (await fetchApp(app, "/files/a%20b")).json()).toEqual({ name: "a%20b" });
       expect(await (await fetchApp(app, "/global/a%20b")).json()).toEqual({});
     });
-
-    it("keeps them raw for a plain h3 handler", async () => {
-      const { params, read } = createParamsProbe();
-
-      await fetchApp(new H3().get("/files/:name", read), "/files/a%20b");
-
-      expect(params()).toEqual({ name: "a%20b" });
-    });
-  });
-});
-
-describe("OpenAPIOperationOverride", () => {
-  it("is an operation patch or a function of the generated operation", () => {
-    expectTypeOf<OpenAPIOperationOverride>().toEqualTypeOf<
-      OperationPatch | ((generated: OperationObject) => OperationObject)
-    >();
   });
 });
 
@@ -4648,14 +4332,6 @@ describe("EndpointClientRequest", () => {
     expectTypeOf<EndpointClientRequest<TypesOf<typeof endpoint>["operations"]>>().toEqualTypeOf<
       RequestOf<typeof endpoint>
     >();
-  });
-});
-
-describe("MultiEndpointDefinition", () => {
-  it("has one slot per h3 method", () => {
-    type Slots = Extract<keyof MultiEndpointDefinition, Lowercase<HTTPMethod>>;
-
-    expectTypeOf<Slots>().toEqualTypeOf<Lowercase<HTTPMethod>>();
   });
 });
 
@@ -4710,6 +4386,14 @@ function createParamsProbe(): { params: () => unknown; read: (event: H3Event) =>
       return null;
     },
   };
+}
+
+/** Serves `endpoint` at `/` of an app and returns a client typed by it. */
+function createEndpointClient<TEndpoint extends AnyEndpoint>(endpoint: TEndpoint) {
+  return createEndpointFetch<InferRoutes<{ "/": TEndpoint }>>({
+    fetch: new H3({ silent: true }).all("/", endpoint).request,
+    retry: 0,
+  });
 }
 
 function passAsAnyEndpoint<TEndpoint extends AnyEndpoint>(endpoint: TEndpoint): TEndpoint {

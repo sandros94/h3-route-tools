@@ -26,6 +26,11 @@ import { Issue, NotFound } from "../fixtures/issue-api.ts";
 import type { Routes as NitroRoutes } from "../fixtures/nitro/routes.d.ts";
 
 const echoParams = defineEndpoint({ handler: (event) => getRouterParams(event) });
+const kind = defineEndpoint({
+  validate: { params: z.object({ kind: z.enum(["bug", "task"]) }) },
+
+  handler: (event) => event.context.validated.params,
+});
 
 const issues = defineEndpoint({
   validate: { params: z.object({ id: z.string() }) },
@@ -195,6 +200,7 @@ const endpoints = defineEndpoints({
   "/tagged": tagged,
   "/upper-headers": upperHeaders,
   "/serialized": serialized,
+  "/kinds/:kind": kind,
 });
 
 const app = new H3().register(endpoints);
@@ -322,6 +328,15 @@ describe("createEndpointFetch", () => {
       // @ts-expect-error 'number' is missing
       $fetch("/projects/:id/issues/:number", { routerParams: { id: "web" } }),
     ).rejects.toThrow(new TypeError("Missing param 'number' for '/projects/:id/issues/:number'"));
+
+    const bug = await $fetch("/kinds/:kind", { routerParams: { kind: "bug" } });
+
+    expect(bug).toEqual({ kind: "bug" });
+    expectTypeOf(bug).toEqualTypeOf<{ kind: "bug" | "task" }>();
+    expect(
+      // @ts-expect-error `epic` is no kind the params schema accepts
+      await readStatus($fetch("/kinds/:kind", { routerParams: { kind: "epic" } })),
+    ).toBe(400);
   });
 
   it(

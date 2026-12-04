@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { scope, type } from "arktype";
 import { H3, defineHandler } from "h3";
 import * as v from "valibot";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint } from "../../src/index.ts";
@@ -15,6 +15,7 @@ import { resolvePointer } from "../../src/openapi/pointer.ts";
 import type {
   MediaTypeObject,
   OpenAPIObject,
+  OperationObject,
   RequestBodyObject,
   ResponseObject,
 } from "../../src/openapi/types.ts";
@@ -1534,14 +1535,23 @@ describe("generateOpenAPIDocument", () => {
         openapi: { summary: "top", tags: ["top"] },
 
         get: {
-          openapi: (op) => ({
-            ...op,
-            summary: `${op.summary} > method`,
-            tags: [...(op.tags ?? []), "method"],
-          }),
+          openapi: (op) => {
+            expectTypeOf(op).toEqualTypeOf<OperationObject>();
+            return {
+              ...op,
+              summary: `${op.summary} > method`,
+              tags: [...(op.tags ?? []), "method"],
+            };
+          },
           handler: () => [],
         },
         post: { openapi: { description: "post" }, handler: () => null },
+      });
+      defineEndpoint({
+        // @ts-expect-error: OpenAPI names the field operationId
+        openapi: { operationID: "x" },
+
+        handler: () => 1,
       });
 
       const { document } = await generate([{ route: "/issues", handler: endpoint }], {
@@ -1567,7 +1577,10 @@ describe("generateOpenAPIDocument", () => {
     it("lets a function layer and the operation hook replace the operation", async () => {
       const endpoint = defineEndpoint({
         method: "GET",
-        openapi: (generated) => ({ operationId: "list", responses: generated.responses }),
+        openapi: (generated) => {
+          expectTypeOf(generated).toEqualTypeOf<OperationObject>();
+          return { operationId: "list", responses: generated.responses };
+        },
 
         handler: () => [],
       });
