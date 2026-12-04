@@ -52,11 +52,11 @@ import type {
   EndpointClientRequest,
   EndpointEvent,
   EndpointWire,
-  ErrorWire,
   InferRoutes,
   ResponseWire,
   UnhandledErrorWire,
   ValidationErrorHook,
+  ValidationErrorWire,
 } from "../src/index.ts";
 import type {
   OperationsOf,
@@ -3380,23 +3380,66 @@ describe("defineEndpoint", () => {
       expectTypeOf(missing).toEqualTypeOf<
         | EndpointFetchResponse<200, { id: number; createdAt: string; tags: string[] }>
         | EndpointFetchResponse<404, { message: string }>
-        | EndpointFetchResponse<400, ErrorWire>
+        | EndpointFetchResponse<400, ValidationErrorWire>
         | EndpointFetchResponse<500, UnhandledErrorWire>
       >();
       expectTypeOf(gone).toEqualTypeOf<
         | EndpointFetchResponse<404, { code: number }>
-        | EndpointFetchResponse<400, ErrorWire>
+        | EndpointFetchResponse<400, ValidationErrorWire>
         | EndpointFetchResponse<500, UnhandledErrorWire>
       >();
       expectTypeOf(invalid).toEqualTypeOf<
         | EndpointFetchResponse<404, { message: string }>
-        | EndpointFetchResponse<400, ErrorWire>
+        | EndpointFetchResponse<400, ValidationErrorWire>
         | EndpointFetchResponse<500, UnhandledErrorWire>
       >();
       // @ts-expect-error `limit` is required
       expect((await client.raw("/", { method: "DELETE", ignoreResponseError: true })).status).toBe(
         400,
       );
+    });
+
+    it("types the 400 by its cause, leaving the error of validate.onError to the endpoint", async () => {
+      const plain = defineEndpoint({
+        method: "POST",
+        validate: {
+          query: z.object({ limit: z.coerce.number() }),
+          body: z.object({ title: z.string() }),
+        },
+
+        handler: () => null,
+      });
+      const hooked = defineEndpoint({
+        method: "POST",
+        validate: {
+          query: z.object({ limit: z.coerce.number() }),
+          body: z.object({ title: z.string() }),
+          response: { 200: z.null(), 422: z.object({ message: z.string() }) },
+          onError: () => ({ status: 422, message: "Unprocessable Content" }),
+        },
+
+        handler: async (event) => {
+          await event.req.json();
+          return null;
+        },
+      });
+      const send = (endpoint: typeof plain | typeof hooked, query: string, body: string) =>
+        endpoint.fetch(
+          toRequest(`/?${query}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body,
+          }),
+        );
+
+      const invalid = await send(plain, "limit=a", '{"title":"a"}');
+      const unreadable = await send(hooked, "limit=1", "{");
+      const unprocessable = await send(hooked, "limit=a", '{"title":"a"}');
+
+      expect(invalid.status).toBe(400);
+      expect(unreadable.status).toBe(400);
+      expect(await unreadable.json()).not.toHaveProperty("data");
+      expect(unprocessable.status).toBe(422);
     });
   });
 

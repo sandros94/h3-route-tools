@@ -69,11 +69,14 @@ export type {
   ClientChannel,
   ClientInput,
   ErrorWire,
+  InvalidBodyErrorWire,
+  IssueWire,
   ResponseWire,
   StringQuery,
   TypedFormData,
   TypedSearchParams,
   UnhandledErrorWire,
+  ValidationErrorWire,
 } from "./wire.ts";
 
 /** @deprecated Internal: import it from `h3-route-tools/internal`. */

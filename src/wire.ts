@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ErrorBody, EventHandlerRequest, HTTPResponse } from "h3";
 
 import type { Serialize } from "./_internal/serialize.ts";
@@ -86,6 +87,32 @@ export type ResponseWire<T> = T extends
  * const error: ErrorWire = { status: 415, statusText: "Unsupported Media Type", message: "Unsupported Media Type" };
  */
 export type ErrorWire = { [K in keyof Omit<ErrorBody, "body">]: ErrorBody[K] };
+
+/**
+ * One issue of a failed validation as its `400` sends it: a Standard Schema issue in JSON, whose `path` holds property keys and `{ key }` segments.
+ *
+ * @example
+ * const issue: IssueWire = { message: "Required", path: ["labels", 0] };
+ */
+export type IssueWire = Serialize<StandardSchemaV1.Issue>;
+
+/**
+ * The JSON body of the `400` a request part failing its schema gets, from an endpoint without `validate.onError`: {@link ErrorWire} with the issues in `data`.
+ *
+ * @example
+ * const error: ValidationErrorWire = { status: 400, message: "Validation failed", data: { message: "Validation failed", issues: [{ message: "Required", path: ["title"] }] } };
+ */
+export type ValidationErrorWire = Omit<ErrorWire, "data"> & {
+  data: { message: string; issues: IssueWire[] };
+};
+
+/**
+ * The JSON body of the `400` a request body gets when it cannot be read as its media type, such as malformed JSON: {@link ErrorWire} without `data`.
+ *
+ * @example
+ * const error: InvalidBodyErrorWire = { status: 400, statusText: "Bad Request", message: "Invalid JSON body" };
+ */
+export type InvalidBodyErrorWire = Omit<ErrorWire, "data"> & { data?: undefined };
 
 /**
  * The JSON body of the `500` a throwing handler gets, as {@link ErrorWire} without a sure `message`. h3 sends `message`, and nitro's production error handler leaves it out.

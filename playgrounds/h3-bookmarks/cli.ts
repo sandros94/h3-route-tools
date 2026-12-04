@@ -10,7 +10,12 @@
  */
 import { parseArgs } from "node:util";
 
-import type { ErrorWire, UnhandledErrorWire } from "h3-route-tools";
+import type {
+  ErrorWire,
+  InvalidBodyErrorWire,
+  UnhandledErrorWire,
+  ValidationErrorWire,
+} from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { EndpointFetchResponse } from "h3-route-tools/fetch";
 
@@ -18,7 +23,7 @@ import type { APIError, AppRoutes, Bookmark } from "./src/app.ts";
 
 /** The error responses of the API, each status with the body it answers. */
 type ErrorResponse =
-  | EndpointFetchResponse<400, ErrorWire>
+  | EndpointFetchResponse<400, ValidationErrorWire | InvalidBodyErrorWire>
   | EndpointFetchResponse<404 | 409, APIError>
   | EndpointFetchResponse<415, ErrorWire>
   | EndpointFetchResponse<500, UnhandledErrorWire>;
@@ -115,16 +120,12 @@ function print(bookmark: Bookmark): void {
   console.log(`${bookmark.id}\t${bookmark.title || bookmark.url}${tags}\n\t${bookmark.url}`);
 }
 
-/** One issue of a failed validation, as its `400` sends it. */
-type ValidationIssue = { message: string; path?: (PropertyKey | { key: PropertyKey })[] };
-
 /** Prints the message of an error response, and each issue of a failed validation. */
 function printError(response: ErrorResponse): void {
   console.error(response._data?.message ?? `${response.status} ${response.statusText}`);
 
   if (response.status === 400) {
-    const { issues = [] } = (response._data?.data ?? {}) as { issues?: ValidationIssue[] };
-    for (const { path = [], message } of issues) {
+    for (const { path = [], message } of response._data?.data?.issues ?? []) {
       const keys = path.map((segment) => (typeof segment === "object" ? segment?.key : segment));
       console.error(`  ${keys.join(".")}: ${message}`);
     }

@@ -597,11 +597,13 @@ export async function generateOpenAPIDocument(
       if (Object.keys(headers).length > 0) response.headers = headers;
     }
 
-    // The errors h3 answers with, and a `default` for an operation declaring no response
-    const { params, query, headers, body, raw } = operation;
+    // The errors h3 answers with, and a `default` for an operation declaring no response. A failed validation answers with the error of `validate.onError` when declared, which the operation documents itself, while an unreadable body stays a 400
+    const { params, query, headers, body, raw, onError } = operation;
 
-    if (params || query || headers || body) {
+    if (!onError && (params || query || headers || body)) {
       addErrorResponse(responses, { ...context, status: "400", name: "ValidationError" });
+    } else if (body) {
+      addErrorResponse(responses, { ...context, status: "400", name: "HTTPError" });
     }
 
     if (body || raw?.body) {

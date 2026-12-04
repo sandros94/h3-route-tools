@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { IssueWire } from "h3-route-tools";
 import { z } from "zod";
 
 const { fetch: refreshSession } = useUserSession();
@@ -43,7 +44,7 @@ async function signUp() {
   });
 
   if (response.status === 400 && response._data?.data) {
-    fieldErrors.value = toFieldErrors((response._data.data as { issues: Issue[] }).issues);
+    fieldErrors.value = toFieldErrors(response._data.data.issues);
     return;
   }
 
@@ -56,11 +57,8 @@ async function signUp() {
   await navigateTo("/");
 }
 
-/** One issue of a failed validation, as its `400` sends it. */
-type Issue = { message: string; path?: (PropertyKey | { key: PropertyKey })[] };
-
 /** The first message of each field among the issues of a failed validation. */
-function toFieldErrors(issues: Issue[]): typeof fieldErrors.value {
+function toFieldErrors(issues: IssueWire[]): typeof fieldErrors.value {
   const messages: typeof fieldErrors.value = {};
 
   for (const { path = [], message } of issues) {
