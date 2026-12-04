@@ -84,14 +84,18 @@ export type ConstCompatible<T> = T extends Opaque
       : T;
 
 /**
- * Flags the keys of `T` outside `TKnown`: each one must then carry a property named after `TMessage`, which no value has, so the error points at the offending key.
+ * Flags the keys of `T` outside `TKnown`: each one must then carry a property named after `TMessage`, which no value has, so the error points at the offending key. Without such a key it is `unknown`, so an intersection with it still refuses a value that shares no property with an all-optional type, such as a string.
  *
  * @example
  * type Check = UnknownKeys<{ qeury: 1 }, "query", `is not a validate key`>;
  */
-export type UnknownKeys<T, TKnown, TMessage extends string> = {
-  [K in Exclude<keyof T, TKnown>]: { [M in `'${K & (string | number)}' ${TMessage}`]: never };
-};
+export type UnknownKeys<T, TKnown, TMessage extends string> = [Exclude<keyof T, TKnown>] extends [
+  never,
+]
+  ? unknown
+  : {
+      [K in Exclude<keyof T, TKnown>]: { [M in `'${K & (string | number)}' ${TMessage}`]: never };
+    };
 
 /**
  * The h3 methods Fetch forbids: `fetch()` and `new Request()` refuse to send them.

@@ -3482,6 +3482,7 @@ describe("defineEndpoint", () => {
       ],
       [
         "a repeated method",
+        // @ts-expect-error a repeated method
         () => defineEndpoint({ method: ["GET", "get"], handler }),
         "method: lists 'GET' twice",
       ],
@@ -3511,6 +3512,7 @@ describe("defineEndpoint", () => {
       ],
       [
         "a multi form without methods",
+        // @ts-expect-error a multi form without methods
         () => defineEndpoint({ validate: { params: Params } }),
         "declares no method",
       ],
@@ -3534,6 +3536,7 @@ describe("defineEndpoint", () => {
       ],
       [
         "a validate that is no object",
+        // @ts-expect-error a validate that is no object
         () => defineEndpoint({ validate: "query", handler }),
         "validate: is not an object",
       ],
@@ -3545,6 +3548,7 @@ describe("defineEndpoint", () => {
       ],
       [
         "a shared validate that is no object",
+        // @ts-expect-error a shared validate that is no object
         () => defineEndpoint({ validate: "query", get: { handler } }),
         "validate: is not an object",
       ],
@@ -3692,6 +3696,7 @@ describe("defineEndpoint", () => {
       ],
       [
         "a raw that is no object",
+        // @ts-expect-error a raw that is no object
         () => defineEndpoint({ raw: "text/plain", handler }),
         "raw: is not an object",
       ],
