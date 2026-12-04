@@ -49,8 +49,7 @@ export function createOperationHandler(
         }
 
         const key = resolveBodylessMediaType(body);
-        const schema = key && body?.[key];
-        if (schema) gate = { schema, kind: undefined, declared, onError };
+        gate = { schema: key && body?.[key], kind: undefined, declared, onError };
       } else if (declared.length > 0) {
         const type = requireContentType(event, [...declared]);
         const key = body && (matchMediaType(declared, { against: type })! as MediaType);

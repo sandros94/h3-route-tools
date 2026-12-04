@@ -1874,7 +1874,10 @@ describe("createEndpointFetch", () => {
         method: "POST",
         raw: { body: { "application/octet-stream": true } },
 
-        handler: () => "bin" as const,
+        handler: async (event) => {
+          await event.req.arrayBuffer();
+          return "bin" as const;
+        },
       }),
       "/form": defineEndpoint({
         method: "POST",
@@ -1936,10 +1939,10 @@ describe("createEndpointFetch", () => {
       expect(await readStatus(mediaFetch("/text", { method: "POST", body: "hi" }))).toBe(415);
       // @ts-expect-error the client would send application/json
       expect(await readStatus(mediaFetch("/patch", { method: "PATCH", body: { a: 1 } }))).toBe(415);
-      const typed = new Blob(["x"], { type: "application/octet-stream" });
-
-      // @ts-expect-error a Blob's type is not known to types, while Fetch sends it as the content-type
-      expect(await mediaFetch("/bin", { method: "POST", body: typed })).toBe("bin");
+      expect(
+        // @ts-expect-error a Blob's type is not known to types
+        await readStatus(mediaFetch("/bin", { method: "POST", body: new Blob(["x"]) })),
+      ).toBe(415);
     });
 
     it("discriminates a body by its content-type", async () => {

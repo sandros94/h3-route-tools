@@ -21,7 +21,7 @@ const bodyOutputs = new WeakMap<ServerRequest, () => Promise<unknown>>();
 /**
  * How a request body is validated, one of:
  *
- * - a schema gate: the schema of the matched media type, its {@link BodyKind} (`undefined` for a request without `Content-Type`) and the declared media types, which a `415` lists
+ * - a schema gate: the schema of the matched media type (none for a request without `Content-Type` to an operation declaring only raw media types), its {@link BodyKind} (`undefined` for a request without `Content-Type`) and the declared media types, which a `415` lists
  * - a raw gate (`kind: "raw"`) for a media type declared under `raw.body`: the request media type and the media types with a schema, which the `415` of a parsing reader lists
  *
  * @example
@@ -31,7 +31,7 @@ const bodyOutputs = new WeakMap<ServerRequest, () => Promise<unknown>>();
 export type BodyGate =
   | {
       readonly kind: BodyKind | undefined;
-      readonly schema: StandardSchemaV1;
+      readonly schema: StandardSchemaV1 | undefined;
       readonly declared: readonly string[];
       readonly onError: ValidationErrorHook | undefined;
     }
@@ -68,6 +68,34 @@ export function readBodyOutput(req: ServerRequest): Promise<unknown> {
 
 // #region internal
 
+/** A stream reading `source` on demand, which errors with a `415` on its first non-empty chunk. */
+function refuseBytes(
+  source: ReadableStream<Uint8Array>,
+  declared: readonly string[],
+): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        reader ??= source.getReader();
+        const { done, value } = await reader.read();
+
+        if (done) {
+          controller.close();
+        } else if (value.byteLength > 0) {
+          const refusal = createMissingContentTypeError(declared);
+          controller.error(refusal);
+          await reader.cancel(refusal);
+        } else {
+          controller.enqueue(value);
+        }
+      },
+      cancel: (reason) => (reader ? reader.cancel(reason) : source.cancel(reason)),
+    },
+    { highWaterMark: 0 },
+  );
+}
+
 type Readers = {
   [K in "json" | "text" | "formData" | "arrayBuffer" | "bytes" | "blob"]: () => Promise<unknown>;
 };
@@ -75,14 +103,14 @@ type Readers = {
 /**
  * Wraps a request so that its body is validated when read, once, whatever the reader:
  *
- * - `json()` resolves to the schema OUTPUT of a JSON body
+ * - `json()` resolves to the schema OUTPUT of a JSON body, or of a request without a body, which it rejects with a `400` when no schema validates it
  * - `text()` resolves to the schema OUTPUT of a text body, `formData()` to a `FormData` of the schema OUTPUT of a form body, and both refuse an OUTPUT of another shape
  * - `text()` resolves to the original text of a body of another kind, once it is valid, and `formData()` rejects such a body with a `400`, as h3's `readBody` does
  * - `arrayBuffer()`, `bytes()` and `blob()` resolve to the raw, unvalidated body
  * - `clone()` is a copy wrapped alike
- * - `body` is the raw stream, which bypasses every reader above
+ * - `body` is the raw stream, which bypasses every reader above, and refuses the bytes it reads alike for a request without `Content-Type`
  *
- * Under a raw gate, `json()`, `text()` and `formData()` reject with a `415`.
+ * Under a raw gate, `json()`, `text()` and `formData()` reject with a `415`. A request without `Content-Type` holds no body: every reader rejects the bytes it reads with a `415`, as a request announcing them with `Content-Length` or `Transfer-Encoding` is refused before its handler runs.
  *
  * @example
  * event.req = withValidatedBody(event.req, { schema: Issue, kind: "json", declared, onError });
@@ -90,7 +118,15 @@ type Readers = {
 function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
   const contentType = req.headers.get("content-type") ?? "";
   let bytes: Promise<ArrayBuffer> | undefined;
-  const readBytes = () => (bytes ??= req.arrayBuffer());
+  // A request without `Content-Type` holds no body: bytes read from it are refused, by every reader
+  const readBytes = () =>
+    (bytes ??= req.arrayBuffer().then((buffer) => {
+      if (gate.kind === undefined && buffer.byteLength > 0) {
+        throw createMissingContentTypeError(gate.declared);
+      }
+
+      return buffer;
+    }));
 
   let parsingReaders: Pick<Readers, "json" | "text" | "formData">;
   let readOutput: () => Promise<unknown>;
@@ -116,10 +152,7 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
     const readParsedBody = async (): Promise<unknown> => {
       switch (gate.kind) {
         case undefined: {
-          if ((await readBytes()).byteLength > 0) {
-            throw createMissingContentTypeError(gate.declared);
-          }
-
+          await readBytes();
           return undefined;
         }
         case "json": {
@@ -147,14 +180,19 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
 
     readOutput = () =>
       (output ??= readParsedBody().then((data) =>
-        validate(gate.schema, { data, source: "body", onError: gate.onError }),
+        gate.schema ? validate(gate.schema, { data, source: "body", onError: gate.onError }) : data,
       ));
 
     parsingReaders = {
-      json: () =>
-        gate.kind === "json" || gate.kind === undefined
-          ? readOutput()
-          : Promise.reject(createInvalidBodyError("Invalid JSON body")),
+      json: () => {
+        if (gate.kind === "json" || (gate.kind === undefined && gate.schema)) return readOutput();
+
+        // Without a schema, a request without a body rejects as Fetch's `json()` rejects an empty one, unannounced bytes with their `415` first
+        const refusal = createInvalidBodyError("Invalid JSON body");
+        return gate.kind === undefined
+          ? readBytes().then(() => Promise.reject(refusal))
+          : Promise.reject(refusal);
+      },
       // A text body resolves to its OUTPUT when a string, any other body to its original text once valid
       text: () =>
         readOutput().then((data) => {
@@ -198,6 +236,13 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
     blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
   };
 
+  // Without `Content-Type`, the stream refuses the first bytes it reads, keeping the source unlocked until then
+  let guardedBody: ReadableStream<Uint8Array> | null | undefined;
+  const readBody = () =>
+    gate.kind === undefined
+      ? (guardedBody ??= req.body && refuseBytes(req.body, gate.declared))
+      : req.body;
+
   const clone = () => withValidatedBody(req.clone(), gate);
   const boundMethods = new WeakMap<Function, Function>();
   const proxy = new Proxy(req, {
@@ -207,6 +252,7 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
       }
 
       if (prop === "clone") return clone;
+      if (prop === "body") return readBody();
 
       const property: unknown = Reflect.get(target, prop, target);
       if (typeof property !== "function") return property;
