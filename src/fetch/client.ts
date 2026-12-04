@@ -616,8 +616,12 @@ type DeclaredResponses<TOperation> = TOperation extends { readonly response: inf
 
 /**
  * The error bodies a route answers with on its own: its operation's `errors`, and the `500` a throwing handler gets.
+ *
+ * @internal
+ * @example
+ * type Errors = ImplicitResponses<Operations["POST"]>; // { 400: ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 500: UnhandledErrorWire }
  */
-type ImplicitResponses<TOperation> = (TOperation extends { readonly errors?: infer Errors }
+export type ImplicitResponses<TOperation> = (TOperation extends { readonly errors?: infer Errors }
   ? NonNullable<Errors>
   : {}) & {
   500: UnhandledErrorWire;

@@ -17,7 +17,7 @@ import { defineEndpoint, getEndpointInput } from "../../src/endpoint.ts";
 import type { ToFetchdts } from "../../src/fetchdts/tree.ts";
 import { defineEndpoints } from "../../src/routes.ts";
 import type { EndpointOperation, EndpointRoute, InferRoutes } from "../../src/routes.ts";
-import type { TypedFormData } from "../../src/wire.ts";
+import type { ErrorWire, TypedFormData, UnhandledErrorWire } from "../../src/wire.ts";
 import { defineNamedGet, sku } from "../fixtures/fetch-endpoints.ts";
 import { Issue, NotFound } from "../fixtures/issue-api.ts";
 
@@ -161,7 +161,7 @@ describe("ToFetchdts", () => {
       { reason: "Empty title" },
       { status: 400, data: { issues: [{ path: ["title"] }] } },
     ]);
-    expectTypeOf(invalid).toEqualTypeOf<{ reason: string }>();
+    expectTypeOf(invalid).toEqualTypeOf<{ reason: string } | ErrorWire | UnhandledErrorWire>();
     expect(listed).toEqual([]);
     expectTypeOf(listed).toEqualTypeOf<{ id: number; title: string; createdAt: string }[]>();
     expect(found).toEqual({ id: 7, title: "Bug", createdAt: new Date(0).toISOString() });
@@ -461,7 +461,7 @@ describe("ToFetchdts", () => {
       expectTypeOf(missing).toEqualTypeOf<unknown>();
     });
 
-    it("resolve a 304 without body, and its declared errors", async () => {
+    it("resolve a 304 without body, its errors declared and implicit", async () => {
       const item = await redirectFetch("/cond/1");
       const notModified = await redirectFetch("/cond/1", { headers: { "if-none-match": '"1"' } });
       const missing = await redirectFetch.error("/cond/2");
@@ -472,7 +472,7 @@ describe("ToFetchdts", () => {
         { message: "Not found" },
       ]);
       expectTypeOf(item).toEqualTypeOf<{ id: number } | undefined>();
-      expectTypeOf(missing).toEqualTypeOf<{ message: string }>();
+      expectTypeOf(missing).toEqualTypeOf<{ message: string } | UnhandledErrorWire>();
     });
   });
 });

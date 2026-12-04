@@ -2,10 +2,11 @@ import { fileURLToPath } from "node:url";
 
 import { $fetch, setup } from "@nuxt/test-utils/e2e";
 import type { LooseTypedHeaders } from "fetchdts";
+import type { UnhandledErrorWire, ValidationErrorWire } from "h3-route-tools";
 import type { FetchError, FetchOptions } from "ofetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import type { TypedFetchOptions } from "#app";
+import type { TypedFetchOptions, TypedServerError } from "#app";
 
 describe("a built app, called by Nuxt's $fetch", async () => {
   await setup({ rootDir: fileURLToPath(new URL("..", import.meta.url)) });
@@ -42,7 +43,7 @@ describe("a built app, called by Nuxt's $fetch", async () => {
     ]);
   });
 
-  it("types an endpoint's query as its client sends it", async () => {
+  it("types an endpoint's query as its client sends it, and the implicit error responses of a method file declaring none", async () => {
     const results = await $fetch("/api/search", { query: { q: "mug", limit: 5 } });
     // @ts-expect-error q is required
     const refused = await readError($fetch("/api/search", { query: { limit: 5 } }));
@@ -53,6 +54,9 @@ describe("a built app, called by Nuxt's $fetch", async () => {
       400,
       { message: "Validation failed", data: { issues: [{ path: ["q"] }] } },
     ]);
+    expectTypeOf<TypedServerError<"/api/search", "get">>().toEqualTypeOf<
+      ValidationErrorWire | UnhandledErrorWire
+    >();
   });
 });
 

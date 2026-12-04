@@ -83,10 +83,13 @@ describe("PreciseServerRoutes", () => {
       RegisteredRoutes<"/api", typeof record>
     >;
 
-    it("leaves the method the file serves to Nuxt's own types", () => {
+    it("leaves the method the file serves to Nuxt's own types, but its error responses", () => {
       expectTypeOf<
         keyof Tree["/api"]["/items"][typeof DynamicParam][typeof Endpoint]
-      >().toBeNever();
+      >().toEqualTypeOf<"GET">();
+      expectTypeOf<
+        keyof Tree["/api"]["/items"][typeof DynamicParam][typeof Endpoint]["GET"]
+      >().toEqualTypeOf<"errorResponse">();
     });
   });
 
@@ -107,7 +110,7 @@ describe("PreciseServerRoutes", () => {
       >().toEqualTypeOf<Behind>();
       expectTypeOf<
         keyof SearchTree["/api"]["/all"][typeof DynamicParam][typeof Endpoint]
-      >().toEqualTypeOf<Behind>();
+      >().toEqualTypeOf<Behind | "GET">();
     });
   });
 
@@ -128,7 +131,9 @@ describe("PreciseServerRoutes", () => {
     });
 
     it("leaves the methods of method files on the same path to them", () => {
-      expectTypeOf<keyof Tree["/items"]["/search"][typeof Endpoint]>().toEqualTypeOf<"GET">();
+      expectTypeOf<
+        keyof Tree["/items"]["/search"][typeof Endpoint]["DELETE"]
+      >().toEqualTypeOf<"errorResponse">();
     });
   });
 

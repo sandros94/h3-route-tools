@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { InvalidBodyErrorWire, ValidationErrorWire } from "h3-route-tools";
+import type { TypedServerError } from "nuxt/app";
+
 const { data: stats, refresh: refreshStats } = useFetch("/api/stats");
 
 const status = ref<PollStatus>();
@@ -52,8 +55,13 @@ const addPoll: SubmitHandler<typeof NewPoll> = async (poll) => {
       method: "POST",
       body: poll,
       onResponseError({ response }) {
-        const issues: { message: string }[] = response._data?.data?.issues ?? [];
-        message = issues.map((issue) => issue.message).join(", ") || response._data?.message;
+        const error: TypedServerError<"/api/polls", "post"> = response._data;
+        message = error.message;
+
+        if (response.status === 400) {
+          const { data }: ValidationErrorWire | InvalidBodyErrorWire = response._data;
+          message = data?.issues.map((issue) => issue.message).join(", ") || message;
+        }
       },
     });
 
