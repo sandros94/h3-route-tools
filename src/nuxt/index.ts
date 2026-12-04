@@ -176,7 +176,14 @@ export default defineNuxtModule<ModuleOptions>({
         autoImported: autoImports.app.includes("useEndpointSchemas"),
       });
     }
-    setupServerRoutes(nuxt, { routes: getTypedRoutes, own: getOwnHandlers });
+    setupServerRoutes(nuxt, {
+      routes: getTypedRoutes,
+      own: () => {
+        const nitro = tryUseNitro();
+
+        return nitro ? moduleHandlers(nitro) : [];
+      },
+    });
     if (!nuxt.options.dev) return;
 
     nuxt.hook("nitro:init", (nitro) => {
@@ -195,12 +202,6 @@ function getTypedRoutes(): ServedRoute[] {
   const nitro = tryUseNitro();
 
   return nitro ? typedRoutes(nitro) : [];
-}
-
-function getOwnHandlers(): string[] {
-  const nitro = tryUseNitro();
-
-  return nitro ? moduleHandlers(nitro) : [];
 }
 
 function getRegisteredRecords(): RegisteredRecord[] {

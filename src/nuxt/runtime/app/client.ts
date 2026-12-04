@@ -71,9 +71,13 @@ export const endpointClient: UseFetchAddon<EndpointClientOptions> =
       routerParamsByOptions.set(options, routerParams);
 
       const send = (request: string, init: Record<string, unknown>) => {
-        const instance: FetchInstance =
-          (customFetch as FetchInstance | undefined) ??
-          (isLocalRequest(request, init.baseURL) ? useRequestFetch() : $fetch);
+        let instance = customFetch as FetchInstance | undefined;
+        if (!instance) {
+          // A path of this app, which `useRequestFetch` calls in-process during SSR
+          const base = toValue(init.baseURL as MaybeRefOrGetter<string | undefined>);
+          const isLocal = request[0] === "/" && request[1] !== "/" && (!base || base[0] === "/");
+          instance = isLocal ? useRequestFetch() : $fetch;
+        }
 
         return toEndpointFetch(instance)(
           request as never,
@@ -124,12 +128,6 @@ function resolveRouterParams(
   }
 
   return resolved;
-}
-
-function isLocalRequest(request: string, baseURL: unknown): boolean {
-  const base = toValue(baseURL as MaybeRefOrGetter<string | undefined>);
-
-  return request[0] === "/" && request[1] !== "/" && (!base || base[0] === "/");
 }
 
 // #endregion

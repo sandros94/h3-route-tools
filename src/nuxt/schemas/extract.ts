@@ -419,15 +419,29 @@ export function extractInputSchemas(
     }
 
     if (getPropertyValue(definition, "handler")) {
-      const methods = toMethods(getPropertyValue(definition, "method"));
-      if (!methods) {
+      // `ALL` without a `method`, else the string literals it lists
+      const methodNode = getPropertyValue(definition, "method");
+      const methodValue = methodNode && unwrap(methodNode);
+      const elements =
+        methodValue?.type === "ArrayExpression"
+          ? (methodValue.elements as AnyNode[])
+          : [methodValue];
+      if (
+        methodNode &&
+        !elements.every(
+          (element) => element?.type === "Literal" && typeof element.value === "string",
+        )
+      ) {
         unread.push({
           path,
           reason: "`method` is not a string literal or a list of them",
-          at: (getPropertyValue(definition, "method") ?? definition).start,
+          at: methodNode.start,
         });
         return;
       }
+      const methods = methodNode
+        ? elements.map((element) => (element!.value as string).toUpperCase())
+        : ["ALL"];
 
       const validate = resolveObjectLiteral(getPropertyValue(definition, "validate"), "`validate`");
       const slots: SchemaSlot[] = [];
@@ -583,20 +597,6 @@ function unwrap(node: AnyNode): AnyNode {
   }
 
   return value;
-}
-
-function toMethods(node: AnyNode | undefined): string[] | undefined {
-  if (node === undefined) return ["ALL"];
-
-  const value = unwrap(node);
-  const elements = value.type === "ArrayExpression" ? (value.elements as AnyNode[]) : [value];
-  if (
-    !elements.every((element) => element?.type === "Literal" && typeof element.value === "string")
-  ) {
-    return undefined;
-  }
-
-  return elements.map((element) => (element.value as string).toUpperCase());
 }
 
 function getPatternNames(pattern: AnyNode | null | undefined): string[] {

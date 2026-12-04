@@ -102,7 +102,14 @@ export function renderSchemaModule(
     else if (mediaEntries.length > 0) {
       parts.push(`body: { ${mediaEntries.join(", ")} }`);
       // A body key the extraction could not read may be the one the server picks, so no shortcut is sure
-      if (!hasUnreadBody) parts.push(...renderBodyShortcuts(declared));
+      if (!hasUnreadBody) {
+        // A shortcut such as `json` for the declared media type matching the one it names
+        for (const [name, sent] of BODY_SHORTCUTS) {
+          const key = matchMediaType([...declared.keys()], { against: sent });
+          const id = key === undefined ? undefined : declared.get(key);
+          if (id !== undefined) parts.push(`${name}: ${id}`);
+        }
+      }
     }
     operations.push(`  ${JSON.stringify(method)}: { ${parts.join(", ")} },`);
   }
@@ -247,20 +254,6 @@ interface ImportLine {
   readonly specifier: string;
   readonly imported: string;
   readonly type: boolean;
-}
-
-/**
- * The body shortcuts of an operation's media types: each the schema the server validates that kind of body with, picked among every declared media type as the server picks it. A shortcut is left out when that kind of body answers `415`, or when the picked schema is not kept.
- */
-function renderBodyShortcuts(declared: ReadonlyMap<string, string | undefined>): string[] {
-  const shortcuts: string[] = [];
-  for (const [name, sent] of BODY_SHORTCUTS) {
-    const key = matchMediaType([...declared.keys()], { against: sent });
-    const id = key === undefined ? undefined : declared.get(key);
-    if (id !== undefined) shortcuts.push(`${name}: ${id}`);
-  }
-
-  return shortcuts;
 }
 
 // #endregion

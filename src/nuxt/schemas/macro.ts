@@ -85,11 +85,24 @@ export function createSchemaMacro({
       filter: { id: { exclude: /^\0/ }, code: { include: MACRO_NAME } },
       handler(code, id) {
         const file = id.replace(/\?.*$/, "");
-        const scripts = file.endsWith(".vue")
-          ? toScriptBlocks(code)
-          : SCRIPT_FILE.test(file)
-            ? [{ start: 0, content: code, lang: toScriptLang(file) }]
-            : [];
+        // The `<script>` blocks of a `.vue` file, with their offset in the file and their language, or a script file as one block in the language of its extension
+        let scripts: { start: number; content: string; lang: string }[] = [];
+        if (file.endsWith(".vue")) {
+          scripts = [...code.matchAll(SFC_SCRIPT)].map((match) => ({
+            start: match.indices!.groups!.content![0],
+            content: match.groups!.content!,
+            lang: LANG_ATTRIBUTE.exec(match.groups!.attrs!)?.[1]?.toLowerCase() ?? "js",
+          }));
+        } else if (SCRIPT_FILE.test(file)) {
+          const lang = /\.[cm]?ts$/.test(file)
+            ? "ts"
+            : file.endsWith(".tsx")
+              ? "tsx"
+              : file.endsWith(".jsx")
+                ? "jsx"
+                : "js";
+          scripts = [{ start: 0, content: code, lang }];
+        }
         // Vite's compiled `?vue&type=script` modules have no block, their source was read with the `.vue` file
         if (scripts.length === 0) return undefined;
         const withLocation = (message: string, offset: number) =>
@@ -131,7 +144,23 @@ export function createSchemaMacro({
         const topLevelNames = new Set<string>();
         for (const { program } of blocks) {
           for (const statement of program.body as AnyNode[]) {
-            for (const declared of getDeclaredNames(statement)) topLevelNames.add(declared);
+            // The names the statement declares
+            const target =
+              statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+            if (target?.type === "ImportDeclaration") {
+              for (const specifier of target.specifiers as AnyNode[]) {
+                topLevelNames.add(specifier.local.name);
+              }
+            } else if (
+              (target?.type === "FunctionDeclaration" || target?.type === "ClassDeclaration") &&
+              target.id
+            ) {
+              topLevelNames.add(target.id.name);
+            } else if (target?.type === "VariableDeclaration") {
+              for (const declarator of target.declarations as AnyNode[]) {
+                if (declarator.id.type === "Identifier") topLevelNames.add(declarator.id.name);
+              }
+            }
             if (
               statement.type !== "ImportDeclaration" ||
               !isRuntimeSource(statement.source.value)
@@ -331,44 +360,6 @@ export function createSchemaMacro({
 interface ParseError {
   readonly message: string;
   readonly labels?: readonly { readonly start: number }[];
-}
-
-// The `<script>` blocks of a `.vue` file: their content, its offset in the file, and its language
-function toScriptBlocks(sfc: string): { start: number; content: string; lang: string }[] {
-  return [...sfc.matchAll(SFC_SCRIPT)].map((match) => ({
-    start: match.indices!.groups!.content![0],
-    content: match.groups!.content!,
-    lang: LANG_ATTRIBUTE.exec(match.groups!.attrs!)?.[1]?.toLowerCase() ?? "js",
-  }));
-}
-
-function toScriptLang(file: string): string {
-  return /\.[cm]?ts$/.test(file)
-    ? "ts"
-    : file.endsWith(".tsx")
-      ? "tsx"
-      : file.endsWith(".jsx")
-        ? "jsx"
-        : "js";
-}
-
-// The names a top-level statement declares
-function getDeclaredNames(statement: AnyNode): string[] {
-  const target = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-  if (!target) return [];
-  if (target.type === "ImportDeclaration") {
-    return (target.specifiers as AnyNode[]).map((specifier) => specifier.local.name);
-  }
-  if (target.type === "FunctionDeclaration" || target.type === "ClassDeclaration") {
-    return target.id ? [target.id.name] : [];
-  }
-  if (target.type === "VariableDeclaration") {
-    return (target.declarations as AnyNode[]).flatMap((declarator) =>
-      declarator.id.type === "Identifier" ? [declarator.id.name] : [],
-    );
-  }
-
-  return [];
 }
 
 function escapeIdentifier(name: string): string {
