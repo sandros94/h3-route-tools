@@ -11,6 +11,8 @@ import type {
 import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch";
 import type { HTTPMethod } from "nitro/h3";
 
+import type { Flat } from "../_internal/types.ts";
+
 /**
  * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a file without a method suffix), each as the type of its module.
  *
@@ -56,8 +58,6 @@ type ModuleEndpoint<Module> = EndpointOf<HandlerOf<Module>>;
  */
 type ModuleHandler<Module> =
   HandlerOf<Module> extends (...args: never[]) => unknown ? HandlerOf<Module> : never;
-
-type Flat<T> = { [K in keyof T]: T[K] };
 
 type Answered<Path extends string, Module, Method> = Method extends HTTPMethod
   ? [ModuleHandler<Module>] extends [never]

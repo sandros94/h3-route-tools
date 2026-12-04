@@ -48,16 +48,6 @@ export type IsOpaqueRoute<Path extends string> = Path extends `${string}${Syntax
   : false;
 
 /**
- * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those nodes, see {@link RouteNodes}. Routes sharing a node share its key.
- *
- * @example
- * type Nodes = RouteNodeMap<{ "/a/:id?": R; "/b": R }>; // { "/a": "/a/:id?"; "/a/:id": "/a/:id?" }
- */
-export type RouteNodeMap<Routes> = {
-  [Path in ExpandingRoutes<Routes> as RouteNodes<Path>]: Path;
-};
-
-/**
  * The paths of the rou3 nodes the routes of a route map land on, see {@link RouteNodes}.
  *
  * @example
@@ -202,6 +192,16 @@ export type IsResolved<Status> = Status extends "default"
     : false;
 
 // #region internal
+
+/**
+ * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those nodes, see {@link RouteNodes}. Routes sharing a node share its key.
+ *
+ * @example
+ * type Nodes = RouteNodeMap<{ "/a/:id?": R; "/b": R }>; // { "/a": "/a/:id?"; "/a/:id": "/a/:id?" }
+ */
+type RouteNodeMap<Routes> = {
+  [Path in ExpandingRoutes<Routes> as RouteNodes<Path>]: Path;
+};
 
 type SyntaxChar = ":" | "*" | "(" | ")" | "{" | "}" | "\\" | "?" | "+";
 

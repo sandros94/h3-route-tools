@@ -10,6 +10,8 @@ import type {
 } from "h3-route-tools/nitro";
 import type { HTTPMethod } from "nitro/h3";
 
+import type { Flat } from "../_internal/types.ts";
+
 export type {
   MethodIssues,
   NitroRoutes,
@@ -19,8 +21,6 @@ export type {
   RouteFiles,
   ShadowIssues,
 } from "h3-route-tools/nitro";
-
-type Flat<T> = { [K in keyof T]: T[K] };
 
 type HandlerRoute<Handler, Path extends string> = Handler extends (...args: never[]) => unknown
   ? EndpointRoute<Handler, Path>

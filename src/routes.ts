@@ -3,7 +3,7 @@ import type { InferRouteParams } from "rou3";
 
 import { resolveRecordPath, toRecordBase } from "./_internal/record-path.ts";
 import { toOperationsMeta } from "./_internal/route-meta.ts";
-import type { UnionToIntersection } from "./_internal/types.ts";
+import type { Flat, UnionToIntersection } from "./_internal/types.ts";
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
@@ -288,8 +288,6 @@ type WireOf<H> = H extends {
 }
   ? W
   : HandlerWire<H>;
-
-type Flat<T> = { [K in keyof T]: T[K] };
 
 /** The params rou3 reads from a route path, each one that may be absent optional. */
 type PathParams<Path extends string> =

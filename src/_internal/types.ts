@@ -10,6 +10,14 @@ import type { HTTPResponse } from "h3";
 export type MaybePromise<T> = T | Promise<T>;
 
 /**
+ * An object type with its intersections merged into one object, as editors show it.
+ *
+ * @example
+ * type Item = Flat<{ id: number } & { title: string }>; // { id: number; title: string }
+ */
+export type Flat<T> = { [K in keyof T]: T[K] };
+
+/**
  * The union of an object type's property values.
  *
  * @example

@@ -43,9 +43,9 @@ export type RouteSegment = readonly RoutePiece[];
  * A route pattern as rou3 adds it: the routes its optional syntax expands into, fullest first, each as its segments. `routes` holds, at the same index, a pattern matching the paths of each variant.
  *
  * @example
- * const reading: RouteReading = readRoute("/a/:x?"); // variants: "/a/:x", "/a"
+ * const parsed: ParsedRoute = parseRoute("/a/:x?"); // variants: "/a/:x", "/a"
  */
-export interface RouteReading {
+export interface ParsedRoute {
   readonly variants: readonly (readonly RouteSegment[])[];
   readonly routes: readonly string[];
 }
@@ -62,9 +62,9 @@ export const DOT_SEGMENT = /^(?:\.|%2e)(\.|%2e)?$/i;
  * Reads a route pattern as rou3's `addRoute` does: resolves its dot segments, expands its groups and modifiers, and keys its captures. It throws rou3's error for a pattern rou3 rejects, and a `TypeError` for a pattern it reads into other nodes than the installed rou3 inserts.
  *
  * @example
- * readRoute("/files/:id/**").variants; // [[text "files"], [capture "id"], [capture "0", alias "_"]]
+ * parseRoute("/files/:id/**").variants; // [[text "files"], [capture "id"], [capture "0", alias "_"]]
  */
-export function readRoute(route: string): RouteReading {
+export function parseRoute(route: string): ParsedRoute {
   const addedKeys = new Set(routeNodeKeys(route));
 
   const path = /^[/{]/.test(route) ? route : `/${route}`;

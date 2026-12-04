@@ -1,7 +1,7 @@
 import * as rou3 from "rou3";
 import { describe, expect, it } from "vitest";
 
-import { encodeLiteral, readRoute } from "../src/fetch/route-pattern.ts";
+import { encodeLiteral, parseRoute } from "../src/fetch/route-pattern.ts";
 import type { RouteSegment } from "../src/fetch/route-pattern.ts";
 
 const PATTERNS = [
@@ -98,7 +98,7 @@ describe("encodeLiteral", () => {
   });
 });
 
-describe("readRoute", () => {
+describe("parseRoute", () => {
   it("throws rou3's error for a pattern rou3 rejects", () => {
     for (const pattern of ["/e/:id?x=:y", "/files/(2024", "/x/***", "/a/:x/:x"]) {
       let message = "";
@@ -108,23 +108,23 @@ describe("readRoute", () => {
         message = (error as Error).message;
       }
       expect(message).not.toBe("");
-      expect(() => readRoute(pattern)).toThrow(message);
+      expect(() => parseRoute(pattern)).toThrow(message);
     }
   });
 
   it("names the routes of a pattern as rou3 reads them back", () => {
     for (const pattern of [...PATTERNS, ...IN_SEGMENT_STAR, ...EXPANDED]) {
-      const { routes, variants } = readRoute(pattern);
+      const { routes, variants } = parseRoute(pattern);
       const nodes = new Set(rou3.routeNodeKeys(pattern));
       for (const [index, route] of routes.entries()) {
         for (const key of rou3.routeNodeKeys(route)) expect(nodes).toContain(key);
-        expect(readRoute(route).variants).toEqual([variants[index]]);
+        expect(parseRoute(route).variants).toEqual([variants[index]]);
       }
     }
   });
 
   it.each(PATTERNS)("reads %s into the nodes rou3 inserts", (pattern) => {
-    const keys = readRoute(pattern).variants.map(nodeKey);
+    const keys = parseRoute(pattern).variants.map(nodeKey);
     expect(new Set(keys)).toEqual(new Set(rou3.routeNodeKeys(pattern)));
   });
 
@@ -134,7 +134,7 @@ describe("readRoute", () => {
       const groups = [...rou3.routeToRegExp(pattern).source.matchAll(/\(\?<(\w+)>/g)].map(
         ([, name]) => name!.replace(/^_(\d+)$/, "$1"),
       );
-      const keys = readRoute(pattern).variants.flatMap((segments) =>
+      const keys = parseRoute(pattern).variants.flatMap((segments) =>
         segments.flat().flatMap((piece) => (piece.kind === "capture" ? [piece.key] : [])),
       );
       expect(new Set(keys)).toEqual(new Set(groups));
@@ -144,7 +144,7 @@ describe("readRoute", () => {
   it.each([...PATTERNS, ...IN_SEGMENT_STAR, ...EXPANDED])(
     "records routes of %s that rou3 reads as the pattern",
     (pattern) => {
-      const { routes } = readRoute(pattern);
+      const { routes } = parseRoute(pattern);
       const nodes = routes.flatMap((route) => rou3.routeNodeKeys(route));
       expect(new Set(nodes)).toEqual(new Set(rou3.routeNodeKeys(pattern)));
       const regexps = routes.map((route) => rou3.routeToRegExp(route));
@@ -245,15 +245,15 @@ function fill(segments: readonly RouteSegment[], { skip }: { skip: boolean }) {
   return { path: `/${out.join("/")}`, expected };
 }
 
-describe("readRoute on a generated corpus", () => {
+describe("parseRoute on a generated corpus", () => {
   it("lands every variant on a node rou3 inserts, its fills matched under its own keys", () => {
     const disagreements: string[] = [];
     for (const pattern of corpus()) {
       // an empty segment, which no lookup path keeps
       if (pattern.startsWith("//")) continue;
-      let reading: ReturnType<typeof readRoute>;
+      let reading: ReturnType<typeof parseRoute>;
       try {
-        reading = readRoute(pattern);
+        reading = parseRoute(pattern);
       } catch (error) {
         try {
           rou3.addRoute(rou3.createRouter(), "", pattern);

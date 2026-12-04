@@ -1,4 +1,4 @@
-import { encodeLiteral, readRoute } from "../fetch/route-pattern.ts";
+import { encodeLiteral, parseRoute } from "../fetch/route-pattern.ts";
 import type { RouteCapture, RouteSegment } from "../fetch/route-pattern.ts";
 
 /**
@@ -42,7 +42,7 @@ export interface RouteTemplate extends OpenAPIPath {
  * toOpenAPIPath("/opt/:x?"); // { path: "/opt/{x}", params: ["x"], losses: [{ kind: "optional", param: "x" }] }
  */
 export function toOpenAPIPath(route: string): OpenAPIPath {
-  const { variants } = readRoute(route);
+  const { variants } = parseRoute(route);
   const [segments = []] = variants;
 
   return toPathTemplate(segments, {
@@ -76,7 +76,7 @@ export function scanRoute(route: string): {
   readonly templates: readonly RouteTemplate[];
   readonly captures: readonly string[];
 } {
-  const { variants, routes } = readRoute(route);
+  const { variants, routes } = parseRoute(route);
 
   const templatesByKey = new Map<string, RouteTemplate>();
   for (const [index, segments] of variants.entries()) {

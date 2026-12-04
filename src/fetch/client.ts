@@ -3,7 +3,7 @@ import { ofetch } from "ofetch";
 import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
 import { addRoute, createRouter, findRoute } from "rou3";
 
-import type { ForbiddenMethod } from "../_internal/types.ts";
+import type { Flat, ForbiddenMethod } from "../_internal/types.ts";
 import type { MethodName } from "../endpoint.ts";
 import type { UnhandledErrorWire } from "../wire.ts";
 import type {
@@ -18,7 +18,7 @@ import type {
   RouteNodePaths,
   Segments,
 } from "./paths.ts";
-import { DOT_SEGMENT, encodeLiteral, readRoute } from "./route-pattern.ts";
+import { DOT_SEGMENT, encodeLiteral, parseRoute } from "./route-pattern.ts";
 import type { RouteCapture, RouteSegment } from "./route-pattern.ts";
 
 const TYPING = ["ignoreResponseError", "responseType", "parseResponse"] as const;
@@ -315,8 +315,6 @@ type ContentType<K> = K extends `${infer Type}/*`
   ? `${Type}/${string}`
   : (K & string) | `${K & string};${string}`;
 
-type Flat<T> = { [K in keyof T]: T[K] };
-
 type Part<Op, K extends string> = Op extends { readonly [P in K]: infer V } ? V : unknown;
 
 type OperationAt<Routes, Route, M> = Route extends keyof Routes
@@ -553,7 +551,7 @@ function fillParams(pattern: string, { params }: { params: EndpointRouterParams 
   }
 
   // the shortest route of the pattern holding every param given and needing none missing, as its variants come fullest first
-  const { variants } = readRoute(pattern);
+  const { variants } = parseRoute(pattern);
   const givenKeys = new Set(
     variants
       .flatMap(getCaptures)
