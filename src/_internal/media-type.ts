@@ -10,36 +10,18 @@ import { REFUSALS } from "./refusals.ts";
 export type BodyKind = "json" | "urlencoded" | "form-data" | "text";
 
 /**
- * Parses a `Content-Type` header value down to its lowercase media type, without parameters.
- *
- * @example
- * toMediaType("application/json; charset=utf-8"); // "application/json"
- */
-export function toMediaType(contentType: string | null | undefined): string | undefined {
-  if (!contentType) return undefined;
-  const semicolon = contentType.indexOf(";");
-  const type = (semicolon === -1 ? contentType : contentType.slice(0, semicolon))
-    .trim()
-    .toLowerCase();
-  return type || undefined;
-}
-
-/**
- * Picks the declared media type (or range) that applies to an incoming `Content-Type`: an exact key first, then a `type/*` range, then the match-all range. Both sides are compared as h3's `requireContentType` compares them, without parameters and case-insensitively. Returns the key as declared, or `undefined`.
+ * Picks the declared media type (or range) that applies to a media type, as h3's `requireContentType` returns it (lowercase, without parameters): an exact key first, then a `type/*` range, then the match-all range. Keys compare case-insensitively. Returns the key as declared, or `undefined`.
  *
  * @example
  * matchMediaType(["application/*", "application/json"], { against: "application/json" }); // "application/json"
  */
 export function matchMediaType(
   declared: readonly string[],
-  { against }: { against: string | null | undefined },
+  { against: type }: { against: string },
 ): string | undefined {
-  const type = toMediaType(against);
-  if (!type) return undefined;
-
   let bestMatch: { key: string; rank: number } | undefined;
   for (const key of declared) {
-    const range = toMediaType(key) ?? "";
+    const range = key.toLowerCase();
     const rank =
       range === type
         ? 3
