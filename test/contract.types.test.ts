@@ -1,4 +1,3 @@
-import { type } from "arktype";
 import { defineHandler } from "h3";
 import type { HTTPMethod } from "h3";
 import { describe, expectTypeOf, it } from "vitest";
@@ -12,40 +11,15 @@ import type {
   OperationDefinition,
   RouteIssues,
 } from "../src/index.ts";
-
-type Wire<E extends AnyEndpoint> = NonNullable<E["~endpoint"]["~types"]>["wire"];
-
-type Part = "params" | "query" | "headers" | "body";
-
-type Sent<K, V> = K extends "body" ? V[keyof V] : V;
-
-type CallInput<W> = {
-  [K in Part as unknown extends W[K & keyof W] ? never : K]: Sent<K, W[K & keyof W]>;
-};
-
-type CallResult<W> = W extends { response: infer R }
-  ? { [S in keyof R]: { status: S; data: R[S] } }[keyof R]
-  : never;
-
-/** A minimal typed client call: the declared inputs and one result per declared status. */
-type ClientCall<E extends AnyEndpoint, M extends keyof Wire<E>> = {
-  input: CallInput<Wire<E>[M]>;
-  result: CallResult<Wire<E>[M]>;
-};
-
-const ProjectParams = z.object({ id: z.string().min(1) });
-const NewIssue = type({ "title": "string > 0", "priority?": "'low' | 'high'" });
-const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
-const Problem = z.object({ message: z.string() });
+import type { WireOf } from "./fixtures/endpoint-types.ts";
+import { Issue, NewIssue, NotFound, ping, ProjectParams } from "./fixtures/issue-api.ts";
 
 const createIssue = defineEndpoint({
   method: "POST",
-  validate: { params: ProjectParams, body: NewIssue, response: { 201: Issue, 404: Problem } },
+  validate: { params: ProjectParams, body: NewIssue, response: { 201: Issue, 404: NotFound } },
 
   handler: () => ({ id: 1, title: "", createdAt: new Date() }),
 });
-
-const ping = defineEndpoint({ handler: () => "pong" as const });
 
 const issues = defineEndpoint({
   validate: { params: ProjectParams },
@@ -57,89 +31,102 @@ const issues = defineEndpoint({
   },
 });
 
-describe("typed client call", () => {
-  type Create = ClientCall<typeof createIssue, "POST">;
+describe("defineEndpoint", () => {
+  describe("typed client call", () => {
+    type Create = ClientCall<typeof createIssue, "POST">;
 
-  it("requires the declared inputs only", () => {
-    expectTypeOf<keyof Create["input"]>().toEqualTypeOf<"params" | "body">();
-    expectTypeOf({ params: { id: "web" }, body: { title: "Bug" } }).toExtend<Create["input"]>();
-    expectTypeOf({ params: { id: "web" }, body: {} }).not.toExtend<Create["input"]>();
-    expectTypeOf({ params: { id: "web" }, body: { title: "Bug", priority: "mid" } }).not.toExtend<
-      Create["input"]
-    >();
-  });
+    it("requires the declared inputs only", () => {
+      expectTypeOf<keyof Create["input"]>().toEqualTypeOf<"params" | "body">();
+      expectTypeOf({ params: { id: "web" }, body: { title: "Bug" } }).toExtend<Create["input"]>();
+      expectTypeOf({ params: { id: "web" }, body: {} }).not.toExtend<Create["input"]>();
+      expectTypeOf({ params: { id: "web" }, body: { title: "Bug", priority: "mid" } }).not.toExtend<
+        Create["input"]
+      >();
+    });
 
-  it("returns one result per declared status, as received over the wire", () => {
-    expectTypeOf<Create["result"]>().toEqualTypeOf<
-      | { status: 201; data: { id: number; title: string; createdAt: string } }
-      | { status: 404; data: { message: string } }
-    >();
-  });
+    it("returns one result per declared status, as received over the wire", () => {
+      expectTypeOf<Create["result"]>().toEqualTypeOf<
+        | { status: 201; data: { id: number; title: string; createdAt: string } }
+        | { status: 404; data: { message: string } }
+      >();
+    });
 
-  it("falls back to `default` without a response schema", () => {
-    expectTypeOf<ClientCall<typeof ping, "*">["result"]>().toEqualTypeOf<{
-      status: "default";
-      data: "pong";
-    }>();
+    it("falls back to `default` without a response schema", () => {
+      expectTypeOf<ClientCall<typeof ping, "*">["result"]>().toEqualTypeOf<{
+        status: "default";
+        data: "pong";
+      }>();
+    });
   });
 });
 
-describe("route-model entry", () => {
-  type Entry = EndpointRoute<typeof issues, "/projects/:id/issues">;
+describe("EndpointRoute", () => {
+  describe("route-model entry", () => {
+    type Entry = EndpointRoute<typeof issues, "/projects/:id/issues">;
 
-  it("maps every method to its wire, params from the params schema", () => {
-    expectTypeOf<keyof Entry>().toEqualTypeOf<"GET" | "POST">();
-    expectTypeOf({ id: "web" }).toExtend<Entry["GET"]["params"]>();
-    expectTypeOf({ limit: 10 }).toExtend<Entry["GET"]["query"]>();
-    expectTypeOf({ title: "Bug" }).toExtend<Entry["POST"]["body"]["application/json"]>();
-    expectTypeOf<Entry["POST"]["response"][201]["createdAt"]>().toEqualTypeOf<string>();
-  });
+    it("maps every method to its wire, params from the params schema", () => {
+      expectTypeOf<keyof Entry>().toEqualTypeOf<"GET" | "POST">();
+      expectTypeOf({ id: "web" }).toExtend<Entry["GET"]["params"]>();
+      expectTypeOf({ limit: 10 }).toExtend<Entry["GET"]["query"]>();
+      expectTypeOf({ title: "Bug" }).toExtend<Entry["POST"]["body"]["application/json"]>();
+      expectTypeOf<Entry["POST"]["response"][201]["createdAt"]>().toEqualTypeOf<string>();
+    });
 
-  it("derives the params from the path without a params schema", () => {
-    expectTypeOf<keyof EndpointRoute<typeof ping, "/ping/:a/:b">["*"]["params"]>().toEqualTypeOf<
-      "a" | "b"
-    >();
-  });
+    it("derives the params from the path without a params schema", () => {
+      expectTypeOf<keyof EndpointRoute<typeof ping, "/ping/:a/:b">["*"]["params"]>().toEqualTypeOf<
+        "a" | "b"
+      >();
+    });
 
-  it("flags path params the endpoint does not declare", () => {
-    expectTypeOf<
-      RouteIssues<{ "/projects/:id/issues/:number": typeof issues }>["/projects/:id/issues/:number"]
-    >().toEqualTypeOf<{
-      "param 'number' of '/projects/:id/issues/:number' is missing from the params schema": never;
-    }>();
+    it("flags path params the endpoint does not declare", () => {
+      expectTypeOf<
+        RouteIssues<{
+          "/projects/:id/issues/:number": typeof issues;
+        }>["/projects/:id/issues/:number"]
+      >().toEqualTypeOf<{
+        "param 'number' of '/projects/:id/issues/:number' is missing from the params schema": never;
+      }>();
+    });
   });
 });
 
 describe("getEndpointDefinition", () => {
   it("types an endpoint's definition from its operations", () => {
     const single = getEndpointDefinition(createIssue);
+
     expectTypeOf(single.version).toEqualTypeOf<1>();
     expectTypeOf(single.form).toEqualTypeOf<"single">();
     expectTypeOf(single.method).toEqualTypeOf<readonly "POST"[]>();
     expectTypeOf(single.operations).toEqualTypeOf<{ readonly POST: OperationDefinition }>();
 
     const methodLess = getEndpointDefinition(ping);
+
     expectTypeOf(methodLess.method).toEqualTypeOf<undefined>();
     expectTypeOf<keyof typeof methodLess.operations>().toEqualTypeOf<"*">();
 
     const multi = getEndpointDefinition(issues);
+
     expectTypeOf(multi.form).toEqualTypeOf<"multi">();
     expectTypeOf(multi.method).toEqualTypeOf<readonly ("GET" | "POST")[]>();
   });
 
   it("returns the general definition or undefined for anything else", () => {
     const loose = (handler: unknown) => getEndpointDefinition(handler);
+
     expectTypeOf(loose).returns.toEqualTypeOf<EndpointDefinition | undefined>();
     expectTypeOf(getEndpointDefinition(defineHandler(() => 1))).toEqualTypeOf<
       EndpointDefinition | undefined
     >();
-    const any = getEndpointDefinition(createIssue as AnyEndpoint);
-    expectTypeOf(any.method).toEqualTypeOf<readonly HTTPMethod[] | undefined>();
-    expectTypeOf(any.operations.GET).toEqualTypeOf<OperationDefinition | undefined>();
+
+    const general = getEndpointDefinition(createIssue as AnyEndpoint);
+
+    expectTypeOf(general.method).toEqualTypeOf<readonly HTTPMethod[] | undefined>();
+    expectTypeOf(general.operations.GET).toEqualTypeOf<OperationDefinition | undefined>();
   });
 
   it("types the operation parts as normalized schema maps", () => {
     const operation = getEndpointDefinition(createIssue).operations.POST;
+
     expectTypeOf(operation.body).toExtend<
       { readonly [mediaType: `${string}/${string}`]: unknown } | undefined
     >();
@@ -147,3 +134,21 @@ describe("getEndpointDefinition", () => {
     expectTypeOf(operation.middleware).toExtend<readonly unknown[]>();
   });
 });
+
+/** A minimal typed client call: the declared inputs and one result per declared status. */
+type ClientCall<E extends AnyEndpoint, Method extends keyof WireOf<E>> = {
+  input: CallInput<WireOf<E>[Method]>;
+  result: CallResult<WireOf<E>[Method]>;
+};
+
+type Part = "params" | "query" | "headers" | "body";
+
+type Sent<K, V> = K extends "body" ? V[keyof V] : V;
+
+type CallInput<Wire> = {
+  [K in Part as unknown extends Wire[K & keyof Wire] ? never : K]: Sent<K, Wire[K & keyof Wire]>;
+};
+
+type CallResult<Wire> = Wire extends { response: infer R }
+  ? { [S in keyof R]: { status: S; data: R[S] } }[keyof R]
+  : never;

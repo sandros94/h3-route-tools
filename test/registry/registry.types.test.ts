@@ -3,11 +3,6 @@ import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { EndpointFetch, EndpointRoutes } from "h3-route-tools/fetch";
 import { describe, expectTypeOf, it } from "vitest";
 
-/** Type-checks `body` without running it, since its calls would reach the network. */
-function typecheck(body: () => Promise<void>): () => void {
-  return () => expectTypeOf(body).toBeFunction();
-}
-
 type IssueWire = { id: number; title: string; createdAt: string };
 
 const $fetch = createEndpointFetch({ baseURL: "https://api.example.com" });
@@ -32,6 +27,7 @@ describe("createEndpointFetch over the route registry", () => {
         IssueWire | { message: string } | ErrorWire | UnhandledErrorWire
       >();
       expectTypeOf(await $fetch("/api/health")).toEqualTypeOf<{ ok: true }>();
+
       // @ts-expect-error routerParams are required on a pattern
       await $fetch("/issues/:id");
       // @ts-expect-error title is a string
@@ -59,9 +55,15 @@ describe("createEndpointFetch over the route registry", () => {
           };
         };
       }>();
+
       expectTypeOf(await external("/v1/users")).toEqualTypeOf<{ name: string }>();
       // @ts-expect-error the registry is not consulted
       await external("/api/health");
     }),
   );
 });
+
+/** Type-checks `body` without running it, since its calls would reach the network. */
+function typecheck(body: () => Promise<void>): () => void {
+  return () => expectTypeOf(body).toBeFunction();
+}

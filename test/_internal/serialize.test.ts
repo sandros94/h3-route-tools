@@ -2,13 +2,6 @@ import { describe, expectTypeOf, it } from "vitest";
 
 import type { Serialize } from "../../src/_internal/serialize.ts";
 
-/** Deeply resolves a type to its concrete shape, so nested results compare by structure. */
-type Simplify<T> = T extends unknown[] | Date
-  ? T
-  : T extends object
-    ? { [K in keyof T]: Simplify<T[K]> }
-    : T;
-
 describe("Serialize", () => {
   it("maps toJSON() values to their return type", () => {
     expectTypeOf<Serialize<{ createdAt: Date }>>().toEqualTypeOf<{ createdAt: string }>();
@@ -16,6 +9,7 @@ describe("Serialize", () => {
 
   it("drops undefined, function and symbol properties", () => {
     type Input = { id: number; note: undefined; run: () => void; tag: symbol };
+
     expectTypeOf<Simplify<Serialize<Input>>>().toEqualTypeOf<{ id: number }>();
   });
 
@@ -34,6 +28,7 @@ describe("Serialize", () => {
 
   it("is idempotent", () => {
     type Wire = Serialize<{ at: Date; items: { id: number; seen?: Date }[] }>;
+
     expectTypeOf<Serialize<Wire>>().toEqualTypeOf<Wire>();
   });
 
@@ -46,6 +41,14 @@ describe("Serialize", () => {
 describe("Simplify", () => {
   it("resolves nested Serialize results to their concrete shape", () => {
     type Wire = Simplify<Serialize<{ user: { createdAt: Date; tags: string[] } }>>;
+
     expectTypeOf<Wire>().toEqualTypeOf<{ user: { createdAt: string; tags: string[] } }>();
   });
 });
+
+/** Deeply resolves a type to its concrete shape, so nested results compare by structure. */
+type Simplify<T> = T extends unknown[] | Date
+  ? T
+  : T extends object
+    ? { [K in keyof T]: Simplify<T[K]> }
+    : T;
