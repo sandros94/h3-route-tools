@@ -16,13 +16,22 @@ export const Poll = v.object({
 });
 type Poll = v.InferOutput<typeof Poll>;
 
+/** The `404` of an id no poll has. */
+export function createPollNotFoundError(id: number): HTTPError {
+  return HTTPError.status(404, "Not Found", { message: `No poll ${id}` });
+}
+
 /** The poll of an id, answering `404` when there is none. */
 export async function requirePoll(id: number): Promise<Poll> {
   const { rows } = await useDatabase().sql<{ rows: PollRow[] }> /* sql */ `
-    SELECT * FROM pollDetails WHERE id = ${id}
+    SELECT id, question, options, closesAt, createdAt,
+      CASE WHEN closesAt <= ${new Date().toISOString()} THEN 'closed' ELSE 'open' END AS status
+    FROM pollDetails WHERE id = ${id}
   `;
-  if (!rows[0]) throw HTTPError.status(404, "Not Found", { message: `No poll ${id}` });
-  return toPoll(rows[0]);
+  const row = rows[0];
+  if (!row) throw createPollNotFoundError(id);
+
+  return toPoll(row);
 }
 
 /** A page of the polls, newest first, of one status or of both. */
@@ -32,7 +41,12 @@ export async function listPolls({
   offset,
 }: v.InferOutput<typeof PollFilter>): Promise<Poll[]> {
   const { rows } = await useDatabase().sql<{ rows: PollRow[] }> /* sql */ `
-    SELECT * FROM pollDetails WHERE ${status ?? null} IS NULL OR status = ${status ?? null}
+    SELECT * FROM (
+      SELECT id, question, options, closesAt, createdAt,
+        CASE WHEN closesAt <= ${new Date().toISOString()} THEN 'closed' ELSE 'open' END AS status
+      FROM pollDetails
+    )
+    WHERE ${status ?? null} IS NULL OR status = ${status ?? null}
     ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}
   `;
   return rows.map(toPoll);

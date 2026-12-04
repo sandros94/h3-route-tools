@@ -1,7 +1,9 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import { useDatabase } from "nitro/database";
 import * as v from "valibot";
 
-/** A new poll: its question, its options and when it closes, a time in the future. */
+/** A new poll: its question, its options and when it closes, a time in the future, none for never. */
 const NewPoll = v.object({
   question: v.pipe(
     v.string(),
@@ -42,28 +44,41 @@ export default defineEndpoint({
       response: { 201: Poll },
     },
     handler: async (event) => {
-      const id = await addPoll(await event.req.json());
+      const poll = await addPoll(await event.req.json());
       event.res.status = 201;
-      return requirePoll(id);
+
+      return poll;
     },
   },
 });
 
-/** Adds a poll with its options, and returns its id. */
-async function addPoll({
-  question,
-  options,
-  closesAt,
-}: v.InferOutput<typeof NewPoll>): Promise<number> {
-  const db = useDatabase();
-  const { rows } = await db.sql<{ rows: { id: number }[] }> /* sql */ `
-    INSERT INTO polls (question, closesAt) VALUES (${question}, ${closesAt ?? null})
-    RETURNING id
-  `;
-  const { id } = rows[0]!;
-  await db.sql`
-    INSERT INTO pollOptions (pollId, position, label)
-    SELECT ${id}, key, value FROM json_each(${JSON.stringify(options)})
-  `;
-  return id;
+/** Adds a poll with its options, open until it closes. */
+async function addPoll({ question, options, closesAt }: v.InferOutput<typeof NewPoll>) {
+  // nitro's `sqlite` connector is db0's `node-sqlite`, whose instance is a `node:sqlite` database
+  const db = (await useDatabase().getInstance()) as DatabaseSync;
+  const createdAt = new Date().toISOString();
+
+  // A transaction with no `await` inside: no other request writes in between
+  db.exec("BEGIN");
+  try {
+    const { id } = db
+      .prepare("INSERT INTO polls (question, closesAt, createdAt) VALUES (?, ?, ?) RETURNING id")
+      .get(question, closesAt ?? null, createdAt) as { id: number };
+    db.prepare(
+      "INSERT INTO pollOptions (pollId, position, label, votes) SELECT ?, key, value, 0 FROM json_each(?)",
+    ).run(id, JSON.stringify(options));
+    db.exec("COMMIT");
+
+    return {
+      id,
+      question,
+      options: options.map((label) => ({ label, votes: 0 })),
+      status: "open" as const,
+      closesAt: closesAt ?? null,
+      createdAt,
+    };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
