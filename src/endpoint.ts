@@ -231,13 +231,7 @@ export type HandlerReturn<V, St> =
   HasRawResponse<St> extends true
     ? unknown
     : V extends { response: infer Rs }
-      ? MaybePromise<
-          | ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>>
-          | Response
-          | HTTPResponse
-          | ReadableStream
-          | Blob
-        >
+      ? MaybePromise<ResponseInput<Rs>>
       : unknown;
 
 /**
@@ -640,16 +634,39 @@ export function defineEndpoint<
     [0] extends [1 & H]
     ? Endpoint<SingleOperations<V, M, St, unknown>, "single">
     : Endpoint<
-        MethodOperation<"GET", VS, VGet, SGet, RGet> &
-          MethodOperation<"HEAD", VS, VHead, SHead, RHead> &
-          MethodOperation<"PATCH", VS, VPatch, SPatch, RPatch> &
-          MethodOperation<"POST", VS, VPost, SPost, RPost> &
-          MethodOperation<"PUT", VS, VPut, SPut, RPut> &
-          MethodOperation<"DELETE", VS, VDelete, SDelete, RDelete> &
-          MethodOperation<"CONNECT", VS, VConnect, SConnect, RConnect> &
-          MethodOperation<"OPTIONS", VS, VOptions, SOptions, ROptions> &
-          MethodOperation<"TRACE", VS, VTrace, STrace, RTrace> &
-          MethodOperation<"QUERY", VS, VQuery, SQuery, RQuery>,
+        MultiOperations<
+          VS,
+          VGet,
+          SGet,
+          RGet,
+          VHead,
+          SHead,
+          RHead,
+          VPatch,
+          SPatch,
+          RPatch,
+          VPost,
+          SPost,
+          RPost,
+          VPut,
+          SPut,
+          RPut,
+          VDelete,
+          SDelete,
+          RDelete,
+          VConnect,
+          SConnect,
+          RConnect,
+          VOptions,
+          SOptions,
+          ROptions,
+          VTrace,
+          STrace,
+          RTrace,
+          VQuery,
+          SQuery,
+          RQuery
+        >,
         "multi"
       >
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
@@ -1014,6 +1031,56 @@ type SingleOperations<V extends EndpointValidate, M, St extends EndpointRaw, R> 
 };
 
 type MethodOperationKey<M extends HTTPMethod, R> = IsAbsent<R> extends true ? never : M;
+
+type ResponseInput<Rs> =
+  | ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>>
+  | Response
+  | HTTPResponse
+  | ReadableStream
+  | Blob;
+
+type MultiOperations<
+  VS,
+  VGet,
+  SGet,
+  RGet,
+  VHead,
+  SHead,
+  RHead,
+  VPatch,
+  SPatch,
+  RPatch,
+  VPost,
+  SPost,
+  RPost,
+  VPut,
+  SPut,
+  RPut,
+  VDelete,
+  SDelete,
+  RDelete,
+  VConnect,
+  SConnect,
+  RConnect,
+  VOptions,
+  SOptions,
+  ROptions,
+  VTrace,
+  STrace,
+  RTrace,
+  VQuery,
+  SQuery,
+  RQuery,
+> = MethodOperation<"GET", VS, VGet, SGet, RGet> &
+  MethodOperation<"HEAD", VS, VHead, SHead, RHead> &
+  MethodOperation<"PATCH", VS, VPatch, SPatch, RPatch> &
+  MethodOperation<"POST", VS, VPost, SPost, RPost> &
+  MethodOperation<"PUT", VS, VPut, SPut, RPut> &
+  MethodOperation<"DELETE", VS, VDelete, SDelete, RDelete> &
+  MethodOperation<"CONNECT", VS, VConnect, SConnect, RConnect> &
+  MethodOperation<"OPTIONS", VS, VOptions, SOptions, ROptions> &
+  MethodOperation<"TRACE", VS, VTrace, STrace, RTrace> &
+  MethodOperation<"QUERY", VS, VQuery, SQuery, RQuery>;
 
 type MethodOperation<M extends HTTPMethod, VS, V, St, R> =
   IsAbsent<R> extends true
