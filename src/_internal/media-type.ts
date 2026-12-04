@@ -12,9 +12,9 @@ export type BodyKind = "json" | "urlencoded" | "form-data" | "text";
  * Parses a `Content-Type` header value down to its lowercase media type, without parameters.
  *
  * @example
- * parseMediaType("application/json; charset=utf-8"); // "application/json"
+ * toMediaType("application/json; charset=utf-8"); // "application/json"
  */
-export function parseMediaType(contentType: string | null | undefined): string | undefined {
+export function toMediaType(contentType: string | null | undefined): string | undefined {
   if (!contentType) return undefined;
   const semicolon = contentType.indexOf(";");
   const type = (semicolon === -1 ? contentType : contentType.slice(0, semicolon))
@@ -34,12 +34,12 @@ export function matchMediaType(
   declared: readonly string[],
   { against }: { against: string | null | undefined },
 ): string | undefined {
-  const type = parseMediaType(against);
+  const type = toMediaType(against);
   if (!type) return undefined;
 
   let bestMatch: { key: string; rank: number } | undefined;
   for (const key of declared) {
-    const range = parseMediaType(key) ?? "";
+    const range = toMediaType(key) ?? "";
     const rank =
       range === type
         ? 3

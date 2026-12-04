@@ -2,21 +2,21 @@ import { HTTPError, requireContentType } from "h3";
 import type { H3Event } from "h3";
 import { describe, it, expect } from "vitest";
 
-import { toBodyKind, matchMediaType, parseMediaType } from "../../src/_internal/media-type.ts";
+import { toBodyKind, matchMediaType, toMediaType } from "../../src/_internal/media-type.ts";
 
-describe("parseMediaType", () => {
+describe("toMediaType", () => {
   it("returns lowercased media type without parameters", () => {
-    expect(parseMediaType("application/json")).toBe("application/json");
-    expect(parseMediaType("Application/JSON")).toBe("application/json");
-    expect(parseMediaType("application/json; charset=utf-8")).toBe("application/json");
-    expect(parseMediaType("multipart/form-data; boundary=---x")).toBe("multipart/form-data");
+    expect(toMediaType("application/json")).toBe("application/json");
+    expect(toMediaType("Application/JSON")).toBe("application/json");
+    expect(toMediaType("application/json; charset=utf-8")).toBe("application/json");
+    expect(toMediaType("multipart/form-data; boundary=---x")).toBe("multipart/form-data");
   });
 
   it("returns undefined for nullish or empty input", () => {
-    expect(parseMediaType(null)).toBeUndefined();
-    expect(parseMediaType(undefined)).toBeUndefined();
-    expect(parseMediaType("")).toBeUndefined();
-    expect(parseMediaType("   ")).toBeUndefined();
+    expect(toMediaType(null)).toBeUndefined();
+    expect(toMediaType(undefined)).toBeUndefined();
+    expect(toMediaType("")).toBeUndefined();
+    expect(toMediaType("   ")).toBeUndefined();
   });
 });
 
