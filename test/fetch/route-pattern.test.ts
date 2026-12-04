@@ -1,8 +1,8 @@
 import * as rou3 from "rou3";
 import { describe, expect, it } from "vitest";
 
-import { encodeLiteral, parseRoute } from "../src/fetch/route-pattern.ts";
-import type { ParsedRoute, RouteSegment } from "../src/fetch/route-pattern.ts";
+import { encodeLiteral, parseRoute } from "../../src/fetch/route-pattern.ts";
+import type { ParsedRoute, RoutePiece, RouteSegment } from "../../src/fetch/route-pattern.ts";
 
 const PATTERNS = [
   "/",
@@ -146,6 +146,208 @@ describe("parseRoute", () => {
     }
   });
 
+  it.each<[string, ParsedRoute]>([
+    ["a/b", { variants: [[[toText("a")], [toText("b")]]], routes: ["/a/b"] }],
+    ["/a/./b/../c", { variants: [[[toText("a")], [toText("c")]]], routes: ["/a/c"] }],
+    ["/a/b/..", { variants: [[[toText("a")]]], routes: ["/a"] }],
+    ["/..", { variants: [[]], routes: ["/"] }],
+    [
+      "/files/:id/**",
+      {
+        variants: [
+          [
+            [toText("files")],
+            [
+              {
+                kind: "capture",
+                key: "id",
+                named: true,
+                multi: false,
+                optional: false,
+                segment: true,
+              },
+            ],
+            [
+              {
+                kind: "capture",
+                key: "0",
+                named: false,
+                alias: "_",
+                multi: true,
+                optional: true,
+                segment: true,
+              },
+            ],
+          ],
+        ],
+        routes: ["/files/:id/**"],
+      },
+    ],
+    [
+      "/x/**:rest/y",
+      {
+        variants: [
+          [
+            [toText("x")],
+            [
+              {
+                kind: "capture",
+                key: "rest",
+                named: true,
+                multi: true,
+                optional: false,
+                segment: true,
+              },
+            ],
+            [toText("y")],
+          ],
+        ],
+        routes: ["/x/**:rest/y"],
+      },
+    ],
+    [
+      "/a/**.md",
+      {
+        variants: [
+          [
+            [toText("a")],
+            [
+              {
+                kind: "capture",
+                key: "0",
+                named: false,
+                multi: true,
+                optional: false,
+                segment: false,
+              },
+              toText(".md"),
+            ],
+          ],
+        ],
+        routes: ["/a/*\\.md"],
+      },
+    ],
+    [
+      "/blog/:id(\\d+){-:title}?",
+      {
+        variants: [
+          [
+            [toText("blog")],
+            [
+              {
+                kind: "capture",
+                key: "id",
+                named: true,
+                multi: false,
+                optional: false,
+                segment: false,
+                pattern: "\\d+",
+              },
+              toText("-"),
+              {
+                kind: "capture",
+                key: "title",
+                named: true,
+                multi: false,
+                optional: false,
+                segment: false,
+              },
+            ],
+          ],
+          [
+            [toText("blog")],
+            [
+              {
+                kind: "capture",
+                key: "id",
+                named: true,
+                multi: false,
+                optional: false,
+                segment: true,
+                pattern: "\\d+",
+              },
+            ],
+          ],
+        ],
+        routes: ["/blog/:id(\\d+)-:title", "/blog/:id(\\d+)"],
+      },
+    ],
+    [
+      "/{:x}?(.*)",
+      {
+        variants: [
+          [
+            [
+              {
+                kind: "capture",
+                key: "x",
+                named: true,
+                multi: false,
+                optional: false,
+                segment: false,
+              },
+              {
+                kind: "capture",
+                key: "0",
+                named: false,
+                multi: true,
+                optional: false,
+                segment: false,
+              },
+            ],
+          ],
+          [
+            [
+              {
+                kind: "capture",
+                key: "0",
+                named: false,
+                multi: true,
+                optional: true,
+                segment: true,
+              },
+            ],
+          ],
+        ],
+        routes: ["/:x{}(.*)", "/*"],
+      },
+    ],
+    [
+      "/:x(a\\)b)/(\\d+)",
+      {
+        variants: [
+          [
+            [
+              {
+                kind: "capture",
+                key: "x",
+                named: true,
+                multi: false,
+                optional: false,
+                segment: true,
+                pattern: "a\\)b",
+              },
+            ],
+            [
+              {
+                kind: "capture",
+                key: "0",
+                named: false,
+                multi: false,
+                optional: false,
+                segment: true,
+                pattern: "\\d+",
+              },
+            ],
+          ],
+        ],
+        routes: ["/:x(a\\)b)/(\\d+)"],
+      },
+    ],
+  ])("reads %s into its variants and the routes rou3 reads them back from", (pattern, parsed) => {
+    expect(parseRoute(pattern)).toEqual(parsed);
+  });
+
   it("names the routes of a pattern as rou3 reads them back", () => {
     for (const pattern of [...PATTERNS, ...IN_SEGMENT_STAR, ...EXPANDED]) {
       const { routes, variants } = parseRoute(pattern);
@@ -277,6 +479,10 @@ function toNodeKey(segments: readonly RouteSegment[]): string {
     .join("");
 
   return key || "/";
+}
+
+function toText(text: string): RoutePiece {
+  return { kind: "text", text };
 }
 
 function getCaptureKeys(segments: readonly RouteSegment[]): string[] {

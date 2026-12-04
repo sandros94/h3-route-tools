@@ -14,18 +14,18 @@ import type {
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
-import type { ToFetchdts } from "../src/fetchdts/index.ts";
-import { defineEndpoint } from "../src/index.ts";
+import { defineEndpoint } from "../../src/endpoint.ts";
+import type { ToFetchdts } from "../../src/fetchdts/tree.ts";
 import type {
   EndpointOperation,
   EndpointRoute,
   InferRoutes,
   PrefixRoutes,
-  TypedFormData,
-} from "../src/index.ts";
-import { defineNamedGet, sku } from "./fixtures/fetch-endpoints.ts";
-import { Issue, NotFound } from "./fixtures/issue-api.ts";
-import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
+} from "../../src/routes.ts";
+import type { TypedFormData } from "../../src/wire.ts";
+import { defineNamedGet, sku } from "../fixtures/fetch-endpoints.ts";
+import { Issue, NotFound } from "../fixtures/issue-api.ts";
+import type { Routes as NitroRoutes } from "../fixtures/nitro/routes.d.ts";
 
 const issues = defineEndpoint({
   validate: { params: z.object({ id: z.string() }) },
