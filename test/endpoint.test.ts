@@ -383,6 +383,30 @@ describe("params, query and headers", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("reads an absent header named after an Object.prototype member as absent", async () => {
+    const ep = defineEndpoint({
+      validate: { headers: z.object({ constructor: z.string().optional() }) },
+
+      handler: () => null,
+    });
+
+    const response = await ep.fetch(request("/"));
+
+    expect(response.status).toBe(200);
+  });
+
+  it("reads an absent param named after an Object.prototype member as absent", async () => {
+    const ep = defineEndpoint({
+      validate: { params: z.object({ id: z.string(), toString: z.string().optional() }) },
+
+      handler: () => null,
+    });
+
+    const response = await fetchVia(new H3().get("/issues/:id", ep), "/issues/1");
+
+    expect(response.status).toBe(200);
+  });
+
   it("builds the error from validate.onError", async () => {
     const ep = defineEndpoint({
       validate: {
@@ -947,6 +971,20 @@ describe("getEndpointInput", () => {
       body: expect.any(Function),
       req,
     });
+  });
+
+  it("reads h3's raw headers without inherited keys", async () => {
+    let headers: Record<string, string> | undefined;
+    const ep = defineEndpoint({
+      handler: (event) => {
+        headers = getEndpointInput(event).headers;
+        return null;
+      },
+    });
+
+    await ep.fetch(request("/"));
+
+    expect("constructor" in headers!).toBe(false);
   });
 });
 
@@ -1840,6 +1878,51 @@ describe("response headers validation", () => {
       },
     });
     expect((await ep.fetch(request("/"))).headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+  });
+
+  it("validates a header named __proto__ as any other header", async () => {
+    const ProtoHeader: StandardSchemaV1<Record<string, string>> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value) =>
+          Object.hasOwn(value as object, "__proto__")
+            ? { value: value as Record<string, string> }
+            : { issues: [{ message: "no __proto__ header" }] },
+      },
+    };
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: { headers: ProtoHeader, body: Item },
+        },
+      },
+
+      handler: (event) => {
+        if (event.url.searchParams.has("sent")) event.res.headers.set("__proto__", "x");
+        return { id: 1 };
+      },
+    });
+    expect((await ep.fetch(request("/?sent"))).status).toBe(200);
+    expect((await ep.fetch(request("/"))).status).toBe(500);
+  });
+
+  it("reads an absent response header named after an Object.prototype member as absent", async () => {
+    const ep = defineEndpoint({
+      method: "GET",
+      validate: {
+        response: {
+          200: { headers: z.object({ constructor: z.string().optional() }), body: Item },
+        },
+      },
+
+      handler: () => ({ id: 1 }),
+    });
+
+    const response = await ep.fetch(request("/"));
+
+    expect(response.status).toBe(200);
   });
 
   it("reads a Response from status 400 with event.res.errHeaders, as h3 sends it", async () => {

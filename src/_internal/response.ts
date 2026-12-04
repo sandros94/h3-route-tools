@@ -3,6 +3,7 @@ import { HTTPError, HTTPResponse } from "h3";
 import type { H3Event } from "h3";
 
 import type { OperationDefinition } from "../endpoint.ts";
+import { createRecord } from "./object.ts";
 import type { MaybePromise } from "./types.ts";
 import { chain } from "./validate.ts";
 
@@ -99,7 +100,7 @@ function sentHeaders(
  * Headers as a record of lowercase names, as `Headers` iterates them: each value combined as the Fetch standard combines it, but `set-cookie`, which Fetch never combines, a list of every value.
  */
 function headerRecord(headers: Headers): Record<string, string | string[]> {
-  const record: Record<string, string | string[]> = {};
+  const record = createRecord<string | string[]>();
   for (const [name, entry] of headers) if (name !== "set-cookie") record[name] = entry;
   const cookies = headers.getSetCookie();
   if (cookies.length > 0) record["set-cookie"] = cookies;

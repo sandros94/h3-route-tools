@@ -4,6 +4,7 @@ import type { EventHandlerWithFetch, H3Event, HTTPMethod, Middleware } from "h3"
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";
 import { bodyKind, bodylessMediaType, matchMediaType } from "./media-type.ts";
+import { createRecord } from "./object.ts";
 import { bodyOutput, gateRequest } from "./request.ts";
 import type { BodyGate } from "./request.ts";
 import { validatedResponse } from "./response.ts";
@@ -82,10 +83,14 @@ function validatedParts(
   const checks: PartCheck[] = [];
   if (params) {
     const decode = operation.decodeParams ?? false;
-    checks.push(["params", params, () => ({ ...getRouterParams(event, { decode }) })]);
+    checks.push([
+      "params",
+      params,
+      () => createRecord(Object.entries(getRouterParams(event, { decode }))),
+    ]);
   }
   if (query) checks.push(["query", query, () => getQuery(event)]);
-  if (headers) checks.push(["headers", headers, () => Object.fromEntries(event.req.headers)]);
+  if (headers) checks.push(["headers", headers, () => createRecord(event.req.headers)]);
   const parts: Record<string, unknown> = {};
   const from = (index: number): MaybePromise<Record<string, unknown>> => {
     const check = checks[index];

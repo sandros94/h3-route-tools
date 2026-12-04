@@ -4,6 +4,7 @@ import type { H3Event } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
 import type { BodyKind } from "./media-type.ts";
+import { createRecord } from "./object.ts";
 import { invalidBody, missingContentType, unsupportedMediaType, validate } from "./validate.ts";
 
 type ServerRequest = H3Event["req"];
@@ -229,7 +230,7 @@ function formOf(output: unknown): FormData | undefined {
 
 /** Collects entries like h3's body parsers: a repeated key becomes an array of its values. */
 function collectEntries(entries: Iterable<[string, unknown]>): Record<string, unknown> {
-  const parsed: Record<string, unknown> = Object.create(null);
+  const parsed = createRecord<unknown>();
   for (const [key, value] of entries) {
     const previous = parsed[key];
     if (!Object.hasOwn(parsed, key)) parsed[key] = value;

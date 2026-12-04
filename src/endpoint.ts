@@ -14,6 +14,7 @@ import type {
 } from "h3";
 
 import { endpointHandler } from "./_internal/dispatch.ts";
+import { createRecord } from "./_internal/object.ts";
 import { endpointParamsDecoding, endpointValidatesBody } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
@@ -1080,7 +1081,7 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
     query: Object.hasOwn(validated, "query") ? validated.query : getQuery(event),
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers
-      : Object.fromEntries(event.req.headers),
+      : createRecord(event.req.headers),
     body: Object.hasOwn(validated, "body") ? validated.body : () => unvalidatedBody(event),
     req: event.req,
   } as EndpointInput<E>;
