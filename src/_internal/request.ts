@@ -73,10 +73,6 @@ type Readers = {
   [K in "json" | "text" | "formData" | "arrayBuffer" | "bytes" | "blob"]: () => Promise<unknown>;
 };
 
-type ParsingReaders = Pick<Readers, "json" | "text" | "formData">;
-
-type GatedReaders = { readers: ParsingReaders; output: () => Promise<unknown> };
-
 /**
  * Wraps a request so that its body is validated when read, once, whatever the reader:
  *
@@ -97,8 +93,102 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
   let bytes: Promise<ArrayBuffer> | undefined;
   const readBytes = () => (bytes ??= req.arrayBuffer());
 
-  const { readers: parsingReaders, output: readOutput } =
-    gate.kind === "raw" ? rawReaders(gate) : schemaReaders(gate, { contentType, readBytes });
+  let parsingReaders: Pick<Readers, "json" | "text" | "formData">;
+  let readOutput: () => Promise<unknown>;
+  if (gate.kind === "raw") {
+    const refuse = () =>
+      Promise.reject(createUnsupportedMediaTypeError(gate.type, { declared: gate.declared }));
+    parsingReaders = { json: refuse, text: refuse, formData: refuse };
+    readOutput = refuse;
+  } else {
+    let text: Promise<string> | undefined;
+    let form: Promise<FormData> | undefined;
+    let output: Promise<unknown> | undefined;
+    const readText = () => (text ??= readBytes().then((buffer) => utf8Decoder.decode(buffer)));
+    const readForm = () =>
+      (form ??= readBytes()
+        .then((buffer) =>
+          new Response(buffer, { headers: { "content-type": contentType } }).formData(),
+        )
+        .catch((error: unknown) => {
+          throw HTTPError.isError(error) ? error : createInvalidBodyError("Invalid form data body");
+        }));
+
+    const readParsedBody = async (): Promise<unknown> => {
+      switch (gate.kind) {
+        case undefined: {
+          if ((await readBytes()).byteLength > 0) {
+            throw createMissingContentTypeError(gate.declared);
+          }
+
+          return undefined;
+        }
+        case "json": {
+          const bodyText = await readText();
+          if (!bodyText) return undefined;
+          try {
+            return JSON.parse(bodyText);
+          } catch {
+            throw createInvalidBodyError("Invalid JSON body");
+          }
+        }
+        case "urlencoded": {
+          const bodyText = await readText();
+
+          return bodyText ? collectEntries(new URLSearchParams(bodyText)) : undefined;
+        }
+        case "form-data": {
+          return collectEntries(await readForm());
+        }
+        case "text": {
+          return readText();
+        }
+      }
+    };
+    readOutput = () =>
+      (output ??= readParsedBody().then((data) =>
+        validate(gate.schema, { data, source: "body", onError: gate.onError }),
+      ));
+
+    parsingReaders = {
+      json: () =>
+        gate.kind === "json" || gate.kind === undefined
+          ? readOutput()
+          : Promise.reject(createInvalidBodyError("Invalid JSON body")),
+      // A text body resolves to its OUTPUT when a string, any other body to its original text once valid
+      text: () =>
+        readOutput().then((data) => {
+          if (gate.kind !== "text") return readText();
+          if (typeof data === "string") return data;
+
+          throw new TypeError(
+            "req.text(): the body OUTPUT is not a string: read it with getEndpointInput(event).body()",
+          );
+        }),
+      // A form body resolves to a new `FormData` of its OUTPUT fields, a list as a repeated field
+      formData: () =>
+        readOutput().then((data) => {
+          if (gate.kind !== "form-data" && gate.kind !== "urlencoded") return readForm();
+          const refusal = new TypeError(
+            "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
+          );
+          const fields = new FormData();
+          if (data === undefined) return fields;
+          if (!isPlainObject(data)) throw refusal;
+          for (const [name, field] of Object.entries(data)) {
+            if (field === undefined) continue;
+            for (const value of Array.isArray(field) ? field : [field]) {
+              if (typeof value === "string") fields.append(name, value);
+              else if (value instanceof Blob) fields.append(name, value);
+              else throw refusal;
+            }
+          }
+
+          return fields;
+        }),
+    };
+  }
+
   const readers: Readers = {
     ...parsingReaders,
     arrayBuffer: () => readBytes().then((buffer) => buffer.slice(0)),
@@ -132,117 +222,6 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
   bodyOutputs.set(proxy, readOutput);
 
   return proxy;
-}
-
-function rawReaders({ type, declared }: Extract<BodyGate, { kind: "raw" }>): GatedReaders {
-  const refuse = () => Promise.reject(createUnsupportedMediaTypeError(type, { declared }));
-
-  return { readers: { json: refuse, text: refuse, formData: refuse }, output: refuse };
-}
-
-function schemaReaders(
-  gate: Exclude<BodyGate, { kind: "raw" }>,
-  { contentType, readBytes }: { contentType: string; readBytes: () => Promise<ArrayBuffer> },
-): GatedReaders {
-  let text: Promise<string> | undefined;
-  let form: Promise<FormData> | undefined;
-  let output: Promise<unknown> | undefined;
-
-  const readText = () => (text ??= readBytes().then((buffer) => utf8Decoder.decode(buffer)));
-  const readForm = () =>
-    (form ??= readBytes()
-      .then((buffer) =>
-        new Response(buffer, { headers: { "content-type": contentType } }).formData(),
-      )
-      .catch((error: unknown) => {
-        throw HTTPError.isError(error) ? error : createInvalidBodyError("Invalid form data body");
-      }));
-
-  const readParsedBody = async (): Promise<unknown> => {
-    switch (gate.kind) {
-      case undefined: {
-        if ((await readBytes()).byteLength > 0) throw createMissingContentTypeError(gate.declared);
-
-        return undefined;
-      }
-      case "json": {
-        const bodyText = await readText();
-        if (!bodyText) return undefined;
-        try {
-          return JSON.parse(bodyText);
-        } catch {
-          throw createInvalidBodyError("Invalid JSON body");
-        }
-      }
-      case "urlencoded": {
-        const bodyText = await readText();
-
-        return bodyText ? collectEntries(new URLSearchParams(bodyText)) : undefined;
-      }
-      case "form-data": {
-        return collectEntries(await readForm());
-      }
-      case "text": {
-        return readText();
-      }
-    }
-  };
-
-  const readOutput = () =>
-    (output ??= readParsedBody().then((data) =>
-      validate(gate.schema, { data, source: "body", onError: gate.onError }),
-    ));
-
-  return {
-    readers: {
-      json: () =>
-        gate.kind === "json" || gate.kind === undefined
-          ? readOutput()
-          : Promise.reject(createInvalidBodyError("Invalid JSON body")),
-      text: () => readOutput().then(gate.kind === "text" ? requireTextOutput : readText),
-      formData: () =>
-        readOutput().then(
-          gate.kind === "form-data" || gate.kind === "urlencoded" ? toFormOutput : readForm,
-        ),
-    },
-    output: readOutput,
-  };
-}
-
-/** The OUTPUT of a text body schema as `text()` resolves to it: a string, else the reader refuses. */
-function requireTextOutput(output: unknown): string {
-  if (typeof output === "string") return output;
-
-  throw new TypeError(
-    "req.text(): the body OUTPUT is not a string: read it with getEndpointInput(event).body()",
-  );
-}
-
-/** The OUTPUT of a form body schema as `formData()` resolves to it: a new `FormData` of its fields, else the reader refuses. */
-function toFormOutput(output: unknown): FormData {
-  const form = output === undefined ? new FormData() : tryToFormData(output);
-  if (form) return form;
-
-  throw new TypeError(
-    "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
-  );
-}
-
-/** A `FormData` of a plain object's fields: a list as a repeated field, an `undefined` field left out. `undefined` when a value is no string or `Blob`. */
-function tryToFormData(output: unknown): FormData | undefined {
-  if (!isPlainObject(output)) return undefined;
-
-  const form = new FormData();
-  for (const [name, field] of Object.entries(output)) {
-    if (field === undefined) continue;
-    for (const value of Array.isArray(field) ? field : [field]) {
-      if (typeof value === "string") form.append(name, value);
-      else if (value instanceof Blob) form.append(name, value);
-      else return undefined;
-    }
-  }
-
-  return form;
 }
 
 /** Collects entries like h3's body parsers: a repeated key becomes an array of its values. */

@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { assertMethod, defineHandler, getQuery, getRouterParams, requireContentType } from "h3";
-import type { EventHandlerWithFetch, H3Event, HTTPMethod, Middleware } from "h3";
+import type { EventHandlerWithFetch, HTTPMethod, Middleware } from "h3";
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";
 import { matchMediaType, resolveBodylessMediaType, toBodyKind } from "./media-type.ts";
@@ -36,12 +36,58 @@ export function createOperationHandler(
     middleware: [(event) => bindOperation(event, operation), ...middleware],
     handler: (event) => {
       if (method) assertMethod(event, [...method], allowHead);
-      const gate =
-        declared.length > 0 ? resolveBodyGate(event, { operation, declared }) : undefined;
 
-      return chain(validateRequestParts(event, operation), (parts) => {
-        if (operation.body) parts.body = () => readBodyOutput(event.req);
-        event.context.validated = parts;
+      const { body, params, query, headers, onError } = operation;
+      const requestHeaders = event.req.headers;
+      let gate: BodyGate | undefined;
+      if (declared.length > 0 && !requestHeaders.get("content-type")) {
+        // A request announces a body with `Transfer-Encoding` or a non-zero `Content-Length`.
+        const length = requestHeaders.get("content-length");
+        if (requestHeaders.has("transfer-encoding") || (length !== null && length !== "0")) {
+          throw createMissingContentTypeError(declared);
+        }
+        const key = resolveBodylessMediaType(body);
+        const schema = key && body?.[key];
+        if (schema) gate = { schema, kind: undefined, declared, onError };
+      } else if (declared.length > 0) {
+        const type = requireContentType(event, [...declared]);
+        const key = body && (matchMediaType(declared, { against: type })! as MediaType);
+        if (body && key) {
+          gate = Object.hasOwn(body, key)
+            ? { schema: body[key]!, kind: toBodyKind(type), declared, onError }
+            : { kind: "raw", type, declared: Object.keys(body) };
+        }
+      }
+
+      // `params`, `query` and `headers` validate in this order, each read once the previous one passed
+      const checks: [source: ValidationSource, schema: StandardSchemaV1, read: () => unknown][] =
+        [];
+      if (params) {
+        const decode = operation.decodeParams ?? false;
+        checks.push([
+          "params",
+          params,
+          () => createRecord(Object.entries(getRouterParams(event, { decode }))),
+        ]);
+      }
+      if (query) checks.push(["query", query, () => getQuery(event)]);
+      if (headers) checks.push(["headers", headers, () => createRecord(event.req.headers)]);
+      const parts: Record<string, unknown> = {};
+      const validateFrom = (index: number): MaybePromise<Record<string, unknown>> => {
+        const check = checks[index];
+        if (!check) return parts;
+        const [source, schema, read] = check;
+
+        return chain(validate(schema, { data: read(), source, onError }), (output) => {
+          parts[source] = output;
+
+          return validateFrom(index + 1);
+        });
+      };
+
+      return chain(validateFrom(0), (validated) => {
+        if (body) validated.body = () => readBodyOutput(event.req);
+        event.context.validated = validated;
         if (gate) gateRequest(event, gate);
 
         return chain(operation.handler(event), (value) =>
@@ -50,68 +96,4 @@ export function createOperationHandler(
       });
     },
   });
-}
-
-function resolveBodyGate(
-  event: H3Event,
-  { operation, declared }: { operation: OperationDefinition; declared: readonly string[] },
-): BodyGate | undefined {
-  const { body, onError } = operation;
-  const { headers } = event.req;
-
-  if (!headers.get("content-type")) {
-    // A request announces a body with `Transfer-Encoding` or a non-zero `Content-Length`.
-    const length = headers.get("content-length");
-    if (headers.has("transfer-encoding") || (length !== null && length !== "0")) {
-      throw createMissingContentTypeError(declared);
-    }
-
-    const key = resolveBodylessMediaType(body);
-    const schema = key && body?.[key];
-
-    return schema && { schema, kind: undefined, declared, onError };
-  }
-
-  const type = requireContentType(event, [...declared]);
-  if (!body) return undefined;
-  const key = matchMediaType(declared, { against: type })! as MediaType;
-
-  return Object.hasOwn(body, key)
-    ? { schema: body[key]!, kind: toBodyKind(type), declared, onError }
-    : { kind: "raw", type, declared: Object.keys(body) };
-}
-
-/** Validates `params`, `query` and `headers` in this order, each read once the previous one passed. */
-function validateRequestParts(
-  event: H3Event,
-  operation: OperationDefinition,
-): MaybePromise<Record<string, unknown>> {
-  const { params, query, headers, onError } = operation;
-
-  const checks: [source: ValidationSource, schema: StandardSchemaV1, read: () => unknown][] = [];
-  if (params) {
-    const decode = operation.decodeParams ?? false;
-    checks.push([
-      "params",
-      params,
-      () => createRecord(Object.entries(getRouterParams(event, { decode }))),
-    ]);
-  }
-  if (query) checks.push(["query", query, () => getQuery(event)]);
-  if (headers) checks.push(["headers", headers, () => createRecord(event.req.headers)]);
-
-  const parts: Record<string, unknown> = {};
-  const validateFrom = (index: number): MaybePromise<Record<string, unknown>> => {
-    const check = checks[index];
-    if (!check) return parts;
-    const [source, schema, read] = check;
-
-    return chain(validate(schema, { data: read(), source, onError }), (output) => {
-      parts[source] = output;
-
-      return validateFrom(index + 1);
-    });
-  };
-
-  return validateFrom(0);
 }
