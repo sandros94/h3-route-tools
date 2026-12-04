@@ -4,7 +4,7 @@ import { HTTPError, bodyLimit } from "nitro/h3";
 import { z } from "zod";
 
 import { ApiError } from "../../../utils/errors.ts";
-import { verifyPassword } from "../../../utils/password.ts";
+import { hashPassword, verifyPassword } from "../../../utils/password.ts";
 import { User, useUserSession } from "../../../utils/session.ts";
 import type { UserRow } from "../../../utils/session.ts";
 
@@ -23,7 +23,11 @@ export default defineEndpoint({
       SELECT * FROM users WHERE username = ${username}
     `;
     const user = rows[0];
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    // An unknown username still hashes the password, so its refusal takes as long as a wrong password's
+    const isMatch = user
+      ? await verifyPassword(password, user.passwordHash)
+      : await hashPassword(password).then(() => false);
+    if (!user || !isMatch) {
       throw HTTPError.status(401, "Unauthorized", { message: "Wrong username or password" });
     }
     const session = await useUserSession(event);

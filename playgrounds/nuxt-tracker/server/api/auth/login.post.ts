@@ -14,12 +14,14 @@ export default defineEndpoint({
 
     const { rows } = await useDatabase().sql<{
       rows: (z.infer<typeof User> & { passwordHash: string })[];
-    }> /* sql */ `
-      SELECT * FROM users WHERE username = ${username}
-    `;
+    }>`SELECT * FROM users WHERE username = ${username}`;
 
     const row = rows[0];
-    if (!row || !(await verifyPassword(row.passwordHash, password))) {
+    // An unknown username still hashes the password, so its refusal takes as long as a wrong password's
+    const isMatch = row
+      ? await verifyPassword(row.passwordHash, password)
+      : await hashPassword(password).then(() => false);
+    if (!row || !isMatch) {
       throw HTTPError.status(401, "Unauthorized", { message: "Wrong username or password" });
     }
 
