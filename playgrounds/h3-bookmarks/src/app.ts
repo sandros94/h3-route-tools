@@ -13,10 +13,15 @@ const Bookmark = z.object({
 });
 export type Bookmark = z.infer<typeof Bookmark>;
 
-const Tags = z.array(z.string().trim().toLowerCase().min(1).max(32)).max(10);
+const Tag = z.string().trim().toLowerCase().min(1).max(32);
+const Tags = z.array(Tag).max(10);
 
+/** The filters of the list: the tags a bookmark holds every one of, a single one arriving as a string, a text and a page size. */
 const BookmarkFilter = z.object({
-  tag: z.string().optional(),
+  tag: z
+    .union([Tag, z.array(Tag)])
+    .transform((tag) => (typeof tag === "string" ? [tag] : tag))
+    .optional(),
   q: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

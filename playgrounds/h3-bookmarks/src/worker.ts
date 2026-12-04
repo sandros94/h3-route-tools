@@ -13,7 +13,7 @@ export class Bookmarks extends DurableObject<Env> {
         url TEXT NOT NULL UNIQUE,
         title TEXT NOT NULL,
         tags TEXT NOT NULL,
-        createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        createdAt TEXT NOT NULL
       )
     `);
   }
@@ -22,10 +22,13 @@ export class Bookmarks extends DurableObject<Env> {
     return this.ctx.storage.sql
       .exec<BookmarkRow>(
         `SELECT * FROM bookmarks
-         WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?1))
+         WHERE NOT EXISTS (
+             SELECT 1 FROM json_each(?1) AS wanted
+             WHERE wanted.value NOT IN (SELECT value FROM json_each(bookmarks.tags))
+           )
            AND (?2 IS NULL OR url LIKE '%' || ?2 || '%' OR title LIKE '%' || ?2 || '%')
          ORDER BY id DESC LIMIT ?3`,
-        tag ?? null,
+        JSON.stringify(tag ?? []),
         q ?? null,
         limit,
       )
@@ -44,11 +47,12 @@ export class Bookmarks extends DurableObject<Env> {
   add({ url, title, tags }: NewBookmark): Bookmark | undefined {
     const [row] = this.ctx.storage.sql
       .exec<BookmarkRow>(
-        `INSERT INTO bookmarks (url, title, tags) VALUES (?, ?, ?)
+        `INSERT INTO bookmarks (url, title, tags, createdAt) VALUES (?, ?, ?, ?)
          ON CONFLICT (url) DO NOTHING RETURNING *`,
         url,
         title,
         JSON.stringify(tags),
+        new Date().toISOString(),
       )
       .toArray();
     return row && toBookmark(row);

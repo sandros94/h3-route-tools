@@ -1,7 +1,7 @@
 /*
  * A command line client of the bookmarks API, typed by the routes of the app.
  *
- *   node cli.ts list [--tag <tag>] [--q <text>] [--limit <n>]
+ *   node cli.ts list [--tag <tag>]... [--q <text>] [--limit <n>]
  *   node cli.ts add <url> [--title <title>] [--tag <tag>]...
  *   node cli.ts edit <id> [--title <title>] [--tag <tag>]...
  *   node cli.ts remove <id>
@@ -34,7 +34,9 @@ const [command, operand] = positionals;
 try {
   switch (command) {
     case "list": {
-      const query = { tag: flags.tag?.[0], q: flags.q, limit: flags.limit };
+      // A single tag goes as a string, as h3 reads `?tag=a`
+      const tags = flags.tag ?? [];
+      const query = { tag: tags.length > 1 ? tags : tags[0], q: flags.q, limit: flags.limit };
       for (const bookmark of await $fetch("/bookmarks", { query })) print(bookmark);
       break;
     }
