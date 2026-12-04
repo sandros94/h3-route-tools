@@ -17,6 +17,6 @@ export const useEndpointFetch: UseFetch<
   undefined,
   "",
   EndpointClientOptions
-> = createUseFetch({ addons: [endpointClient] });
+> = /* @__PURE__ */ createUseFetch({ addons: [endpointClient] });
 
 type UntypedFetchResult = FetchResult<TypedFetchRequest, "get">;

@@ -57,7 +57,7 @@ export const $endpointFetch: EndpointFetch<EndpointRoutes> =
  * const { data } = await useLazyEndpointFetch("/api/projects/:id", { routerParams: { id } });
  */
 export const endpointClient: UseFetchAddon<EndpointClientOptions> =
-  defineUseFetchAddon<EndpointClientOptions>({
+  /* @__PURE__ */ defineUseFetchAddon<EndpointClientOptions>({
     key: (options) => {
       const params = resolveRouterParams(routerParamsByOptions.get(options));
       if (!params) return null;
