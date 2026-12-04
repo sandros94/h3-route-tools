@@ -249,7 +249,7 @@ export interface SingleEndpointDefinition<
   TRaw extends EndpointRaw = EndpointRaw,
   TReturn = unknown,
 > {
-  method?: TMethod;
+  method?: TMethod & CheckMethod<TMethod>;
   /**
    * Passes `validate.params` the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
@@ -754,7 +754,8 @@ export function defineEndpoint<
         TQueryRaw,
         TQueryReturn
       > &
-        NotSingle),
+        NotSingle &
+        SomeMethod),
 ): IsAbsent<TReturn> extends true
   ? // A handler typed `any`, such as Nuxt's auto-imported `defineEventHandler`, returns `unknown`
     [0] extends [1 & THandler]
@@ -1183,6 +1184,25 @@ type IsAbsent<TReturn> = [0] extends [1 & TReturn]
 type BodylessDef<TValidate, TRaw> = { validate?: RefusedBody<TValidate>; raw?: RefusedBody<TRaw> };
 
 type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
+
+/** Requires one method slot at least, as a multi-form endpoint without one declares no method. */
+type SomeMethod = {
+  [M in Lowercase<HTTPMethod>]: { readonly [K in M]: object };
+}[Lowercase<HTTPMethod>];
+
+/** The first method a method list repeats, whatever its case. */
+type RepeatedMethod<TMethods, TSeen = never> = TMethods extends readonly [
+  infer THead extends MethodName,
+  ...infer TRest,
+]
+  ? Uppercase<THead> extends TSeen
+    ? Uppercase<THead>
+    : RepeatedMethod<TRest, TSeen | Uppercase<THead>>
+  : never;
+
+type CheckMethod<TMethod> = [RepeatedMethod<TMethod>] extends [never]
+  ? unknown
+  : { [M in `lists '${RepeatedMethod<TMethod>}' twice`]: never };
 
 type NotSingle = {
   readonly handler?: undefined;
