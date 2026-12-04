@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { info } from "./generator.ts";
-import { findOpenAPIErrors } from "./oas-validator.ts";
+import { findOpenAPIErrors, getOperationIds } from "./oas-validator.ts";
 
 describe("findOpenAPIErrors", () => {
   it("accepts a valid document", () => {
@@ -48,6 +48,17 @@ describe("findOpenAPIErrors", () => {
       "#/paths/~1b/get/operationId unique",
       "#/paths/~1b/additionalOperations/PURGE/operationId unique",
     ]);
+  });
+});
+
+describe("getOperationIds", () => {
+  it("lists the operationId of every operation in document order, additional ones included", () => {
+    const document = createDocument({
+      "/a": { get: createOperation("a"), post: { responses: { "200": {} } } },
+      "/b": { additionalOperations: { PURGE: createOperation("b") }, delete: createOperation("c") },
+    });
+
+    expect(getOperationIds(document)).toEqual(["a", "c", "b"]);
   });
 });
 

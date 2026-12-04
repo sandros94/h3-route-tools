@@ -1,590 +1,382 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { scope, type } from "arktype";
-import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
-import { defineEndpoint } from "../../src/index.ts";
-import { OPENAPI_REF_KEY } from "../../src/openapi/index.ts";
-import { createGenerator, info } from "./generator.ts";
-import { toValibotJsonSchema } from "./valibot.ts";
+import {
+  COMPONENT_NAME,
+  OPENAPI_REF_KEY,
+  extractComponents,
+  resolveComponents,
+} from "../../src/openapi/components.ts";
+import type {
+  ComponentClaim,
+  ComponentCollection,
+  ComponentReference,
+  SchemaDirection,
+} from "../../src/openapi/components.ts";
+import type { SchemaObject } from "../../src/openapi/types.ts";
 
-declare global {
-  interface ArkEnv {
-    meta(): { openapiRef?: string };
-  }
-}
+const stringSchema = { type: "string" };
 
-const generate = createGenerator({ diagnostics: { "missing-response": "off" } });
-
-const userSchema = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
-
-describe("components", () => {
+describe("OPENAPI_REF_KEY", () => {
   it("exposes the metadata key", () => {
     expect(OPENAPI_REF_KEY).toBe("openapiRef");
   });
+});
 
-  it("hoists a marked top-level schema of every vendor", async () => {
-    const { document, diagnostics } = await generate(
-      [
-        {
-          route: "/zod",
-          handler: definePost(z.object({ id: z.string() }).meta({ openapiRef: "User" })),
-        },
-        {
-          route: "/valibot",
-          handler: definePost(
-            v.pipe(v.object({ id: v.string() }), v.metadata({ [OPENAPI_REF_KEY]: "User" })),
-          ),
-        },
-        {
-          route: "/arktype",
-          handler: definePost(type({ id: "string" }).configure({ openapiRef: "User" })),
-        },
-      ],
-      { jsonSchema: { valibot: toValibotJsonSchema } },
-    );
-
-    for (const path of ["/zod", "/valibot", "/arktype"]) {
-      expect(document.paths![path]!.post!.requestBody).toEqual({
-        required: true,
-        content: { "application/json": { schema: toRef("User") } },
-      });
-    }
-    expect(document.components!.schemas!.User).toEqual(userSchema);
-    expect(diagnostics).toEqual([]);
-  });
-
-  it("hoists marked properties, array items and union members, each use a reference", async () => {
-    const User = z.object({ id: z.string() }).meta({ openapiRef: "User" });
-    const endpoint = definePost(
-      z.object({
-        author: User,
-        reviewer: User,
-        watchers: z.array(User),
-        owner: z.union([User, z.null()]),
-      }),
-    );
-
-    const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }]);
-
-    expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
-      required: true,
-      content: {
-        "application/json": {
-          schema: {
-            type: "object",
-            properties: {
-              author: toRef("User"),
-              reviewer: toRef("User"),
-              watchers: { type: "array", items: toRef("User") },
-              owner: { anyOf: [toRef("User"), { type: "null" }] },
-            },
-            required: ["author", "reviewer", "watchers", "owner"],
-          },
-        },
-      },
-    });
-    expect(document.components!.schemas!.User).toEqual(userSchema);
-    expect(diagnostics).toEqual([]);
-  });
-
-  it("hoists components nested in components", async () => {
-    const Address = type({ city: "string" }).configure({ openapiRef: "Address" });
-    const User = type({ address: Address }).configure({ openapiRef: "User" });
-
-    const { document } = await generate([
-      { route: "/users", handler: definePost(type({ user: User })) },
+describe("COMPONENT_NAME", () => {
+  it("accepts the component keys OpenAPI accepts only", () => {
+    expect(["User", "a.b-c_1"].map((name) => COMPONENT_NAME.test(name))).toEqual([true, true]);
+    expect(["My User", "a/b", "é", ""].map((name) => COMPONENT_NAME.test(name))).toEqual([
+      false,
+      false,
+      false,
+      false,
     ]);
-
-    expect(document.components!.schemas).toEqual({
-      Address: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
-      HTTPError: expect.any(Object),
-      InternalServerError: expect.any(Object),
-      User: { type: "object", properties: { address: toRef("Address") }, required: ["address"] },
-      ValidationError: expect.any(Object),
-    });
-  });
-
-  it("names the component of a schema marked by a sibling of its reference", async () => {
-    const endpoint = defineEndpoint({
-      method: "GET",
-      raw: {
-        response: {
-          200: {
-            "application/x-ndjson": {
-              type: "object",
-              properties: { tag: { $ref: "#/$defs/T", openapiRef: "Tag", description: "Tag" } },
-              $defs: { T: { type: "string" } },
-            },
-          },
-        },
-      },
-
-      handler: () => new ReadableStream(),
-    });
-
-    const { document } = await generate([{ route: "/events", handler: endpoint }]);
-
-    expect(document.paths!["/events"]!.get!.responses!["200"]).toEqual({
-      content: {
-        "application/x-ndjson": {
-          itemSchema: {
-            type: "object",
-            properties: { tag: { ...toRef("Tag"), description: "Tag" } },
-          },
-        },
-      },
-    });
-    expect(document.components!.schemas!.Tag).toEqual({ type: "string" });
-  });
-
-  describe("recursive schemas", () => {
-    const tree = {
-      type: "object",
-      properties: { name: { type: "string" }, children: { type: "array", items: toRef("Node") } },
-      required: ["name", "children"],
-    };
-
-    it("reference their own component, from zod", async () => {
-      const Node: z.ZodType = z
-        .object({
-          name: z.string(),
-          get children() {
-            return z.array(Node);
-          },
-        })
-        .meta({ openapiRef: "Node" });
-
-      const { document } = await generate([
-        { route: "/root", handler: definePost(Node) },
-        { route: "/nested", handler: definePost(z.object({ tree: Node })) },
-      ]);
-
-      expect(document.paths!["/root"]!.post!.requestBody).toMatchObject({
-        content: { "application/json": { schema: toRef("Node") } },
-      });
-      expect(document.paths!["/nested"]!.post!.requestBody).toMatchObject({
-        content: {
-          "application/json": {
-            schema: { type: "object", properties: { tree: toRef("Node") }, required: ["tree"] },
-          },
-        },
-      });
-      expect(document.components!.schemas!.Node).toEqual(tree);
-    });
-
-    it("reference their own component, from valibot", async () => {
-      const Node: v.GenericSchema = v.pipe(
-        v.object({ name: v.string(), children: v.array(v.lazy(() => Node)) }),
-        v.metadata({ openapiRef: "Node" }),
-      );
-
-      const { document, diagnostics } = await generate(
-        [{ route: "/nested", handler: definePost(v.object({ tree: Node })) }],
-        { jsonSchema: { valibot: toValibotJsonSchema } },
-      );
-
-      expect(document.paths!["/nested"]!.post!.requestBody).toEqual({
-        required: true,
-        content: {
-          "application/json": {
-            schema: { type: "object", properties: { tree: toRef("Node") }, required: ["tree"] },
-          },
-        },
-      });
-      expect(document.components!.schemas!.Node).toEqual(tree);
-      expect(diagnostics).toEqual([]);
-    });
-
-    it("carry the unmarked definitions they cycle through, from arktype", async () => {
-      const Node = scope({ node: { name: "string", children: "node[]" } })
-        .export()
-        .node.configure({ openapiRef: "Node" });
-
-      const { document, diagnostics } = await generate([
-        { route: "/nested", handler: definePost(type({ tree: Node })) },
-      ]);
-
-      const component = document.components!.schemas!.Node as Record<string, any>;
-      expect(component).toMatchObject({
-        type: "object",
-        properties: { name: { type: "string" } },
-      });
-      expect(JSON.stringify(component)).not.toContain("openapiRef");
-
-      const pointer = component.properties.children.$ref as string;
-      expect(pointer).toMatch(/^#\/components\/schemas\/Node\/\$defs\/[\w]+$/);
-
-      const childrenDef = component.$defs[pointer.split("/").at(-1)!];
-      expect(childrenDef).toMatchObject({ type: "array", items: { $ref: expect.any(String) } });
-      expect(childrenDef.items.$ref).toMatch(/^#\/components\/schemas\/Node\/\$defs\/[\w]+$/);
-
-      expect(JSON.stringify(document.paths!["/nested"]!.post!.requestBody!)).toContain(
-        '"$ref":"#/components/schemas/Node"',
-      );
-      expect(diagnostics).toEqual([]);
-    });
-
-    it("carry an unmarked recursive root into a component referring to it", async () => {
-      const Folder: z.ZodType = z.object({
-        get files() {
-          return z.array(
-            z
-              .object({
-                get folder() {
-                  return Folder;
-                },
-              })
-              .meta({ openapiRef: "File" }),
-          );
-        },
-      });
-
-      const { document } = await generate([{ route: "/folders", handler: definePost(Folder) }]);
-
-      expect(document.paths!["/folders"]!.post!.requestBody).toMatchObject({
-        content: {
-          "application/json": {
-            schema: { properties: { files: { type: "array", items: toRef("File") } } },
-          },
-        },
-      });
-      expect(JSON.stringify(document.paths)).not.toContain(
-        "#/paths/~1folders/post/requestBody/content/application~1json/schema/",
-      );
-      expect(document.components!.schemas!.File).toEqual({
-        type: "object",
-        properties: { folder: { $ref: "#/components/schemas/File/$defs/root" } },
-        required: ["folder"],
-        $defs: {
-          root: {
-            type: "object",
-            properties: { files: { type: "array", items: toRef("File") } },
-            required: ["files"],
-          },
-        },
-      });
-    });
-  });
-
-  describe("directions", () => {
-    const User = z.object({ id: z.string() }).meta({ openapiRef: "User" });
-    const Users = z.array(User).meta({ openapiRef: "Users" });
-
-    it("share one component when input and output agree", async () => {
-      const ArkUser = type({ id: "string" }).configure({ openapiRef: "User" });
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: ArkUser, response: ArkUser },
-
-        handler: () => ({ id: "a" }),
-      });
-
-      const { document } = await generate([{ route: "/users", handler: endpoint }]);
-
-      const operation = document.paths!["/users"]!.post!;
-      expect(operation.requestBody).toMatchObject({
-        content: { "application/json": { schema: toRef("User") } },
-      });
-      expect(operation.responses!["200"]).toEqual({
-        content: { "application/json": { schema: toRef("User") } },
-      });
-      expect(document.components!.schemas!.User).toEqual(userSchema);
-    });
-
-    it("split into Input and Output components when they differ, with what refers to them", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: Users, response: Users },
-
-        handler: () => [],
-      });
-
-      const { document, diagnostics } = await generate([{ route: "/users", handler: endpoint }]);
-
-      const operation = document.paths!["/users"]!.post!;
-      expect(operation.requestBody).toMatchObject({
-        content: { "application/json": { schema: toRef("UsersInput") } },
-      });
-      expect(operation.responses!["200"]).toEqual({
-        content: { "application/json": { schema: toRef("UsersOutput") } },
-      });
-
-      const schemas = document.components!.schemas!;
-      expect(schemas.UserInput).toEqual(userSchema);
-      expect(schemas.UserOutput).toEqual({ ...userSchema, additionalProperties: false });
-      expect(schemas.UsersInput).toEqual({ type: "array", items: toRef("UserInput") });
-      expect(schemas.UsersOutput).toEqual({ type: "array", items: toRef("UserOutput") });
-      expect(schemas).not.toHaveProperty("User");
-      expect(schemas).not.toHaveProperty("Users");
-      expect(diagnostics).toEqual([]);
-    });
-
-    it("keep one component for a single direction", async () => {
-      const { document } = await generate([{ route: "/users", handler: definePost(Users) }]);
-
-      expect(document.components!.schemas).toMatchObject({
-        User: userSchema,
-        Users: { type: "array", items: toRef("User") },
-      });
-    });
-  });
-
-  describe("conflicts", () => {
-    const First = z.object({ id: z.string() }).meta({ openapiRef: "User" });
-    const Second = z.object({ name: z.string() }).meta({ openapiRef: "User" });
-
-    it("keep the first schema of a name and report the others", async () => {
-      const { document, diagnostics } = await generate([
-        { route: "/a", handler: definePost(First) },
-        { route: "/b", handler: definePost(Second) },
-      ]);
-
-      expect(document.components!.schemas!.User).toEqual(userSchema);
-      expect(document.paths!["/b"]!.post!.requestBody).toMatchObject({
-        content: { "application/json": { schema: toRef("User") } },
-      });
-      expect(diagnostics).toEqual([
-        {
-          code: "component-conflict",
-          severity: "error",
-          route: "/b",
-          method: "POST",
-          pointer: "/paths/~1b/post/requestBody/content/application~1json/schema",
-          message: expect.stringContaining("'User'"),
-        },
-      ]);
-    });
-
-    it("are silenced by a base component of the same name, which wins", async () => {
-      const { document, diagnostics } = await generate(
-        [
-          { route: "/a", handler: definePost(First) },
-          { route: "/b", handler: definePost(Second) },
-          {
-            route: "/c",
-            handler: defineEndpoint({
-              method: "GET",
-              validate: { response: First },
-
-              handler: () => ({ id: "a" }),
-            }),
-          },
-        ],
-        { document: { info, components: { schemas: { User: { type: "object" } } } } },
-      );
-
-      expect(document.components!.schemas!.User).toEqual({ type: "object" });
-      expect(document.paths!["/c"]!.get!.responses!["200"]).toEqual({
-        content: { "application/json": { schema: toRef("User") } },
-      });
-      expect(diagnostics).toEqual([]);
-    });
-
-    it("are reported between a name and the split variant of another", async () => {
-      const Input = z.object({ other: z.string() }).meta({ openapiRef: "UserInput" });
-
-      const { document, diagnostics } = await generate([
-        {
-          route: "/a",
-          handler: defineEndpoint({
-            method: "POST",
-            validate: { body: First, response: First },
-
-            handler: () => ({ id: "a" }),
-          }),
-        },
-        { route: "/b", handler: definePost(Input) },
-      ]);
-
-      expect(document.components!.schemas!.UserInput).toEqual(userSchema);
-      expect(diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
-        [
-          "component-conflict",
-          "/b",
-          "component 'UserInput' names both this schema and the input of 'User', which POST /a documents first with an input and an output that differ",
-        ],
-      ]);
-    });
-
-    it("are reported between a manual name and the split variant of another", async () => {
-      const { document, diagnostics } = await generate(
-        [
-          {
-            route: "/a",
-            handler: defineEndpoint({
-              method: "POST",
-              validate: { body: First, response: First },
-
-              handler: () => ({ id: "a" }),
-            }),
-          },
-        ],
-        { document: { info, components: { schemas: { UserInput: { type: "string" } } } } },
-      );
-
-      expect(document.components!.schemas!.UserInput).toEqual({ type: "string" });
-      expect(diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
-        [
-          "component-conflict",
-          "/a",
-          "component 'UserInput' names both a manual schema and the input of 'User', which this operation documents with an input and an output that differ",
-        ],
-      ]);
-    });
-
-    it("are dropped when a layer replaces the conflicting schema", async () => {
-      const replaced = defineEndpoint({
-        method: "POST",
-        openapi: {
-          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
-        },
-        validate: { body: Second },
-
-        handler: () => null,
-      });
-
-      const { diagnostics } = await generate([
-        { route: "/a", handler: definePost(First) },
-        { route: "/b", handler: replaced },
-      ]);
-
-      expect(diagnostics).toEqual([]);
-    });
-  });
-
-  it("inlines a schema whose name is not a valid component key, reporting it", async () => {
-    const { document, diagnostics } = await generate([
-      {
-        route: "/a",
-        handler: definePost(z.object({ id: z.string() }).meta({ openapiRef: "My User" })),
-      },
-    ]);
-
-    expect(document.paths!["/a"]!.post!.requestBody).toEqual({
-      required: true,
-      content: { "application/json": { schema: userSchema } },
-    });
-    expect(document.components!.schemas).not.toHaveProperty("My User");
-    expect(diagnostics).toEqual([
-      {
-        code: "component-name-invalid",
-        severity: "error",
-        route: "/a",
-        method: "POST",
-        pointer: "/paths/~1a/post/requestBody/content/application~1json/schema",
-        message: expect.stringContaining("'My User'"),
-      },
-    ]);
-  });
-
-  it("references marked parameter properties", async () => {
-    const Status = z.enum(["open", "closed"]).meta({ openapiRef: "Status" });
-    const endpoint = defineEndpoint({
-      method: "GET",
-      validate: {
-        params: z.object({ id: z.string().meta({ openapiRef: "IssueId" }) }),
-        query: z
-          .object({ status: Status, previous: Status.optional() })
-          .meta({ openapiRef: "Query" }),
-        headers: z.object({ "x-status": Status }),
-      },
-
-      handler: () => [],
-    });
-
-    const { document, diagnostics } = await generate([{ route: "/issues/:id", handler: endpoint }]);
-
-    expect(document.paths!["/issues/{id}"]!.get!.parameters).toEqual([
-      { name: "id", in: "path", required: true, schema: toRef("IssueId") },
-      { name: "status", in: "query", required: true, schema: toRef("Status") },
-      { name: "previous", in: "query", schema: toRef("Status") },
-      { name: "x-status", in: "header", required: true, schema: toRef("Status") },
-    ]);
-    expect(document.components!.schemas).toMatchObject({
-      IssueId: { type: "string" },
-      Status: { type: "string", enum: ["open", "closed"] },
-    });
-    expect(document.components!.schemas).not.toHaveProperty("Query");
-    expect(diagnostics).toEqual([]);
-  });
-
-  it("references marked stream item schemas", async () => {
-    const event = {
-      type: "object",
-      properties: { n: { type: "integer" } },
-      openapiRef: "Event",
-    };
-    const endpoint = defineEndpoint({
-      method: "POST",
-      raw: {
-        body: { "application/jsonl": event },
-        response: { 200: { "text/event-stream": event, "application/json": event } },
-      },
-
-      handler: () => new ReadableStream(),
-    });
-
-    const { document } = await generate([{ route: "/events", handler: endpoint }]);
-
-    const operation = document.paths!["/events"]!.post!;
-    expect(operation.requestBody).toMatchObject({
-      content: { "application/jsonl": { itemSchema: toRef("Event") } },
-    });
-    expect(operation.responses!["200"]).toEqual({
-      content: {
-        "text/event-stream": { itemSchema: toRef("Event") },
-        "application/json": { schema: toRef("Event") },
-      },
-    });
-    expect(document.components!.schemas!.Event).toEqual({
-      type: "object",
-      properties: { n: { type: "integer" } },
-    });
-  });
-
-  it("emits only the components still referenced after the layers", async () => {
-    const endpoint = defineEndpoint({
-      method: "POST",
-      openapi: { requestBody: { content: { "application/json": { schema: { type: "object" } } } } },
-      validate: { body: z.object({ id: z.string() }).meta({ openapiRef: "User" }) },
-
-      handler: () => null,
-    });
-
-    const { document } = await generate([{ route: "/a", handler: endpoint }]);
-
-    expect(Object.keys(document.components!.schemas!)).toEqual([
-      "HTTPError",
-      "InternalServerError",
-      "ValidationError",
-    ]);
-  });
-
-  it("passes the metadata key to the schema hook", async () => {
-    const refs: unknown[] = [];
-
-    await generate(
-      [
-        {
-          route: "/a",
-          handler: definePost(z.object({ id: z.string() }).meta({ openapiRef: "User" })),
-        },
-      ],
-      {
-        hooks: { schema: (schema) => void refs.push(schema.openapiRef) },
-      },
-    );
-
-    expect(refs).toEqual(["User"]);
   });
 });
+
+describe("extractComponents", () => {
+  it("replaces a marked subschema with a reference, claiming its body", () => {
+    const collection = createCollection();
+
+    const { schema, invalid, unresolved } = extractComponents(
+      { type: "object", properties: { user: { ...stringSchema, openapiRef: "User" } } },
+      { collection, direction: "output", origin: "/users", at: "/s" },
+    );
+
+    expect(schema).toEqual({ type: "object", properties: { user: toRef("User") } });
+    expect(invalid).toEqual([]);
+    expect(unresolved).toBe(false);
+    expect(collection.claims).toEqual([
+      { name: "User", direction: "output", body: stringSchema, refs: new Set(), origin: "/users" },
+    ]);
+    expect(collection.references).toEqual([
+      { node: toRef("User"), name: "User", direction: "output", suffix: "" },
+    ]);
+  });
+
+  it("leaves marks in data keywords and in subschemas with their own $id", () => {
+    const collection = createCollection();
+    const data = {
+      const: mark("A"),
+      enum: [mark("B")],
+      default: mark("C"),
+      examples: [mark("D")],
+      example: mark("E"),
+    };
+    const identified = { $id: "https://example.com/f", ...mark("F") };
+
+    const { schema } = extractComponents(
+      { properties: { data, identified } },
+      { collection, direction: "input", origin: "/a", at: "/s" },
+    );
+
+    expect(schema).toEqual({ properties: { data, identified } });
+    expect(collection.claims).toEqual([]);
+  });
+
+  it("reads the keys of subschema maps as names, even when they spell a keyword", () => {
+    const collection = createCollection();
+
+    const { schema } = extractComponents(
+      {
+        properties: { example: mark("P") },
+        patternProperties: { example: mark("PP") },
+        dependentSchemas: { example: mark("D") },
+        definitions: { example: mark("F") },
+        items: { $defs: { example: mark("S") } },
+      },
+      { collection, direction: "input", origin: "/a", at: "/s" },
+    );
+
+    expect(schema).toEqual({
+      properties: { example: toRef("P") },
+      patternProperties: { example: toRef("PP") },
+      dependentSchemas: { example: toRef("D") },
+      definitions: { example: toRef("F") },
+      items: { $defs: { example: toRef("S") } },
+    });
+    expect(collection.claims.map(({ name }) => name)).toEqual(["P", "PP", "D", "F", "S"]);
+  });
+
+  it("keeps the name a referenced schema gives itself over the one next to the reference", () => {
+    const collection = createCollection();
+
+    const { schema } = extractComponents(
+      {
+        properties: { tag: { $ref: "#/$defs/T", openapiRef: "Alias" } },
+        $defs: { T: mark("Tag") },
+      },
+      { collection, direction: "input", origin: "/a", at: "/s" },
+    );
+
+    expect(schema).toEqual({ properties: { tag: toRef("Tag") } });
+    expect(collection.claims.map(({ name }) => name)).toEqual(["Tag"]);
+  });
+
+  describe("with a local reference it cannot resolve", () => {
+    const refs = {
+      missing: { $ref: "#/nope" },
+      undecodable: { $ref: "#%E0%A4%A" },
+      undefined: { $ref: "#/$defs/missing" },
+      deep: { $ref: "#/properties/zz" },
+      external: { $ref: "https://example.com/schema" },
+    };
+
+    it("rebases it onto the site of the schema", () => {
+      const { schema, unresolved } = extractComponents(
+        { properties: refs, $defs: {} },
+        { collection: createCollection(), direction: "input", origin: "/a", at: "/s" },
+      );
+
+      expect(schema).toEqual({
+        properties: {
+          missing: { $ref: "#/s/nope" },
+          undecodable: { $ref: "#/s%E0%A4%A" },
+          undefined: { $ref: "#/s/$defs/missing" },
+          deep: { $ref: "#/s/properties/zz" },
+          external: { $ref: "https://example.com/schema" },
+        },
+      });
+      expect(unresolved).toBe(false);
+    });
+
+    it("keeps it as is in a component body", () => {
+      const collection = createCollection();
+
+      const { schema } = extractComponents(
+        { properties: { a: { $ref: "#/nope", openapiRef: "X" } } },
+        { collection, direction: "input", origin: "/a", at: "/s" },
+      );
+
+      expect(schema).toEqual({ properties: { a: toRef("X") } });
+      expect(collection.claims.map(({ body }) => body)).toEqual([{ $ref: "#/nope" }]);
+    });
+
+    it("inlines it as `{}`, reporting it, for a schema without site", () => {
+      const { schema, unresolved } = extractComponents(
+        { properties: { a: refs.missing } },
+        { collection: createCollection(), direction: "input", origin: "/a" },
+      );
+
+      expect(schema).toEqual({ properties: { a: {} } });
+      expect(unresolved).toBe(true);
+    });
+  });
+
+  describe("with a reference into the schema's own properties", () => {
+    const schema = { properties: { a: stringSchema, b: { $ref: "#/properties/a" } } };
+
+    it("rebases it onto the site of the schema", () => {
+      const extracted = extractComponents(schema, {
+        collection: createCollection(),
+        direction: "input",
+        origin: "/a",
+        at: "/s",
+      });
+
+      expect(extracted.schema).toEqual({
+        properties: { a: stringSchema, b: { $ref: "#/s/properties/a" } },
+      });
+    });
+
+    it("inlines it for a schema without site", () => {
+      const extracted = extractComponents(schema, {
+        collection: createCollection(),
+        direction: "input",
+        origin: "/a",
+      });
+
+      expect(extracted.schema).toEqual({ properties: { a: stringSchema, b: stringSchema } });
+    });
+
+    it("carries it into the $defs of a component referring to it, next to its own", () => {
+      const collection = createCollection();
+
+      extractComponents(
+        {
+          properties: {
+            a: stringSchema,
+            u: {
+              openapiRef: "U",
+              $defs: { own: { type: "boolean" } },
+              properties: { x: { $ref: "#/properties/a" }, y: { $ref: "#/$defs/properties.a" } },
+            },
+          },
+          $defs: { "properties.a": { type: "number" } },
+        },
+        { collection, direction: "input", origin: "/a", at: "/s" },
+      );
+
+      expect(collection.claims.map(({ body }) => body)).toEqual([
+        {
+          $defs: {
+            "own": { type: "boolean" },
+            "properties.a": stringSchema,
+            "properties.a_2": { type: "number" },
+          },
+          properties: {
+            x: toRef("U/$defs/properties.a"),
+            y: toRef("U/$defs/properties.a_2"),
+          },
+        },
+      ]);
+    });
+  });
+});
+
+describe("resolveComponents", () => {
+  it("splits a name whose input and output differ, and the names referring to it", () => {
+    const collection: ComponentCollection<string> = {
+      claims: [
+        createClaim("A", "input", { a: 1 }, { refs: ["B"] }),
+        createClaim("A", "output", { a: 1 }, { refs: ["B"] }),
+        createClaim("B", "input", { b: 1 }, { refs: ["C"] }),
+        createClaim("B", "output", { b: 1 }, { refs: ["C"] }),
+        createClaim("C", "input", { c: 1 }),
+        createClaim("C", "output", { c: 2 }),
+      ],
+      references: [createReference("A", "input"), createReference("A", "output", "/$defs/x")],
+    };
+
+    const { schemas, conflicts } = resolveComponents(collection, { manual: [] });
+
+    expect([...schemas.keys()]).toEqual([
+      "AInput",
+      "AOutput",
+      "BInput",
+      "BOutput",
+      "CInput",
+      "COutput",
+    ]);
+    expect(conflicts).toEqual([]);
+    expect(collection.references.map(({ node }) => node)).toEqual([
+      toRef("AInput"),
+      toRef("AOutput/$defs/x"),
+    ]);
+  });
+
+  it("compares the first input and output of a name, whatever their order", () => {
+    const collection: ComponentCollection<string> = {
+      claims: [createClaim("User", "output", { o: 1 }), createClaim("User", "input", { i: 1 })],
+      references: [],
+    };
+
+    const { schemas } = resolveComponents(collection, { manual: [] });
+
+    expect([...schemas]).toEqual([
+      ["UserOutput", { o: 1 }],
+      ["UserInput", { i: 1 }],
+    ]);
+  });
+
+  it("keeps the first claim of a name, reporting each later origin claiming another body once", () => {
+    const collection: ComponentCollection<string> = {
+      claims: [
+        createClaim("User", "input", { a: 1 }, { origin: "a" }),
+        createClaim("User", "input", { b: 1 }, { origin: "b" }),
+        createClaim("User", "input", { c: 1 }, { origin: "b" }),
+        createClaim("Tag", "input", { a: 1 }, { origin: "a" }),
+        createClaim("Tag", "input", { b: 1 }, { origin: "b" }),
+      ],
+      references: [],
+    };
+
+    const { schemas, conflicts } = resolveComponents(collection, { manual: [] });
+
+    expect([...schemas]).toEqual([
+      ["User", { a: 1 }],
+      ["Tag", { a: 1 }],
+    ]);
+    expect(conflicts).toEqual([
+      { name: "User", origin: "b", first: "a" },
+      { name: "Tag", origin: "b", first: "a" },
+    ]);
+  });
+
+  it("names the split claim of a conflict, the first or the conflicting one", () => {
+    const firstSplit: ComponentCollection<string> = {
+      claims: [
+        createClaim("User", "input", { a: 1 }, { origin: "a" }),
+        createClaim("User", "output", { b: 1 }, { origin: "a" }),
+        createClaim("UserInput", "input", { z: 1 }, { origin: "b" }),
+      ],
+      references: [],
+    };
+    const originSplit: ComponentCollection<string> = {
+      claims: [
+        createClaim("UserInput", "input", { z: 1 }, { origin: "b" }),
+        createClaim("User", "input", { a: 1 }, { origin: "a" }),
+        createClaim("User", "output", { b: 1 }, { origin: "a" }),
+      ],
+      references: [],
+    };
+
+    const first = resolveComponents(firstSplit, { manual: [] });
+    const origin = resolveComponents(originSplit, { manual: ["UserOutput"] });
+
+    expect(first.conflicts).toEqual([
+      {
+        name: "UserInput",
+        origin: "b",
+        first: "a",
+        split: { name: "User", direction: "input", claim: "first" },
+      },
+    ]);
+    expect([...origin.schemas.keys()]).toEqual(["UserInput"]);
+    expect(origin.conflicts).toEqual([
+      {
+        name: "UserInput",
+        origin: "a",
+        first: "b",
+        split: { name: "User", direction: "input", claim: "origin" },
+      },
+      {
+        name: "UserOutput",
+        origin: "a",
+        split: { name: "User", direction: "output", claim: "origin" },
+      },
+    ]);
+  });
+
+  it("never generates, splits or reports a manual name", () => {
+    const collection: ComponentCollection<string> = {
+      claims: [createClaim("Manual", "input", { a: 1 }), createClaim("Manual", "output", { b: 1 })],
+      references: [createReference("Manual", "output")],
+    };
+
+    const { schemas, conflicts } = resolveComponents(collection, { manual: ["Manual"] });
+
+    expect(schemas.size).toBe(0);
+    expect(conflicts).toEqual([]);
+    expect(collection.references.map(({ node }) => node)).toEqual([toRef("Manual")]);
+  });
+});
+
+function mark(name: string) {
+  return { ...stringSchema, openapiRef: name };
+}
 
 function toRef(name: string) {
   return { $ref: `#/components/schemas/${name}` };
 }
 
-function definePost(body: StandardSchemaV1) {
-  return defineEndpoint({ method: "POST", validate: { body }, handler: () => null });
+function createCollection(): ComponentCollection<string> {
+  return { claims: [], references: [] };
+}
+
+function createClaim(
+  name: string,
+  direction: SchemaDirection,
+  body: SchemaObject,
+  { origin = "o", refs = [] }: { origin?: string; refs?: string[] } = {},
+): ComponentClaim<string> {
+  return { name, direction, body, refs: new Set(refs), origin };
+}
+
+function createReference(
+  name: string,
+  direction: SchemaDirection,
+  suffix = "",
+): ComponentReference {
+  return { node: {}, name, direction, suffix };
 }

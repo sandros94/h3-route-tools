@@ -28,6 +28,7 @@ export function createGenerator(defaults: Partial<OpenAPIGeneratorConfig> = {}) 
       ...defaults,
       ...config,
     });
+
     expect(findOpenAPIErrors(generated.document)).toEqual([]);
 
     return generated;

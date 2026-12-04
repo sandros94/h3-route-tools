@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { type } from "arktype";
+import { scope, type } from "arktype";
 import { H3, defineHandler } from "h3";
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
@@ -7,20 +7,19 @@ import { z } from "zod";
 
 import { defineEndpoint } from "../../src/index.ts";
 import type { AnyEndpoint, OpenAPIOperationOverride } from "../../src/index.ts";
-import {
-  DIAGNOSTIC_SEVERITY,
-  generateOpenAPIDocument,
-  toOpenAPIPaths,
-} from "../../src/openapi/index.ts";
-import type {
-  Diagnostic,
-  GeneratedOpenAPIDocument,
-  JSONSchemaConverter,
-  ResponseObject,
-  SchemaHookContext,
-} from "../../src/openapi/index.ts";
+import { OPENAPI_REF_KEY } from "../../src/openapi/components.ts";
+import type { Diagnostic } from "../../src/openapi/diagnostics.ts";
+import { generateOpenAPIDocument } from "../../src/openapi/generate.ts";
+import type { GeneratedOpenAPIDocument, SchemaHookContext } from "../../src/openapi/generate.ts";
+import type { ResponseObject } from "../../src/openapi/types.ts";
 import { createGenerator, info } from "./generator.ts";
 import { toValibotJsonSchema } from "./valibot.ts";
+
+declare global {
+  interface ArkEnv {
+    meta(): { openapiRef?: string };
+  }
+}
 
 const generate = createGenerator();
 
@@ -133,6 +132,53 @@ describe("generateOpenAPIDocument", () => {
         JSON.stringify(first.document),
       );
     });
+
+    it("sorts status ranges and default after the statuses, and additional operations by method", async () => {
+      const endpoint = defineEndpoint({
+        method: "GET",
+        openapi: {
+          responses: { "default": { description: "Other" }, "4XX": { description: "Bad" } },
+        },
+        validate: { response: z.string() },
+
+        handler: () => "",
+      });
+
+      const { document } = await generate([
+        { route: "/s", handler: endpoint },
+        { route: "/c", method: "PURGE", handler: ping },
+        { route: "/c", method: "CONNECT", handler: ping },
+      ]);
+
+      expect(Object.keys(document.paths!["/s"]!.get!.responses!)).toEqual([
+        "200",
+        "500",
+        "4XX",
+        "default",
+      ]);
+      expect(Object.keys(document.paths!["/c"]!.additionalOperations!)).toEqual([
+        "CONNECT",
+        "PURGE",
+      ]);
+    });
+
+    it("keeps the fields of a base path item before its operations", async () => {
+      const { document } = await generate([{ route: "/issues", handler: listIssues }], {
+        document: {
+          info,
+          paths: {
+            "/issues": { summary: "Issues", parameters: [{ name: "q", in: "query", schema: {} }] },
+          },
+        },
+      });
+
+      expect(document.paths!["/issues"]).toEqual({
+        summary: "Issues",
+        parameters: [{ name: "q", in: "query", schema: {} }],
+        get: { responses: { "500": internalErrorResponse, "default": {} } },
+      });
+      expect(Object.keys(document.paths!["/issues"]!)).toEqual(["summary", "parameters", "get"]);
+    });
   });
 
   describe("method resolution", () => {
@@ -186,7 +232,13 @@ describe("generateOpenAPIDocument", () => {
 
       expect(document.paths).toEqual({});
       expect(diagnostics).toMatchObject([
-        { code: "method-not-answered", severity: "warning", route: "/issues", method: "POST" },
+        {
+          code: "method-not-answered",
+          severity: "warning",
+          route: "/issues",
+          method: "POST",
+          message: "/issues is registered for POST, which its endpoint does not answer",
+        },
       ]);
     });
 
@@ -243,7 +295,13 @@ describe("generateOpenAPIDocument", () => {
       expect(
         (await generate(entries, { diagnostics: { "undocumented-route": "info" } })).diagnostics,
       ).toMatchObject([
-        { code: "undocumented-route", severity: "info", route: "/raw", method: "GET" },
+        {
+          code: "undocumented-route",
+          severity: "info",
+          route: "/raw",
+          method: "GET",
+          message: "/raw is not an endpoint",
+        },
       ]);
     });
 
@@ -256,7 +314,12 @@ describe("generateOpenAPIDocument", () => {
 
       expect(document.paths).toEqual({});
       expect(diagnostics).toMatchObject([
-        { code: "definition-version", severity: "warning", route: "/old" },
+        {
+          code: "definition-version",
+          severity: "warning",
+          route: "/old",
+          message: "/old is an endpoint of an incompatible h3-route-tools version",
+        },
       ]);
     });
 
@@ -302,6 +365,9 @@ describe("generateOpenAPIDocument", () => {
             .filter((d) => d.code !== "missing-response")
             .map(({ code, route, method }) => ({ code, route, method })),
         ).toEqual([{ code: "duplicate-operation", route: "/x", method: "GET" }]);
+        expect(diagnostics.find((d) => d.code === "duplicate-operation")?.message).toBe(
+          "GET /x is never reached: h3 matches the GET registration first",
+        );
       });
 
       it("even when the method registration answers nothing", async () => {
@@ -379,6 +445,7 @@ describe("generateOpenAPIDocument", () => {
         route: "/issues/:id",
         method: "GET",
         pointer: "/paths/~1issues~1{id}/get/parameters",
+        message: "validate.params declares 'slug', which /issues/:id does not capture",
       });
     });
 
@@ -394,6 +461,19 @@ describe("generateOpenAPIDocument", () => {
         severity: "info",
         route: "/files/**:path",
       });
+    });
+
+    it("names each param a path template loses, once per template of a route", async () => {
+      const { diagnostics } = await generate([
+        { route: "/p/:id(\\d+)", method: "GET", handler: ping },
+        { route: "/p/:id(\\d+)", method: "POST", handler: ping },
+        { route: "/a/*-{:x}?", method: "GET", handler: ping },
+      ]);
+
+      expect(diagnostics.filter((d) => d.code === "route-template").map((d) => d.message)).toEqual([
+        "/p/:id(\\d+) is documented as /p/{id}, where 'id' has a pattern",
+        "/a/*-{:x}? is documented as /a/{0}-{x}, where '0' is unnamed, '0' spans several segments, 'x' is optional",
+      ]);
     });
 
     it("groups operations by template, excluding the ones naming its params differently", async () => {
@@ -429,11 +509,13 @@ describe("generateOpenAPIDocument", () => {
 
     it("documents a route with a literal brace by its percent-encoded template, as requests reach it", async () => {
       const app = new H3().get("/a/\\{x\\}/:id", () => "braced");
-      expect(await (await app.request("/a/%7Bx%7D/1")).text()).toBe("braced");
 
+      const served = await (await app.request("/a/%7Bx%7D/1")).text();
       const { document, diagnostics } = await generate([
         { route: "/a/\\{x\\}/:id", method: "GET", handler: ping },
       ]);
+
+      expect(served).toBe("braced");
       expect(Object.keys(document.paths!)).toEqual(["/a/%7Bx%7D/{id}"]);
       expect(document.paths!["/a/%7Bx%7D/{id}"]!.get!.parameters).toEqual([
         { name: "id", in: "path", required: true, schema: { type: "string" } },
@@ -480,15 +562,6 @@ describe("generateOpenAPIDocument", () => {
       expect(diagnostics).toEqual([]);
     });
 
-    it("documents the expansions of several optional params once per template, the first kept", async () => {
-      const { document, diagnostics } = await generate([
-        { route: "/two/:a?/:b?", method: "GET", handler: ping },
-      ]);
-
-      expect(Object.keys(document.paths!)).toEqual(["/two", "/two/{a}", "/two/{a}/{b}"]);
-      expect(getCodes(diagnostics).filter((code) => code !== "missing-response")).toEqual([]);
-    });
-
     it("reports a multi-segment optional param on its expansion, and a zero-width match in one node", async () => {
       const { document, diagnostics } = await generate([
         { route: "/mul/:rest*", method: "GET", handler: ping },
@@ -514,12 +587,18 @@ describe("generateOpenAPIDocument", () => {
 
     it("claims each expansion of an optional route, as h3 matches it", async () => {
       const optFirstApp = new H3().get("/opt/:x?", () => "A").get("/opt", () => "B");
-      expect(await readBodies(optFirstApp, ["/opt", "/opt/1"])).toEqual(["A", "A"]);
+      const optLastApp = new H3().get("/opt", () => "B").get("/opt/:x?", () => "A");
 
       const first = await generate([
         { route: "/opt/:x?", handler: defineGet({ summary: "A" }) },
         { route: "/opt", handler: defineGet({ summary: "B" }) },
       ]);
+      const last = await generate([
+        { route: "/opt", handler: defineGet({ summary: "B" }) },
+        { route: "/opt/:x?", handler: defineGet({ summary: "A" }) },
+      ]);
+
+      expect(await readBodies(optFirstApp, ["/opt", "/opt/1"])).toEqual(["A", "A"]);
       expect(getSummaries(first)).toEqual({ "/opt": "A", "/opt/{x}": "A" });
       expect(first.diagnostics.filter((d) => d.code === "duplicate-operation")).toEqual([
         {
@@ -530,14 +609,7 @@ describe("generateOpenAPIDocument", () => {
           message: "GET /opt is never reached: h3 matches an earlier registration",
         },
       ]);
-
-      const optLastApp = new H3().get("/opt", () => "B").get("/opt/:x?", () => "A");
       expect(await readBodies(optLastApp, ["/opt", "/opt/1"])).toEqual(["B", "A"]);
-
-      const last = await generate([
-        { route: "/opt", handler: defineGet({ summary: "B" }) },
-        { route: "/opt/:x?", handler: defineGet({ summary: "A" }) },
-      ]);
       expect(getSummaries(last)).toEqual({ "/opt": "B", "/opt/{x}": "A" });
       expect(last.diagnostics.filter((d) => d.code === "duplicate-operation")).toEqual([
         {
@@ -571,12 +643,14 @@ describe("generateOpenAPIDocument", () => {
 
     it("compares the expansions of optional routes holding an escape, as h3 matches them", async () => {
       const app = new H3().get("/time/12\\:30/:x?", () => "x").get("/time/12\\:30/:y?", () => "y");
-      expect(await readBodies(app, ["/time/12:30", "/time/12:30/1"])).toEqual(["x", "x"]);
 
+      const bodies = await readBodies(app, ["/time/12:30", "/time/12:30/1"]);
       const { document, diagnostics } = await generate([
         { route: "/time/12\\:30/:x?", method: "GET", handler: ping },
         { route: "/time/12\\:30/:y?", method: "GET", handler: ping },
       ]);
+
+      expect(bodies).toEqual(["x", "x"]);
       expect(Object.keys(document.paths!)).toEqual(["/time/12:30", "/time/12:30/{x}"]);
       expect(diagnostics.filter((d) => d.code === "duplicate-operation")).toMatchObject([
         {
@@ -605,6 +679,7 @@ describe("generateOpenAPIDocument", () => {
       expect(diagnostics.find((d) => d.code === "path-template-conflict")).toMatchObject({
         route: "/files/**:path",
         method: "GET",
+        pointer: "/paths/~1files~1{path}",
         message:
           "GET /files/**:path is not documented: its template /files/{path} stands for the paths of /files/{path}, which GET /files/:path documents first, while the two routes match different paths",
       });
@@ -890,29 +965,31 @@ describe("generateOpenAPIDocument", () => {
       ];
 
       for (const schema of schemas) {
-        const { requestBody } = await generateRequestBody({ body: schema });
-        expect(requestBody).toMatchObject({ required: false });
-
         const endpoint = defineEndpoint({
           method: "POST",
           validate: { body: schema },
 
           handler: async (event) => (await event.req.json()) ?? null,
         });
+
+        const { requestBody } = await generateRequestBody({ body: schema });
+
+        expect(requestBody).toMatchObject({ required: false });
         expect(await readBodylessStatus(endpoint)).toBe(200);
       }
     });
 
     it("is true for a schema refusing undefined, as the runtime refuses a body-less request", async () => {
-      const { requestBody } = await generateRequestBody({ body: Title });
-      expect(requestBody).toMatchObject({ required: true });
-
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Title },
 
         handler: async (event) => event.req.json(),
       });
+
+      const { requestBody } = await generateRequestBody({ body: Title });
+
+      expect(requestBody).toMatchObject({ required: true });
       expect(await readBodylessStatus(endpoint)).toBe(400);
     });
 
@@ -920,28 +997,26 @@ describe("generateOpenAPIDocument", () => {
       const optional = Title.optional().refine(async (value) => value?.title !== "");
       const refusing = Title.optional().refine(async (value) => value !== undefined);
 
-      expect((await generateRequestBody({ body: optional })).requestBody).toMatchObject({
-        required: false,
-      });
-      expect((await generateRequestBody({ body: refusing })).requestBody).toMatchObject({
-        required: true,
-      });
+      const accepted = await generateRequestBody({ body: optional });
+      const refused = await generateRequestBody({ body: refusing });
+
+      expect(accepted.requestBody).toMatchObject({ required: false });
+      expect(refused.requestBody).toMatchObject({ required: true });
     });
 
     it("probes the schema a request without Content-Type is validated against", async () => {
       const jsonOptional = await generateRequestBody({
         body: { "multipart/form-data": Title, "application/json": Title.optional() },
       });
-      expect(jsonOptional.requestBody).toMatchObject({ required: false });
-
       const jsonRequired = await generateRequestBody({
         body: { "multipart/form-data": Title.optional(), "application/json": Title },
       });
-      expect(jsonRequired.requestBody).toMatchObject({ required: true });
-
       const firstOptional = await generateRequestBody({
         body: { "text/plain": z.string().optional(), "application/xml": z.string() },
       });
+
+      expect(jsonOptional.requestBody).toMatchObject({ required: false });
+      expect(jsonRequired.requestBody).toMatchObject({ required: true });
       expect(firstOptional.requestBody).toMatchObject({ required: false });
     });
 
@@ -995,18 +1070,17 @@ describe("generateOpenAPIDocument", () => {
         { body: Title.optional() },
         { openapi: { requestBody: { required: true } } },
       );
-      expect(merged.requestBody).toMatchObject({ required: true });
-
       const replaced = await generateRequestBody(
         { body: Title },
         { openapi: (op) => ({ ...op, requestBody: { ...op.requestBody!, required: false } }) },
       );
-      expect(replaced.requestBody).toMatchObject({ required: false });
-
       const silenced = await generateRequestBody(
         { body: throwing },
         { openapi: { requestBody: { required: false } } },
       );
+
+      expect(merged.requestBody).toMatchObject({ required: true });
+      expect(replaced.requestBody).toMatchObject({ required: false });
       expect(silenced.requestBody).toMatchObject({ required: false });
       expect(getCodes(silenced.diagnostics)).not.toContain("body-probe-failed");
     });
@@ -1158,6 +1232,68 @@ describe("generateOpenAPIDocument", () => {
       expect(document.paths!["/h"]!.head!.responses!["200"]).toEqual({});
     });
 
+    it("documents the error responses of a HEAD operation without content", async () => {
+      const endpoint = defineEndpoint({
+        head: {
+          validate: { query: z.object({ q: z.string() }), response: Issue },
+          handler: () => ({ id: 1, title: "" }),
+        },
+      });
+
+      const { document } = await generate([{ route: "/h", method: "HEAD", handler: endpoint }]);
+
+      expect(document.paths!["/h"]!.head!.responses).toEqual({ "200": {}, "400": {}, "500": {} });
+    });
+
+    it("documents a response by the bodies h3 sends for its schema, without one for a null body status", async () => {
+      const endpoint = defineEndpoint({
+        method: "GET",
+        validate: {
+          response: {
+            200: z.string().nullable(),
+            201: z.literal(null),
+            202: z.enum(["a"]).or(z.literal(1)),
+            203: z.literal(1),
+            205: z.string(),
+            206: z.any(),
+            207: z.null().or(z.literal("x")),
+          },
+        },
+        raw: { response: { 204: { "text/plain": true } } },
+
+        handler: () => "a" as never,
+      });
+
+      const { document } = await generate([{ route: "/r", handler: endpoint }]);
+
+      expect(document.paths!["/r"]!.get!.responses).toEqual({
+        "200": { content: { "text/plain": { schema: { type: ["string", "null"] } } } },
+        "201": {},
+        "202": {
+          content: {
+            "application/json": {
+              schema: {
+                anyOf: [
+                  { type: "string", enum: ["a"] },
+                  { type: "number", const: 1 },
+                ],
+              },
+            },
+          },
+        },
+        "203": { content: { "application/json": { schema: { type: "number", const: 1 } } } },
+        "204": {},
+        "205": {},
+        "206": { content: { "application/json": { schema: {} } } },
+        "207": {
+          content: {
+            "text/plain": { schema: { anyOf: [{ type: "null" }, { type: "string", const: "x" }] } },
+          },
+        },
+        "500": internalErrorResponse,
+      });
+    });
+
     it("documents a default response when none is declared", async () => {
       const { document, diagnostics } = await generate([{ route: "/issues", handler: listIssues }]);
 
@@ -1172,7 +1308,8 @@ describe("generateOpenAPIDocument", () => {
           route: "/issues",
           method: "GET",
           pointer: "/paths/~1issues/get/responses",
-          message: expect.any(String),
+          message:
+            "GET /issues declares no response: document one with validate.response, raw.response or openapi.responses",
         },
       ]);
     });
@@ -1688,16 +1825,18 @@ describe("generateOpenAPIDocument", () => {
       });
 
       const unsupported = await generate([{ route: "/issues", handler: endpoint }]);
+      const converted = await generate([{ route: "/issues", handler: endpoint }], {
+        jsonSchema: { valibot: toValibotJsonSchema },
+      });
+
       expect(unsupported.document.paths!["/issues"]!.post!.requestBody).toMatchObject({
         content: { "application/json": { schema: {} } },
       });
       expect(unsupported.diagnostics.find((d) => d.code === "schema-unsupported")).toMatchObject({
         severity: "warning",
         pointer: "/paths/~1issues/post/requestBody/content/application~1json/schema",
-      });
-
-      const converted = await generate([{ route: "/issues", handler: endpoint }], {
-        jsonSchema: { valibot: toValibotJsonSchema },
+        message:
+          "the body schema of application/json (valibot) has no JSON Schema: convert it with a jsonSchema converter for valibot",
       });
       expect(converted.document.paths!["/issues"]!.post!.requestBody).toEqual({
         required: true,
@@ -1717,21 +1856,21 @@ describe("generateOpenAPIDocument", () => {
 
         handler: () => null,
       });
-      const manual = await generate([{ route: "/events", handler: endpoint }]);
-      expect(getCodes(manual.diagnostics)).toEqual([]);
-
-      const hooked = await generate([{ route: "/issues", handler: listIssues }], {
-        hooks: { operation: (op) => ({ ...op, responses: { "200": { description: "OK" } } }) },
-      });
-      expect(getCodes(hooked.diagnostics)).toEqual([]);
-
       const summarized = defineEndpoint({
         method: "GET",
         openapi: { summary: "List" },
 
         handler: () => [],
       });
+
+      const manual = await generate([{ route: "/events", handler: endpoint }]);
+      const hooked = await generate([{ route: "/issues", handler: listIssues }], {
+        hooks: { operation: (op) => ({ ...op, responses: { "200": { description: "OK" } } }) },
+      });
       const unrelated = await generate([{ route: "/issues", handler: summarized }]);
+
+      expect(getCodes(manual.diagnostics)).toEqual([]);
+      expect(getCodes(hooked.diagnostics)).toEqual([]);
       expect(getCodes(unrelated.diagnostics)).toEqual(["missing-response"]);
     });
 
@@ -1785,74 +1924,6 @@ describe("generateOpenAPIDocument", () => {
           },
         });
       }
-      expect(diagnostics).toEqual([]);
-    });
-
-    it("lets the converter of a vendor take over its schemas, native ones included", async () => {
-      const Draft = type({ title: "string", done: "boolean = false" });
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: Draft, response: Draft },
-
-        handler: () => ({ title: "", done: false }),
-      });
-      const arktype: JSONSchemaConverter = (schema) => {
-        const draft = schema as typeof Draft;
-        const standard = draft["~standard"];
-
-        return {
-          "~standard": {
-            ...standard,
-            jsonSchema: { ...standard.jsonSchema, input: () => ({ ...draft.toJsonSchema() }) },
-          },
-        };
-      };
-
-      const { document, diagnostics } = await generate([{ route: "/drafts", handler: endpoint }], {
-        jsonSchema: { arktype },
-      });
-
-      const post = document.paths!["/drafts"]!.post!;
-      expect(post.requestBody).toMatchObject({
-        content: {
-          "application/json": {
-            schema: {
-              properties: { done: { type: "boolean", default: false } },
-              required: ["title"],
-            },
-          },
-        },
-      });
-      expect(post.responses!["200"]).toMatchObject({
-        content: { "application/json": { schema: { required: ["done", "title"] } } },
-      });
-      expect(diagnostics).toEqual([]);
-    });
-
-    it("converts natively when the converter of a vendor returns undefined", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: Title, response: Issue },
-
-        handler: () => ({ id: 1, title: "" }),
-      });
-      const vendors: string[] = [];
-
-      const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }], {
-        jsonSchema: {
-          zod: (schema) => {
-            vendors.push(schema["~standard"].vendor);
-
-            return undefined;
-          },
-        },
-      });
-
-      expect(vendors).toEqual(["zod", "zod"]);
-      expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
-        required: true,
-        content: { "application/json": { schema: titleInput } },
-      });
       expect(diagnostics).toEqual([]);
     });
   });
@@ -1926,6 +1997,8 @@ describe("generateOpenAPIDocument", () => {
       expect(diagnostics.find((d) => d.code === "schema-ref-unresolved")).toMatchObject({
         severity: "warning",
         pointer: "/paths/~1issues/get/parameters",
+        message:
+          "the schema of parameter 'x-filter' is recursive, which a parameter cannot reference: it is documented as {}",
       });
     });
   });
@@ -1991,46 +2064,621 @@ describe("generateOpenAPIDocument", () => {
           "warning response-headers-unsupported",
         ]),
       );
+      expect(
+        diagnostics
+          .filter((d) => d.code.startsWith("response-header"))
+          .map(({ pointer, message }) => [pointer, message]),
+      ).toEqual([
+        [
+          "/paths/~1item/get/responses/200/headers",
+          "response header 'content-type' for 200 is not documented, which OpenAPI ignores for it",
+        ],
+        [
+          "/paths/~1item/get/responses/202/headers",
+          "the response headers schema for 202 has no properties, which response headers need: it is not documented",
+        ],
+      ]);
     });
   });
-});
+  describe("components", () => {
+    const generate = createGenerator({ diagnostics: { "missing-response": "off" } });
 
-describe("toOpenAPIPaths", () => {
-  it("lists the templates the generator documents a route at", async () => {
-    const { document } = await generate([{ route: "/two/:a?/:b?", handler: listIssues }]);
+    const userSchema = {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+    };
 
-    expect(Object.keys(document.paths!).sort()).toEqual(
-      toOpenAPIPaths("/two/:a?/:b?")
-        .map(({ path }) => path)
-        .sort(),
-    );
-  });
-});
+    it("hoists a marked top-level schema of every vendor", async () => {
+      const { document, diagnostics } = await generate(
+        [
+          {
+            route: "/zod",
+            handler: definePost(z.object({ id: z.string() }).meta({ openapiRef: "User" })),
+          },
+          {
+            route: "/valibot",
+            handler: definePost(
+              v.pipe(v.object({ id: v.string() }), v.metadata({ [OPENAPI_REF_KEY]: "User" })),
+            ),
+          },
+          {
+            route: "/arktype",
+            handler: definePost(type({ id: "string" }).configure({ openapiRef: "User" })),
+          },
+        ],
+        { jsonSchema: { valibot: toValibotJsonSchema } },
+      );
 
-describe("DIAGNOSTIC_SEVERITY", () => {
-  it("defaults every code to a severity", () => {
-    expect(DIAGNOSTIC_SEVERITY).toEqual({
-      "method-unresolved": "warning",
-      "method-not-answered": "warning",
-      "definition-version": "warning",
-      "undocumented-route": "off",
-      "duplicate-operation": "warning",
-      "route-template": "info",
-      "params-mismatch": "warning",
-      "schema-unsupported": "warning",
-      "schema-conversion-failed": "error",
-      "schema-ref-unresolved": "warning",
-      "missing-response": "info",
-      "component-conflict": "error",
-      "component-name-invalid": "error",
-      "path-template-conflict": "error",
-      "operation-id-conflict": "error",
-      "parameters-unsupported": "warning",
-      "header-parameter-ignored": "info",
-      "response-headers-unsupported": "warning",
-      "response-header-ignored": "info",
-      "body-probe-failed": "warning",
-      "record-shadowed": "warning",
+      for (const path of ["/zod", "/valibot", "/arktype"]) {
+        expect(document.paths![path]!.post!.requestBody).toEqual({
+          required: true,
+          content: { "application/json": { schema: toRef("User") } },
+        });
+      }
+      expect(document.components!.schemas!.User).toEqual(userSchema);
+      expect(diagnostics).toEqual([]);
+    });
+
+    it("hoists marked properties, array items and union members, each use a reference", async () => {
+      const User = z.object({ id: z.string() }).meta({ openapiRef: "User" });
+      const endpoint = definePost(
+        z.object({
+          author: User,
+          reviewer: User,
+          watchers: z.array(User),
+          owner: z.union([User, z.null()]),
+        }),
+      );
+
+      const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }]);
+
+      expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              properties: {
+                author: toRef("User"),
+                reviewer: toRef("User"),
+                watchers: { type: "array", items: toRef("User") },
+                owner: { anyOf: [toRef("User"), { type: "null" }] },
+              },
+              required: ["author", "reviewer", "watchers", "owner"],
+            },
+          },
+        },
+      });
+      expect(document.components!.schemas!.User).toEqual(userSchema);
+      expect(diagnostics).toEqual([]);
+    });
+
+    it("hoists components nested in components", async () => {
+      const Address = type({ city: "string" }).configure({ openapiRef: "Address" });
+      const User = type({ address: Address }).configure({ openapiRef: "User" });
+
+      const { document } = await generate([
+        { route: "/users", handler: definePost(type({ user: User })) },
+      ]);
+
+      expect(document.components!.schemas).toEqual({
+        Address: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+        HTTPError: expect.any(Object),
+        InternalServerError: expect.any(Object),
+        User: { type: "object", properties: { address: toRef("Address") }, required: ["address"] },
+        ValidationError: expect.any(Object),
+      });
+    });
+
+    it("names the component of a schema marked by a sibling of its reference", async () => {
+      const endpoint = defineEndpoint({
+        method: "GET",
+        raw: {
+          response: {
+            200: {
+              "application/x-ndjson": {
+                type: "object",
+                properties: { tag: { $ref: "#/$defs/T", openapiRef: "Tag", description: "Tag" } },
+                $defs: { T: { type: "string" } },
+              },
+            },
+          },
+        },
+
+        handler: () => new ReadableStream(),
+      });
+
+      const { document } = await generate([{ route: "/events", handler: endpoint }]);
+
+      expect(document.paths!["/events"]!.get!.responses!["200"]).toEqual({
+        content: {
+          "application/x-ndjson": {
+            itemSchema: {
+              type: "object",
+              properties: { tag: { ...toRef("Tag"), description: "Tag" } },
+            },
+          },
+        },
+      });
+      expect(document.components!.schemas!.Tag).toEqual({ type: "string" });
+    });
+
+    describe("recursive schemas", () => {
+      const tree = {
+        type: "object",
+        properties: { name: { type: "string" }, children: { type: "array", items: toRef("Node") } },
+        required: ["name", "children"],
+      };
+
+      it("reference their own component, from zod", async () => {
+        const Node: z.ZodType = z
+          .object({
+            name: z.string(),
+            get children() {
+              return z.array(Node);
+            },
+          })
+          .meta({ openapiRef: "Node" });
+
+        const { document } = await generate([
+          { route: "/root", handler: definePost(Node) },
+          { route: "/nested", handler: definePost(z.object({ tree: Node })) },
+        ]);
+
+        expect(document.paths!["/root"]!.post!.requestBody).toMatchObject({
+          content: { "application/json": { schema: toRef("Node") } },
+        });
+        expect(document.paths!["/nested"]!.post!.requestBody).toMatchObject({
+          content: {
+            "application/json": {
+              schema: { type: "object", properties: { tree: toRef("Node") }, required: ["tree"] },
+            },
+          },
+        });
+        expect(document.components!.schemas!.Node).toEqual(tree);
+      });
+
+      it("reference their own component, from valibot", async () => {
+        const Node: v.GenericSchema = v.pipe(
+          v.object({ name: v.string(), children: v.array(v.lazy(() => Node)) }),
+          v.metadata({ openapiRef: "Node" }),
+        );
+
+        const { document, diagnostics } = await generate(
+          [{ route: "/nested", handler: definePost(v.object({ tree: Node })) }],
+          { jsonSchema: { valibot: toValibotJsonSchema } },
+        );
+
+        expect(document.paths!["/nested"]!.post!.requestBody).toEqual({
+          required: true,
+          content: {
+            "application/json": {
+              schema: { type: "object", properties: { tree: toRef("Node") }, required: ["tree"] },
+            },
+          },
+        });
+        expect(document.components!.schemas!.Node).toEqual(tree);
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("carry the unmarked definitions they cycle through, from arktype", async () => {
+        const Node = scope({ node: { name: "string", children: "node[]" } })
+          .export()
+          .node.configure({ openapiRef: "Node" });
+
+        const { document, diagnostics } = await generate([
+          { route: "/nested", handler: definePost(type({ tree: Node })) },
+        ]);
+
+        const component = document.components!.schemas!.Node as Record<string, any>;
+        expect(component).toMatchObject({
+          type: "object",
+          properties: { name: { type: "string" } },
+        });
+        expect(JSON.stringify(component)).not.toContain("openapiRef");
+
+        const pointer = component.properties.children.$ref as string;
+        expect(pointer).toMatch(/^#\/components\/schemas\/Node\/\$defs\/[\w]+$/);
+
+        const childrenDef = component.$defs[pointer.split("/").at(-1)!];
+        expect(childrenDef).toMatchObject({ type: "array", items: { $ref: expect.any(String) } });
+        expect(childrenDef.items.$ref).toMatch(/^#\/components\/schemas\/Node\/\$defs\/[\w]+$/);
+
+        expect(JSON.stringify(document.paths!["/nested"]!.post!.requestBody!)).toContain(
+          '"$ref":"#/components/schemas/Node"',
+        );
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("carry an unmarked recursive root into a component referring to it", async () => {
+        const Folder: z.ZodType = z.object({
+          get files() {
+            return z.array(
+              z
+                .object({
+                  get folder() {
+                    return Folder;
+                  },
+                })
+                .meta({ openapiRef: "File" }),
+            );
+          },
+        });
+
+        const { document } = await generate([{ route: "/folders", handler: definePost(Folder) }]);
+
+        expect(document.paths!["/folders"]!.post!.requestBody).toMatchObject({
+          content: {
+            "application/json": {
+              schema: { properties: { files: { type: "array", items: toRef("File") } } },
+            },
+          },
+        });
+        expect(JSON.stringify(document.paths)).not.toContain(
+          "#/paths/~1folders/post/requestBody/content/application~1json/schema/",
+        );
+        expect(document.components!.schemas!.File).toEqual({
+          type: "object",
+          properties: { folder: { $ref: "#/components/schemas/File/$defs/root" } },
+          required: ["folder"],
+          $defs: {
+            root: {
+              type: "object",
+              properties: { files: { type: "array", items: toRef("File") } },
+              required: ["files"],
+            },
+          },
+        });
+      });
+    });
+
+    describe("directions", () => {
+      const User = z.object({ id: z.string() }).meta({ openapiRef: "User" });
+      const Users = z.array(User).meta({ openapiRef: "Users" });
+
+      it("share one component when input and output agree", async () => {
+        const ArkUser = type({ id: "string" }).configure({ openapiRef: "User" });
+        const endpoint = defineEndpoint({
+          method: "POST",
+          validate: { body: ArkUser, response: ArkUser },
+
+          handler: () => ({ id: "a" }),
+        });
+
+        const { document } = await generate([{ route: "/users", handler: endpoint }]);
+
+        const operation = document.paths!["/users"]!.post!;
+        expect(operation.requestBody).toMatchObject({
+          content: { "application/json": { schema: toRef("User") } },
+        });
+        expect(operation.responses!["200"]).toEqual({
+          content: { "application/json": { schema: toRef("User") } },
+        });
+        expect(document.components!.schemas!.User).toEqual(userSchema);
+      });
+
+      it("split into Input and Output components when they differ, with what refers to them", async () => {
+        const endpoint = defineEndpoint({
+          method: "POST",
+          validate: { body: Users, response: Users },
+
+          handler: () => [],
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/users", handler: endpoint }]);
+
+        const operation = document.paths!["/users"]!.post!;
+        expect(operation.requestBody).toMatchObject({
+          content: { "application/json": { schema: toRef("UsersInput") } },
+        });
+        expect(operation.responses!["200"]).toEqual({
+          content: { "application/json": { schema: toRef("UsersOutput") } },
+        });
+
+        const schemas = document.components!.schemas!;
+        expect(schemas.UserInput).toEqual(userSchema);
+        expect(schemas.UserOutput).toEqual({ ...userSchema, additionalProperties: false });
+        expect(schemas.UsersInput).toEqual({ type: "array", items: toRef("UserInput") });
+        expect(schemas.UsersOutput).toEqual({ type: "array", items: toRef("UserOutput") });
+        expect(schemas).not.toHaveProperty("User");
+        expect(schemas).not.toHaveProperty("Users");
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("keep one component for a single direction", async () => {
+        const { document } = await generate([{ route: "/users", handler: definePost(Users) }]);
+
+        expect(document.components!.schemas).toMatchObject({
+          User: userSchema,
+          Users: { type: "array", items: toRef("User") },
+        });
+      });
+    });
+
+    describe("conflicts", () => {
+      const First = z.object({ id: z.string() }).meta({ openapiRef: "User" });
+      const Second = z.object({ name: z.string() }).meta({ openapiRef: "User" });
+
+      it("keep the first schema of a name and report the others", async () => {
+        const { document, diagnostics } = await generate([
+          { route: "/a", handler: definePost(First) },
+          { route: "/b", handler: definePost(Second) },
+        ]);
+
+        expect(document.components!.schemas!.User).toEqual(userSchema);
+        expect(document.paths!["/b"]!.post!.requestBody).toMatchObject({
+          content: { "application/json": { schema: toRef("User") } },
+        });
+        expect(diagnostics).toEqual([
+          {
+            code: "component-conflict",
+            severity: "error",
+            route: "/b",
+            method: "POST",
+            pointer: "/paths/~1b/post/requestBody/content/application~1json/schema",
+            message:
+              "the schema of component 'User' differs from the one POST /a documents first, which it refers to",
+          },
+        ]);
+      });
+
+      it("are silenced by a base component of the same name, which wins", async () => {
+        const { document, diagnostics } = await generate(
+          [
+            { route: "/a", handler: definePost(First) },
+            { route: "/b", handler: definePost(Second) },
+            {
+              route: "/c",
+              handler: defineEndpoint({
+                method: "GET",
+                validate: { response: First },
+
+                handler: () => ({ id: "a" }),
+              }),
+            },
+          ],
+          { document: { info, components: { schemas: { User: { type: "object" } } } } },
+        );
+
+        expect(document.components!.schemas!.User).toEqual({ type: "object" });
+        expect(document.paths!["/c"]!.get!.responses!["200"]).toEqual({
+          content: { "application/json": { schema: toRef("User") } },
+        });
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("are reported between a name and the split variant of another", async () => {
+        const Input = z.object({ other: z.string() }).meta({ openapiRef: "UserInput" });
+
+        const { document, diagnostics } = await generate([
+          {
+            route: "/a",
+            handler: defineEndpoint({
+              method: "POST",
+              validate: { body: First, response: First },
+
+              handler: () => ({ id: "a" }),
+            }),
+          },
+          { route: "/b", handler: definePost(Input) },
+        ]);
+
+        expect(document.components!.schemas!.UserInput).toEqual(userSchema);
+        expect(diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
+          [
+            "component-conflict",
+            "/b",
+            "component 'UserInput' names both this schema and the input of 'User', which POST /a documents first with an input and an output that differ",
+          ],
+        ]);
+      });
+
+      it("are reported between the split variant of a name and an earlier name", async () => {
+        const Input = z.object({ other: z.string() }).meta({ openapiRef: "UserInput" });
+
+        const { document, diagnostics } = await generate([
+          { route: "/a", handler: definePost(Input) },
+          {
+            route: "/b",
+            handler: defineEndpoint({
+              method: "POST",
+              validate: { body: First, response: First },
+
+              handler: () => ({ id: "a" }),
+            }),
+          },
+        ]);
+
+        expect(document.components!.schemas!.UserInput).toEqual({
+          type: "object",
+          properties: { other: { type: "string" } },
+          required: ["other"],
+        });
+        expect(diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
+          [
+            "component-conflict",
+            "/b",
+            "component 'UserInput' names both the input of 'User', whose input and output differ, and the schema POST /a documents first",
+          ],
+        ]);
+      });
+
+      it("are reported between a manual name and the split variant of another", async () => {
+        const { document, diagnostics } = await generate(
+          [
+            {
+              route: "/a",
+              handler: defineEndpoint({
+                method: "POST",
+                validate: { body: First, response: First },
+
+                handler: () => ({ id: "a" }),
+              }),
+            },
+          ],
+          { document: { info, components: { schemas: { UserInput: { type: "string" } } } } },
+        );
+
+        expect(document.components!.schemas!.UserInput).toEqual({ type: "string" });
+        expect(diagnostics.map((d) => [d.code, d.route, d.message])).toEqual([
+          [
+            "component-conflict",
+            "/a",
+            "component 'UserInput' names both a manual schema and the input of 'User', which this operation documents with an input and an output that differ",
+          ],
+        ]);
+      });
+
+      it("are dropped when a layer replaces the conflicting schema", async () => {
+        const replaced = defineEndpoint({
+          method: "POST",
+          openapi: {
+            requestBody: { content: { "application/json": { schema: { type: "object" } } } },
+          },
+          validate: { body: Second },
+
+          handler: () => null,
+        });
+
+        const { diagnostics } = await generate([
+          { route: "/a", handler: definePost(First) },
+          { route: "/b", handler: replaced },
+        ]);
+
+        expect(diagnostics).toEqual([]);
+      });
+    });
+
+    it("inlines a schema whose name is not a valid component key, reporting it", async () => {
+      const { document, diagnostics } = await generate([
+        {
+          route: "/a",
+          handler: definePost(z.object({ id: z.string() }).meta({ openapiRef: "My User" })),
+        },
+      ]);
+
+      expect(document.paths!["/a"]!.post!.requestBody).toEqual({
+        required: true,
+        content: { "application/json": { schema: userSchema } },
+      });
+      expect(document.components!.schemas).not.toHaveProperty("My User");
+      expect(diagnostics).toEqual([
+        {
+          code: "component-name-invalid",
+          severity: "error",
+          route: "/a",
+          method: "POST",
+          pointer: "/paths/~1a/post/requestBody/content/application~1json/schema",
+          message:
+            "'My User' is not a component name, which matches ^[a-zA-Z0-9.\\-_]+$: its schema is inlined",
+        },
+      ]);
+    });
+
+    it("references marked parameter properties", async () => {
+      const Status = z.enum(["open", "closed"]).meta({ openapiRef: "Status" });
+      const endpoint = defineEndpoint({
+        method: "GET",
+        validate: {
+          params: z.object({ id: z.string().meta({ openapiRef: "IssueId" }) }),
+          query: z
+            .object({ status: Status, previous: Status.optional() })
+            .meta({ openapiRef: "Query" }),
+          headers: z.object({ "x-status": Status }),
+        },
+
+        handler: () => [],
+      });
+
+      const { document, diagnostics } = await generate([
+        { route: "/issues/:id", handler: endpoint },
+      ]);
+
+      expect(document.paths!["/issues/{id}"]!.get!.parameters).toEqual([
+        { name: "id", in: "path", required: true, schema: toRef("IssueId") },
+        { name: "status", in: "query", required: true, schema: toRef("Status") },
+        { name: "previous", in: "query", schema: toRef("Status") },
+        { name: "x-status", in: "header", required: true, schema: toRef("Status") },
+      ]);
+      expect(document.components!.schemas).toMatchObject({
+        IssueId: { type: "string" },
+        Status: { type: "string", enum: ["open", "closed"] },
+      });
+      expect(document.components!.schemas).not.toHaveProperty("Query");
+      expect(diagnostics).toEqual([]);
+    });
+
+    it("references marked stream item schemas", async () => {
+      const event = {
+        type: "object",
+        properties: { n: { type: "integer" } },
+        openapiRef: "Event",
+      };
+      const endpoint = defineEndpoint({
+        method: "POST",
+        raw: {
+          body: { "application/jsonl": event },
+          response: { 200: { "text/event-stream": event, "application/json": event } },
+        },
+
+        handler: () => new ReadableStream(),
+      });
+
+      const { document } = await generate([{ route: "/events", handler: endpoint }]);
+
+      const operation = document.paths!["/events"]!.post!;
+      expect(operation.requestBody).toMatchObject({
+        content: { "application/jsonl": { itemSchema: toRef("Event") } },
+      });
+      expect(operation.responses!["200"]).toEqual({
+        content: {
+          "text/event-stream": { itemSchema: toRef("Event") },
+          "application/json": { schema: toRef("Event") },
+        },
+      });
+      expect(document.components!.schemas!.Event).toEqual({
+        type: "object",
+        properties: { n: { type: "integer" } },
+      });
+    });
+
+    it("emits only the components still referenced after the layers", async () => {
+      const endpoint = defineEndpoint({
+        method: "POST",
+        openapi: {
+          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
+        },
+        validate: { body: z.object({ id: z.string() }).meta({ openapiRef: "User" }) },
+
+        handler: () => null,
+      });
+
+      const { document } = await generate([{ route: "/a", handler: endpoint }]);
+
+      expect(Object.keys(document.components!.schemas!)).toEqual([
+        "HTTPError",
+        "InternalServerError",
+        "ValidationError",
+      ]);
+    });
+
+    it("passes the metadata key to the schema hook", async () => {
+      const refs: unknown[] = [];
+
+      await generate(
+        [
+          {
+            route: "/a",
+            handler: definePost(z.object({ id: z.string() }).meta({ openapiRef: "User" })),
+          },
+        ],
+        {
+          hooks: { schema: (schema) => void refs.push(schema.openapiRef) },
+        },
+      );
+
+      expect(refs).toEqual(["User"]);
     });
   });
 });
@@ -2074,4 +2722,12 @@ async function generateRequestBody(
 
 async function readBodylessStatus(endpoint: AnyEndpoint): Promise<number> {
   return (await endpoint.fetch(new Request("http://localhost/", { method: "POST" }))).status;
+}
+
+function toRef(name: string) {
+  return { $ref: `#/components/schemas/${name}` };
+}
+
+function definePost(body: StandardSchemaV1) {
+  return defineEndpoint({ method: "POST", validate: { body }, handler: () => null });
 }

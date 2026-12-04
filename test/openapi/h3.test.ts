@@ -3,17 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defineEndpoint, defineEndpoints } from "../../src/index.ts";
-import {
-  defineOpenAPIHandler,
-  formatDiagnostics,
-  generateOpenAPIDocument,
-  getRouteEntries,
-} from "../../src/openapi/index.ts";
+import type { Diagnostic } from "../../src/openapi/diagnostics.ts";
+import { generateOpenAPIDocument } from "../../src/openapi/generate.ts";
 import type {
-  Diagnostic,
   GeneratedOpenAPIDocument,
   OpenAPIGeneratorConfig,
-} from "../../src/openapi/index.ts";
+} from "../../src/openapi/generate.ts";
+import { defineOpenAPIHandler, getRouteEntries } from "../../src/openapi/h3.ts";
 import { info } from "./generator.ts";
 import { findOpenAPIErrors } from "./oas-validator.ts";
 
@@ -47,7 +43,9 @@ describe("getRouteEntries", () => {
       .register(defineEndpoints({ "/admin/issues": issues }))
       .mount("/v2", v2);
 
-    expect(getRouteEntries(app)).toEqual([
+    const entries = getRouteEntries(app);
+
+    expect(entries).toEqual([
       { route: "/issues/:id", method: "GET", handler: getIssue },
       { route: "/issues", method: "", handler: issues },
       { route: "/ping", method: "POST", handler: ping },
@@ -55,6 +53,15 @@ describe("getRouteEntries", () => {
       { route: "/admin/issues", method: "", handler: issues },
       { route: "/v2/issues/:id", method: "GET", handler: getIssue },
     ]);
+  });
+
+  it("skips a registration without a route, which h3's route table allows", () => {
+    const app = new H3().get("/health", health);
+    app["~routes"].push({ handler: health });
+
+    const entries = getRouteEntries(app);
+
+    expect(entries).toEqual([{ route: "/health", method: "GET", handler: health }]);
   });
 
   it("feeds the generator, which documents the endpoints only", async () => {
@@ -83,12 +90,12 @@ describe("defineOpenAPIHandler", () => {
     app.get("/_openapi.json", defineOpenAPIHandler(config));
 
     const response = await app.request("/_openapi.json");
+    const body = await response.text();
+    const { document } = await generateOpenAPIDocument(getRouteEntries(app), config);
+
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/json;charset=UTF-8");
     expect(response.headers.get("cache-control")).toBe("no-cache");
-
-    const body = await response.text();
-    const { document } = await generateOpenAPIDocument(getRouteEntries(app), config);
     expect(body).toBe(JSON.stringify(document));
     expect(findOpenAPIErrors(JSON.parse(body))).toEqual([]);
   });
@@ -118,17 +125,51 @@ describe("defineOpenAPIHandler", () => {
 
     await readDocument(app);
     const first = await readDocument(app);
+
     expect(builds).toHaveLength(1);
     expect(Object.keys(first.paths ?? {})).toEqual(["/issues/{id}"]);
 
     app.all("/issues", issues);
-    expect(Object.keys((await readDocument(app)).paths ?? {})).toEqual(["/issues", "/issues/{id}"]);
+    const added = await readDocument(app);
+
+    expect(Object.keys(added.paths ?? {})).toEqual(["/issues", "/issues/{id}"]);
     expect(builds).toHaveLength(2);
 
     removeRoute(app, "", "/issues");
-    expect(Object.keys((await readDocument(app)).paths ?? {})).toEqual(["/issues/{id}"]);
+    const removed = await readDocument(app);
     await readDocument(app);
+
+    expect(Object.keys(removed.paths ?? {})).toEqual(["/issues/{id}"]);
     expect(builds).toHaveLength(3);
+  });
+
+  it("builds again when a registration changes its route, method or handler", async () => {
+    const builds: Diagnostic[][] = [];
+    const getOther = defineEndpoint({
+      method: "GET",
+      openapi: { summary: "Other" },
+
+      handler: () => "other",
+    });
+    const [other] = new H3().get("/tickets/:id", getOther)["~routes"];
+    const app = new H3().get("/issues/:id", getIssue);
+    app.get(
+      "/_openapi.json",
+      defineOpenAPIHandler({ ...config, onDiagnostics: builds.push.bind(builds) }),
+    );
+
+    await readDocument(app);
+    app["~routes"][0] = { ...app["~routes"][0]!, route: "/tickets/:id" };
+    const route = await readDocument(app);
+    app["~routes"][0] = { ...app["~routes"][0]!, method: "HEAD" };
+    const method = await readDocument(app);
+    app["~routes"][0] = { ...app["~routes"][0]!, handler: other!.handler };
+    const handler = await readDocument(app);
+
+    expect(builds).toHaveLength(4);
+    expect(Object.keys(route.paths ?? {})).toEqual(["/tickets/{id}"]);
+    expect(Object.keys(method.paths?.["/tickets/{id}"] ?? {})).toEqual(["head"]);
+    expect(handler.paths?.["/tickets/{id}"]?.head?.summary).toBe("Other");
   });
 
   it("shares one build between concurrent first requests", async () => {
@@ -162,12 +203,41 @@ describe("defineOpenAPIHandler", () => {
       }),
     );
 
-    expect((await app.request("/_openapi.json")).status).toBe(500);
-
+    const failed = await app.request("/_openapi.json");
     shouldFail = false;
     const response = await app.request("/_openapi.json");
+
+    expect(failed.status).toBe(500);
     expect(response.status).toBe(200);
     expect(Object.keys((await response.json()).paths)).toEqual(["/issues/{id}"]);
+  });
+
+  it("keeps the build of a newer route table when an older build fails", async () => {
+    const builds: Diagnostic[][] = [];
+    let operationCount = 0;
+    const app = new H3({ silent: true }).get("/issues/:id", getIssue);
+    app.get(
+      "/_openapi.json",
+      defineOpenAPIHandler({
+        ...config,
+        onDiagnostics: builds.push.bind(builds),
+        hooks: {
+          operation: () => {
+            operationCount++;
+            if (operationCount === 1) throw new Error("hook failed");
+          },
+        },
+      }),
+    );
+
+    const failed = app.request("/_openapi.json");
+    app.all("/issues", issues);
+    const passed = app.request("/_openapi.json");
+    const statuses = [(await failed).status, (await passed).status];
+    await readDocument(app);
+
+    expect(statuses).toEqual([500, 200]);
+    expect(builds).toHaveLength(1);
   });
 
   it("documents each app it is registered on", async () => {
@@ -175,22 +245,30 @@ describe("defineOpenAPIHandler", () => {
     const one = new H3().get("/issues/:id", getIssue).get("/_openapi.json", handler);
     const two = new H3().all("/issues", issues).get("/_openapi.json", handler);
 
-    expect(Object.keys((await readDocument(one)).paths ?? {})).toEqual(["/issues/{id}"]);
-    expect(Object.keys((await readDocument(two)).paths ?? {})).toEqual(["/issues"]);
-    expect(Object.keys((await readDocument(one)).paths ?? {})).toEqual(["/issues/{id}"]);
+    const documents = [await readDocument(one), await readDocument(two), await readDocument(one)];
+
+    expect(documents.map(({ paths }) => Object.keys(paths ?? {}))).toEqual([
+      ["/issues/{id}"],
+      ["/issues"],
+      ["/issues/{id}"],
+    ]);
   });
 
   it("documents the whole app a sub-app serving it is mounted in", async () => {
     const docs = new H3().get("/openapi.json", defineOpenAPIHandler(config));
     const app = new H3().get("/issues/:id", getIssue).mount("/docs", docs);
 
-    expect(Object.keys((await readDocument(app, "/docs/openapi.json")).paths ?? {})).toEqual([
-      "/issues/{id}",
-    ]);
+    const document = await readDocument(app, "/docs/openapi.json");
+
+    expect(Object.keys(document.paths ?? {})).toEqual(["/issues/{id}"]);
   });
 
   it("throws outside of an app", () => {
-    expect(() => defineOpenAPIHandler(config)(mockEvent("/_openapi.json"))).toThrow(TypeError);
+    const handler = defineOpenAPIHandler(config);
+
+    expect(() => handler(mockEvent("/_openapi.json"))).toThrow(
+      new TypeError("defineOpenAPIHandler serves the app it is registered on"),
+    );
   });
 
   it("logs the warnings and errors of each build with console.warn", async () => {
@@ -208,6 +286,16 @@ describe("defineOpenAPIHandler", () => {
         "warning method-unresolved /ping is registered for every method, as is its endpoint: register it for a method, or declare the endpoint method",
       ].join("\n"),
     );
+  });
+
+  it("counts the logged diagnostics in the plural", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = new H3().all("/ping", ping).all("/pong", ping);
+    app.get("/_openapi.json", defineOpenAPIHandler(config));
+
+    await readDocument(app);
+
+    expect(warn.mock.calls[0]?.[0]).toMatch(/^\[openapi\] 2 diagnostics in \/_openapi\.json:\n/);
   });
 
   it("logs nothing when a build has only info diagnostics", async () => {
@@ -234,43 +322,6 @@ describe("defineOpenAPIHandler", () => {
       ["method-unresolved", "warning"],
       ["missing-response", "info"],
     ]);
-  });
-});
-
-describe("formatDiagnostics", () => {
-  it("formats one diagnostic per line, with its location", () => {
-    expect(
-      formatDiagnostics([
-        {
-          code: "component-conflict",
-          severity: "error",
-          route: "/b",
-          method: "POST",
-          pointer: "/paths/~1b/post/requestBody/content/application~1json/schema",
-          message: "the schema of component 'User' differs",
-        },
-        {
-          code: "method-unresolved",
-          severity: "warning",
-          route: "/ping",
-          message: "/ping is method-less",
-        },
-        {
-          code: "body-probe-failed",
-          severity: "warning",
-          route: "/b",
-          method: "POST",
-          pointer: "/paths/~1b/post/requestBody/required",
-          message: "the body schema of application/json (zod) threw on a body-less request: boom",
-        },
-      ]),
-    ).toBe(
-      [
-        "error component-conflict the schema of component 'User' differs (at #/paths/~1b/post/requestBody/content/application~1json/schema)",
-        "warning method-unresolved /ping is method-less",
-        "warning body-probe-failed the body schema of application/json (zod) threw on a body-less request: boom (at #/paths/~1b/post/requestBody/required)",
-      ].join("\n"),
-    );
   });
 });
 
