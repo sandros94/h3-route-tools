@@ -42,4 +42,13 @@ export async function checkComposedEndpointFetch() {
   });
 
   expectTypeOf(data.value).toEqualTypeOf<Product | undefined>();
+
+  // Typed by the handler's return, no response schema declared
+  const { data: reviews } = useComposedEndpointFetch("/api/catalog/:sku/reviews", {
+    routerParams: { sku: "mug" },
+  });
+
+  expectTypeOf(reviews.value).toEqualTypeOf<
+    { sku: string; rating: number; text: string }[] | undefined
+  >();
 }
