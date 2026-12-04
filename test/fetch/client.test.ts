@@ -584,8 +584,15 @@ describe("createEndpointFetch", () => {
     const named: TypedFormData<{ file: string }> = new FormData();
     named.append("file", "hello.txt");
 
+    const repeated: TypedSearchParams<{ url: string[] }> = new URLSearchParams([
+      ["url", "a"],
+      ["url", "b"],
+    ]);
+
     // @ts-expect-error a file field takes a Blob
     expect(await readStatus($fetch("/uploads", { method: "POST", body: named }))).toBe(400);
+    // @ts-expect-error a repeated key arrives as an array, which `url` refuses
+    expect(await readStatus($fetch("/uploads", { method: "POST", body: repeated }))).toBe(400);
   });
 
   it(

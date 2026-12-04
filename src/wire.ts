@@ -8,8 +8,8 @@ import type { Serialize } from "./_internal/serialize.ts";
  *
  * - `json`: sent as ofetch sends a body, read back with `JSON.parse`.
  * - `query`: sent with ufo's `withQuery`, read back with h3's `getQuery`. Repeated keys become an array.
- * - `form-data`: appended to a `FormData` entry by entry, read back with h3's `parseFormData`.
- * - `urlencoded`: sent as `new URLSearchParams(record)`, read back with h3's `parseURLEncodedBody`.
+ * - `form-data`: appended to a `FormData` entry by entry, read back with h3's `parseFormData`. A repeated key becomes an array.
+ * - `urlencoded`: appended to a `URLSearchParams` entry by entry, read back with h3's `parseURLEncodedBody`. A repeated key becomes an array, and a file cannot be sent.
  * - `headers`: sent as `new Headers(record)`, read back with lowercase names.
  * - `path`: each param stringified and percent-encoded into one segment, read back by h3's router. It is decoded only with the endpoint's `decodeParams`. `undefined` leaves an optional param out, and `null` is refused.
  *
@@ -32,14 +32,16 @@ export type ClientInput<TInput, TChannel extends ClientChannel> = unknown extend
     : TChannel extends "query"
       ? { [K in keyof TInput]: QueryValue<TInput[K]> }
       : TChannel extends "form-data"
-        ? { [K in keyof TInput]: FormValue<TInput[K]> }
-        : TChannel extends "headers"
-          ? {
-              [K in keyof TInput]: K extends Lowercase<K & string> ? HeaderValue<TInput[K]> : never;
-            }
-          : TChannel extends "path"
-            ? { [K in keyof TInput]: PathValue<TInput[K]> }
-            : { [K in keyof TInput]: TextValue<TInput[K]> };
+        ? { [K in keyof TInput]: FormValue<TInput[K], Blob> }
+        : TChannel extends "urlencoded"
+          ? { [K in keyof TInput]: FormValue<TInput[K], never> }
+          : TChannel extends "headers"
+            ? {
+                [K in keyof TInput]: K extends Lowercase<K & string>
+                  ? HeaderValue<TInput[K]>
+                  : never;
+              }
+            : { [K in keyof TInput]: PathValue<TInput[K]> };
 
 /**
  * A `FormData` typed by its `TEntries`. A plain `FormData` is accepted too, unchecked.
@@ -217,24 +219,25 @@ type QueryValue<T> = unknown extends T
         ? undefined | readonly [] | AnyLength<Extract<T, string>, QueryElementOf<T>>
         : never);
 
-type FormScalar<T> =
+/** An entry value of a form body, `TFile` standing for a file schema: a `Blob` in a `FormData`, `never` in a `URLSearchParams`. */
+type FormScalar<T, TFile> =
   | Stringified<Extract<T, string>>
   | (string extends Extract<T, string> ? PlainObject | ToJSON<unknown> : never)
-  | (File extends T ? Blob : never);
+  | (File extends T ? TFile : never);
 
-type FormElementOf<T> = T extends readonly (infer E)[]
+type FormElementOf<T, TFile> = T extends readonly (infer E)[]
   ? unknown extends E
     ? unknown
-    : FormScalar<E>
+    : FormScalar<E, TFile>
   : never;
 
-type FormValue<T> = unknown extends T
+type FormValue<T, TFile> = unknown extends T
   ? unknown
-  : | FormScalar<T>
-    | ([FormScalar<T>] extends [never] ? never : readonly [FormScalar<T>])
-    | Repeated<T, FormElementOf<T>>
+  : | FormScalar<T, TFile>
+    | ([FormScalar<T, TFile>] extends [never] ? never : readonly [FormScalar<T, TFile>])
+    | Repeated<T, FormElementOf<T, TFile>>
     | (undefined extends T
-        ? undefined | readonly [] | AnyLength<FormScalar<T>, FormElementOf<T>>
+        ? undefined | readonly [] | AnyLength<FormScalar<T, TFile>, FormElementOf<T, TFile>>
         : never);
 
 type TextScalar<TString> =
