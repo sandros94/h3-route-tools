@@ -201,24 +201,14 @@ describe("defineEndpoint", () => {
       expectTypeOf<keyof WireOf<typeof multi>>().toEqualTypeOf<"GET" | "DELETE">();
     });
 
-    it("accepts every h3 method in either case, refuses anything else", () => {
+    it("accepts every h3 method in either case", () => {
       const query = defineEndpoint({ method: "QUERY", handler: () => 1 });
       const lower = defineEndpoint({ method: ["post", "PUT"], handler: () => 1 });
 
+      expect(Object.keys(getEndpointDefinition(query).operations)).toEqual(["QUERY"]);
+      expect(Object.keys(getEndpointDefinition(lower).operations)).toEqual(["POST", "PUT"]);
       expectTypeOf<keyof OperationsOf<typeof query>>().toEqualTypeOf<"QUERY">();
       expectTypeOf<keyof OperationsOf<typeof lower>>().toEqualTypeOf<"POST" | "PUT">();
-      expect(() =>
-        // @ts-expect-error not an HTTP method
-        defineEndpoint({ method: "GETT", handler: () => 1 }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error methods are uppercase or lowercase, like h3's app.on()
-        defineEndpoint({ method: "Get", handler: () => 1 }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error an empty method list answers nothing
-        defineEndpoint({ method: [], handler: () => 1 }),
-      ).toThrow(TypeError);
     });
 
     it("types an endpoint whose handler is any by its schemas, with an unknown return", () => {
@@ -512,98 +502,6 @@ describe("defineEndpoint", () => {
     });
   });
 
-  describe("media-type keys", () => {
-    it("accepts media types, refuses other keys", () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: { "application/json": Body } },
-        raw: { body: { "application/octet-stream": true } },
-
-        handler: () => null,
-      });
-
-      expectTypeOf<keyof WireOf<typeof endpoint>["POST"]["body"]>().toEqualTypeOf<
-        "application/json" | "application/octet-stream"
-      >();
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          // @ts-expect-error `json` is not a media type
-          validate: { body: { json: Body } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          // @ts-expect-error `sse` is not a media type
-          raw: { response: { 200: { sse: true } } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-    });
-
-    it("accepts media types without parameters, refuses parameters or whitespace", () => {
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          validate: { body: { "application/json": Body } },
-          raw: { body: { "text/plain": true } },
-
-          handler: () => null,
-        }),
-      ).not.toThrow();
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          // @ts-expect-error a media type key declares no parameters
-          validate: { body: { "application/json;charset=utf-8": Body } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          // @ts-expect-error a media type key has no whitespace
-          raw: { body: { "text/plain; charset=utf-8": true } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-    });
-
-    it("accepts ranges over a whole subtype or both, refuses ranges that never match", () => {
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          validate: { body: { "application/*": Body, "*/*": Body } },
-
-          handler: () => null,
-        }),
-      ).not.toThrow();
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          // @ts-expect-error `*` stands only for a whole subtype or for both
-          validate: { body: { "application/*+json": Body } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          method: "POST",
-          // @ts-expect-error `*` stands only for a whole subtype or for both
-          raw: { body: { "*/octet-stream": true } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-    });
-  });
-
   describe("params, query and headers", () => {
     it("stores each declared part's OUTPUT on context.validated", async () => {
       let context: H3Event["context"] | undefined;
@@ -849,10 +747,9 @@ describe("defineEndpoint", () => {
 
         handler: async (event) => {
           const base: H3Event = event;
-          expectTypeOf(await event.req.json()).toEqualTypeOf<
-            { title: string; due: Date } | undefined
-          >();
-          return base.url.pathname;
+          const body = await event.req.json();
+          expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date } | undefined>();
+          return body === undefined ? base.url.pathname : "read";
         },
       });
       const nullable = defineEndpoint({
@@ -1413,42 +1310,14 @@ describe("defineEndpoint", () => {
       });
     });
 
-    it("accepts a body on an operation answering a method with one, refuses it on GET or HEAD only", () => {
+    it("accepts a body on an operation answering a method with one", () => {
       expect(() =>
         defineEndpoint({ method: ["GET", "POST"], validate: { body: Body }, handler: () => null }),
       ).not.toThrow();
       expect(() => defineEndpoint({ validate: { body: Body }, handler: () => null })).not.toThrow();
       expect(() =>
-        defineEndpoint({
-          method: "GET",
-          // @ts-expect-error Fetch sends no body with GET
-          validate: { body: Body },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          method: ["get", "HEAD"],
-          // @ts-expect-error Fetch sends no body with GET or HEAD
-          raw: { body: { "application/octet-stream": true } },
-
-          handler: () => null,
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          // @ts-expect-error Fetch sends no body with GET
-          get: { validate: { body: Body }, handler: () => null },
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          // @ts-expect-error Fetch sends no body with HEAD
-          head: { raw: { body: { "image/*": true } }, handler: () => null },
-          post: { validate: { body: Body }, handler: () => null },
-        }),
-      ).toThrow(TypeError);
+        defineEndpoint({ method: "DELETE", validate: { body: Body }, handler: () => null }),
+      ).not.toThrow();
     });
   });
 
@@ -1479,9 +1348,26 @@ describe("defineEndpoint", () => {
     it("keeps h3's body size limit", async () => {
       const padded = `{"n":1${" ".repeat(100)}}`;
 
+      const form = defineEndpoint({
+        method: "POST",
+        validate: { body: { "application/x-www-form-urlencoded": z.object({ a: z.string() }) } },
+
+        handler: async (event) => {
+          assertBodySize(event, 2);
+          return Object.fromEntries(await event.req.formData());
+        },
+      });
+      const formInit = {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "a=1&b=2",
+      };
+
       const response = await limited.fetch(toRequest("/", { ...toJSONInit(null), body: padded }));
+      const formResponse = await form.fetch(toRequest("/", formInit));
 
       expect(response.status).toBe(413);
+      expect(formResponse.status).toBe(413);
     });
 
     it("validates the body of a request assigned to event.req", async () => {
@@ -1662,30 +1548,6 @@ describe("defineEndpoint", () => {
       await fetchApp(app, "/raw/a%20b");
 
       expect(raw.validated()).toEqual({ params: { name: "a%20b" } });
-    });
-
-    it("accepts a boolean at the top level of both forms, refuses anything else", () => {
-      expect(() => defineEndpoint({ decodeParams: false, handler: () => null })).not.toThrow();
-      expect(() =>
-        defineEndpoint({
-          validate: { params: Params },
-          decodeParams: true,
-
-          get: { handler: () => 1 },
-        }),
-      ).not.toThrow();
-      expect(() =>
-        // @ts-expect-error decodeParams is a boolean
-        defineEndpoint({ decodeParams: "no", handler: () => null }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error decodeParams is a boolean
-        defineEndpoint({ decodeParams: 0, get: { handler: () => null } }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error decodeParams belongs to the top level
-        defineEndpoint({ get: { decodeParams: false, handler: () => null } }),
-      ).toThrow(TypeError);
     });
   });
 
@@ -1899,49 +1761,6 @@ describe("defineEndpoint", () => {
       });
 
       expect(await (await endpoint.fetch(toRequest("/"))).json()).toEqual({ ok: true });
-    });
-
-    it("accepts params at the top level, refuses them inside a method", () => {
-      expect(() =>
-        defineEndpoint({ validate: { params: Params }, get: { handler: () => null } }),
-      ).not.toThrow();
-      expect(() =>
-        defineEndpoint({
-          get: {
-            // @ts-expect-error params are shared by every method
-            validate: { params: Params },
-            handler: () => null,
-          },
-        }),
-      ).toThrow(TypeError);
-    });
-
-    it("accepts a body inside a method, refuses a shared one", () => {
-      expect(() =>
-        defineEndpoint({ post: { validate: { body: Body }, handler: () => null } }),
-      ).not.toThrow();
-      expect(() =>
-        defineEndpoint({
-          // @ts-expect-error the body is declared per method
-          validate: { body: Body },
-
-          post: { handler: () => null },
-        }),
-      ).toThrow("defineEndpoint: validate: 'body' is not a shared validate key");
-    });
-
-    it("accepts an inline definition per method, refuses an endpoint or a plain h3 handler", () => {
-      const read = defineEndpoint({ handler: () => 1 });
-
-      expect(() => defineEndpoint({ get: { handler: () => 1 } })).not.toThrow();
-      expect(() =>
-        // @ts-expect-error a method takes an inline definition, not an endpoint
-        defineEndpoint({ get: read }),
-      ).toThrow("defineEndpoint: get: is not an object");
-      expect(() =>
-        // @ts-expect-error not a method definition
-        defineEndpoint({ get: defineHandler(() => 1) }),
-      ).toThrow("defineEndpoint: get: is not an object");
     });
 
     it("keeps a method whose handler returns any or only throws", () => {
@@ -2489,6 +2308,18 @@ describe("defineEndpoint", () => {
         part: "body",
         issues: [{ path: ["id"] }],
       });
+    });
+
+    it("validates the value a thenable handler return resolves to", async () => {
+      const thenable = { then: (resolve: (value: unknown) => void) => resolve({ id: "x" }) };
+      const endpoint = defineEndpoint({
+        method: "GET",
+        validate: { response: User },
+
+        handler: () => thenable as never,
+      });
+
+      expect((await endpoint.fetch(toRequest("/"))).status).toBe(500);
     });
 
     it("refuses a Response for a validated status, and passes others through", async () => {
@@ -3080,32 +2911,6 @@ describe("defineEndpoint", () => {
       });
     });
 
-    it("accepts headers or a body per status, refuses other keys or neither", () => {
-      expect(() =>
-        defineEndpoint({
-          validate: { response: { 302: { headers: Location } } },
-
-          handler: () => redirect("/next"),
-        }),
-      ).not.toThrow();
-      expect(() =>
-        defineEndpoint({
-          // @ts-expect-error `headrs` is not a response key
-          validate: { response: { 302: { headrs: Location } } },
-
-          handler: () => redirect("/next"),
-        }),
-      ).toThrow(TypeError);
-      expect(() =>
-        defineEndpoint({
-          // @ts-expect-error a status declares headers or a body
-          validate: { response: { 302: {} } },
-
-          handler: () => redirect("/next"),
-        }),
-      ).toThrow(TypeError);
-    });
-
     it("accepts headers schemas of lowercase string headers, refuses ones that cannot match the sent headers", () => {
       const endpoint = defineEndpoint({
         validate: {
@@ -3480,66 +3285,6 @@ describe("defineEndpoint", () => {
       expectTypeOf({ id: 1 }).toExtend<Post["params"]>();
       expectTypeOf({ limit: 1 }).toExtend<Post["query"]>();
       expectTypeOf<Post["response"]>().toEqualTypeOf<{ 200: { id: number; at: string } }>();
-    });
-  });
-
-  describe("keys", () => {
-    it("accepts the known keys, refuses misspelled ones", () => {
-      expect(() =>
-        defineEndpoint({
-          validate: { params: Params, query: Query },
-
-          get: { validate: { query: Query }, handler: () => null },
-        }),
-      ).not.toThrow();
-      expect(() =>
-        // @ts-expect-error valdiate
-        defineEndpoint({ valdiate: { query: Query }, handler: () => null }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error hander
-        defineEndpoint({ validate: { query: Query }, hander: () => null }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error gett
-        defineEndpoint({ gett: { handler: () => null } }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error qeury
-        defineEndpoint({ validate: { qeury: Query }, handler: () => null }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error qeury next to a valid key
-        defineEndpoint({ validate: { params: Params, qeury: Query }, handler: () => null }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error qeury inside a method
-        defineEndpoint({ get: { validate: { qeury: Query }, handler: () => null } }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error hander inside a method
-        defineEndpoint({ get: { hander: () => null } }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error parmas
-        defineEndpoint({ validate: { parmas: Params }, get: { handler: () => null } }),
-      ).toThrow(TypeError);
-    });
-
-    it("accepts either form alone, refuses mixing them", () => {
-      expect(() => defineEndpoint({ method: "GET", raw: {}, handler: () => null })).not.toThrow();
-      expect(() =>
-        // @ts-expect-error handler next to a method slot
-        defineEndpoint({ handler: () => null, get: { handler: () => null } }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error method next to a method slot
-        defineEndpoint({ method: "GET", get: { handler: () => null } }),
-      ).toThrow(TypeError);
-      expect(() =>
-        // @ts-expect-error raw belongs to a method
-        defineEndpoint({ raw: {}, get: { handler: () => null } }),
-      ).toThrow(TypeError);
     });
   });
 
@@ -4170,6 +3915,403 @@ describe("defineEndpoint", () => {
         404: { message: string };
       }>();
       expectTypeOf<WireOf<typeof ping>["*"]["response"]>().toEqualTypeOf<{ default: "pong" }>();
+    });
+  });
+
+  describe("refusals", () => {
+    const handler = () => null;
+    const auth: Middleware = () => {};
+
+    it.each<[string, () => unknown, string]>([
+      // @ts-expect-error an input that is no object
+      ["an input that is no object", () => defineEndpoint([]), "is not an object"],
+      [
+        "a method of the wrong kind",
+        // @ts-expect-error a method of the wrong kind
+        () => defineEndpoint({ method: 1, handler }),
+        "method: is not a method or a list of methods",
+      ],
+      [
+        "an unknown method",
+        // @ts-expect-error an unknown method
+        () => defineEndpoint({ method: "GETT", handler }),
+        "method: 'GETT' is not an HTTP method",
+      ],
+      [
+        "a mixed-case method",
+        // @ts-expect-error a mixed-case method
+        () => defineEndpoint({ method: "Get", handler }),
+        "method: 'Get' is not an HTTP method",
+      ],
+      [
+        "a method that is no string",
+        // @ts-expect-error a method that is no string
+        () => defineEndpoint({ method: [1], handler }),
+        "method: '1' is not an HTTP method",
+      ],
+      [
+        "an empty method list",
+        // @ts-expect-error an empty method list
+        () => defineEndpoint({ method: [], handler }),
+        "method: lists no method",
+      ],
+      [
+        "a repeated method",
+        () => defineEndpoint({ method: ["GET", "get"], handler }),
+        "method: lists 'GET' twice",
+      ],
+      [
+        "a handler that is no function",
+        // @ts-expect-error a handler that is no function
+        () => defineEndpoint({ handler: "ok" }),
+        "handler: is not a function",
+      ],
+      [
+        "an unknown key",
+        // @ts-expect-error an unknown key
+        () => defineEndpoint({ valdiate: {}, handler }),
+        "'valdiate' is not an endpoint key",
+      ],
+      [
+        "a slot next to a handler",
+        // @ts-expect-error a slot next to a handler
+        () => defineEndpoint({ handler, get: { handler } }),
+        "'get' is not an endpoint key",
+      ],
+      [
+        "an unknown slot",
+        // @ts-expect-error an unknown slot
+        () => defineEndpoint({ gett: { handler } }),
+        "'gett' is not an endpoint key",
+      ],
+      [
+        "a multi form without methods",
+        () => defineEndpoint({ validate: { params: Params } }),
+        "declares no method",
+      ],
+      [
+        "a decodeParams that is no boolean",
+        // @ts-expect-error a decodeParams that is no boolean
+        () => defineEndpoint({ decodeParams: "yes", handler }),
+        "decodeParams: is not a boolean",
+      ],
+      [
+        "a multi-form decodeParams that is no boolean",
+        // @ts-expect-error a multi-form decodeParams that is no boolean
+        () => defineEndpoint({ decodeParams: 0, get: { handler } }),
+        "decodeParams: is not a boolean",
+      ],
+      [
+        "decodeParams inside a method",
+        // @ts-expect-error decodeParams inside a method
+        () => defineEndpoint({ get: { decodeParams: false, handler } }),
+        "get: 'decodeParams' is not an endpoint key",
+      ],
+      [
+        "a validate that is no object",
+        () => defineEndpoint({ validate: "query", handler }),
+        "validate: is not an object",
+      ],
+      [
+        "an unknown validate key",
+        // @ts-expect-error an unknown validate key
+        () => defineEndpoint({ validate: { qeury: Query }, handler }),
+        "validate: 'qeury' is not a validate key",
+      ],
+      [
+        "a shared validate that is no object",
+        () => defineEndpoint({ validate: "query", get: { handler } }),
+        "validate: is not an object",
+      ],
+      [
+        "a shared body",
+        // @ts-expect-error a shared body
+        () => defineEndpoint({ validate: { body: Body }, get: { handler } }),
+        "validate: 'body' is not a shared validate key",
+      ],
+      [
+        "shared params that are no schema",
+        // @ts-expect-error shared params that are no schema
+        () => defineEndpoint({ validate: { params: {} }, get: { handler } }),
+        "validate.params: is not a Standard Schema",
+      ],
+      [
+        "a shared value that is no schema",
+        // @ts-expect-error a shared value that is no schema
+        () => defineEndpoint({ validate: { query: {} }, get: { handler } }),
+        "validate.query: is not a Standard Schema",
+      ],
+      [
+        "shared headers that are no schema",
+        // @ts-expect-error shared headers that are no schema
+        () => defineEndpoint({ validate: { headers: {} }, get: { handler } }),
+        "validate.headers: is not a Standard Schema",
+      ],
+      [
+        "a shared response key that is no status code",
+        // @ts-expect-error a shared response key that is no status code
+        () => defineEndpoint({ validate: { response: { ok: Issue } }, get: { handler } }),
+        "validate.response: 'ok' is not a status code",
+      ],
+      [
+        "a shared onError that is no function",
+        // @ts-expect-error a shared onError that is no function
+        () => defineEndpoint({ validate: { onError: {} }, get: { handler } }),
+        "validate.onError: is not a function",
+      ],
+      [
+        "a shared openapi value of the wrong kind",
+        // @ts-expect-error a shared openapi value of the wrong kind
+        () => defineEndpoint({ openapi: "x", get: { handler } }),
+        "openapi: is not an object or a function",
+      ],
+      [
+        "shared middleware that is no list",
+        // @ts-expect-error shared middleware that is no list
+        () => defineEndpoint({ middleware: auth, get: { handler } }),
+        "middleware: is not a list of functions",
+      ],
+      [
+        "params inside a method",
+        // @ts-expect-error params inside a method
+        () => defineEndpoint({ get: { validate: { params: Params }, handler } }),
+        "get.validate: 'params' is not a validate key",
+      ],
+      [
+        "params that are no schema",
+        // @ts-expect-error params that are no schema
+        () => defineEndpoint({ validate: { params: {} }, handler }),
+        "validate.params: is not a Standard Schema",
+      ],
+      [
+        "a value that is no schema",
+        // @ts-expect-error a value that is no schema
+        () => defineEndpoint({ validate: { query: {} }, handler }),
+        "validate.query: is not a Standard Schema",
+      ],
+      [
+        "headers that are no schema",
+        // @ts-expect-error headers that are no schema
+        () => defineEndpoint({ validate: { headers: {} }, handler }),
+        "validate.headers: is not a Standard Schema",
+      ],
+      [
+        "a body that is no schema or object",
+        // @ts-expect-error a body that is no schema or object
+        () => defineEndpoint({ validate: { body: "json" }, handler }),
+        "validate.body: is not an object",
+      ],
+      [
+        "a null body",
+        // @ts-expect-error a null body
+        () => defineEndpoint({ validate: { body: null }, handler }),
+        "validate.body: is not an object",
+      ],
+      [
+        "a body key that is no media type",
+        // @ts-expect-error a body key that is no media type
+        () => defineEndpoint({ validate: { body: { json: Body } }, handler }),
+        "validate.body: 'json' is not a media type",
+      ],
+      [
+        "a body media type with parameters",
+        () =>
+          defineEndpoint({
+            // @ts-expect-error a body media type with parameters
+            validate: { body: { "application/json;charset=utf-8": Body } },
+            handler,
+          }),
+        "validate.body: 'application/json;charset=utf-8' is not a media type: declare it without parameters or whitespace",
+      ],
+      [
+        "a body media type with whitespace",
+        // @ts-expect-error a body media type with whitespace
+        () => defineEndpoint({ validate: { body: { "application/json ": Body } }, handler }),
+        "validate.body: 'application/json ' is not a media type: declare it without parameters or whitespace",
+      ],
+      [
+        "a body media range with a wildcard subtype suffix",
+        // @ts-expect-error a body media range with a wildcard subtype suffix
+        () => defineEndpoint({ validate: { body: { "application/*+json": Body } }, handler }),
+        "validate.body: 'application/*+json' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
+      ],
+      [
+        "a body media range with a wildcard type",
+        // @ts-expect-error a body media range with a wildcard type
+        () => defineEndpoint({ validate: { body: { "*/json": Body } }, handler }),
+        "validate.body: '*/json' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
+      ],
+      [
+        "a raw media range with a partial wildcard",
+        // @ts-expect-error a raw media range with a partial wildcard
+        () => defineEndpoint({ raw: { response: { 200: { "text/event-*": true } } }, handler }),
+        "raw.response.200: 'text/event-*' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
+      ],
+      [
+        "a raw body media type with parameters",
+        // @ts-expect-error a raw body media type with parameters
+        () => defineEndpoint({ raw: { body: { "text/plain; charset=utf-8": true } }, handler }),
+        "raw.body: 'text/plain; charset=utf-8' is not a media type: declare it without parameters or whitespace",
+      ],
+      [
+        "a raw that is no object",
+        () => defineEndpoint({ raw: "text/plain", handler }),
+        "raw: is not an object",
+      ],
+      [
+        "a raw response key that is no status code",
+        // @ts-expect-error a raw response key that is no status code
+        () => defineEndpoint({ raw: { response: { ok: { "text/plain": true } } }, handler }),
+        "raw.response: 'ok' is not a status code",
+      ],
+      [
+        "a raw media type that is neither true nor a JSON Schema",
+        // @ts-expect-error a raw media type that is neither true nor a JSON Schema
+        () => defineEndpoint({ raw: { body: { "text/plain": false } }, handler }),
+        "raw.body.text/plain: is not true or a JSON Schema",
+      ],
+      [
+        "a body on GET",
+        // @ts-expect-error a body on GET
+        () => defineEndpoint({ method: "GET", validate: { body: Body }, handler }),
+        "validate.body: is never sent: Fetch sends no body with GET or HEAD",
+      ],
+      [
+        "a body on GET and HEAD",
+        () =>
+          defineEndpoint({
+            method: ["get", "HEAD"],
+            // @ts-expect-error a body on GET and HEAD
+            validate: { body: { "text/plain": Body } },
+            handler,
+          }),
+        "validate.body: is never sent: Fetch sends no body with GET or HEAD",
+      ],
+      [
+        "a raw body on HEAD",
+        () =>
+          defineEndpoint({
+            method: "HEAD",
+            // @ts-expect-error a raw body on HEAD
+            raw: { body: { "application/octet-stream": true } },
+            handler,
+          }),
+        "raw.body: is never sent: Fetch sends no body with GET or HEAD",
+      ],
+      [
+        "a body in a GET slot",
+        // @ts-expect-error a body in a GET slot
+        () => defineEndpoint({ get: { validate: { body: Body }, handler } }),
+        "get.validate.body: is never sent: Fetch sends no body with GET or HEAD",
+      ],
+      [
+        "a raw body in a HEAD slot",
+        () =>
+          defineEndpoint({
+            // @ts-expect-error a raw body in a HEAD slot
+            head: { raw: { body: { "image/*": true } }, handler },
+            post: { handler },
+          }),
+        "head.raw.body: is never sent: Fetch sends no body with GET or HEAD",
+      ],
+      [
+        "a response key that is no status code",
+        // @ts-expect-error a response key that is no status code
+        () => defineEndpoint({ validate: { response: { ok: Issue } }, handler }),
+        "validate.response: 'ok' is not a status code",
+      ],
+      [
+        "a response key with a status code inside",
+        // @ts-expect-error a response key with a status code inside
+        () => defineEndpoint({ validate: { response: { 1200: Issue } }, handler }),
+        "validate.response: '1200' is not a status code",
+      ],
+      [
+        "a response status that is no schema or descriptor",
+        // @ts-expect-error a response status that is no schema or descriptor
+        () => defineEndpoint({ validate: { response: { 200: "json" } }, handler }),
+        "validate.response.200: is not a Standard Schema or a { headers, body } object",
+      ],
+      [
+        "an unknown response descriptor key",
+        () =>
+          defineEndpoint({
+            // @ts-expect-error an unknown response descriptor key
+            validate: { response: { 200: { body: Issue, status: 200 } } },
+            // @ts-expect-error the handler of a refused definition
+            handler,
+          }),
+        "validate.response.200: 'status' is not a response key",
+      ],
+      [
+        "response headers that are no schema",
+        // @ts-expect-error response headers that are no schema
+        () => defineEndpoint({ validate: { response: { 200: { headers: {} } } }, handler }),
+        "validate.response.200.headers: is not a Standard Schema",
+      ],
+      [
+        "a response body that is no schema",
+        // @ts-expect-error a response body that is no schema
+        () => defineEndpoint({ validate: { response: { 200: { body: {} } } }, handler }),
+        "validate.response.200.body: is not a Standard Schema",
+      ],
+      [
+        "a response status declaring neither headers nor body",
+        // @ts-expect-error a response status declaring neither headers nor body
+        () => defineEndpoint({ validate: { response: { 204: {} } }, handler }),
+        "validate.response.204: declares neither headers nor body",
+      ],
+      [
+        "an unknown raw key",
+        // @ts-expect-error an unknown raw key
+        () => defineEndpoint({ raw: { reply: {} }, handler }),
+        "raw: 'reply' is not a raw key",
+      ],
+      [
+        "a raw key that is no media type",
+        // @ts-expect-error a raw key that is no media type
+        () => defineEndpoint({ raw: { response: { 200: { sse: true } } }, handler }),
+        "raw.response.200: 'sse' is not a media type",
+      ],
+      [
+        "middleware that is no list",
+        // @ts-expect-error middleware that is no list
+        () => defineEndpoint({ middleware: auth, handler }),
+        "middleware: is not a list of functions",
+      ],
+      [
+        "middleware listing a value that is no function",
+        // @ts-expect-error middleware listing a value that is no function
+        () => defineEndpoint({ middleware: [auth, "audit"], handler }),
+        "middleware: is not a list of functions",
+      ],
+      [
+        "an openapi value of the wrong kind",
+        // @ts-expect-error an openapi value of the wrong kind
+        () => defineEndpoint({ openapi: "x", handler }),
+        "openapi: is not an object or a function",
+      ],
+      [
+        "a plain h3 handler as a slot",
+        // @ts-expect-error a plain h3 handler as a slot
+        () => defineEndpoint({ get: defineHandler(handler) }),
+        "get: is not an object",
+      ],
+      [
+        "an endpoint as a slot",
+        // @ts-expect-error an endpoint as a slot
+        () => defineEndpoint({ get: defineEndpoint({ handler }) }),
+        "get: is not an object",
+      ],
+      [
+        "a slot without a handler",
+        // @ts-expect-error a slot without a handler
+        () => defineEndpoint({ get: { hander: handler } }),
+        "get: 'hander' is not an endpoint key",
+      ],
+    ])("refuses %s", (_, define, reason) => {
+      expect(define).toThrow(TypeError);
+      expect(define).toThrow(`defineEndpoint: ${reason}`);
     });
   });
 });
