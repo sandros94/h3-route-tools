@@ -1,3 +1,9 @@
+import type {
+  RequestBodyOf,
+  RequestHeadersOf,
+  RequestQueryOf,
+  ResponseBodyOf,
+} from "@nuxt/nitro-v3-server/request-types";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { type } from "arktype";
 import {
@@ -61,12 +67,6 @@ import type {
   WireOf,
 } from "./fixtures/endpoint-types.ts";
 import { Body, Headers, Issue, NotFound, Params } from "./fixtures/issue-api.ts";
-import type {
-  RequestBodyOf,
-  RequestHeadersOf,
-  RequestQueryOf,
-  ResponseBodyOf,
-} from "./fixtures/nuxt-request-types.ts";
 
 declare module "h3" {
   interface H3EventContext {
