@@ -15,7 +15,7 @@ import type {
 
 import { createEndpointHandler } from "./_internal/dispatch.ts";
 import { createRecord } from "./_internal/object.ts";
-import { shouldDecodeParams, isBodyValidated } from "./_internal/route-meta.ts";
+import { isBodyValidated, shouldDecodeParams } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
   InputOf,
@@ -37,8 +37,6 @@ import type {
   TypedFormData,
   TypedSearchParams,
 } from "./wire.ts";
-
-type Schema = StandardSchemaV1;
 
 /**
  * A media type or range without parameters, as `body` and `raw` keys take it.
@@ -172,18 +170,6 @@ export type MethodName = HTTPMethod | Lowercase<HTTPMethod>;
  */
 export type EndpointMethod = MethodName | readonly [MethodName, ...MethodName[]];
 
-type JSONMediaType = "application/json" | `${string}+json` | "application/*";
-
-type BodySchemas<B> = B extends Schema ? { readonly "application/json": B } : B;
-
-type JsonBodySchema<B> = ValuesOf<
-  Pick<BodySchemas<B>, Extract<keyof BodySchemas<B>, JSONMediaType>>
->;
-
-type OrUnknown<T> = [T] extends [never] ? unknown : T;
-
-type JsonOutput<V> = V extends { body: infer B } ? OutputOf<JsonBodySchema<B>> : never;
-
 /**
  * The request of an endpoint's handler event. Each reader validates the body once:
  *
@@ -208,8 +194,6 @@ export interface EndpointRequest<Json = unknown> extends Omit<
   clone: (() => EndpointRequest<Json>) & TypedServerRequest["clone"];
 }
 
-type BodyOutput<B> = OutputOf<ValuesOf<BodySchemas<Exclude<B, undefined>>>>;
-
 /**
  * The validated OUTPUT of the `params`, `query` and `headers` schemas, and a `body` reader resolving to the OUTPUT of the body schema the request matched.
  *
@@ -220,12 +204,10 @@ type BodyOutput<B> = OutputOf<ValuesOf<BodySchemas<Exclude<B, undefined>>>>;
 export type ValidatedInput<V> = {
   -readonly [
     K in keyof V as K extends "params" | "query" | "headers" | "body" ? K : never
-  ]-?: K extends "body" ? () => Promise<BodyOutput<V[K]>> : OutputOf<Exclude<V[K], undefined>>;
+  ]-?: K extends "body"
+    ? () => Promise<OutputOf<ValuesOf<BodySchemas<Exclude<V[K], undefined>>>>>
+    : OutputOf<Exclude<V[K], undefined>>;
 };
-
-type WithJsonBody<V> = [JsonOutput<V>] extends [never]
-  ? H3Event
-  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JsonOutput<V>> };
 
 /**
  * The event a handler receives: an h3 `H3Event` with the validated parts and the body reader on `context.validated`, and the JSON body OUTPUT behind `req.json()`.
@@ -233,22 +215,9 @@ type WithJsonBody<V> = [JsonOutput<V>] extends [never]
  * @example
  * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
  */
-export type EndpointEvent<V extends EndpointValidate = {}> = WithJsonBody<V> & {
+export type EndpointEvent<V extends EndpointValidate = {}> = WithJSONBody<V> & {
   readonly context: { readonly validated: ValidatedInput<V> };
 };
-
-type HasRawResponse<St> = St extends { response: infer R }
-  ? [keyof R] extends [never]
-    ? false
-    : true
-  : false;
-
-type ResponseInput<Rs> =
-  | ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>>
-  | Response
-  | HTTPResponse
-  | ReadableStream
-  | Blob;
 
 /**
  * What a handler may return. For a declared status, it is the INPUT of the status's response schema, a bare schema declaring status `200`. For a status without a schema or without a body, it is a `Response`, an h3 `HTTPResponse`, a `ReadableStream` or a `Blob`. Without a response schema, or for a raw status, it is anything.
@@ -262,111 +231,14 @@ export type HandlerReturn<V, St> =
   HasRawResponse<St> extends true
     ? unknown
     : V extends { response: infer Rs }
-      ? MaybePromise<ResponseInput<Rs>>
+      ? MaybePromise<
+          | ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>>
+          | Response
+          | HTTPResponse
+          | ReadableStream
+          | Blob
+        >
       : unknown;
-
-type Parameterized<K> = K extends `${string}${";" | " " | "\t" | "\n" | "\r"}${string}` ? K : never;
-
-type Unmatchable<K> = K extends "*/*"
-  ? never
-  : K extends `${infer Type}/*`
-    ? Type extends `${string}*${string}`
-      ? K
-      : never
-    : K extends `${string}*${string}`
-      ? K
-      : never;
-
-type CheckMediaTypes<T> = UnknownKeys<T, MediaType, "is not a media type"> &
-  UnknownKeys<
-    T,
-    Exclude<keyof T, Parameterized<keyof T>>,
-    "is not a media type: declare it without parameters or whitespace"
-  > &
-  UnknownKeys<
-    T,
-    Exclude<keyof T, Unmatchable<keyof T>>,
-    "is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)"
-  >;
-
-type Accepts<V, Item> = unknown extends V
-  ? true
-  : [Extract<V, Item>] extends [never]
-    ? false
-    : true;
-
-type LowercaseKeys<I> = {
-  [K in keyof I]: string extends K ? K : K extends Lowercase<K & string> ? K : never;
-}[keyof I];
-
-type HeaderValueKeys<I> = {
-  [K in keyof I]-?: Accepts<I[K], K extends "set-cookie" ? readonly unknown[] : string> extends true
-    ? K
-    : never;
-}[keyof I];
-
-type CheckHeaders<H> = H extends Schema
-  ? InputOf<H> extends infer I
-    ? I extends object
-      ? UnknownKeys<I, LowercaseKeys<I>, "is not lowercase, as Headers names are"> &
-          UnknownKeys<
-            I,
-            Exclude<keyof I, "content-type" | "content-length">,
-            "is not a response header to validate: h3 derives it from the body"
-          > &
-          UnknownKeys<
-            I,
-            HeaderValueKeys<I>,
-            "takes no string, the value of a header (set-cookie takes a list of strings)"
-          >
-      : { "the headers schema takes no object of header names": never }
-    : never
-  : {};
-
-type CheckDescriptor<D> = D extends Schema
-  ? {}
-  : [keyof D] extends [never]
-    ? { "declares neither headers nor body": never }
-    : UnknownKeys<D, keyof ResponseDescriptor, "is not a response key"> &
-        (D extends { headers: infer H } ? { headers: CheckHeaders<H> } : {});
-
-type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &
-  (V extends { body: infer B } ? { body: B extends Schema ? {} : CheckMediaTypes<B> } : {}) &
-  (V extends { response: infer Rs }
-    ? {
-        response: Rs extends Schema
-          ? {}
-          : UnknownKeys<Rs, number | `${number}`, "is not a status code"> & {
-              [S in keyof Rs]: CheckDescriptor<Rs[S]>;
-            };
-      }
-    : {});
-
-type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, "is not a raw key"> &
-  (St extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
-  (St extends { response: infer R }
-    ? {
-        response: UnknownKeys<R, number | `${number}`, "is not a status code"> & {
-          [S in keyof R]: CheckMediaTypes<R[S]>;
-        };
-      }
-    : {});
-
-type BodylessMethod = "GET" | "HEAD" | "get" | "head";
-
-type AnswersOnlyBodyless<M> = [M] extends [undefined]
-  ? false
-  : [M extends readonly MethodName[] ? M[number] : M] extends [BodylessMethod]
-    ? true
-    : false;
-
-type RefusedBody<T> = UnknownKeys<
-  T,
-  Exclude<keyof T, "body">,
-  "is never sent: Fetch sends no body with GET or HEAD"
->;
-
-type CheckBodyless<T, M> = AnswersOnlyBodyless<M> extends true ? RefusedBody<T> : {};
 
 /**
  * A single-form endpoint definition.
@@ -397,27 +269,6 @@ export interface SingleEndpointDef<
   openapi?: OpenAPIOperationOverride;
   handler: (event: EndpointEvent<V>) => R;
 }
-
-type StatusMap<Rs> = Rs extends Schema ? { 200: Rs } : { [K in keyof Rs as StatusKey<K>]: Rs[K] };
-
-type BodyOf<D> = D extends Schema
-  ? D
-  : D extends { readonly body: infer B extends Schema }
-    ? B
-    : never;
-
-/** The body schema of each status, without the statuses that declare none. */
-type BodyMap<Rs> = {
-  [K in keyof StatusMap<Rs> as [BodyOf<StatusMap<Rs>[K]>] extends [never] ? never : K]: BodyOf<
-    StatusMap<Rs>[K]
-  >;
-};
-
-type MergedResponse<Shared, Own> = Shared extends { readonly response: infer SharedRs }
-  ? Own extends { readonly response: infer OwnRs }
-    ? { readonly response: Omit<StatusMap<SharedRs>, keyof StatusMap<OwnRs>> & StatusMap<OwnRs> }
-    : { readonly response: SharedRs }
-  : Pick<Own, Extract<keyof Own, "response">>;
 
 /**
  * The schemas of one method of a multi-method endpoint: its own over the shared ones, as {@link SharedValidate} describes.
@@ -521,12 +372,6 @@ export interface OperationDefinition extends Readonly<
   readonly handler: EventHandler;
 }
 
-type DefinitionMethod<Ops> = "*" extends keyof Ops
-  ? keyof Ops extends "*"
-    ? undefined
-    : readonly HTTPMethod[] | undefined
-  : readonly Extract<keyof Ops, HTTPMethod>[];
-
 /**
  * What an endpoint exposes under its `~endpoint` key, as frozen plain data. The values it was given, such as schemas, JSON Schemas, `openapi` overrides and functions, are kept as they are. `method` lists the methods it answers, `undefined` for every method. `operations` is keyed by method, or by `"*"` for every method.
  *
@@ -544,110 +389,6 @@ export interface EndpointDefinition<
   readonly "operations": { readonly [M in keyof Ops]: OperationDefinition };
   readonly "~types"?: EndpointTypes<Ops, Form>;
 }
-
-type SchemaOf<V, K extends string> = V extends { readonly [P in K]: infer S } ? S : never;
-
-type PartInput<V, K extends string> = [SchemaOf<V, K>] extends [never]
-  ? unknown
-  : InputOf<SchemaOf<V, K>>;
-
-type JsonBodyInput<V> =
-  JsonBodySchema<SchemaOf<V, "body">> extends infer S
-    ? [S] extends [never]
-      ? never
-      : ClientInput<InputOf<S>, "json">
-    : never;
-
-type MediaBody<M, S> = M extends "multipart/form-data"
-  ? TypedFormData<ClientInput<InputOf<S>, "form-data">>
-  : M extends "application/x-www-form-urlencoded"
-    ? TypedSearchParams<ClientInput<InputOf<S>, "urlencoded">>
-    : BodyInit;
-
-type SchemaBodyInput<V> = [SchemaOf<V, "body">] extends [never]
-  ? {}
-  : BodySchemas<SchemaOf<V, "body">> extends infer B
-    ? {
-        [M in keyof B]: M extends JSONMediaType
-          ? ClientInput<InputOf<B[M]>, "json">
-          : MediaBody<M, B[M]>;
-      }
-    : never;
-
-type RawBodyInput<St> = St extends { readonly body: infer B } ? { [M in keyof B]: BodyInit } : {};
-
-type BodyInput<V, St> =
-  SchemaBodyInput<V> extends infer Schemas
-    ? RawBodyInput<St> extends infer Raws
-      ? [keyof Schemas | keyof Raws] extends [never]
-        ? unknown
-        : {
-            [M in keyof Schemas | keyof Raws]: M extends keyof Schemas
-              ? Schemas[M]
-              : Raws[M & keyof Raws];
-          }
-      : never
-    : never;
-
-type StatusKey<K> = K extends `${infer N extends number}` ? N : K;
-
-// A status declaring no body schema sends a Response of any body
-type WireBody<D> = [BodyOf<D>] extends [never] ? unknown : OutputOf<BodyOf<D>>;
-
-type SchemaResponses<V, R> = V extends { readonly response: infer Rs }
-  ? { [K in keyof StatusMap<Rs>]: WireBody<StatusMap<Rs>[K]> }
-  : { default: Writable<Awaited<R>> };
-
-type RawResponses<St> = St extends { readonly response: infer R }
-  ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
-  : {};
-
-/** The media types ofetch's `detectResponseType` reads as text, besides `text/*`. */
-type TextMediaType = "image/svg" | "application/xml" | "application/xhtml" | "application/html";
-
-/**
- * A raw media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is read as a string and any other media type as a `Blob`.
- */
-type DetectedBody<M> = M extends JSONMediaType | "*/*"
-  ? unknown
-  : M extends "text/event-stream"
-    ? ReadableStream<Uint8Array>
-    : M extends "text/*"
-      ? string | ReadableStream<Uint8Array>
-      : M extends `text/${string}` | TextMediaType
-        ? string
-        : Blob;
-
-/** A raw status as the client receives it by default, per media type it is sent as. */
-type RawWire<Media> = { [M in keyof Media]: DetectedBody<M> }[keyof Media];
-
-type RawWires<St> = St extends { readonly response: infer R }
-  ? { [K in keyof R as StatusKey<K>]: RawWire<R[K]> }
-  : {};
-
-type SchemaWires<V, R> = {
-  [S in keyof SchemaResponses<V, R>]: ResponseWire<SchemaResponses<V, R>[S]>;
-};
-
-type ResponseWires<V, St, R> = MergeStatuses<SchemaWires<V, R>, RawWires<St>>;
-
-type MergeStatuses<A, B> = {
-  [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never);
-};
-
-type Responses<Op> =
-  Op extends OperationTypes<infer V, infer St, infer R>
-    ? MergeStatuses<SchemaResponses<V, R>, RawResponses<St>>
-    : never;
-
-type Validates<V> = [
-  SchemaOf<V, "params"> | SchemaOf<V, "query"> | SchemaOf<V, "headers"> | SchemaOf<V, "body">,
-] extends [never]
-  ? false
-  : true;
-
-type ImplicitErrors<V, St> = (Validates<V> extends true ? { 400: ErrorWire } : {}) &
-  ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
 
 /**
  * The wire contract of one operation, as this library's client sends and receives it:
@@ -667,7 +408,7 @@ export type OperationWire<Op> =
         query: ClientInput<PartInput<V, "query">, "query">;
         headers: ClientInput<PartInput<V, "headers">, "headers">;
         body: BodyInput<V, St>;
-        response: ResponseWires<V, St, R>;
+        response: MergedStatuses<SchemaWires<V, R>, RawWires<St>>;
         errors: ImplicitErrors<V, St>;
       }
     : never;
@@ -681,17 +422,6 @@ export type OperationWire<Op> =
 export type EndpointWire<Ops extends OperationMap> = {
   [M in keyof Ops]: OperationWire<NonNullable<Ops[M]>>;
 };
-
-type ClientRequest<Op> =
-  Op extends OperationTypes<infer V>
-    ? {
-        body: OrUnknown<JsonBodyInput<V>>;
-        query: StringQuery<PartInput<V, "query">, OutputOf<SchemaOf<V, "query">>>;
-        headers: OperationWire<Op>["headers"];
-      }
-    : never;
-
-type ClientRequests<Ops> = ClientRequest<NonNullable<ValuesOf<Ops>>>;
 
 /**
  * The request stock clients, such as Nuxt's `$fetch` and fetchdts, read from an endpoint. That is the JSON body input, a string-only query and the headers input, each a union over methods.
@@ -737,22 +467,6 @@ export type Endpoint<
 export type AnyEndpoint = EventHandlerWithFetch<any, any> & {
   readonly "~endpoint": EndpointDefinition;
 };
-
-/** The type argument of a handler return that is not declared. */
-interface Absent {
-  readonly "~absent": true;
-}
-
-/**
- * Whether a handler return is not declared. A handler returning `any`, or `never` (one that only throws), still declares one.
- */
-type IsAbsent<R> = [0] extends [1 & R]
-  ? false
-  : [R] extends [never]
-    ? false
-    : [R] extends [Absent]
-      ? true
-      : false;
 
 /**
  * A multi-form endpoint definition: the schemas its methods share, then one definition per method.
@@ -815,75 +529,19 @@ export interface MultiEndpointDef<
   query?: MethodEndpointDef<VQuery, SQuery, RQuery, VS>;
 }
 
-type BodylessDef<V, St> = { validate?: RefusedBody<V>; raw?: RefusedBody<St> };
-
-type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
-
-type NotSingle = {
-  readonly handler?: undefined;
-  readonly method?: undefined;
-  readonly raw?: undefined;
-};
-
-type OperationKey<M> = M extends MethodName
-  ? Uppercase<M>
-  : M extends readonly MethodName[]
-    ? Uppercase<M[number]>
-    : "*";
-
-type SingleOperations<V extends EndpointValidate, M, St extends EndpointRaw, R> = {
-  readonly [K in OperationKey<M>]: OperationTypes<V, St, R>;
-};
-
-type SlotKey<M extends HTTPMethod, R> = IsAbsent<R> extends true ? never : M;
-
-type Slot<M extends HTTPMethod, VS, V, St, R> =
-  IsAbsent<R> extends true
-    ? {}
-    : { readonly [K in SlotKey<M, R>]: OperationTypes<MergedValidate<VS, V>, St, R> };
-
-type MultiOperations<
-  VS,
-  VGet,
-  SGet,
-  RGet,
-  VHead,
-  SHead,
-  RHead,
-  VPatch,
-  SPatch,
-  RPatch,
-  VPost,
-  SPost,
-  RPost,
-  VPut,
-  SPut,
-  RPut,
-  VDelete,
-  SDelete,
-  RDelete,
-  VConnect,
-  SConnect,
-  RConnect,
-  VOptions,
-  SOptions,
-  ROptions,
-  VTrace,
-  STrace,
-  RTrace,
-  VQuery,
-  SQuery,
-  RQuery,
-> = Slot<"GET", VS, VGet, SGet, RGet> &
-  Slot<"HEAD", VS, VHead, SHead, RHead> &
-  Slot<"PATCH", VS, VPatch, SPatch, RPatch> &
-  Slot<"POST", VS, VPost, SPost, RPost> &
-  Slot<"PUT", VS, VPut, SPut, RPut> &
-  Slot<"DELETE", VS, VDelete, SDelete, RDelete> &
-  Slot<"CONNECT", VS, VConnect, SConnect, RConnect> &
-  Slot<"OPTIONS", VS, VOptions, SOptions, ROptions> &
-  Slot<"TRACE", VS, VTrace, STrace, RTrace> &
-  Slot<"QUERY", VS, VQuery, SQuery, RQuery>;
+/**
+ * The input of an endpoint's handler event: the validated `params`, `query` and `headers`, a `body` reader resolving to the body OUTPUT, and the request. Parts without a schema hold h3's raw values.
+ *
+ * @example
+ * type Input = EndpointInput<EndpointEvent<{ params: typeof IssueParams }>>;
+ */
+export interface EndpointInput<E extends H3Event = H3Event> {
+  params: PartOr<ValidatedOf<E>, "params", NonNullable<H3EventContext["params"]>>;
+  query: PartOr<ValidatedOf<E>, "query", NonNullable<EventHandlerRequest["query"]>>;
+  headers: PartOr<ValidatedOf<E>, "headers", Record<string, string>>;
+  body: PartOr<ValidatedOf<E>, "body", () => Promise<unknown>>;
+  req: E["req"];
+}
 
 /**
  * Defines an endpoint for one contract, a `handler` with an optional `method`. It can also define several methods sharing schemas, with `get`, `post` and the other method keys. Returns a plain h3 handler.
@@ -982,75 +640,27 @@ export function defineEndpoint<
     [0] extends [1 & H]
     ? Endpoint<SingleOperations<V, M, St, unknown>, "single">
     : Endpoint<
-        MultiOperations<
-          VS,
-          VGet,
-          SGet,
-          RGet,
-          VHead,
-          SHead,
-          RHead,
-          VPatch,
-          SPatch,
-          RPatch,
-          VPost,
-          SPost,
-          RPost,
-          VPut,
-          SPut,
-          RPut,
-          VDelete,
-          SDelete,
-          RDelete,
-          VConnect,
-          SConnect,
-          RConnect,
-          VOptions,
-          SOptions,
-          ROptions,
-          VTrace,
-          STrace,
-          RTrace,
-          VQuery,
-          SQuery,
-          RQuery
-        >,
+        MethodOperation<"GET", VS, VGet, SGet, RGet> &
+          MethodOperation<"HEAD", VS, VHead, SHead, RHead> &
+          MethodOperation<"PATCH", VS, VPatch, SPatch, RPatch> &
+          MethodOperation<"POST", VS, VPost, SPost, RPost> &
+          MethodOperation<"PUT", VS, VPut, SPut, RPut> &
+          MethodOperation<"DELETE", VS, VDelete, SDelete, RDelete> &
+          MethodOperation<"CONNECT", VS, VConnect, SConnect, RConnect> &
+          MethodOperation<"OPTIONS", VS, VOptions, SOptions, ROptions> &
+          MethodOperation<"TRACE", VS, VTrace, STrace, RTrace> &
+          MethodOperation<"QUERY", VS, VQuery, SQuery, RQuery>,
         "multi"
       >
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
 export function defineEndpoint(def: object): AnyEndpoint {
   const definition = buildEndpointDefinition(def);
   const handler = createEndpointHandler(definition, def as Pick<MultiEndpointDef, "middleware">);
+
   return Object.defineProperty(handler, ENDPOINT_KEY, {
     value: definition,
     enumerable: true,
   }) as unknown as AnyEndpoint;
-}
-
-type RawParams = NonNullable<H3EventContext["params"]>;
-type RawQuery = NonNullable<EventHandlerRequest["query"]>;
-type RawHeaders = Record<string, string>;
-
-type ValidatedOf<E extends H3Event> = E["context"] extends { readonly validated: infer Parts }
-  ? Parts
-  : {};
-
-type PartOr<Parts, K extends string, Raw> = Parts extends { readonly [P in K]: infer Out }
-  ? Out
-  : Raw;
-
-/**
- * The input of an endpoint's handler event: the validated `params`, `query` and `headers`, a `body` reader resolving to the body OUTPUT, and the request. Parts without a schema hold h3's raw values.
- *
- * @example
- * type Input = EndpointInput<EndpointEvent<{ params: typeof IssueParams }>>;
- */
-export interface EndpointInput<E extends H3Event = H3Event> {
-  params: PartOr<ValidatedOf<E>, "params", RawParams>;
-  query: PartOr<ValidatedOf<E>, "query", RawQuery>;
-  headers: PartOr<ValidatedOf<E>, "headers", RawHeaders>;
-  body: PartOr<ValidatedOf<E>, "body", () => Promise<unknown>>;
-  req: E["req"];
 }
 
 /**
@@ -1074,6 +684,7 @@ export interface EndpointInput<E extends H3Event = H3Event> {
 export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> {
   const validated: Partial<Record<"params" | "query" | "headers" | "body", unknown>> =
     (event.context as { validated?: object }).validated ?? {};
+
   return {
     params: Object.hasOwn(validated, "params")
       ? validated.params
@@ -1082,16 +693,341 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers
       : createRecord(event.req.headers),
-    body: Object.hasOwn(validated, "body") ? validated.body : () => unvalidatedBody(event),
+    body: Object.hasOwn(validated, "body")
+      ? validated.body
+      : async () => {
+          if (isBodyValidated(event)) {
+            throw new TypeError(
+              "getEndpointInput: body() is read in the handler, once its schema validated it: a middleware reading it would leave no body to validate",
+            );
+          }
+
+          return readBody(event);
+        },
     req: event.req,
   } as EndpointInput<E>;
 }
 
-async function unvalidatedBody(event: H3Event): Promise<unknown> {
-  if (isBodyValidated(event)) {
-    throw new TypeError(
-      "getEndpointInput: body() is read in the handler, once its schema validated it: a middleware reading it would leave no body to validate",
-    );
-  }
-  return readBody(event);
+// #region internal
+
+type Schema = StandardSchemaV1;
+
+type JSONMediaType = "application/json" | `${string}+json` | "application/*";
+
+type BodySchemas<B> = B extends Schema ? { readonly "application/json": B } : B;
+
+type JSONBodySchema<B> = ValuesOf<
+  Pick<BodySchemas<B>, Extract<keyof BodySchemas<B>, JSONMediaType>>
+>;
+
+type OrUnknown<T> = [T] extends [never] ? unknown : T;
+
+type JSONBodyOutput<V> = V extends { body: infer B } ? OutputOf<JSONBodySchema<B>> : never;
+
+type WithJSONBody<V> = [JSONBodyOutput<V>] extends [never]
+  ? H3Event
+  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JSONBodyOutput<V>> };
+
+type HasRawResponse<St> = St extends { response: infer R }
+  ? [keyof R] extends [never]
+    ? false
+    : true
+  : false;
+
+type Parameterized<K> = K extends `${string}${";" | " " | "\t" | "\n" | "\r"}${string}` ? K : never;
+
+type Unmatchable<K> = K extends "*/*"
+  ? never
+  : K extends `${infer Type}/*`
+    ? Type extends `${string}*${string}`
+      ? K
+      : never
+    : K extends `${string}*${string}`
+      ? K
+      : never;
+
+type CheckMediaTypes<T> = UnknownKeys<T, MediaType, "is not a media type"> &
+  UnknownKeys<
+    T,
+    Exclude<keyof T, Parameterized<keyof T>>,
+    "is not a media type: declare it without parameters or whitespace"
+  > &
+  UnknownKeys<
+    T,
+    Exclude<keyof T, Unmatchable<keyof T>>,
+    "is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)"
+  >;
+
+type CanTake<V, Item> = unknown extends V
+  ? true
+  : [Extract<V, Item>] extends [never]
+    ? false
+    : true;
+
+type LowercaseKeys<I> = {
+  [K in keyof I]: string extends K ? K : K extends Lowercase<K & string> ? K : never;
+}[keyof I];
+
+type HeaderValueKeys<I> = {
+  [K in keyof I]-?: CanTake<I[K], K extends "set-cookie" ? readonly unknown[] : string> extends true
+    ? K
+    : never;
+}[keyof I];
+
+type CheckHeaders<H> = H extends Schema
+  ? InputOf<H> extends infer I
+    ? I extends object
+      ? UnknownKeys<I, LowercaseKeys<I>, "is not lowercase, as Headers names are"> &
+          UnknownKeys<
+            I,
+            Exclude<keyof I, "content-type" | "content-length">,
+            "is not a response header to validate: h3 derives it from the body"
+          > &
+          UnknownKeys<
+            I,
+            HeaderValueKeys<I>,
+            "takes no string, the value of a header (set-cookie takes a list of strings)"
+          >
+      : { "the headers schema takes no object of header names": never }
+    : never
+  : {};
+
+type CheckDescriptor<D> = D extends Schema
+  ? {}
+  : [keyof D] extends [never]
+    ? { "declares neither headers nor body": never }
+    : UnknownKeys<D, keyof ResponseDescriptor, "is not a response key"> &
+        (D extends { headers: infer H } ? { headers: CheckHeaders<H> } : {});
+
+type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &
+  (V extends { body: infer B } ? { body: B extends Schema ? {} : CheckMediaTypes<B> } : {}) &
+  (V extends { response: infer Rs }
+    ? {
+        response: Rs extends Schema
+          ? {}
+          : UnknownKeys<Rs, number | `${number}`, "is not a status code"> & {
+              [S in keyof Rs]: CheckDescriptor<Rs[S]>;
+            };
+      }
+    : {});
+
+type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, "is not a raw key"> &
+  (St extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
+  (St extends { response: infer R }
+    ? {
+        response: UnknownKeys<R, number | `${number}`, "is not a status code"> & {
+          [S in keyof R]: CheckMediaTypes<R[S]>;
+        };
+      }
+    : {});
+
+type IsBodylessOnly<M> = [M] extends [undefined]
+  ? false
+  : [M extends readonly MethodName[] ? M[number] : M] extends ["GET" | "HEAD" | "get" | "head"]
+    ? true
+    : false;
+
+type RefusedBody<T> = UnknownKeys<
+  T,
+  Exclude<keyof T, "body">,
+  "is never sent: Fetch sends no body with GET or HEAD"
+>;
+
+type CheckBodyless<T, M> = IsBodylessOnly<M> extends true ? RefusedBody<T> : {};
+
+type StatusMap<Rs> = Rs extends Schema ? { 200: Rs } : { [K in keyof Rs as StatusKey<K>]: Rs[K] };
+
+type BodyOf<D> = D extends Schema
+  ? D
+  : D extends { readonly body: infer B extends Schema }
+    ? B
+    : never;
+
+/** The body schema of each status, without the statuses that declare none. */
+type BodyMap<Rs> = {
+  [K in keyof StatusMap<Rs> as [BodyOf<StatusMap<Rs>[K]>] extends [never] ? never : K]: BodyOf<
+    StatusMap<Rs>[K]
+  >;
+};
+
+type MergedResponse<Shared, Own> = Shared extends { readonly response: infer SharedRs }
+  ? Own extends { readonly response: infer OwnRs }
+    ? { readonly response: Omit<StatusMap<SharedRs>, keyof StatusMap<OwnRs>> & StatusMap<OwnRs> }
+    : { readonly response: SharedRs }
+  : Pick<Own, Extract<keyof Own, "response">>;
+
+type DefinitionMethod<Ops> = "*" extends keyof Ops
+  ? keyof Ops extends "*"
+    ? undefined
+    : readonly HTTPMethod[] | undefined
+  : readonly Extract<keyof Ops, HTTPMethod>[];
+
+type SchemaOf<V, K extends string> = V extends { readonly [P in K]: infer S } ? S : never;
+
+type PartInput<V, K extends string> = [SchemaOf<V, K>] extends [never]
+  ? unknown
+  : InputOf<SchemaOf<V, K>>;
+
+type JSONBodyInput<V> =
+  JSONBodySchema<SchemaOf<V, "body">> extends infer S
+    ? [S] extends [never]
+      ? never
+      : ClientInput<InputOf<S>, "json">
+    : never;
+
+type MediaBody<M, S> = M extends "multipart/form-data"
+  ? TypedFormData<ClientInput<InputOf<S>, "form-data">>
+  : M extends "application/x-www-form-urlencoded"
+    ? TypedSearchParams<ClientInput<InputOf<S>, "urlencoded">>
+    : BodyInit;
+
+type SchemaBodyInput<V> = [SchemaOf<V, "body">] extends [never]
+  ? {}
+  : BodySchemas<SchemaOf<V, "body">> extends infer B
+    ? {
+        [M in keyof B]: M extends JSONMediaType
+          ? ClientInput<InputOf<B[M]>, "json">
+          : MediaBody<M, B[M]>;
+      }
+    : never;
+
+type RawBodyInput<St> = St extends { readonly body: infer B } ? { [M in keyof B]: BodyInit } : {};
+
+type BodyInput<V, St> =
+  SchemaBodyInput<V> extends infer Schemas
+    ? RawBodyInput<St> extends infer Raws
+      ? [keyof Schemas | keyof Raws] extends [never]
+        ? unknown
+        : {
+            [M in keyof Schemas | keyof Raws]: M extends keyof Schemas
+              ? Schemas[M]
+              : Raws[M & keyof Raws];
+          }
+      : never
+    : never;
+
+type StatusKey<K> = K extends `${infer N extends number}` ? N : K;
+
+// A status declaring no body schema sends a Response of any body
+type WireBody<D> = [BodyOf<D>] extends [never] ? unknown : OutputOf<BodyOf<D>>;
+
+type SchemaResponses<V, R> = V extends { readonly response: infer Rs }
+  ? { [K in keyof StatusMap<Rs>]: WireBody<StatusMap<Rs>[K]> }
+  : { default: Writable<Awaited<R>> };
+
+type RawResponses<St> = St extends { readonly response: infer R }
+  ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
+  : {};
+
+/**
+ * A raw media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is read as a string and any other media type as a `Blob`.
+ */
+type DetectedBody<M> = M extends JSONMediaType | "*/*"
+  ? unknown
+  : M extends "text/event-stream"
+    ? ReadableStream<Uint8Array>
+    : M extends "text/*"
+      ? string | ReadableStream<Uint8Array>
+      : M extends
+            | `text/${string}`
+            | "image/svg"
+            | "application/xml"
+            | "application/xhtml"
+            | "application/html"
+        ? string
+        : Blob;
+
+/** A raw status as the client receives it by default, per media type it is sent as. */
+type RawWire<Media> = { [M in keyof Media]: DetectedBody<M> }[keyof Media];
+
+type RawWires<St> = St extends { readonly response: infer R }
+  ? { [K in keyof R as StatusKey<K>]: RawWire<R[K]> }
+  : {};
+
+type SchemaWires<V, R> = {
+  [S in keyof SchemaResponses<V, R>]: ResponseWire<SchemaResponses<V, R>[S]>;
+};
+
+type MergedStatuses<A, B> = {
+  [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never);
+};
+
+type Responses<Op> =
+  Op extends OperationTypes<infer V, infer St, infer R>
+    ? MergedStatuses<SchemaResponses<V, R>, RawResponses<St>>
+    : never;
+
+type HasRequestSchema<V> = [
+  SchemaOf<V, "params"> | SchemaOf<V, "query"> | SchemaOf<V, "headers"> | SchemaOf<V, "body">,
+] extends [never]
+  ? false
+  : true;
+
+type ImplicitErrors<V, St> = (HasRequestSchema<V> extends true ? { 400: ErrorWire } : {}) &
+  ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
+
+type ClientRequest<Op> =
+  Op extends OperationTypes<infer V>
+    ? {
+        body: OrUnknown<JSONBodyInput<V>>;
+        query: StringQuery<PartInput<V, "query">, OutputOf<SchemaOf<V, "query">>>;
+        headers: OperationWire<Op>["headers"];
+      }
+    : never;
+
+type ClientRequests<Ops> = ClientRequest<NonNullable<ValuesOf<Ops>>>;
+
+/** The type argument of a handler return that is not declared. */
+interface Absent {
+  readonly "~absent": true;
 }
+
+/**
+ * Whether a handler return is not declared. A handler returning `any`, or `never` (one that only throws), still declares one.
+ */
+type IsAbsent<R> = [0] extends [1 & R]
+  ? false
+  : [R] extends [never]
+    ? false
+    : [R] extends [Absent]
+      ? true
+      : false;
+
+type BodylessDef<V, St> = { validate?: RefusedBody<V>; raw?: RefusedBody<St> };
+
+type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
+
+type NotSingle = {
+  readonly handler?: undefined;
+  readonly method?: undefined;
+  readonly raw?: undefined;
+};
+
+type SingleOperationKeys<M> = M extends MethodName
+  ? Uppercase<M>
+  : M extends readonly MethodName[]
+    ? Uppercase<M[number]>
+    : "*";
+
+type SingleOperations<V extends EndpointValidate, M, St extends EndpointRaw, R> = {
+  readonly [K in SingleOperationKeys<M>]: OperationTypes<V, St, R>;
+};
+
+type MethodOperationKey<M extends HTTPMethod, R> = IsAbsent<R> extends true ? never : M;
+
+type MethodOperation<M extends HTTPMethod, VS, V, St, R> =
+  IsAbsent<R> extends true
+    ? {}
+    : { readonly [K in MethodOperationKey<M, R>]: OperationTypes<MergedValidate<VS, V>, St, R> };
+
+type ValidatedOf<E extends H3Event> = E["context"] extends { readonly validated: infer Parts }
+  ? Parts
+  : {};
+
+type PartOr<Parts, K extends string, Unvalidated> = Parts extends {
+  readonly [P in K]: infer Out;
+}
+  ? Out
+  : Unvalidated;
+
+// #endregion

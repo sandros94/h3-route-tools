@@ -40,10 +40,10 @@ const { writeRouteTypes } = await import("h3-route-tools/nitro");
 
 const nitro = await createNitro({ rootDir: resolve(dir), dev: false });
 try {
-  const changed = await writeRouteTypes(nitro);
+  const writtenFiles = await writeRouteTypes(nitro);
   console.log(
-    changed.length > 0
-      ? `route-tools: wrote ${changed.join(", ")}`
+    writtenFiles.length > 0
+      ? `route-tools: wrote ${writtenFiles.join(", ")}`
       : "route-tools: types up to date",
   );
 } finally {

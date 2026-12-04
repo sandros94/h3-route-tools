@@ -27,7 +27,7 @@ export type ClientChannel = "json" | "query" | "form-data" | "urlencoded" | "hea
 export type ClientInput<I, Channel extends ClientChannel> = unknown extends I
   ? unknown
   : Channel extends "json"
-    ? ClientJson<I>
+    ? ClientJSON<I>
     : Channel extends "query"
       ? { [K in keyof I]: QueryValue<I[K]> }
       : Channel extends "form-data"
@@ -65,7 +65,13 @@ export interface TypedSearchParams<Entries> extends URLSearchParams {
  * type Body = ResponseWire<{ at: Date }>; // { at: string }
  * type Empty = ResponseWire<null>; // ""
  */
-export type ResponseWire<T> = T extends Response | HTTPResponse | RawBody
+export type ResponseWire<T> = T extends
+  | Response
+  | HTTPResponse
+  | ReadableStream
+  | Blob
+  | ArrayBuffer
+  | ArrayBufferView
   ? unknown
   : T extends void | null
     ? ""
@@ -80,15 +86,24 @@ export type ResponseWire<T> = T extends Response | HTTPResponse | RawBody
 export type ErrorWire = { [K in keyof Omit<ErrorBody, "body">]: ErrorBody[K] };
 
 /**
- * The JSON body of the `500` a throwing handler gets, as {@link ErrorWire} without a sure `message`.
- * h3 sends `message`, and nitro's production error handler leaves it out.
+ * The JSON body of the `500` a throwing handler gets, as {@link ErrorWire} without a sure `message`. h3 sends `message`, and nitro's production error handler leaves it out.
  *
  * @example
  * const error: UnhandledErrorWire = { status: 500, unhandled: true };
  */
 export type UnhandledErrorWire = Omit<ErrorWire, "message"> & { message?: string };
 
-type RawBody = ReadableStream | Blob | ArrayBuffer | ArrayBufferView;
+/**
+ * The string-only query a stock client sends: the strings and string arrays of the query input. A coercing input is narrowed by its output, such as `${number}` for a number.
+ *
+ * @example
+ * type Query = StringQuery<{ limit?: unknown }, { limit: number }>; // { limit?: `${number}` }
+ */
+export type StringQuery<I, O> = unknown extends I
+  ? EventHandlerRequest["query"]
+  : StringQueryOf<ClientInput<I, "query">, O>;
+
+// #region internal
 
 type PlainObject = { readonly [key: string]: unknown };
 
@@ -96,32 +111,32 @@ type ToJSON<R> = { toJSON(key: string): R };
 
 type StringIn<T> = unknown extends T ? string : Extract<T, string>;
 
-type NumBool<S> =
+type NumberOrBooleanOf<S> =
   | (`${number}` extends S ? number : S extends `${infer N extends number}` ? N : never)
   | ("true" extends S ? true : never)
   | ("false" extends S ? false : never);
 
 type Stringified<S> =
   | S
-  | NumBool<S>
+  | NumberOrBooleanOf<S>
   | (`${bigint}` extends S ? bigint : S extends `${infer B extends bigint}` ? B : never)
   | ("null" extends S ? null : never);
 
-type ClientJson<T> = unknown extends T ? unknown : JsonOrToJSON<JsonNode<T>>;
+type ClientJSON<T> = unknown extends T ? unknown : JSONOrToJSON<JSONNode<T>>;
 
-type JsonOrToJSON<N> = [N] extends [never] ? never : N | ToJSON<N>;
+type JSONOrToJSON<N> = [N] extends [never] ? never : N | ToJSON<N>;
 
-type JsonNode<T> = T extends string | number | boolean | null | undefined
+type JSONNode<T> = T extends string | number | boolean | null | undefined
   ? T
   : T extends readonly unknown[]
-    ? { readonly [K in keyof T]: JsonElement<T[K]> }
+    ? { readonly [K in keyof T]: JSONElement<T[K]> }
     : T extends object
       ? HasMethods<T> extends true
         ? never
-        : { [K in keyof T]: ClientJson<T[K]> }
+        : { [K in keyof T]: ClientJSON<T[K]> }
       : never;
 
-type JsonElement<E> = Exclude<ClientJson<E>, undefined> | (null extends E ? undefined : never);
+type JSONElement<E> = Exclude<ClientJSON<E>, undefined> | (null extends E ? undefined : never);
 
 type HasMethods<T> = [
   {
@@ -149,13 +164,13 @@ type AnyLength<Scalar, V> = [Scalar] extends [never]
 
 type QueryScalar<S> =
   | S
-  | NumBool<S>
+  | NumberOrBooleanOf<S>
   | ("" extends S ? null : never)
   | (string extends S ? PlainObject | ToJSON<unknown> : never);
 
 type QueryElement<S> =
   | S
-  | NumBool<S>
+  | NumberOrBooleanOf<S>
   | ("null" extends S ? null : never)
   | ("undefined" extends S ? undefined : never)
   | (string extends S ? PlainObject | ToJSON<unknown> | readonly unknown[] : never);
@@ -220,16 +235,6 @@ type TextValue<T> = unknown extends T
     ? never
     : TextScalar<Extract<T, string>>;
 
-/**
- * The string-only query a stock client sends: the strings and string arrays of the query input. A coercing input is narrowed by its output, such as `${number}` for a number.
- *
- * @example
- * type Query = StringQuery<{ limit?: unknown }, { limit: number }>; // { limit?: `${number}` }
- */
-export type StringQuery<I, O> = unknown extends I
-  ? EventHandlerRequest["query"]
-  : StringQueryOf<ClientInput<I, "query">, O>;
-
 type StringQueryOf<Q, O> = {
   [K in keyof Q]: StringQueryValue<Q[K], K extends keyof O ? O[K] : unknown>;
 };
@@ -247,7 +252,9 @@ type CoercedString<O> = [O] extends [number]
 type StringArray<A> = A extends readonly [] | readonly [unknown]
   ? never
   : A extends readonly [unknown, unknown, ...unknown[]]
-    ? [ArrayString<A>, ArrayString<A>, ...ArrayString<A>[]]
-    : ArrayString<A>[];
+    ? [StringElementOf<A>, StringElementOf<A>, ...StringElementOf<A>[]]
+    : StringElementOf<A>[];
 
-type ArrayString<A> = Extract<A extends readonly (infer E)[] ? E : never, string>;
+type StringElementOf<A> = Extract<A extends readonly (infer E)[] ? E : never, string>;
+
+// #endregion

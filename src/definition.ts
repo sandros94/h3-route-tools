@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { HTTPMethod, Middleware } from "h3";
 
-import { isMediaTypeKey, explainMediaTypeKey } from "./_internal/media-type.ts";
+import { explainMediaTypeKey, isMediaTypeKey } from "./_internal/media-type.ts";
 import { withoutUndefined } from "./_internal/object.ts";
 import type {
   AnyEndpoint,
@@ -12,24 +12,16 @@ import type {
   MultiEndpointDef,
   OpenAPIOperationOverride,
   OperationDefinition,
+  RawMediaTypes,
   ResponseDescriptor,
   SharedValidate,
   SingleEndpointDef,
   StatusSchemas,
-  RawMediaTypes,
 } from "./endpoint.ts";
-
-/**
- * The own property of an endpoint handler that holds its definition.
- *
- * @example
- * const isEndpoint = Object.hasOwn(handler, ENDPOINT_KEY);
- */
-export const ENDPOINT_KEY = "~endpoint";
 
 const VERSION = 1;
 
-const METHODS = {
+const METHOD_BY_KEY = {
   get: "GET",
   head: "HEAD",
   patch: "PATCH",
@@ -42,22 +34,16 @@ const METHODS = {
   query: "QUERY",
 } as const satisfies { readonly [M in HTTPMethod as Lowercase<M>]: M };
 
-const BODYLESS: ReadonlySet<HTTPMethod> = new Set(["GET", "HEAD"]);
+const BODYLESS_METHODS: ReadonlySet<HTTPMethod> = new Set(["GET", "HEAD"]);
 
-const METHOD_NAMES = new Map(
-  Object.values(METHODS).flatMap((method): [string, HTTPMethod][] => [
+const METHOD_BY_NAME = new Map(
+  Object.values(METHOD_BY_KEY).flatMap((method): [string, HTTPMethod][] => [
     [method, method],
     [method.toLowerCase(), method],
   ]),
 );
 
-type KeyList<T> = { readonly [K in keyof Required<T>]: true };
-
-function knownKeys<T>(keys: KeyList<T>): (key: string) => boolean {
-  return (key) => Object.hasOwn(keys, key);
-}
-
-const isSingleKey = knownKeys<SingleEndpointDef>({
+const isSingleKey = createKeyPredicate<SingleEndpointDef>({
   method: true,
   decodeParams: true,
   validate: true,
@@ -66,60 +52,43 @@ const isSingleKey = knownKeys<SingleEndpointDef>({
   openapi: true,
   handler: true,
 });
-const isSharedKey = knownKeys<Omit<MultiEndpointDef, Lowercase<HTTPMethod>>>({
+const isSharedKey = createKeyPredicate<Omit<MultiEndpointDef, Lowercase<HTTPMethod>>>({
   decodeParams: true,
   validate: true,
   middleware: true,
   openapi: true,
 });
-const isMethodDefKey = knownKeys<MethodEndpointDef>({
+const isMethodDefKey = createKeyPredicate<MethodEndpointDef>({
   validate: true,
   raw: true,
   middleware: true,
   openapi: true,
   handler: true,
 });
-const isMethodValidateKey = knownKeys<MethodValidate>({
+const isMethodValidateKey = createKeyPredicate<MethodValidate>({
   query: true,
   headers: true,
   body: true,
   response: true,
   onError: true,
 });
-const isValidateKey = (key: string) => key === "params" || isMethodValidateKey(key);
-const isSharedValidateKey = knownKeys<SharedValidate>({
+const isSharedValidateKey = createKeyPredicate<SharedValidate>({
   params: true,
   query: true,
   headers: true,
   response: true,
   onError: true,
 });
-const isResponseKey = knownKeys<ResponseDescriptor>({ headers: true, body: true });
-const isRawKey = knownKeys<EndpointRaw>({ body: true, response: true });
-const isStatus = (key: string) => /^[1-5]\d\d$/.test(key);
+const isResponseKey = createKeyPredicate<ResponseDescriptor>({ headers: true, body: true });
+const isRawKey = createKeyPredicate<EndpointRaw>({ body: true, response: true });
 
-type Raw = { readonly [key: string]: unknown };
-
-interface Layers {
-  readonly params: StandardSchemaV1 | undefined;
-  readonly query: StandardSchemaV1 | undefined;
-  readonly headers: StandardSchemaV1 | undefined;
-  readonly responses: Responses;
-  readonly onError: Function | undefined;
-  readonly decodeParams: boolean | undefined;
-  readonly openapi: readonly OpenAPIOperationOverride[];
-  readonly middleware: readonly Middleware[];
-}
-
-interface At {
-  readonly at: string;
-}
-
-interface KeyCheck extends At {
-  readonly known: (key: string) => boolean;
-  readonly what: string;
-  readonly hint?: (key: string) => string | undefined;
-}
+/**
+ * The own property of an endpoint handler that holds its definition.
+ *
+ * @example
+ * const isEndpoint = Object.hasOwn(handler, ENDPOINT_KEY);
+ */
+export const ENDPOINT_KEY = "~endpoint";
 
 /**
  * Reads the definition of an endpoint. Returns `undefined` for anything else, such as a plain h3 handler or an endpoint of an incompatible h3-route-tools version. A value typed `any`, or cast to an endpoint, can still read as `undefined`.
@@ -132,7 +101,11 @@ export function getEndpointDefinition<E extends AnyEndpoint>(handler: E): E["~en
 export function getEndpointDefinition(handler: unknown): EndpointDefinition | undefined;
 export function getEndpointDefinition(handler: unknown): EndpointDefinition | undefined {
   if (typeof handler !== "function" || !Object.hasOwn(handler, ENDPOINT_KEY)) return undefined;
-  const definition = (handler as Partial<Record<typeof ENDPOINT_KEY, Raw | null>>)[ENDPOINT_KEY];
+
+  const definition = (handler as Partial<Record<typeof ENDPOINT_KEY, UnknownRecord | null>>)[
+    ENDPOINT_KEY
+  ];
+
   return definition?.version === VERSION
     ? (definition as unknown as EndpointDefinition)
     : undefined;
@@ -144,112 +117,242 @@ export function getEndpointDefinition(handler: unknown): EndpointDefinition | un
  * @example
  * const definition = buildEndpointDefinition({ method: "GET", handler: () => "ok" });
  */
-export function buildEndpointDefinition(def: object): EndpointDefinition {
-  const raw = record(def, { at: "" });
-  return raw.handler === undefined ? multiDefinition(raw) : singleDefinition(raw);
-}
+export function buildEndpointDefinition(input: object): EndpointDefinition {
+  const def = requireObject(input, { at: "" });
 
-function singleDefinition(def: Raw): EndpointDefinition {
-  checkKeys(def, { at: "", known: isSingleKey, what: "an endpoint key" });
-  const method = def.method === undefined ? undefined : methodList(def.method, { at: "method." });
-  const layers: Layers = {
-    params: undefined,
-    query: undefined,
-    headers: undefined,
-    responses: {},
-    onError: undefined,
-    decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
-    openapi: [],
-    middleware: [],
-  };
-  const operation = operationOf(def, { at: "", known: isValidateKey, layers });
-  if (method?.every((m) => BODYLESS.has(m))) refuseBody(operation, { at: "" });
-  return Object.freeze({
-    version: VERSION,
-    form: "single",
-    method,
-    operations: Object.freeze(Object.fromEntries((method ?? ["*"]).map((m) => [m, operation]))),
-  });
-}
+  if (def.handler !== undefined) {
+    assertKnownKeys(def, { at: "", isKnownKey: isSingleKey, expected: "an endpoint key" });
 
-function multiDefinition(def: Raw): EndpointDefinition {
-  checkKeys(def, {
-    at: "",
-    known: (key) => isSharedKey(key) || Object.hasOwn(METHODS, key),
-    what: "an endpoint key",
-  });
-  const validate = def.validate === undefined ? {} : record(def.validate, { at: "validate." });
-  checkKeys(validate, {
-    at: "validate.",
-    known: isSharedValidateKey,
-    what: "a shared validate key",
-  });
-  const layers: Layers = {
-    params: optionalSchema(validate.params, { at: "validate.params." }),
-    query: optionalSchema(validate.query, { at: "validate.query." }),
-    headers: optionalSchema(validate.headers, { at: "validate.headers." }),
-    responses: responsesOf(validate.response, { at: "validate.response." }),
-    onError: optionalFunction(validate.onError, { at: "validate.onError." }),
-    decodeParams: optionalBoolean(def.decodeParams, { at: "decodeParams." }),
-    openapi: openapiOf(def.openapi, { at: "openapi." }),
-    middleware: middlewareOf(def.middleware, { at: "middleware." }),
-  };
-  const operations: Partial<Record<HTTPMethod, OperationDefinition>> = {};
-  for (const [key, slot] of entries(def)) {
-    if (!Object.hasOwn(METHODS, key)) continue;
-    const method = METHODS[key as keyof typeof METHODS];
-    const at = `${key}.`;
-    const def = record(slot, { at });
-    checkKeys(def, { at, known: isMethodDefKey, what: "an endpoint key" });
-    operations[method] = operationOf(def, { at, known: isMethodValidateKey, layers });
-    if (BODYLESS.has(method)) refuseBody(operations[method], { at });
+    const names =
+      typeof def.method === "string"
+        ? [def.method]
+        : Array.isArray(def.method)
+          ? def.method
+          : undefined;
+    if (def.method !== undefined && !names) {
+      refuse({ at: "method.", reason: "is not a method or a list of methods" });
+    }
+    if (names?.length === 0) refuse({ at: "method.", reason: "lists no method" });
+    const methods =
+      names &&
+      Object.freeze(
+        names.map(
+          (name: unknown) =>
+            (typeof name === "string" ? METHOD_BY_NAME.get(name) : undefined) ??
+            refuse({ at: "method.", reason: `'${String(name)}' is not an HTTP method` }),
+        ),
+      );
+    const repeated = methods?.find((method, index) => methods.indexOf(method) !== index);
+    if (repeated) refuse({ at: "method.", reason: `lists '${repeated}' twice` });
+
+    const topLevel: TopLevel = {
+      params: undefined,
+      query: undefined,
+      headers: undefined,
+      responses: {},
+      onError: undefined,
+      decodeParams: parseOptionalBoolean(def.decodeParams, { at: "decodeParams." }),
+      openapi: [],
+      middleware: [],
+    };
+    const operation = parseOperation(def, {
+      at: "",
+      isKnownKey: (key) => key === "params" || isMethodValidateKey(key),
+      topLevel,
+    });
+    if (methods?.every((method) => BODYLESS_METHODS.has(method))) {
+      assertBodyless(operation, { at: "" });
+    }
+
+    return Object.freeze({
+      version: VERSION,
+      form: "single",
+      method: methods,
+      operations: Object.freeze(
+        Object.fromEntries((methods ?? ["*"]).map((method) => [method, operation])),
+      ),
+    });
   }
-  const method = Object.keys(operations) as HTTPMethod[];
-  if (method.length === 0) refuse({ at: "", reason: "declares no method" });
+
+  assertKnownKeys(def, {
+    at: "",
+    isKnownKey: (key) => isSharedKey(key) || Object.hasOwn(METHOD_BY_KEY, key),
+    expected: "an endpoint key",
+  });
+
+  const validate =
+    def.validate === undefined ? {} : requireObject(def.validate, { at: "validate." });
+  assertKnownKeys(validate, {
+    at: "validate.",
+    isKnownKey: isSharedValidateKey,
+    expected: "a shared validate key",
+  });
+  const topLevel: TopLevel = {
+    params: parseOptionalSchema(validate.params, { at: "validate.params." }),
+    query: parseOptionalSchema(validate.query, { at: "validate.query." }),
+    headers: parseOptionalSchema(validate.headers, { at: "validate.headers." }),
+    responses: parseResponses(validate.response, { at: "validate.response." }),
+    onError: parseOptionalFunction(validate.onError, { at: "validate.onError." }),
+    decodeParams: parseOptionalBoolean(def.decodeParams, { at: "decodeParams." }),
+    openapi: parseOpenAPIOverrides(def.openapi, { at: "openapi." }),
+    middleware: parseMiddleware(def.middleware, { at: "middleware." }),
+  };
+
+  const operations: Partial<Record<HTTPMethod, OperationDefinition>> = {};
+  for (const [key, entry] of toDefinedEntries(def)) {
+    if (!Object.hasOwn(METHOD_BY_KEY, key)) continue;
+    const method = METHOD_BY_KEY[key as keyof typeof METHOD_BY_KEY];
+    const at = `${key}.`;
+    const methodDef = requireObject(entry, { at });
+    assertKnownKeys(methodDef, { at, isKnownKey: isMethodDefKey, expected: "an endpoint key" });
+
+    operations[method] = parseOperation(methodDef, {
+      at,
+      isKnownKey: isMethodValidateKey,
+      topLevel,
+    });
+    if (BODYLESS_METHODS.has(method)) assertBodyless(operations[method], { at });
+  }
+  const methods = Object.keys(operations) as HTTPMethod[];
+  if (methods.length === 0) refuse({ at: "", reason: "declares no method" });
+
   return Object.freeze({
     version: VERSION,
     form: "multi",
-    method: Object.freeze(method),
+    method: Object.freeze(methods),
     operations: Object.freeze(operations),
   });
 }
 
-function operationOf(
-  def: Raw,
-  { at, known, layers }: At & { known: (key: string) => boolean; layers: Layers },
+// #region internal
+
+type UnknownRecord = { readonly [key: string]: unknown };
+
+/** The values every operation of an endpoint takes from its top level, under its own. */
+interface TopLevel {
+  readonly params: StandardSchemaV1 | undefined;
+  readonly query: StandardSchemaV1 | undefined;
+  readonly headers: StandardSchemaV1 | undefined;
+  readonly responses: ResponseSchemas;
+  readonly onError: Function | undefined;
+  readonly decodeParams: boolean | undefined;
+  readonly openapi: readonly OpenAPIOperationOverride[];
+  readonly middleware: readonly Middleware[];
+}
+
+/** The body and the headers schemas of `validate.response`, each keyed by status. */
+interface ResponseSchemas {
+  readonly response?: StatusSchemas;
+  readonly responseHeaders?: StatusSchemas;
+}
+
+interface ParseOptions {
+  readonly at: string;
+}
+
+interface KnownKeysOptions extends ParseOptions {
+  readonly isKnownKey: (key: string) => boolean;
+  readonly expected: string;
+  readonly explain?: (key: string) => string | undefined;
+}
+
+type KeyList<T> = { readonly [K in keyof Required<T>]: true };
+
+function createKeyPredicate<T>(keys: KeyList<T>): (key: string) => boolean {
+  return (key) => Object.hasOwn(keys, key);
+}
+
+function parseOperation(
+  def: UnknownRecord,
+  {
+    at,
+    isKnownKey,
+    topLevel,
+  }: ParseOptions & { isKnownKey: (key: string) => boolean; topLevel: TopLevel },
 ): OperationDefinition {
   if (typeof def.handler !== "function")
     refuse({ at: `${at}handler.`, reason: "is not a function" });
+
   const validateAt = `${at}validate.`;
-  const validate = def.validate === undefined ? {} : record(def.validate, { at: validateAt });
-  checkKeys(validate, { at: validateAt, known, what: "a validate key" });
+  const validate =
+    def.validate === undefined ? {} : requireObject(def.validate, { at: validateAt });
+  assertKnownKeys(validate, { at: validateAt, isKnownKey, expected: "a validate key" });
+
+  const params =
+    parseOptionalSchema(validate.params, { at: `${validateAt}params.` }) ?? topLevel.params;
+  const query =
+    parseOptionalSchema(validate.query, { at: `${validateAt}query.` }) ?? topLevel.query;
+  const headers =
+    parseOptionalSchema(validate.headers, { at: `${validateAt}headers.` }) ?? topLevel.headers;
+  const body =
+    validate.body === undefined
+      ? undefined
+      : isSchema(validate.body)
+        ? Object.freeze({ "application/json": validate.body })
+        : parseRecord(validate.body, {
+            at: `${validateAt}body.`,
+            isKnownKey: isMediaTypeKey,
+            expected: "a media type",
+            explain: explainMediaTypeKey,
+            parseEntry: requireSchema,
+          });
+
+  const own = parseResponses(validate.response, { at: `${validateAt}response.` });
+  const owned = new Set([
+    ...Object.keys(own.response ?? {}),
+    ...Object.keys(own.responseHeaders ?? {}),
+  ]);
+  // A status the method declares replaces the shared one whole.
+  const mergeStatuses = (shared: StatusSchemas | undefined, over: StatusSchemas | undefined) => {
+    if (!shared) return over;
+    const kept = Object.entries(shared).filter(([status]) => !owned.has(status));
+
+    return Object.freeze({ ...Object.fromEntries(kept), ...over });
+  };
+
+  const rawAt = `${at}raw.`;
+  const rawDef = def.raw === undefined ? undefined : requireObject(def.raw, { at: rawAt });
+  if (rawDef) assertKnownKeys(rawDef, { at: rawAt, isKnownKey: isRawKey, expected: "a raw key" });
+  const raw =
+    rawDef &&
+    Object.freeze(
+      withoutUndefined({
+        body:
+          rawDef.body === undefined
+            ? undefined
+            : parseRawMediaTypes(rawDef.body, { at: `${rawAt}body.` }),
+        response:
+          rawDef.response === undefined
+            ? undefined
+            : parseRecord(rawDef.response, {
+                at: `${rawAt}response.`,
+                isKnownKey: isStatusKey,
+                expected: "a status code",
+                parseEntry: parseRawMediaTypes,
+              }),
+      }),
+    );
+
   return Object.freeze(
     withoutUndefined({
-      params: optionalSchema(validate.params, { at: `${validateAt}params.` }) ?? layers.params,
-      decodeParams: layers.decodeParams,
-      query: optionalSchema(validate.query, { at: `${validateAt}query.` }) ?? layers.query,
-      headers: optionalSchema(validate.headers, { at: `${validateAt}headers.` }) ?? layers.headers,
-      body: schemasOf(validate.body, {
-        at: `${validateAt}body.`,
-        known: isMediaTypeKey,
-        what: "a media type",
-        hint: explainMediaTypeKey,
-        bare: "application/json",
-      }),
-      ...mergedResponses(
-        layers.responses,
-        responsesOf(validate.response, { at: `${validateAt}response.` }),
-      ),
-      raw: rawOf(def.raw, { at: `${at}raw.` }),
+      params,
+      decodeParams: topLevel.decodeParams,
+      query,
+      headers,
+      body,
+      response: mergeStatuses(topLevel.responses.response, own.response),
+      responseHeaders: mergeStatuses(topLevel.responses.responseHeaders, own.responseHeaders),
+      raw,
       onError:
-        optionalFunction(validate.onError, { at: `${validateAt}onError.` }) ?? layers.onError,
+        parseOptionalFunction(validate.onError, { at: `${validateAt}onError.` }) ??
+        topLevel.onError,
       openapi: Object.freeze([
-        ...layers.openapi,
-        ...openapiOf(def.openapi, { at: `${at}openapi.` }),
+        ...topLevel.openapi,
+        ...parseOpenAPIOverrides(def.openapi, { at: `${at}openapi.` }),
       ]),
       middleware: Object.freeze([
-        ...layers.middleware,
-        ...middlewareOf(def.middleware, { at: `${at}middleware.` }),
+        ...topLevel.middleware,
+        ...parseMiddleware(def.middleware, { at: `${at}middleware.` }),
       ]),
       handler: def.handler,
     }),
@@ -257,45 +360,48 @@ function operationOf(
 }
 
 /** Refuses a body on an operation answering only methods Fetch sends no body with. */
-function refuseBody({ body, raw }: OperationDefinition, { at }: At): void {
+function assertBodyless({ body, raw }: OperationDefinition, { at }: ParseOptions): void {
   const reason = "is never sent: Fetch sends no body with GET or HEAD";
   if (body) refuse({ at: `${at}validate.body.`, reason });
   if (raw?.body) refuse({ at: `${at}raw.body.`, reason });
 }
 
-function methodList(value: unknown, { at }: At): readonly HTTPMethod[] {
-  const names = typeof value === "string" ? [value] : Array.isArray(value) ? value : undefined;
-  if (!names) refuse({ at, reason: "is not a method or a list of methods" });
-  if (names.length === 0) refuse({ at, reason: "lists no method" });
-  const methods = names.map(
-    (name: unknown) =>
-      (typeof name === "string" ? METHOD_NAMES.get(name) : undefined) ??
-      refuse({ at, reason: `'${String(name)}' is not an HTTP method` }),
-  );
-  const repeated = methods.find((method, index) => methods.indexOf(method) !== index);
-  if (repeated) refuse({ at, reason: `lists '${repeated}' twice` });
-  return Object.freeze(methods);
-}
-
-/** The body and the headers schemas of `validate.response`, each keyed by status. */
-interface Responses {
-  readonly response?: StatusSchemas;
-  readonly responseHeaders?: StatusSchemas;
-}
-
 /**
  * Splits `validate.response` into its body and headers schemas. A status maps to a body schema, or to a `{ headers, body }` descriptor told apart by `~standard`. A descriptor without `body` declares no body schema for its status.
  */
-function responsesOf(value: unknown, { at }: At): Responses {
+function parseResponses(value: unknown, { at }: ParseOptions): ResponseSchemas {
   if (value === undefined) return {};
   if (isSchema(value)) return { response: Object.freeze({ 200: value }) };
-  const statuses = mapOf(value, { at, known: isStatus, what: "a status code", item: descriptor });
+
+  const statuses = parseRecord(value, {
+    at,
+    isKnownKey: isStatusKey,
+    expected: "a status code",
+    parseEntry: (entry, { at: statusAt }): ResponseDescriptor => {
+      if (isSchema(entry)) return { body: entry };
+      if (!isObject(entry))
+        refuse({ at: statusAt, reason: "is not a Standard Schema or a { headers, body } object" });
+      assertKnownKeys(entry, {
+        at: statusAt,
+        isKnownKey: isResponseKey,
+        expected: "a response key",
+      });
+
+      const headers = parseOptionalSchema(entry.headers, { at: `${statusAt}headers.` });
+      const body = parseOptionalSchema(entry.body, { at: `${statusAt}body.` });
+      if (!headers && !body) refuse({ at: statusAt, reason: "declares neither headers nor body" });
+
+      return withoutUndefined({ headers, body });
+    },
+  });
+
   const response: Record<string, StandardSchemaV1> = {};
   const responseHeaders: Record<string, StandardSchemaV1> = {};
   for (const [status, { headers, body }] of Object.entries(statuses)) {
     if (body) response[status] = body;
     if (headers) responseHeaders[status] = headers;
   }
+
   return withoutUndefined({
     response: Object.freeze(response),
     responseHeaders:
@@ -303,136 +409,98 @@ function responsesOf(value: unknown, { at }: At): Responses {
   });
 }
 
-function descriptor(value: unknown, { at }: At): ResponseDescriptor {
-  if (isSchema(value)) return { body: value };
-  if (!isObject(value))
-    refuse({ at, reason: "is not a Standard Schema or a { headers, body } object" });
-  checkKeys(value, { at, known: isResponseKey, what: "a response key" });
-  const headers = optionalSchema(value.headers, { at: `${at}headers.` });
-  const body = optionalSchema(value.body, { at: `${at}body.` });
-  if (!headers && !body) refuse({ at, reason: "declares neither headers nor body" });
-  return withoutUndefined({ headers, body });
-}
-
-/** A method's statuses over the shared ones: a status the method declares replaces the shared one whole. */
-function mergedResponses(shared: Responses, own: Responses): Responses {
-  const owned = new Set([
-    ...Object.keys(own.response ?? {}),
-    ...Object.keys(own.responseHeaders ?? {}),
-  ]);
-  const merged = (base: StatusSchemas | undefined, over: StatusSchemas | undefined) => {
-    if (!base) return over;
-    const kept = Object.entries(base).filter(([status]) => !owned.has(status));
-    return Object.freeze({ ...Object.fromEntries(kept), ...over });
-  };
-  return withoutUndefined({
-    response: merged(shared.response, own.response),
-    responseHeaders: merged(shared.responseHeaders, own.responseHeaders),
-  });
-}
-
-function schemasOf(
-  value: unknown,
-  { bare, ...check }: KeyCheck & { bare: string },
-): Readonly<Record<string, StandardSchemaV1>> | undefined {
-  if (value === undefined) return undefined;
-  if (isSchema(value)) return Object.freeze({ [bare]: value });
-  return mapOf(value, { ...check, item: schema });
-}
-
-function rawOf(value: unknown, { at }: At): Readonly<EndpointRaw> | undefined {
-  if (value === undefined) return undefined;
-  const raw = record(value, { at });
-  checkKeys(raw, { at, known: isRawKey, what: "a raw key" });
-  return Object.freeze(
-    withoutUndefined({
-      body: raw.body === undefined ? undefined : rawMediaTypes(raw.body, { at: `${at}body.` }),
-      response:
-        raw.response === undefined
-          ? undefined
-          : mapOf(raw.response, {
-              at: `${at}response.`,
-              known: isStatus,
-              what: "a status code",
-              item: rawMediaTypes,
-            }),
-    }),
-  );
-}
-
-function rawMediaTypes(value: unknown, { at }: At): RawMediaTypes {
-  return mapOf(value, {
+function parseRawMediaTypes(value: unknown, { at }: ParseOptions): RawMediaTypes {
+  return parseRecord(value, {
     at,
-    known: isMediaTypeKey,
-    what: "a media type",
-    hint: explainMediaTypeKey,
-    item: (item, { at: itemAt }) =>
-      item === true || isObject(item)
-        ? item
-        : refuse({ at: itemAt, reason: "is not true or a JSON Schema" }),
+    isKnownKey: isMediaTypeKey,
+    expected: "a media type",
+    explain: explainMediaTypeKey,
+    parseEntry: (entry, { at: entryAt }) =>
+      entry === true || isObject(entry)
+        ? entry
+        : refuse({ at: entryAt, reason: "is not true or a JSON Schema" }),
   }) as RawMediaTypes;
 }
 
-function mapOf<T>(
+function parseRecord<T>(
   value: unknown,
-  { item, ...check }: KeyCheck & { item: (value: unknown, options: At) => T },
+  {
+    parseEntry,
+    ...check
+  }: KnownKeysOptions & { parseEntry: (entry: unknown, options: ParseOptions) => T },
 ): Readonly<Record<string, T>> {
-  const map = record(value, { at: check.at });
-  checkKeys(map, check);
+  const record = requireObject(value, { at: check.at });
+  assertKnownKeys(record, check);
+
   return Object.freeze(
     Object.fromEntries(
-      entries(map).map(([key, entry]) => [key, item(entry, { at: `${check.at}${key}.` })]),
+      toDefinedEntries(record).map(([key, entry]) => [
+        key,
+        parseEntry(entry, { at: `${check.at}${key}.` }),
+      ]),
     ),
   );
 }
 
-function schema(value: unknown, { at }: At): StandardSchemaV1 {
+function requireSchema(value: unknown, { at }: ParseOptions): StandardSchemaV1 {
   return isSchema(value) ? value : refuse({ at, reason: "is not a Standard Schema" });
 }
 
-function optionalSchema(value: unknown, options: At): StandardSchemaV1 | undefined {
-  return value === undefined ? undefined : schema(value, options);
+function parseOptionalSchema(value: unknown, options: ParseOptions): StandardSchemaV1 | undefined {
+  return value === undefined ? undefined : requireSchema(value, options);
 }
 
-function optionalBoolean(value: unknown, { at }: At): boolean | undefined {
+function parseOptionalBoolean(value: unknown, { at }: ParseOptions): boolean | undefined {
   if (value === undefined || typeof value === "boolean") return value;
   refuse({ at, reason: "is not a boolean" });
 }
 
-function optionalFunction(value: unknown, { at }: At): Function | undefined {
+function parseOptionalFunction(value: unknown, { at }: ParseOptions): Function | undefined {
   if (value === undefined || typeof value === "function") return value;
   refuse({ at, reason: "is not a function" });
 }
 
-function openapiOf(value: unknown, { at }: At): readonly OpenAPIOperationOverride[] {
+function parseOpenAPIOverrides(
+  value: unknown,
+  { at }: ParseOptions,
+): readonly OpenAPIOperationOverride[] {
   if (value === undefined) return [];
   if (typeof value === "function" || isObject(value)) return [value as OpenAPIOperationOverride];
   refuse({ at, reason: "is not an object or a function" });
 }
 
-function middlewareOf(value: unknown, { at }: At): readonly Middleware[] {
+function parseMiddleware(value: unknown, { at }: ParseOptions): readonly Middleware[] {
   if (value === undefined) return [];
   if (Array.isArray(value) && value.every((entry) => typeof entry === "function")) return value;
   refuse({ at, reason: "is not a list of functions" });
 }
 
-function checkKeys(value: Raw, { at, known, what, hint }: KeyCheck): void {
-  for (const [key] of entries(value)) {
-    if (known(key)) continue;
-    const why = hint?.(key);
-    refuse({ at, reason: `'${key}' is not ${what}${why ? `: ${why}` : ""}` });
+function assertKnownKeys(
+  value: UnknownRecord,
+  { at, isKnownKey, expected, explain }: KnownKeysOptions,
+): void {
+  for (const [key] of toDefinedEntries(value)) {
+    if (isKnownKey(key)) continue;
+    const explanation = explain?.(key);
+    const detail = explanation ? `: ${explanation}` : "";
+
+    refuse({ at, reason: `'${key}' is not ${expected}${detail}` });
   }
 }
 
-function record(value: unknown, { at }: At): Raw {
+function requireObject(value: unknown, { at }: ParseOptions): UnknownRecord {
   return isObject(value) ? value : refuse({ at, reason: "is not an object" });
 }
 
-function entries(value: Raw): [string, unknown][] {
+function toDefinedEntries(value: UnknownRecord): [string, unknown][] {
   return Object.entries(value).filter(([, entry]) => entry !== undefined);
 }
 
-function isObject(value: unknown): value is Raw {
+function isStatusKey(key: string): boolean {
+  return /^[1-5]\d\d$/.test(key);
+}
+
+function isObject(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -442,6 +510,10 @@ function isSchema(value: unknown): value is StandardSchemaV1 {
     : false;
 }
 
-function refuse({ at, reason }: At & { reason: string }): never {
-  throw new TypeError(`defineEndpoint: ${at ? `${at.slice(0, -1)}: ` : ""}${reason}`);
+function refuse({ at, reason }: ParseOptions & { reason: string }): never {
+  const field = at ? `${at.slice(0, -1)}: ` : "";
+
+  throw new TypeError(`defineEndpoint: ${field}${reason}`);
 }
+
+// #endregion
