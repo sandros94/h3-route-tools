@@ -99,7 +99,6 @@ export function formatDiagnostics(diagnostics: readonly Diagnostic[]): string {
   return diagnostics
     .map(({ severity, code, message, pointer }) => {
       const location = pointer === undefined ? "" : ` (at #${pointer})`;
-
       return `${severity} ${code} ${message}${location}`;
     })
     .join("\n");

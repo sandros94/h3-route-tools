@@ -136,12 +136,14 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
     const mode = requireOneOf(openapi.mode ?? "auto", { allowed: MODES, at: "openapi.mode" });
 
     const diagnostics = openapi.diagnostics ?? {};
+
     if (typeof diagnostics !== "object" || Array.isArray(diagnostics)) {
       refuse({
         at: "openapi.diagnostics",
         reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
       });
     }
+
     const severities: Record<string, DiagnosticSeverity | "off"> = {};
     for (const [code, severity] of Object.entries(diagnostics)) {
       if (severity === undefined || severity === null) continue;
@@ -166,19 +168,23 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
   const indexByPrefix = new Map<string, number>();
   const records = register.map(({ route, handler }: Partial<RegisterEntry>, index) => {
     const at = `register[${index}]`;
+
     if (typeof route !== "string" || route === "") {
       refuse({
         at: `${at}.route`,
         reason: "is required, the route prefix the record is served under",
       });
     }
+
     if (!route.startsWith("/")) refuse({ at: `${at}.route`, reason: `'${route}' is not a path` });
+
     if (route.split("/").some((segment) => segment.startsWith("*"))) {
       refuse({
         at: `${at}.route`,
         reason: `'${route}' holds a wildcard, the record is served under every path of its prefix`,
       });
     }
+
     if (typeof handler !== "string" || handler === "") {
       refuse({
         at: `${at}.handler`,
@@ -188,12 +194,14 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
 
     const prefix = route.replace(/\/+$/, "") || "/";
     const firstIndex = indexByPrefix.get(prefix);
+
     if (firstIndex !== undefined) {
       refuse({
         at: `${at}.route`,
         reason: `'${route}' is the route of register[${firstIndex}] too`,
       });
     }
+
     indexByPrefix.set(prefix, index);
 
     return { route: prefix, handler };

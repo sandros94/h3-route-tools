@@ -27,6 +27,7 @@ export default defineEndpoint({
 
     const lines = (await file.text()).split(/\r?\n/).filter((line) => line.trim());
     const validation = z.array(IssueFields.shape.title).min(1).max(100).safeParse(lines);
+
     if (!validation.success) {
       throw HTTPError.status(422, "Unprocessable Content", {
         message: "Write 1 to 100 titles, one per line, of 200 characters at most",

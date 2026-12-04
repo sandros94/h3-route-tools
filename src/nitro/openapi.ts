@@ -26,6 +26,7 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   }
 
   const target = resolveDocumentTarget(nitro, openapi);
+
   if (target === "static") {
     (nitro.options.prerender.routes ??= []).push(openapi.route);
     // The prerendered response carries the document and its diagnostics: the document is written, the diagnostics reported
@@ -38,11 +39,13 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
 
     nitro.hooks.hook("prerender:done", ({ failedRoutes }) => {
       const failed = failedRoutes.find(({ route }) => route === openapi.route);
+
       if (failed) {
         throw new Error(
           `[route-tools] prerendering ${openapi.route} failed: ${failed.error?.message}`,
         );
       }
+
       if (!prerendered) throw new Error(`[route-tools] ${openapi.route} was not prerendered`);
 
       if (prerendered.report) {
@@ -61,6 +64,7 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   }
 
   const handlers = getDocumentHandlers();
+
   if (nitro.options.noExternals !== true) {
     nitro.options.noExternals = [...(nitro.options.noExternals || []), dirname(handlers.jit)];
   }
@@ -82,7 +86,6 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
         ),
       ),
     ];
-
     return `export default [\n${loaders.join("\n")}\n];\n`;
   };
   nitro.options.virtual[CONFIG_MODULE] = () => {
@@ -91,7 +94,6 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
       (file, index) => `import file${index} from ${JSON.stringify(file)};\n`,
     );
     const files = configFiles.map((_, index) => `file${index}`).join(", ");
-
     return `${imports.join("")}export const inline = ${JSON.stringify(inline)};\nexport const files = [${files}];\n`;
   };
 
@@ -113,7 +115,6 @@ export function getDocumentHandlers(): { readonly jit: string; readonly prerende
   const extension = extname(fileURLToPath(import.meta.url));
   const toRuntimeFile = (name: string) =>
     fileURLToPath(new URL(`./runtime/${name}${extension}`, import.meta.url));
-
   return { jit: toRuntimeFile("jit"), prerender: toRuntimeFile("prerender") };
 }
 
@@ -132,6 +133,7 @@ export function resolveDocumentTarget(
   if (nitro.options.dev || mode === "jit") return "jit";
 
   const isUnbuilt = nitro.options.builder === false;
+
   if (isUnbuilt && mode === "build") {
     throw new Error(
       "routeTools.openapi.mode is `build`, which prerenders the document during `nitro build`, but nitro runs the sources without a build: use `nitro build`, or the mode `auto` or `jit`",
@@ -150,13 +152,11 @@ export function resolveDocumentTarget(
  */
 export function resolveConfigFiles(nitro: Nitro): string[] {
   const dirs = nitro.options.scanDirs.length > 0 ? nitro.options.scanDirs : [nitro.options.rootDir];
-
   return dirs.flatMap((dir) => {
     const stem = join(dir, "openapi.config");
     const file = MODULE_EXTENSIONS.map((extension) => stem + extension).find((candidate) =>
       existsSync(candidate),
     );
-
     return file ? [file] : [];
   });
 }
@@ -174,7 +174,6 @@ export function shouldFail(
 ): boolean {
   if (failOn === "never") return false;
   const failingSeverities = failOn === "warn" ? ["error", "warning"] : ["error"];
-
   return (
     failures.length > 0 || diagnostics.some(({ severity }) => failingSeverities.includes(severity))
   );
@@ -192,7 +191,6 @@ export function resolveInlineConfig(
   { baseURL }: { baseURL: string },
 ): InlineConfig {
   const base = baseURL.replace(/\/+$/, "");
-
   return {
     document: base === "" ? document : { servers: [{ url: base }], ...document },
     diagnostics,
@@ -208,7 +206,6 @@ function renderLoader(
   { base, record }: { base: string; record?: string },
 ): string {
   const recordField = record === undefined ? "" : `record: ${JSON.stringify(record)}, `;
-
   return `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, base: ${JSON.stringify(base)}, ${recordField}load: () => ${load} },`;
 }
 

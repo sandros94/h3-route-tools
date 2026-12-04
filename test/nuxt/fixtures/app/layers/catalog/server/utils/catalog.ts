@@ -15,6 +15,5 @@ export const products: Product[] = [
 export function requireProduct(sku: string): Product {
   const product = products.find((candidate) => candidate.sku === sku);
   if (!product) throw HTTPError.status(404, "Not Found", { message: "Product not found" });
-
   return product;
 }

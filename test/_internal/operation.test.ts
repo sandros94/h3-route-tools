@@ -51,6 +51,7 @@ describe("createOperationHandler", () => {
           message: "Missing Content-Type. Expected one of: application/json",
         });
       }
+
       expect((await send({ "content-length": "0" })).status).toBe(200);
       expect((await send({})).status).toBe(200);
     });

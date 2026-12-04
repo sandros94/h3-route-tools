@@ -44,6 +44,7 @@ const routes = defineEndpoints({
         const newBookmark = await event.req.json();
 
         const bookmark = await getBookmarkStore().add(newBookmark);
+
         if (!bookmark) {
           const { url } = newBookmark;
           throw HTTPError.status(409, "Conflict", { message: `${url} is already bookmarked` });

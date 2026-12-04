@@ -221,6 +221,7 @@ export async function generateOpenAPIDocument(
   const allMethodClaims = new Map<string, RouteClaim>();
   const pendingAllMethodClaims: RouteClaim[] = [];
   const toSlot = ({ method, path }: RouteClaim) => `${method} ${toTemplateKey(path.path)}`;
+
   const reportShadowed = (claim: RouteClaim, first: RouteClaim, { reason }: { reason: string }) => {
     if (compareRoutes(first.path.route, claim.path.route) === "equal") {
       const atTemplate = claim.path.route === claim.entry.route ? "" : ` at ${claim.path.path}`;
@@ -238,10 +239,12 @@ export async function generateOpenAPIDocument(
       });
     }
   };
+
   for (const [order, entry] of entries.entries()) {
     const { route, handler } = entry;
     const registered = entry.method ? entry.method.toUpperCase() : undefined;
     const definition = getEndpointDefinition(handler);
+
     if (!definition) {
       const isForeign = typeof handler === "function" && Object.hasOwn(handler, ENDPOINT_KEY);
       generator.report(isForeign ? "definition-version" : "undocumented-route", {
@@ -255,12 +258,14 @@ export async function generateOpenAPIDocument(
     }
 
     const definedOperations = definition.operations as Partial<Record<string, OperationDefinition>>;
+
     let operations: [string, OperationDefinition | undefined][];
     if (registered) {
       const operation =
         definedOperations[registered] ??
         definedOperations["*"] ??
         (registered === "HEAD" ? definedOperations.GET : undefined);
+
       if (!operation) {
         generator.report("method-not-answered", {
           route,
@@ -268,6 +273,7 @@ export async function generateOpenAPIDocument(
           message: `${route} is registered for ${registered}, which its endpoint does not answer`,
         });
       }
+
       operations = [[registered, operation]];
     } else if (definition.method) {
       operations = definition.method.map((m) => [m, definedOperations[m]]);
@@ -280,9 +286,11 @@ export async function generateOpenAPIDocument(
     }
 
     const { templates, captures } = scanRoute(route);
+
     for (const path of templates) {
       for (const [method, operation] of operations) {
         const claim: RouteClaim = { entry, order, path, captures, method, operation };
+
         if (!registered) pendingAllMethodClaims.push(claim);
         else {
           const first = methodClaims.get(toSlot(claim));
@@ -292,10 +300,12 @@ export async function generateOpenAPIDocument(
       }
     }
   }
+
   for (const claim of pendingAllMethodClaims) {
     const slot = toSlot(claim);
     const methodClaim = methodClaims.get(slot);
     const allMethodClaim = allMethodClaims.get(slot);
+
     if (methodClaim) {
       reportShadowed(claim, methodClaim, {
         reason: `h3 matches the ${claim.method} registration first`,
@@ -304,6 +314,7 @@ export async function generateOpenAPIDocument(
       reportShadowed(claim, allMethodClaim, { reason: "h3 matches an earlier registration" });
     } else allMethodClaims.set(slot, claim);
   }
+
   const claims = [...methodClaims.values(), ...allMethodClaims.values()].sort(
     (a, b) => a.order - b.order,
   );
@@ -320,6 +331,7 @@ export async function generateOpenAPIDocument(
     if (!operation) continue;
     const templateKey = toTemplateKey(path.path);
     const first = claimsByTemplate.get(templateKey);
+
     if (!first) claimsByTemplate.set(templateKey, claim);
     else if (first.path.path !== path.path) {
       generator.report("path-template-conflict", {
@@ -353,6 +365,7 @@ export async function generateOpenAPIDocument(
     const mediaType = resolveBodylessMediaType(operation.body);
     if (mediaType !== undefined) probedSchemas.add(operation.body![mediaType]!);
   }
+
   const probes = new Map(
     await Promise.all(
       [...probedSchemas].map(async (schema): Promise<readonly [StandardSchemaV1, BodyProbe]> => {
@@ -382,6 +395,7 @@ export async function generateOpenAPIDocument(
       ? documentSchema(operation.params, { ...context, part: "params", within: ["parameters"] })
       : undefined;
     const paramProperties = getProperties(paramsRoot);
+
     for (const name of Object.keys(paramProperties ?? {})) {
       if (site.captures.includes(name)) continue;
       pending.push({
@@ -390,6 +404,7 @@ export async function generateOpenAPIDocument(
         message: `validate.params declares '${name}', which ${site.route} does not capture`,
       });
     }
+
     for (const name of site.path.params) {
       const property =
         paramProperties && Object.hasOwn(paramProperties, name) ? paramProperties[name] : undefined;
@@ -404,6 +419,7 @@ export async function generateOpenAPIDocument(
         }),
       );
     }
+
     parameters.push(
       ...documentObjectParameters(operation.query, {
         ...context,
@@ -420,6 +436,7 @@ export async function generateOpenAPIDocument(
 
     // The request body, `required` unless the schema of a body-less request accepts `undefined`
     const content: ContentObject = {};
+
     for (const [mediaType, schema] of Object.entries(operation.body ?? {})) {
       const within = ["requestBody", "content", mediaType, "schema"];
       const documented = documentSchema(schema, { ...context, part: "body", within, mediaType });
@@ -430,18 +447,22 @@ export async function generateOpenAPIDocument(
         },
       });
     }
+
     documentRawContent(content, operation.raw?.body, {
       ...context,
       part: "body",
       within: ["requestBody", "content"],
     });
+
     if (Object.keys(content).length > 0) {
       const bodylessMediaType = resolveBodylessMediaType(operation.body);
+
       let required = false;
       if (bodylessMediaType !== undefined) {
         const schema = operation.body![bodylessMediaType]!;
         const probe = probes.get(schema)!;
         required = "accepted" in probe ? !probe.accepted : true;
+
         if ("error" in probe) {
           pending.push({
             code: "body-probe-failed",
@@ -450,12 +471,14 @@ export async function generateOpenAPIDocument(
           });
         }
       }
+
       built.requestBody = { required, content };
     }
 
     // The responses: each validated status by its schema, each raw one by its media types
     const responses: Record<string, ResponseObject> = {};
     const isBodyless = (status: string) => site.method === "HEAD" || NULL_BODY_STATUSES.has(status);
+
     for (const [status, schema] of Object.entries(operation.response ?? {})) {
       if (isBodyless(status)) {
         setOwnProperty(responses, { key: status, value: {} });
@@ -469,6 +492,7 @@ export async function generateOpenAPIDocument(
         : kinds.has("text")
           ? "text/plain"
           : undefined;
+
       if (mediaType === undefined) {
         setOwnProperty(responses, { key: status, value: {} });
         continue;
@@ -493,6 +517,7 @@ export async function generateOpenAPIDocument(
         },
       });
     }
+
     for (const [status, rawMediaTypes] of Object.entries(operation.raw?.response ?? {})) {
       const response = responses[status] ?? {};
       setOwnProperty(responses, { key: status, value: response });
@@ -513,6 +538,7 @@ export async function generateOpenAPIDocument(
       const within = ["responses", status, "headers"];
       const root = documentSchema(schema, { ...context, part: "headers", within, status });
       const properties = getProperties(root);
+
       if (!properties) {
         pending.push({
           code: "response-headers-unsupported",
@@ -524,6 +550,7 @@ export async function generateOpenAPIDocument(
 
       const required = getRequiredNames(root);
       const headers: Record<string, HeaderObject> = {};
+
       for (const [name, property] of Object.entries(properties)) {
         if (IGNORED_RESPONSE_HEADERS.has(name.toLowerCase())) {
           pending.push({
@@ -541,6 +568,7 @@ export async function generateOpenAPIDocument(
           root,
           subject: `the schema of response header '${name}' for ${status}`,
         });
+
         if (unresolved) {
           pending.push({
             code: "schema-ref-unresolved",
@@ -548,7 +576,9 @@ export async function generateOpenAPIDocument(
             message: `the schema of response header '${name}' for ${status} is recursive, which a header cannot reference: the reference is left out`,
           });
         }
+
         const base: HeaderObject = required.includes(name) ? { required: true } : {};
+
         if (!isPlainObject(placed)) {
           setOwnProperty(headers, { key: name, value: { ...base, schema: placed } });
           continue;
@@ -563,20 +593,25 @@ export async function generateOpenAPIDocument(
               : { ...base, schema: placed },
         });
       }
+
       if (Object.keys(headers).length > 0) response.headers = headers;
     }
 
     // The errors h3 answers with, and a `default` for an operation declaring no response. A failed validation answers with the error of `validate.onError` when declared, which the operation documents itself, while an unreadable body stays a 400
     const { params, query, headers, body, raw, onError } = operation;
+
     if (!onError && (params || query || headers || body)) {
       addErrorResponse(responses, { ...context, status: "400", name: "ValidationError" });
     } else if (body) {
       addErrorResponse(responses, { ...context, status: "400", name: "HTTPError" });
     }
+
     if (body || raw?.body) {
       addErrorResponse(responses, { ...context, status: "415", name: "HTTPError" });
     }
+
     addErrorResponse(responses, { ...context, status: "500", name: "InternalServerError" });
+
     if (!operation.response && !operation.responseHeaders && !raw?.response) {
       responses.default = {};
       pending.push({
@@ -585,6 +620,7 @@ export async function generateOpenAPIDocument(
         message: `${site.method} ${site.route} declares no response: document one with validate.response, raw.response or openapi.responses`,
       });
     }
+
     built.responses = sortResponses(responses);
 
     builtClaims.push({ ...claim, built, pending });
@@ -594,9 +630,11 @@ export async function generateOpenAPIDocument(
   const { schemas, conflicts } = resolveComponents(generator.components, {
     manual: Object.keys(options.document.components?.schemas ?? {}),
   });
+
   for (const { origin, name, first, split } of conflicts) {
     const documents = first ? `${first.site.method} ${first.site.route} documents first` : "";
     const half = split && `the ${split.direction} of '${split.name}'`;
+
     let message: string;
     if (!split) {
       message = `the schema of component '${name}' differs from the one ${documents}, which it refers to`;
@@ -607,17 +645,20 @@ export async function generateOpenAPIDocument(
     } else {
       message = `component '${name}' names both ${half}, whose input and output differ, and the schema ${documents}`;
     }
+
     origin.pending.push({ code: "component-conflict", within: origin.within, message });
   }
 
   // The `operationId` each operation of the base document owns
   const { paths: basePaths, components: baseComponents, ...baseFields } = options.document;
+
   const idOwners = new Map<string, OperationIdOwner>();
   for (const [path, pathItem] of Object.entries(basePaths ?? {})) {
     const baseOperations: (readonly [string, OperationObject | undefined])[] = [
       ...METHOD_FIELDS.map((field) => [field.toUpperCase(), pathItem[field]] as const),
       ...Object.entries(pathItem.additionalOperations ?? {}),
     ];
+
     for (const [method, operation] of baseOperations) {
       const id = operation?.operationId;
       if (id !== undefined && !idOwners.has(id)) idOwners.set(id, { path, method, base: true });
@@ -630,6 +671,7 @@ export async function generateOpenAPIDocument(
   for (const { entry, site, operation, built, pending } of builtClaims) {
     const { path, method } = site;
     const routeTemplate = `${entry.route} ${path.path}`;
+
     if (path.losses.length > 0 && !reportedTemplates.has(routeTemplate)) {
       reportedTemplates.add(routeTemplate);
       const losses = path.losses
@@ -646,15 +688,19 @@ export async function generateOpenAPIDocument(
     const baseline = structuredClone(built);
     let customized = built;
     const hook = options.hooks?.operation;
+
     if (hook) {
       customized = hook(customized, { route: site.route, path: path.path, method }) ?? customized;
     }
+
     for (const layer of operation.openapi) {
       customized =
         typeof layer === "function" ? layer(customized) : mergeOperation(customized, layer);
     }
+
     for (const { code, within, message } of pending) {
       const pointer = toPointer(within);
+
       if (
         !isEqual(resolvePointer(baseline, { pointer }), {
           to: resolvePointer(customized, { pointer }),
@@ -662,6 +708,7 @@ export async function generateOpenAPIDocument(
       ) {
         continue;
       }
+
       generator.report(code, {
         route: site.route,
         method,
@@ -669,6 +716,7 @@ export async function generateOpenAPIDocument(
         message,
       });
     }
+
     if (customized.responses) {
       customized = { ...customized, responses: sortResponses(customized.responses) };
     }
@@ -688,9 +736,11 @@ export async function generateOpenAPIDocument(
         ? undefined
         : customized.operationId;
     const owner = operationId === undefined ? undefined : idOwners.get(operationId);
+
     if (operationId !== undefined && !owner) {
       idOwners.set(operationId, { path: path.path, method, base: false });
     }
+
     if (!owner) {
       pathOperations.set(method, customized);
       continue;
@@ -710,6 +760,7 @@ export async function generateOpenAPIDocument(
   // The paths, sorted, each merged with its base path item, its fields first, then its methods in order, then its additional operations sorted
   const paths: PathsObject = {};
   const documentedPaths = new Set([...operationsByPath.keys(), ...Object.keys(basePaths ?? {})]);
+
   for (const path of [...documentedPaths].sort()) {
     const pathItem: PathItemObject = {};
     for (const [method, operation] of operationsByPath.get(path) ?? []) {
@@ -718,20 +769,25 @@ export async function generateOpenAPIDocument(
       else
         setOwnProperty((pathItem.additionalOperations ??= {}), { key: method, value: operation });
     }
+
     const basePathItem = basePaths && Object.hasOwn(basePaths, path) ? basePaths[path] : undefined;
     const { additionalOperations, ...fields } = basePathItem
       ? mergeObject(pathItem, basePathItem)
       : pathItem;
     const sorted: PathItemObject = {};
+
     for (const [key, value] of Object.entries(fields)) {
       if (!isMethodField(key)) setOwnProperty(sorted, { key, value });
     }
+
     for (const field of METHOD_FIELDS) if (fields[field]) sorted[field] = fields[field];
+
     if (additionalOperations) {
       sorted.additionalOperations = Object.fromEntries(
         Object.entries(additionalOperations).sort(([a], [b]) => a.localeCompare(b)),
       );
     }
+
     setOwnProperty(paths, { key: path, value: sorted });
   }
 
@@ -745,15 +801,19 @@ export async function generateOpenAPIDocument(
           ? node.$ref.slice(COMPONENT_REF_PREFIX.length).split("/", 1)[0]
           : undefined;
       const schema = name === undefined ? undefined : schemas.get(name);
+
       if (name !== undefined && schema !== undefined && !added.has(name)) {
         added.set(name, schema);
         collect(schema);
       }
+
       Object.values(node).forEach(collect);
     }
   };
+
   collect(paths);
   collect(baseComponents);
+
   let components = baseComponents;
   if (added.size > 0) {
     const merged: Record<string, SchemaObject> = { ...baseComponents?.schemas };
@@ -890,7 +950,6 @@ function documentConverted(
   { pending, ...context }: BuildContext & SchemaSite,
 ): SchemaObject {
   if (failure) pending.push({ ...failure, within: context.within });
-
   return runSchemaHook(json, { ...context, direction, vendor });
 }
 
@@ -958,6 +1017,7 @@ function placeSchema(
     origin: { site, within, pending },
     ...(root ? { root } : { at: toPointer([...site.at, ...within]) }),
   });
+
   for (const name of extracted.invalid) {
     pending.push({
       code: "component-name-invalid",
@@ -965,6 +1025,7 @@ function placeSchema(
       message: `'${name}' is not a component name, which matches ${COMPONENT_NAME.source}: its schema is inlined`,
     });
   }
+
   for (const { keyword, ref } of extracted.dangling) {
     const outcome =
       keyword === "$dynamicRef"
@@ -992,6 +1053,7 @@ function documentObjectParameters(
   const within = ["parameters"];
   const root = documentSchema(schema, { ...context, part, within });
   const properties = getProperties(root);
+
   if (!properties) {
     if (location !== "query") {
       context.pending.push({
@@ -999,9 +1061,9 @@ function documentObjectParameters(
         within,
         message: `the ${part} schema has no properties, which header parameters need: it is not documented`,
       });
-
       return [];
     }
+
     const { schema: placed, unresolved } = placeSchema(root, {
       ...context,
       part,
@@ -1029,7 +1091,6 @@ function documentObjectParameters(
         within,
         message: `header '${name}' is not documented as a parameter, which OpenAPI ignores for it`,
       });
-
       return [];
     }
 
@@ -1096,6 +1157,7 @@ function documentRawContent(
 ): void {
   for (const [mediaType, rawSchema] of Object.entries(rawMediaTypes ?? {})) {
     if (Object.hasOwn(content, mediaType)) continue;
+
     if (rawSchema === true) {
       setOwnProperty(content, { key: mediaType, value: {} });
       continue;
@@ -1124,9 +1186,9 @@ function addErrorResponse(
   { status, name, ...context }: BuildContext & { status: string; name: ErrorSchemaName },
 ): void {
   if (Object.hasOwn(responses, status)) return;
+
   if (context.site.method === "HEAD") {
     responses[status] = {};
-
     return;
   }
 
@@ -1146,6 +1208,7 @@ function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
   const toRank = (status: string) => (status === "default" ? "9" : status);
 
   const sorted: Record<string, T> = {};
+
   for (const status of Object.keys(responses).sort((a, b) => toRank(a).localeCompare(toRank(b)))) {
     setOwnProperty(sorted, { key: status, value: responses[status] });
   }
@@ -1157,6 +1220,7 @@ function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
 function toResponseBodyKinds(schema: unknown): Set<ResponseBodyKind> {
   if (!isPlainObject(schema)) return new Set(["json"]);
   const alternatives = [schema.anyOf, schema.oneOf].find(Array.isArray);
+
   if (alternatives && alternatives.length > 0) {
     return new Set(alternatives.flatMap((alternative) => [...toResponseBodyKinds(alternative)]));
   }

@@ -75,6 +75,7 @@ export async function writeTypes(
     sources.map(async ([file, source]) => {
       const current = await readFile(file, "utf8").catch(() => undefined);
       if (current === source) return [];
+
       if (source === undefined) await rm(file, { force: true });
       else {
         await mkdir(dirname(file), { recursive: true });
@@ -100,7 +101,6 @@ export function resolveTypesFiles({ buildDir }: { buildDir: string }): {
   checks: string;
 } {
   const dir = join(buildDir, "types");
-
   return { declarations: join(dir, "route-tools.d.ts"), checks: join(dir, "route-tools.check.ts") };
 }
 
@@ -168,9 +168,9 @@ export function renderChecks(
     if (known) return known;
     const name = `Module${aliasBySpecifier.size}`;
     aliasBySpecifier.set(specifier, name);
-
     return name;
   };
+
   const methodFiles = routes.filter(({ method }) => method !== "");
   const importedTypes = [
     ...(methodFiles.length > 0 ? ["MethodIssues"] : []),
@@ -195,7 +195,6 @@ export function renderChecks(
     ...records.map(({ route, specifier }) => {
       const others = records.filter((other) => other.route !== route).map((other) => other.route);
       const union = [...new Set(others)].map((other) => JSON.stringify(other)).join(" | ");
-
       return `undefined as unknown satisfies ShadowIssues<${JSON.stringify(route)}, ${alias(specifier)}, ${filesType}, ${union || "never"}>;`;
     }),
   ];
@@ -203,7 +202,6 @@ export function renderChecks(
     const ignore = TS_EXTENSIONS.has(extname(specifier))
       ? ""
       : "// @ts-ignore TypeScript decides whether it resolves types for this module\n";
-
     return `${ignore}type ${name} = ${renderModuleType(specifier, { from })};`;
   });
 
@@ -212,6 +210,7 @@ export function renderChecks(
   for (const { route, method } of routes) {
     methodsByPath.set(route, (methodsByPath.get(route) ?? new Set()).add(method));
   }
+
   const pathLines = [...methodsByPath].map(
     ([route, methods]) =>
       `  ${JSON.stringify(route)}: ${[...methods].map((method) => JSON.stringify(method)).join(" | ")};`,
@@ -244,6 +243,7 @@ export function renderRouteFiles(
     handlersByPath.set(route, handlerByMethod);
     if (!handlerByMethod.has(method)) handlerByMethod.set(method, handler);
   }
+
   if (handlersByPath.size === 0) return "{}";
 
   const pathLines = [...handlersByPath].map(([route, handlerByMethod]) => {
@@ -251,7 +251,6 @@ export function renderRouteFiles(
       ([method, handler]) =>
         `    ${JSON.stringify(method)}: ${renderModuleType(handler, { from })};`,
     );
-
     return `  ${JSON.stringify(route)}: {\n${methodLines.join("\n")}\n  };`;
   });
 
@@ -268,7 +267,6 @@ export function renderRouteFiles(
 export function renderModuleType(specifier: string, { from }: { from: string }): string {
   if (!isAbsolute(specifier)) return `typeof import(${JSON.stringify(specifier)})`;
   const path = relative(from, specifier);
-
   return `typeof import(${JSON.stringify(path.startsWith(".") ? path : `./${path}`)})`;
 }
 

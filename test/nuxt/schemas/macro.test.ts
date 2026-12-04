@@ -115,6 +115,7 @@ describe("createSchemaMacro", () => {
       expect(transformImported(`${RUNTIME_IMPORT}getEndpointSchemas("/api/x");`)).toContain(
         "\n__routeSchemas0;",
       );
+
       for (const code of [
         `import { getEndpointSchemas } from "#imports";\ngetEndpointSchemas("/api/x");`,
         `import type { getEndpointSchemas } from "h3-route-tools/nuxt/runtime";\ngetEndpointSchemas("/api/x");`,
@@ -138,6 +139,7 @@ describe("createSchemaMacro", () => {
       transform(`${NAMESPACE_IMPORT}const s = runtime["getEndpointSchemas"]("/api/x");`),
     ).toContain("const s = __routeSchemas0;");
     expect(transform(`${NAMESPACE_IMPORT}runtime.useEndpointFetch("/api/x");`)).toBeUndefined();
+
     for (const use of ["runtime[key]", "f(runtime)", "const { getEndpointSchemas: u } = runtime"]) {
       // Before the bare use of the next line
       expect(() => transform(`${NAMESPACE_IMPORT}${use};\ngetEndpointSchemas;`)).toThrow(
@@ -422,6 +424,7 @@ describe("createSchemaMacro", () => {
           "/app/pages/x.vue",
         ),
       ).toThrow(`${inTemplate} (at pages/x.vue:6:34)`);
+
       for (const [script, call] of [
         [NAMESPACE_IMPORT, 'runtime.getEndpointSchemas("/api/x")'],
         [NAMESPACE_IMPORT, "runtime['getEndpointSchemas'](\"/api/x\")"],
@@ -470,7 +473,6 @@ function createMacro({
   // The code it returns, `undefined` when it leaves the module alone
   const transform = (code: string, id = "/app/composables/x.ts") =>
     (plugin.transform.handler.call({}, code, id) as { code: string } | undefined)?.code;
-
   return { plugin, transform, warnings };
 }
 

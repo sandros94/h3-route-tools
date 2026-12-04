@@ -2,6 +2,7 @@
 const { data: projects } = useEndpointFetch("/api/projects");
 
 const error = ref<string>();
+
 async function addProject(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
@@ -16,9 +17,9 @@ async function addProject(event: SubmitEvent) {
     },
     ignoreResponseError: true,
   });
+
   if (response.status !== 201) {
     error.value = response._data?.message;
-
     return;
   }
 

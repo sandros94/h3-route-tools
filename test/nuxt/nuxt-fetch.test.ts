@@ -136,6 +136,7 @@ function createNuxt() {
       hooks.set(name, [...(hooks.get(name) ?? []), hook]);
     },
   } as unknown as Nuxt;
+
   const callHook = async (name: string, ...args: unknown[]) => {
     for (const hook of hooks.get(name) ?? []) await hook(...args);
   };

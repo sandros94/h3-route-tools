@@ -17,6 +17,7 @@ export default defineEndpoint({
     const isMatch = account
       ? await verifyPassword(account.passwordHash, password)
       : await hashPassword(password).then(() => false);
+
     if (!account || !isMatch) {
       throw HTTPError.status(401, "Unauthorized", { message: "Wrong username or password" });
     }
@@ -35,6 +36,5 @@ async function tryLoadAccount(username: string) {
   }> /* sql */ `
     SELECT * FROM users WHERE username = ${username}
   `;
-
   return rows[0];
 }

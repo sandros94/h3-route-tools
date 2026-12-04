@@ -42,6 +42,7 @@ function createTraceMiddleware(name: string): Middleware {
 /** Admits the service calls carrying the API token the deployment sets in `NITRO_ADMIN_TOKEN`. */
 function assertAdmin(event: H3Event): void {
   const { adminToken } = useRuntimeConfig();
+
   if (!adminToken || event.req.headers.get("authorization") !== `Bearer ${adminToken}`) {
     throw HTTPError.status(401, "Unauthorized", { message: "Admin token required" });
   }

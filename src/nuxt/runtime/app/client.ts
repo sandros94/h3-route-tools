@@ -61,7 +61,6 @@ export const endpointClient: UseFetchAddon<EndpointClientOptions> =
     key: (options) => {
       const params = resolveRouterParams(routerParamsByOptions.get(options));
       if (!params) return null;
-
       return Object.fromEntries(
         Object.entries(params).map(([name, value]) => [name, String(value)]),
       );
@@ -84,6 +83,7 @@ export const endpointClient: UseFetchAddon<EndpointClientOptions> =
           { ...init, routerParams: resolveRouterParams(routerParams) } as never,
         );
       };
+
       options.$fetch = send as unknown as typeof options.$fetch;
     },
   });

@@ -18,11 +18,9 @@ const handler: EventHandlerWithFetch<EventHandlerRequest, Promise<string>> = def
       const build = await generateDocument(entries, { config, failures, shadowed });
       const report = formatReport(build);
       if (report) console.warn(`[route-tools] ${path}:\n${report}`);
-
       return JSON.stringify(build.document);
     });
     setDocumentHeaders(event);
-
     return body;
   },
 );

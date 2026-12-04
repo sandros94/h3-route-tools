@@ -19,7 +19,6 @@ export function toPointer(segments: readonly string[]): string {
 export function toPointerSegments(pointer: string): string[] | undefined {
   if (pointer === "") return [];
   if (!pointer.startsWith("/")) return undefined;
-
   return pointer
     .slice(1)
     .split("/")

@@ -40,6 +40,7 @@ const { createNitro } = await import("nitro/builder");
 const { writeRouteTypes } = await import("h3-route-tools/nitro/internal");
 
 const nitro = await createNitro({ rootDir: resolve(dir), dev: false });
+
 try {
   const writtenFiles = await writeRouteTypes(nitro);
   console.log(

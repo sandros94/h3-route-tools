@@ -134,7 +134,6 @@ describe("defineEndpoint", () => {
     it("answers HEAD with the GET operation and lists HEAD in Allow", async () => {
       const handler = vi.fn<(event: H3Event) => string>((event) => {
         event.res.headers.set("x-ran", "1");
-
         return "body";
       });
       const endpoint = defineEndpoint({ method: "GET", handler });
@@ -175,6 +174,7 @@ describe("defineEndpoint", () => {
       for (const method of ["GET", "DELETE", "OPTIONS", "QUERY"]) {
         expect(await (await endpoint.fetch(toRequest("/", { method }))).text()).toBe(method);
       }
+
       expectTypeOf<keyof OperationsOf<typeof endpoint>>().toEqualTypeOf<"*">();
     });
 
@@ -243,15 +243,18 @@ describe("defineEndpoint", () => {
       const outer: Middleware = async (event, next) => {
         calls.push("outer:in");
         seen.push(event.context.validated);
+
         try {
           return await next();
         } finally {
           calls.push("outer:out");
         }
       };
+
       const inner: Middleware = () => {
         calls.push("inner");
       };
+
       const endpoint = defineEndpoint({
         method: "GET",
         validate: { query: Query },
@@ -260,7 +263,6 @@ describe("defineEndpoint", () => {
 
         handler: () => {
           calls.push("handler");
-
           return "ok";
         },
       });
@@ -288,6 +290,7 @@ describe("defineEndpoint", () => {
       const auth: Middleware = (event) => {
         event.context.user = { id: "giulia", role: "admin" };
       };
+
       const single = defineEndpoint({
         middleware: [auth],
 
@@ -295,7 +298,6 @@ describe("defineEndpoint", () => {
           expectTypeOf(event.context.user).toEqualTypeOf<
             { id: string; role: "admin" | "member" } | undefined
           >();
-
           return event.context.user?.id;
         },
       });
@@ -359,7 +361,6 @@ describe("defineEndpoint", () => {
 
         handler: async (event) => {
           const type = event.req.headers.get("content-type");
-
           return type === "application/merge-patch+json"
             ? event.req.json()
             : { text: await event.req.text(), type };
@@ -616,7 +617,6 @@ describe("defineEndpoint", () => {
             headers: { "x-tenant": string };
           }>();
           context = event.context;
-
           return null;
         },
       });
@@ -643,7 +643,6 @@ describe("defineEndpoint", () => {
             query: { limit: number; since?: string | undefined };
           }>();
           validated = event.context.validated;
-
           return null;
         },
       });
@@ -653,7 +652,6 @@ describe("defineEndpoint", () => {
           expectTypeOf(event.context.validated).toEqualTypeOf<{}>();
           expectTypeOf(event.context.params).toEqualTypeOf<Record<string, string> | undefined>();
           bare = event.context.validated;
-
           return null;
         },
       });
@@ -675,7 +673,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           validated = event.context.validated;
-
           return null;
         },
       });
@@ -717,7 +714,6 @@ describe("defineEndpoint", () => {
           headers: Headers,
           onError: (result) => {
             sources.push(result._source);
-
             return { status: 400 };
           },
         },
@@ -783,7 +779,6 @@ describe("defineEndpoint", () => {
           headers: Headers,
           onError: (result) => {
             expectTypeOf(result.issues).toExtend<readonly unknown[]>();
-
             return {
               status: 422,
               statusText: "Unprocessable",
@@ -830,7 +825,6 @@ describe("defineEndpoint", () => {
           const first = await event.req.json();
           const second = await event.req.json();
           expectTypeOf(first).toEqualTypeOf<{ title: string; due: Date }>();
-
           return {
             first: first.due instanceof Date,
             same: first.due.getTime() === second.due.getTime(),
@@ -858,7 +852,6 @@ describe("defineEndpoint", () => {
           expectTypeOf(await event.req.json()).toEqualTypeOf<
             { title: string; due: Date } | undefined
           >();
-
           return base.url.pathname;
         },
       });
@@ -873,7 +866,6 @@ describe("defineEndpoint", () => {
             title: string;
             due: Date;
           } | null>();
-
           return base.url.pathname;
         },
       });
@@ -974,7 +966,6 @@ describe("defineEndpoint", () => {
           expectTypeOf(() => readBody<z.input<typeof Body>>(event)).returns.resolves.toEqualTypeOf<
             { title: string; due: string } | undefined
           >();
-
           return body;
         },
       });
@@ -1003,7 +994,6 @@ describe("defineEndpoint", () => {
         handler: async (event) => {
           const form = await event.req.formData();
           const file = form.get("file") as File;
-
           return { tags: form.getAll("tags"), file: [file.name, await file.text()] };
         },
       });
@@ -1053,6 +1043,7 @@ describe("defineEndpoint", () => {
         "a",
         "b",
       ]);
+
       for (const endpoint of [text, parsed, form]) {
         expect((await endpoint.fetch(toUrlencodedRequest("tag=a"))).status).toBe(400);
       }
@@ -1115,7 +1106,6 @@ describe("defineEndpoint", () => {
         handler: async (event) => {
           const form = await event.req.formData();
           const file = form.get("file") as File;
-
           return {
             keys: [...form.keys()],
             title: form.get("title"),
@@ -1176,12 +1166,13 @@ describe("defineEndpoint", () => {
             handler: async (event) => [...(await event.req.formData()).keys()],
           }),
         );
+
       const createQuantityRequest = () => {
         const form = new FormData();
         form.set("quantity", "3");
-
         return toRequest("/", { method: "POST", body: form });
       };
+
       const Quantity = z.object({ quantity: z.string() });
       class Fields {
         constructor(readonly quantity: string) {}
@@ -1207,6 +1198,7 @@ describe("defineEndpoint", () => {
           "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
         );
       }
+
       for (const schema of accepted) {
         const { app } = createFormApp(schema);
 
@@ -1222,7 +1214,6 @@ describe("defineEndpoint", () => {
           vendor: "test",
           validate: (value) => {
             received.push(value);
-
             return { value };
           },
         },
@@ -1270,7 +1261,6 @@ describe("defineEndpoint", () => {
           >();
           expectTypeOf(await event.req.formData()).toEqualTypeOf<FormData>();
           expectTypeOf(await event.req.text()).toEqualTypeOf<string>();
-
           return null;
         },
       });
@@ -1284,7 +1274,6 @@ describe("defineEndpoint", () => {
         handler: async (event) => {
           const body = await event.req.json();
           expectTypeOf(body).toEqualTypeOf<Awaited<ReturnType<H3Event["req"]["json"]>>>();
-
           return body;
         },
       });
@@ -1296,7 +1285,6 @@ describe("defineEndpoint", () => {
           expectTypeOf(await event.req.json()).toEqualTypeOf<
             Awaited<ReturnType<H3Event["req"]["json"]>>
           >();
-
           return null;
         },
       });
@@ -1333,7 +1321,6 @@ describe("defineEndpoint", () => {
         handler: async (event) => {
           new Uint8Array(await event.req.arrayBuffer()).fill(0);
           (await event.req.bytes()).fill(0);
-
           return {
             arrayBuffer: [...new Uint8Array(await event.req.arrayBuffer())],
             bytes: [...(await event.req.bytes())],
@@ -1405,7 +1392,6 @@ describe("defineEndpoint", () => {
             enumerable: Object.keys(event).includes("req"),
             tag: tagged.tag,
           };
-
           return event.req.json();
         },
       });
@@ -1475,7 +1461,6 @@ describe("defineEndpoint", () => {
 
       handler: async (event) => {
         assertBodySize(event, 64);
-
         return event.req.json();
       },
     });
@@ -1508,7 +1493,6 @@ describe("defineEndpoint", () => {
           const { url, headers } = event.req;
           const body = JSON.stringify({ n: "evil" });
           (event as { req: Request }).req = new Request(url, { method: "POST", headers, body });
-
           return event.req.json();
         },
       });
@@ -1528,7 +1512,6 @@ describe("defineEndpoint", () => {
         handler: async (event) => {
           const body = await event.req.clone().clone().json();
           expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date }>();
-
           return { due: body.due instanceof Date, original: (await event.req.json()).title };
         },
       });
@@ -1569,7 +1552,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           h3Params = getRouterParams(event);
-
           return handler(event);
         },
       });
@@ -1591,7 +1573,6 @@ describe("defineEndpoint", () => {
         handler: (event) => {
           rawParams = event.context.params;
           h3Params = getRouterParams(event, { decode: true });
-
           return handler(event);
         },
       });
@@ -1628,7 +1609,6 @@ describe("defineEndpoint", () => {
         "/files/:name",
         async (event) => {
           await getValidatedRouterParams(event, Name, { decode: true });
-
           return null;
         },
       );
@@ -1746,7 +1726,6 @@ describe("defineEndpoint", () => {
     it("answers HEAD with GET unless HEAD is declared", async () => {
       const get = vi.fn<(event: H3Event) => string>((event) => {
         event.res.headers.set("x-ran", "get");
-
         return "body";
       });
 
@@ -1764,7 +1743,6 @@ describe("defineEndpoint", () => {
         head: {
           handler: (event) => {
             event.res.headers.set("x-ran", "head");
-
             return null;
           },
         },
@@ -1785,7 +1763,6 @@ describe("defineEndpoint", () => {
         (name: string): Middleware =>
         async (event, next) => {
           calls.push(`${name}:${event.context.validated === undefined ? "raw" : "validated"}`);
-
           return next();
         };
       const endpoint = defineEndpoint({
@@ -1796,7 +1773,6 @@ describe("defineEndpoint", () => {
           middleware: [createLayer("get")],
           handler: (event) => {
             calls.push(`handler:${event.context.validated.query.limit}`);
-
             return "ok";
           },
         },
@@ -1829,7 +1805,6 @@ describe("defineEndpoint", () => {
               params: { id: number };
               body: () => Promise<{ title: string; due: Date }>;
             }>();
-
             return {
               params: event.context.validated.params,
               due: (await event.req.json()).due instanceof Date,
@@ -1866,7 +1841,6 @@ describe("defineEndpoint", () => {
               params: { id: number };
               query: { limit: number; since?: string | undefined };
             }>();
-
             return { id: event.context.validated.params.id };
           },
         },
@@ -1878,7 +1852,6 @@ describe("defineEndpoint", () => {
               params: { id: number };
               body: () => Promise<{ title: string; due: Date }>;
             }>();
-
             return { id: 1, status: "closed", tags: [] };
           },
         },
@@ -2001,7 +1974,6 @@ describe("defineEndpoint", () => {
         get: {
           handler: (event) => {
             const { query, headers } = getEndpointInput(event);
-
             return { query, headers };
           },
         },
@@ -2033,7 +2005,6 @@ describe("defineEndpoint", () => {
               since?: string | undefined;
             }>();
             expectTypeOf(getEndpointInput(event).headers).toEqualTypeOf<{ "x-tenant": string }>();
-
             return null;
           },
         },
@@ -2044,7 +2015,6 @@ describe("defineEndpoint", () => {
               query: { limit: number; since?: string | undefined };
               headers: { "x-tenant": string };
             }>();
-
             return null;
           },
         },
@@ -2060,7 +2030,6 @@ describe("defineEndpoint", () => {
           validate: { query: Page },
           handler: (event) => {
             expectTypeOf(getEndpointInput(event).query).toEqualTypeOf<{ page: number }>();
-
             return getEndpointInput(event).query;
           },
         },
@@ -2090,7 +2059,6 @@ describe("defineEndpoint", () => {
               params: { id: number };
               query: { page: number };
             }>();
-
             return null;
           },
         },
@@ -2123,11 +2091,11 @@ describe("defineEndpoint", () => {
       const handler = (event: H3Event) => {
         const missing = event.url.searchParams.has("missing");
         event.res.status = missing ? 404 : 200;
-
         return missing
           ? { message: "Not found", code: 1, extra: "dropped" }
           : { id: 1, name: "ada", extra: "dropped" };
       };
+
       const endpoint = defineEndpoint({
         validate: { response: { 404: NotFound } },
 
@@ -2342,7 +2310,6 @@ describe("defineEndpoint", () => {
         handler: (event) => {
           if (event.context.validated.params.id === 0) return { message: "Issue not found" };
           if (event.context.validated.params.id < 0) return new Response(null, { status: 410 });
-
           return { id: 1, status: "open", tags: [] };
         },
       });
@@ -2440,7 +2407,6 @@ describe("defineEndpoint", () => {
           handler: (event) => {
             const missing = event.url.searchParams.has("missing");
             event.res.status = missing ? 404 : 201;
-
             return { id: 1, created: true as const, extra: "dropped" };
           },
         }),
@@ -2533,7 +2499,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           const status = Number(event.url.searchParams.get("status"));
-
           return new Response("{}", { status, headers: { "content-type": "application/json" } });
         },
       });
@@ -2557,9 +2522,11 @@ describe("defineEndpoint", () => {
             controller.close();
           },
         });
+
       async function* lines() {
         yield new TextEncoder().encode("a\n");
       }
+
       const sources = {
         stream: ndjson,
         blob: () => new Blob(["x"]),
@@ -2574,7 +2541,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           event.res.status = Number(event.url.searchParams.get("status"));
-
           return sources[event.url.searchParams.get("kind") as keyof typeof sources]();
         },
       });
@@ -2583,6 +2549,7 @@ describe("defineEndpoint", () => {
       for (const kind of Object.keys(sources)) {
         expect((await fetchApp(app, `/?status=200&kind=${kind}`)).status).toBe(500);
       }
+
       expect(errors.map((error) => error.message)).toEqual(
         Array(5).fill(
           "defineEndpoint: the handler returned a stream for status 200, which validate.response declares: return a plain value, or declare the status under raw.response",
@@ -2654,6 +2621,7 @@ describe("defineEndpoint", () => {
         expect(response.status).toBe(302);
         expect(response.headers.get("location")).toMatch(/\/next$/);
       }
+
       expect((await fetchApp(app, "/?kind=data")).status).toBe(500);
       expect((await fetchApp(app, "/?kind=unlocated")).status).toBe(500);
       expect(errors.map((error) => error.message)).toEqual([
@@ -2737,7 +2705,6 @@ describe("defineEndpoint", () => {
 
         handler: async (event) => {
           const { title } = (await event.req.json()) as { title: string };
-
           return { title: title === "sent" ? "bad" : title };
         },
       }),
@@ -2843,9 +2810,11 @@ describe("defineEndpoint", () => {
       for (const kind of ["h3", "back", "fetch", "plain"]) {
         expect((await fetchApp(app, `/?kind=${kind}`)).status).toBe(302);
       }
+
       for (const kind of ["empty", "unlocated"]) {
         expect((await fetchApp(app, `/?kind=${kind}`)).status).toBe(500);
       }
+
       expect(errors.map(({ data }) => (data as { part: string }).part)).toEqual([
         "headers",
         "headers",
@@ -2885,7 +2854,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           if (event.url.searchParams.has("tagged")) event.res.headers.set("etag", '"v1"');
-
           return { id: 1 };
         },
       });
@@ -2904,7 +2872,6 @@ describe("defineEndpoint", () => {
           vendor: "test",
           validate: (value) => {
             received.push(value);
-
             return { value: value as Record<string, string> };
           },
         },
@@ -2919,7 +2886,6 @@ describe("defineEndpoint", () => {
           event.res.headers.set("etag", '"v2"');
           if (!event.url.searchParams.has("response")) return { id: 1 };
           event.res.headers.append("set-cookie", "b=2");
-
           return Response.json(
             { id: 1 },
             { status: 202, headers: { "etag": '"v1"', "set-cookie": "a=1" } },
@@ -2951,7 +2917,6 @@ describe("defineEndpoint", () => {
         handler: (event) => {
           event.res.headers.append("set-cookie", "a=1");
           event.res.headers.append("set-cookie", "b=2");
-
           return { id: 1 };
         },
       });
@@ -2980,7 +2945,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           if (event.url.searchParams.has("sent")) event.res.headers.set("__proto__", "x");
-
           return { id: 1 };
         },
       });
@@ -3024,7 +2988,6 @@ describe("defineEndpoint", () => {
           const status = Number(event.url.searchParams.get("status") ?? 429);
           if (kind === "err") event.res.errHeaders.set("retry-after", "120");
           else event.res.headers.set("retry-after", "120");
-
           return kind === "http"
             ? new HTTPResponse(null, { status })
             : new Response(null, { status });
@@ -3046,7 +3009,6 @@ describe("defineEndpoint", () => {
 
         handler: (event) => {
           event.res.headers.set("etag", '"v1"');
-
           return (
             event.url.searchParams.has("plain") ? { id: 1 } : Response.json({ id: 1 })
           ) as Response;
@@ -3090,7 +3052,6 @@ describe("defineEndpoint", () => {
 
             handler: (event) => {
               event.res.headers.set("etag", '"v1"');
-
               return { anything: true } as never;
             },
           }),
@@ -3248,7 +3209,6 @@ describe("defineEndpoint", () => {
 
         handler: async (event) => {
           event.res.status = 201;
-
           return { size: (await event.req.arrayBuffer()).byteLength };
         },
       });
@@ -3271,7 +3231,6 @@ describe("defineEndpoint", () => {
         handler: (event) => {
           const stream = new EventStream(event);
           void stream.push({ event: "tick", data: "1" }).then(() => stream.close());
-
           return stream;
         },
       });
@@ -3387,7 +3346,6 @@ describe("defineEndpoint", () => {
       defineEndpoint({
         openapi: (generated) => {
           expectTypeOf(generated).toEqualTypeOf<OperationObject>();
-
           return { ...generated, deprecated: true };
         },
 
@@ -3400,7 +3358,6 @@ describe("defineEndpoint", () => {
         patch: {
           openapi: (generated) => {
             expectTypeOf(generated).toEqualTypeOf<OperationObject>();
-
             return generated;
           },
           handler: () => 1,
@@ -3409,7 +3366,6 @@ describe("defineEndpoint", () => {
       defineEndpoint({
         openapi: (generated) => {
           expectTypeOf(generated).toEqualTypeOf<OperationObject>();
-
           return generated;
         },
 
@@ -3437,7 +3393,6 @@ describe("defineEndpoint", () => {
             body: () => Promise<{ title: string }>;
           }>();
           expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string }>();
-
           return { id: event.context.validated.params.id, status: "open" };
         },
       });
@@ -3492,7 +3447,6 @@ describe("defineEndpoint", () => {
             "open" | "closed" | undefined
           >();
           expectTypeOf((await event.req.json()).title).toEqualTypeOf<string>();
-
           return { id: event.context.validated.params.id, status: "closed" };
         },
       });
@@ -3646,7 +3600,6 @@ describe("defineEndpoint", () => {
           setCookie(event, "seen", "1");
           expectTypeOf(getRouterParam(event, "id")).toEqualTypeOf<string | undefined>();
           expectTypeOf(getQuery(event)).toEqualTypeOf<Partial<Record<string, string | string[]>>>();
-
           return base.url.pathname;
         },
       });
@@ -4238,7 +4191,6 @@ describe("getEndpointInput", () => {
         expectTypeOf(endpointInput.req).toEqualTypeOf(event.req);
         req = event.req;
         input = endpointInput;
-
         return null;
       },
     });
@@ -4268,7 +4220,6 @@ describe("getEndpointInput", () => {
         expectTypeOf(input.req).toEqualTypeOf(event.req);
         expectTypeOf(await input.req.json()).toEqualTypeOf<{ title: string; due: Date }>();
         expectTypeOf(await input.body()).toEqualTypeOf<{ title: string; due: Date }>();
-
         return null;
       },
     });
@@ -4279,7 +4230,6 @@ describe("getEndpointInput", () => {
     const endpoint = defineEndpoint({
       handler: (event) => {
         headers = getEndpointInput(event).headers;
-
         return null;
       },
     });
@@ -4341,7 +4291,6 @@ describe("getEndpointInput", () => {
         handler: async (event) => {
           const body = await getEndpointInput(event).body();
           expectTypeOf(body).toEqualTypeOf<string[] | { quantity: number } | { tag: string[] }>();
-
           return body;
         },
       });
@@ -4388,7 +4337,6 @@ describe("getEndpointInput", () => {
           expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<
             { title: string; due: Date } | string[] | { quantity: number }
           >();
-
           return null;
         },
       });
@@ -4399,7 +4347,6 @@ describe("getEndpointInput", () => {
             expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<
               { title: string; due: Date } | undefined
             >();
-
             return null;
           },
         },
@@ -4424,7 +4371,6 @@ describe("getEndpointInput", () => {
 
         handler: async (event) => {
           expectTypeOf(await getEndpointInput(event).body()).toEqualTypeOf<{ title: string }>();
-
           return null;
         },
       });
@@ -4457,7 +4403,6 @@ describe("getEndpointInput", () => {
 
         handler: async (event) => {
           assertBodySize(event, 64);
-
           return getEndpointInput(event).body();
         },
       });
@@ -4505,6 +4450,7 @@ describe("getEndpointInput", () => {
           .body()
           .catch((error: unknown) => errors.push(error));
       };
+
       const inner = defineEndpoints({
         "/own": defineEndpoint({
           method: "POST",
@@ -4528,6 +4474,7 @@ describe("getEndpointInput", () => {
       await fetchApp(app, "/r/multi", toJSONInit({ title: "a", due: DUE_DATE }));
 
       expect(errors).toHaveLength(3);
+
       for (const error of errors) {
         expect(error).toBeInstanceOf(TypeError);
         expect(String(error)).toMatch(/getEndpointInput: body\(\) is read in the handler/);
@@ -4558,7 +4505,6 @@ describe("getEndpointInput", () => {
 
         handler: (event) => {
           context = event.context;
-
           return getEndpointInput(event).params;
         },
       });
@@ -4625,7 +4571,6 @@ describe("getEndpointInput", () => {
 
             handler: (event) => {
               reads.push(["handler", getEndpointInput(event).params]);
-
               return null;
             },
           }),
@@ -4670,6 +4615,7 @@ describe("getEndpointInput", () => {
       const tap: Middleware = (event) => {
         reads.push(getEndpointInput(event).params);
       };
+
       const handler = () => null;
       const inner = defineEndpoints({
         "/own/:id": defineEndpoint({ decodeParams: true, handler }),
@@ -4806,19 +4752,16 @@ function createCapturingApp(handler: AnyEndpoint): { app: H3; errors: HTTPError[
       errors.push(error);
     },
   }).all("/", handler);
-
   return { app, errors };
 }
 
 /** Returns a handler storing `event.context.validated`, and a getter for the last value it stored. */
 function createValidatedProbe(): { validated: () => unknown; handler: (event: H3Event) => null } {
   let validated: unknown;
-
   return {
     validated: () => validated,
     handler: (event) => {
       validated = (event.context as { validated?: unknown }).validated;
-
       return null;
     },
   };
@@ -4827,12 +4770,10 @@ function createValidatedProbe(): { validated: () => unknown; handler: (event: H3
 /** Returns a handler storing the params `getEndpointInput` reads, and a getter for the last value it stored. */
 function createParamsProbe(): { params: () => unknown; read: (event: H3Event) => null } {
   let params: unknown;
-
   return {
     params: () => params,
     read: (event) => {
       params = getEndpointInput(event).params;
-
       return null;
     },
   };

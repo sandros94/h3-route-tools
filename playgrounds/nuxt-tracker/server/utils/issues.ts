@@ -44,7 +44,6 @@ export async function requireIssue(key: string, number: number) {
     WHERE projects.key = ${key} AND issueDetails.number = ${number}
   `;
   if (!rows[0]) throw HTTPError.status(404, "Not Found", { message: `No issue ${key}-${number}` });
-
   return toIssue(rows[0]);
 }
 
@@ -60,6 +59,7 @@ export async function resolveAssigneeId(username: string | null): Promise<number
   const { rows } = await useDatabase().sql<{ rows: { id: number }[] }> /* sql */ `
     SELECT id FROM users WHERE username = ${username}
   `;
+
   if (!rows[0]) {
     throw HTTPError.status(422, "Unprocessable Content", { message: `No user ${username}` });
   }
@@ -87,7 +87,6 @@ export async function openIssue(
     )
     RETURNING number
   `;
-
   return rows[0]!.number;
 }
 

@@ -22,7 +22,6 @@ describe("ERROR_SCHEMAS", () => {
     handler: async (event) => {
       const { tags } = await event.req.json();
       if (tags.length === 0) throw new Error("no tags");
-
       return tags;
     },
   });
@@ -66,7 +65,6 @@ function toSchemaURI(name: string): string {
 
 async function isValid(name: ErrorSchemaName, body: unknown): Promise<boolean> {
   const validator = await validate(toSchemaURI(name));
-
   return validator(body as Parameters<typeof validator>[0]).valid;
 }
 
@@ -80,6 +78,5 @@ async function readError(
     headers: { "content-type": contentType },
     body,
   });
-
   return (await endpoint.fetch(request)).json();
 }

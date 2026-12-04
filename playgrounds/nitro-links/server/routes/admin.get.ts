@@ -106,6 +106,7 @@ const HEAD = raw(/* html */ `
 /** The admin page: the forms to sign up or in, or the links of the signed-in user. */
 export default defineHandler(async (event) => {
   const { user } = (await useUserSession(event)).data;
+
   if (!user) {
     return html`<!doctype html>
       <html lang="en">

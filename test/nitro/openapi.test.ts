@@ -30,9 +30,11 @@ describe("setupOpenAPI", () => {
 
   it("serves the document on its route by the jit handler, from the virtual modules of the routes and the config", async () => {
     const workDir = mkdtempSync(join(tmpdir(), "route-tools-openapi-"));
+
     for (const file of ["openapi.config.ts", "api.ts"]) {
       writeFileSync(join(workDir, file), "export default {};\n");
     }
+
     const routes = [
       { route: "/notes", method: "get", data: { handler: "/app/notes.get.ts" } },
       { route: "/doc", method: "get", data: { handler: getDocumentHandlers().jit } },
@@ -116,6 +118,7 @@ export const files = [file0];
       const prerendered = { document: {}, diagnostics, failures: [], report };
       const warned = setupStaticNitro();
       const failing = setupStaticNitro({ failOn: "warn" });
+
       for (const { hooks } of [warned, failing]) {
         hooks.get("prerender:generate")!(createPrerenderRoute(prerendered));
       }
@@ -183,6 +186,7 @@ describe("resolveDocumentTarget", () => {
 describe("resolveConfigFiles", () => {
   it("finds the config file of every scan dir, in their order", () => {
     const workDir = mkdtempSync(join(tmpdir(), "route-tools-config-"));
+
     for (const [dir, file] of [
       ["app/server", "openapi.config.ts"],
       ["layer/server", "openapi.config.mjs"],
@@ -190,6 +194,7 @@ describe("resolveConfigFiles", () => {
       mkdirSync(join(workDir, dir), { recursive: true });
       writeFileSync(join(workDir, dir, file), "export default {};\n");
     }
+
     mkdirSync(join(workDir, "empty/server"), { recursive: true });
     const scanDirs = ["app/server", "empty/server", "layer/server"].map((dir) =>
       join(workDir, dir),
@@ -271,7 +276,6 @@ function createStubNitro(options: Record<string, unknown> = {}): Nitro {
 function resolveOpenAPI(openapi: RouteToolsOpenAPIOptions = {}): ResolvedOpenAPIOptions {
   const resolved = resolveOptions({ openapi }).openapi;
   if (!resolved) throw new Error("openapi is enabled");
-
   return resolved;
 }
 
@@ -323,6 +327,5 @@ function createPrerenderRoute(body: object): PrerenderRoute {
 /** Renders the source of a virtual module of nitro. */
 async function renderVirtual(nitro: Nitro, id: string): Promise<string> {
   const render = nitro.options.virtual[id];
-
   return typeof render === "function" ? render() : (render ?? "");
 }

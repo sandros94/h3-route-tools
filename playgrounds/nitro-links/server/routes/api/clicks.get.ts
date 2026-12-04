@@ -69,6 +69,5 @@ async function loadClicks(
       AND (${slug ?? null} IS NULL OR links.slug = ${slug ?? null})
     ORDER BY clicks.id LIMIT ${CLICKS_PER_PAGE}
   `;
-
   return rows;
 }

@@ -53,6 +53,7 @@ for (const [runtime, start] of Object.entries(starters)) {
 
 const total = Object.keys(cases).length;
 console.log(`\n${"runtime".padEnd(9)} result`);
+
 for (const [runtime, failures] of Object.entries(results)) {
   const failed = Object.keys(failures).length;
   console.log(`${runtime.padEnd(9)} ${failed === 0 ? `pass ${total}/${total}` : `FAIL ${failed}`}`);
@@ -80,6 +81,7 @@ function startServer([command, args], port) {
 
     child.on("error", fail);
     child.on("exit", (code) => fail(new Error(`exited with ${code}:\n${output}`)));
+
     for (const stream of [child.stdout, child.stderr]) {
       stream.on("data", (chunk) => {
         output += chunk;

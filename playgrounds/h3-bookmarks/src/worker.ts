@@ -37,7 +37,6 @@ export class Bookmarks extends DurableObject<Env> {
     const [row] = this.ctx.storage.sql
       .exec<BookmarkRow>("SELECT * FROM bookmarks WHERE id = ?", id)
       .toArray();
-
     return row && toBookmark(row);
   }
 
@@ -52,7 +51,6 @@ export class Bookmarks extends DurableObject<Env> {
         JSON.stringify(tags),
       )
       .toArray();
-
     return row && toBookmark(row);
   }
 
@@ -66,7 +64,6 @@ export class Bookmarks extends DurableObject<Env> {
         id,
       )
       .toArray();
-
     return row && toBookmark(row);
   }
 

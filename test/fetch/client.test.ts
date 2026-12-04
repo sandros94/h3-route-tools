@@ -62,7 +62,6 @@ const issue = defineEndpoint({
     validate: { response: { 204: z.null() } },
     handler: (event) => {
       event.res.status = 204;
-
       return null;
     },
   },
@@ -80,7 +79,6 @@ const upload = defineEndpoint({
   handler: async (event) => {
     if (event.req.headers.get("content-type")?.startsWith("multipart/form-data")) {
       const form = await event.req.formData();
-
       return { size: (form.get("file") as File).size, note: form.get("note") };
     }
 
@@ -682,9 +680,11 @@ describe("createEndpointFetch", () => {
       | EndpointFetchResponse<500, UnhandledWire>
     >();
     expect(response._data).toMatchObject({ message: "Project not found" });
+
     if (response.status === 404) {
       expectTypeOf(response._data).toEqualTypeOf<{ message: string } | undefined>();
     }
+
     expectTypeOf(await $fetch("/projects/mobile/issues", init)).toEqualTypeOf<
       | IssueWire
       | { message: string }
@@ -1242,7 +1242,6 @@ describe("createEndpointFetch", () => {
           const headers = new Headers(init?.headers);
           headers.set("cookie", "session=abc");
           sent.push({ url, headers });
-
           return app.request(url, { ...init, headers });
         },
       },
@@ -1849,7 +1848,6 @@ describe("createEndpointFetch", () => {
 
       handler: (event) => {
         const { to } = event.context.validated.query;
-
         return to === "stay" ? { id: 1 } : redirect(`/${to}`);
       },
     });
@@ -1898,10 +1896,12 @@ describe("createEndpointFetch", () => {
         "string",
       ]);
       expect([direct.status, direct.redirected, direct._data]).toEqual([200, false, { id: 1 }]);
+
       if (!redirection.redirected && redirection.status !== 200) {
         expectTypeOf(redirection.status).toEqualTypeOf<302 | 0>();
         expectTypeOf(redirection._data).toEqualTypeOf<unknown>();
       }
+
       if (!direct.redirected && direct.status === 200) {
         expectTypeOf(direct._data).toEqualTypeOf<{ id: number } | undefined>();
       }
@@ -1931,6 +1931,7 @@ describe("createEndpointFetch", () => {
         ]);
         expect([manual.status, manual.redirected]).toEqual([302, false]);
         expect([failed?.statusCode, failed?.response?.redirected]).toEqual([404, true]);
+
         if (followed.redirected) {
           expectTypeOf(followed.status).toEqualTypeOf<number>();
           expectTypeOf(followed._data).toEqualTypeOf<unknown>();
@@ -1957,10 +1958,12 @@ describe("createEndpointFetch", () => {
         if (!mixedResponse.redirected && mixedResponse.status === 200) {
           expectTypeOf(mixedResponse._data).toEqualTypeOf<{ id: number } | undefined>();
         }
+
         if (!mixedResponse.redirected && mixedResponse.status !== 200) {
           expectTypeOf(mixedResponse.status).toEqualTypeOf<302 | 0>();
           expectTypeOf(mixedResponse._data).toEqualTypeOf<unknown>();
         }
+
         if (mixedResponse.redirected) {
           expectTypeOf(mixedResponse.status).toEqualTypeOf<number>();
           expectTypeOf(mixedResponse._data).toEqualTypeOf<unknown>();
@@ -2101,7 +2104,6 @@ function defineTaggedGet(name: string) {
 
     handler: (event) => {
       event.res.headers.set("x-route", name);
-
       return name;
     },
   });

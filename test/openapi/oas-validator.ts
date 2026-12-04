@@ -40,11 +40,11 @@ const PATH_TEMPLATE = new RegExp(String.raw`^/(?:${SEGMENT}/)*(?:${SEGMENT})?$`,
  */
 export function findOpenAPIErrors(document: unknown): string[] {
   const output = validator(document as Parameters<typeof validator>[0], BASIC);
+
   if (!output.valid) {
     const schemaErrors = (output.errors ?? []).map(
       (error: OutputUnit) => `${error.instanceLocation} ${error.keyword}`,
     );
-
     return schemaErrors.length > 0 ? schemaErrors : ["invalid"];
   }
 
@@ -90,10 +90,8 @@ function getOperations(document: unknown): { at: string; operationId: string }[]
         ([method, operation]) => [`additionalOperations/${method}`, operation] as const,
       ),
     ];
-
     return operations.flatMap(([field, operation]) => {
       const id = (operation as { operationId?: unknown } | undefined)?.operationId;
-
       return typeof id === "string"
         ? [{ at: `${toPathPointer(path)}/${field}`, operationId: id }]
         : [];

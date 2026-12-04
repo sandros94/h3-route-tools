@@ -98,6 +98,7 @@ describe("getEndpointDefinition", () => {
     ]) {
       expect(getEndpointDefinition(value)).toBeUndefined();
     }
+
     expectTypeOf(readUnknown).returns.toEqualTypeOf<EndpointDefinition | undefined>();
     expectTypeOf(getEndpointDefinition(defineHandler(() => 1))).toEqualTypeOf<
       EndpointDefinition | undefined
@@ -263,6 +264,7 @@ describe("parseEndpointDefinition", () => {
       ]) {
         expect(Object.isFrozen(built)).toBe(true);
       }
+
       expect(Object.isFrozen(openapi)).toBe(false);
     });
   });

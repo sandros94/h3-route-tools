@@ -63,6 +63,7 @@ export function setupClientSchemas(
 ): void {
   const logger = useLogger("route-tools");
   let current: Generation | undefined;
+
   // Returns whether the templates changed
   const regenerate = (): boolean => {
     const next = generateClientSchemas(nuxt, {
@@ -93,6 +94,7 @@ export function setupClientSchemas(
   nuxt.hook("nitro:config", (config) => {
     serverImportsConfig = config.imports;
   });
+
   // The names the server auto-imports and the app does not, from the lists Nuxt keeps of both
   let serverOnlyNames: ReadonlySet<string> = new Set();
   let importLists: readonly (ImportList | undefined)[] = [];
@@ -102,6 +104,7 @@ export function setupClientSchemas(
         ? undefined
         : await nuxt.serverBuild.imports?.();
     const appImports = await appImportsContext?.getImports();
+
     if (
       importLists.length > 0 &&
       serverImports === importLists[0] &&
@@ -120,6 +123,7 @@ export function setupClientSchemas(
   nuxt.hook("app:templates", async (app) => {
     if (!current) regenerate();
     await readServerOnlyNames();
+
     for (const [filename, contents] of current!.templates) {
       app.templates.push({ filename, write: true, dependsOn: [], getContents: () => contents });
     }
@@ -134,7 +138,6 @@ export function setupClientSchemas(
           ([path, { module }]) =>
             `    ${JSON.stringify(path)}: typeof import(${JSON.stringify(`./${module.slice("#build/route-tools/".length)}`)}).default;`,
         );
-
         return [
           renderHeader("h3-route-tools/nuxt"),
           'declare module "h3-route-tools/nuxt/runtime" {',
@@ -176,6 +179,7 @@ export function setupClientSchemas(
 
       return pending;
     };
+
     // nitro rescans its routes before each build, so they are current once it compiled
     nuxt.hook("nitro:init", (nitro) => {
       nitro.hooks.hook("compiled", async () => {
@@ -195,7 +199,6 @@ export function setupClientSchemas(
         const route = current?.routes.get(path);
         if (!route) return undefined;
         const { globals, ...schemas } = route;
-
         return { ...schemas, serverOnly: globals.filter(({ name }) => serverOnlyNames.has(name)) };
       },
       // The route pattern a filled path matches, as the router matches it
@@ -265,6 +268,7 @@ export function generateClientSchemas(
   const nameFile = createFileNamer(nuxt);
   const templates = new Map<string, string>();
   const scripts = new Map<string, string>();
+
   // A `.ts` module for the types and its `.mjs` for the builders, transformed with Nuxt's own oxc options
   const addScript = (path: string, contents: string) => {
     let code = scripts.get(contents) ?? previous?.scripts.get(contents);
@@ -274,12 +278,15 @@ export function generateClientSchemas(
         ...nuxt.options.oxc?.transform.options,
         lang: "ts",
       });
+
       if (transformed.errors.length > 0) {
         const errors = transformed.errors.map(({ message }) => message).join(", ");
         throw new Error(`${path}.ts: ${errors}`);
       }
+
       code = transformed.code;
     }
+
     scripts.set(contents, code);
     templates.set(`${path}.ts`, contents);
     templates.set(`${path}.mjs`, code);
@@ -297,7 +304,6 @@ export function generateClientSchemas(
       getUnreadReason: (path: string) => string | undefined;
     }
   >();
-
   const readEndpointFile = (
     file: string,
     { route, record = false }: { route: string; record?: boolean },
@@ -321,6 +327,7 @@ export function generateClientSchemas(
       const key = [refusal.path, refusal.method, refusal.at, refusal.reason].join("\0");
       grouped.set(key, [...(grouped.get(key) ?? []), refusal]);
     }
+
     for (const [refusal, ...more] of grouped.values()) {
       const { path, method, part, mediaType, reason, at } = refusal!;
       const where = [locate(at), path, method, ...(more.length > 0 ? [] : [part, mediaType])]
@@ -328,6 +335,7 @@ export function generateClientSchemas(
         .join(" ");
       refused.push(`client schema left out: ${where}: ${reason}`);
     }
+
     for (const endpoint of extraction.unread) {
       if (endpoint.record) {
         unreadRecords.push({
@@ -344,6 +352,7 @@ export function generateClientSchemas(
       if (knownModule) return knownModule;
 
       const name = hash(`${fileKey}\0${path}`);
+
       let schemas = rendered.get(path);
       if (!schemas) {
         schemas = renderSchemaModule(extraction, {
@@ -355,6 +364,7 @@ export function generateClientSchemas(
         });
         rendered.set(path, schemas);
       }
+
       addScript(`${TEMPLATES_DIR}/files/${name}`, schemas.code);
       // Reported at each call of the route, as its module fails to load in the app
       globalsByModule.set(
@@ -365,11 +375,12 @@ export function generateClientSchemas(
 
       return `../files/${name}`;
     };
+
     const getUnreadReason = (path: string) => {
       const endpoint = extraction.unread.find((unread) => !unread.record && unread.path === path);
-
       return endpoint && `${locate(endpoint.at)}: ${endpoint.reason}`;
     };
+
     const endpointFile = { extraction, resolveModule, getUnreadReason };
     endpointFiles.set(fileKey, endpointFile);
 
@@ -378,26 +389,31 @@ export function generateClientSchemas(
 
   // The operations serving each route: the first file of a route and method, as the route types read them, then the methods of record paths no file without a method suffix takes
   const served = new Map<string, Map<string, ServedOperation>>();
+
   const firstHandlers = new Map<string, Map<string, string>>();
   for (const { route, method, handler } of routes) {
     const handlers = firstHandlers.get(route) ?? new Map<string, string>();
     firstHandlers.set(route, handlers);
     if (!handlers.has(method)) handlers.set(method, handler);
   }
+
   for (const [route, handlers] of firstHandlers) {
     const operations = new Map<string, ServedOperation>();
     served.set(route, operations);
+
     let methodless: { module: string; declared: readonly string[] } | undefined;
     for (const [method, handler] of handlers) {
       const file = existsSync(handler) ? readEndpointFile(handler, { route }) : undefined;
       const own = (file?.extraction.operations ?? []).filter(({ path }) => path === route);
       const declared = own.map((operation) => operation.method);
       const unread = file?.getUnreadReason(route);
+
       if (method === "") {
         methodless = file && { module: file.resolveModule(route), declared };
         if (declared.length === 0) operations.set("ALL", unread ? { unread } : {});
         continue;
       }
+
       // A plain handler or an unread endpoint serves the method without schemas
       if (own.length === 0) {
         operations.set(method, unread ? { unread } : {});
@@ -411,6 +427,7 @@ export function generateClientSchemas(
       // An endpoint not answering the method has none, as the router answers 405
       if (operation) operations.set(method, { module: file!.resolveModule(route), operation });
     }
+
     for (const method of methodless?.declared ?? []) {
       if (!operations.has(method)) {
         operations.set(method, { module: methodless!.module, operation: method });
@@ -423,10 +440,12 @@ export function generateClientSchemas(
       handlers.has("") ? routeNodeKeys(route) : [],
     ),
   );
+
   for (const { route, specifier } of records) {
     const file = isAbsolute(specifier)
       ? specifier
       : resolveModulePath(specifier, { from: pathToFileURL(`${rootDir}/`), try: true });
+
     if (!file || !existsSync(file)) {
       refused.push(`client schemas left out: record '${route}': '${specifier}' does not resolve`);
       unreadRecords.push({ mount: route, reason: `'${specifier}' does not resolve` });
@@ -437,15 +456,18 @@ export function generateClientSchemas(
       route,
       record: true,
     });
+
     const serve = (path: string, method: string, operation: ServedOperation) => {
       if (routeNodeKeys(path).some((key) => takenNodes.has(key))) return;
       const operations = served.get(path) ?? new Map<string, ServedOperation>();
       served.set(path, operations);
       if (!operations.has(method)) operations.set(method, operation);
     };
+
     for (const { path, method } of extraction.operations) {
       serve(path, method, { module: resolveModule(path), operation: method });
     }
+
     // An unread endpoint of the record still serves its path, under ALL since its methods are unknown
     for (const { path, record } of extraction.unread) {
       if (!record) serve(path, "ALL", { unread: getUnreadReason(path) });

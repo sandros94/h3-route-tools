@@ -338,7 +338,6 @@ async function readDocument(
 ): Promise<GeneratedOpenAPIDocument["document"]> {
   const response = await app.request(path);
   expect(response.status).toBe(200);
-
   return (await response.json()) as GeneratedOpenAPIDocument["document"];
 }
 

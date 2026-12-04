@@ -97,6 +97,7 @@ describe("extractInputSchemas", () => {
     `);
 
     expect(refused).toEqual([]);
+
     for (const line of [
       'import type { Base } from "~~/shared/types";',
       'import { Fallback, cfg } from "~~/shared/config";',
@@ -202,6 +203,7 @@ describe("extractInputSchemas", () => {
         reassigned,
       );
     }
+
     expect(
       extractReasons(
         "{ body: Body }",
@@ -295,6 +297,7 @@ describe("extractInputSchemas", () => {
     );
 
     expect(listed.extraction.operations.map(({ method }) => method)).toEqual(["GET", "POST"]);
+
     for (const method of ["verb", '["GET", verb]']) {
       const code = `export default defineEndpoint({ method: ${method}, handler: () => null });`;
 
@@ -663,7 +666,6 @@ function renderSchemas(
     resolve: ({ source }) => (source.startsWith(".") ? join(dirname(FILE), source) : source),
   });
   const refused = getRefusedSchemas(extraction);
-
   return { extraction, ...rendered, refused, reasons: refused.map(({ reason }) => reason) };
 }
 
@@ -671,6 +673,7 @@ function renderSchemas(
 async function loadSchemaModule(code: string) {
   const dir = mkdtempSync(join(tmpdir(), "route-tools-schemas-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
   let source = code;
   for (const library of ["zod", "valibot", "arktype"]) {
     const specifier = JSON.stringify(import.meta.resolve(library));

@@ -18,6 +18,7 @@ export default defineEndpoint({
     const { text } = await event.req.json();
 
     const matches = products.filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()));
+
     if (matches.length === 0) {
       throw HTTPError.status(404, "Not Found", { message: "No product matches" });
     }

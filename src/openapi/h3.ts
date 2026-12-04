@@ -33,7 +33,6 @@ export type OpenAPIHandlerConfig = OpenAPIHandlerOptions;
 export function defineOpenAPIHandler(options: OpenAPIHandlerOptions): EventHandler {
   const { onDiagnostics, ...generatorOptions } = options;
   const cacheByApp = new WeakMap<H3Core, DocumentCache>();
-
   return defineHandler((event) => {
     const { app } = event;
     if (!app) throw new TypeError("defineOpenAPIHandler serves the app it is registered on");
@@ -43,10 +42,12 @@ export function defineOpenAPIHandler(options: OpenAPIHandlerOptions): EventHandl
     const path = event.url.pathname;
     const body = cache(getRouteEntries(app), async (entries) => {
       const { document, diagnostics } = await generateOpenAPIDocument(entries, generatorOptions);
+
       if (onDiagnostics) onDiagnostics(diagnostics);
       else {
         const logged = diagnostics.filter(({ severity }) => severity !== "info");
         const count = `${logged.length} diagnostic${logged.length === 1 ? "" : "s"}`;
+
         if (logged.length > 0) {
           console.warn(`[openapi] ${count} in ${path}:\n${formatDiagnostics(logged)}`);
         }
@@ -57,7 +58,6 @@ export function defineOpenAPIHandler(options: OpenAPIHandlerOptions): EventHandl
 
     return body.then((json) => {
       setDocumentHeaders(event);
-
       return json;
     });
   });
@@ -83,7 +83,6 @@ export type DocumentCache = (
  */
 export function createDocumentCache(): DocumentCache {
   let current: { entries: readonly OpenAPIRouteEntry[]; body: Promise<string> } | undefined;
-
   return (entries, build) => {
     const isCurrent =
       current?.entries.length === entries.length &&

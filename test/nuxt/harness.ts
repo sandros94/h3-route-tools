@@ -44,7 +44,6 @@ export async function buildFixture(overrides: FixtureConfig = {}): Promise<strin
 export function createBuildDir(): string {
   const buildDir = join(FIXTURE_DIR, ".nuxt/test", randomUUID());
   buildDirs.push(buildDir);
-
   return buildDir;
 }
 
@@ -72,6 +71,7 @@ export async function readMatchingScripts(dir: string, pattern: RegExp): Promise
   const matching: string[] = [];
   for (const entry of entries) {
     const path = join(entry.parentPath, entry.name);
+
     if (
       entry.isFile() &&
       /\.m?js$/.test(entry.name) &&

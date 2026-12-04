@@ -85,7 +85,6 @@ describe("convertSchema", () => {
       arktype: (schema) => {
         const draft = schema as typeof Draft;
         const standard = draft["~standard"];
-
         return {
           "~standard": {
             ...standard,
@@ -112,7 +111,6 @@ describe("convertSchema", () => {
       converters: {
         zod: (schema) => {
           vendors.push(schema["~standard"].vendor);
-
           return undefined;
         },
       },

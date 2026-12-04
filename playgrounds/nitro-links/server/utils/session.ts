@@ -30,6 +30,7 @@ export const signedIn = onRequest(async (event) => {
  */
 export function useUserSession(event: H3Event) {
   const { sessionPassword } = useRuntimeConfig();
+
   if (typeof sessionPassword !== "string" || sessionPassword.length < 32) {
     throw HTTPError.status(500, "Internal Server Error", {
       message: "Set NITRO_SESSION_PASSWORD to 32 characters or more to sign in",
@@ -46,6 +47,5 @@ export function useUserSession(event: H3Event) {
 export async function requireUserSession(event: H3Event): Promise<{ user: User }> {
   const { data } = await useUserSession(event);
   if (!data.user) throw HTTPError.status(401, "Unauthorized", { message: "Sign in first" });
-
   return { user: data.user };
 }

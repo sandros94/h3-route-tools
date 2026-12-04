@@ -62,6 +62,7 @@ describe("resolveRecords", () => {
 
   it("tries the extensions of the modules nitro loads on a path without one", () => {
     const workDir = mkdtempSync(join(tmpdir(), "route-tools-register-"));
+
     for (const file of ["typed.mts", "module.mjs"]) {
       writeFileSync(join(workDir, file), "export default {};\n");
     }
@@ -157,6 +158,5 @@ function resolveRecord(handler: string) {
     rootDir,
     alias: { "#fixtures": fixtureLibDir },
   });
-
   return record;
 }

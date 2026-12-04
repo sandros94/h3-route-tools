@@ -399,7 +399,6 @@ function renderSchemas(
     resolve: ({ source }) => (source.startsWith(".") ? join(dirname(FILE), source) : source),
   });
   const refused = getRefusedSchemas(extraction);
-
   return { extraction, ...rendered, refused, reasons: refused.map(({ reason }) => reason) };
 }
 
@@ -407,6 +406,7 @@ function renderSchemas(
 async function loadSchemaModule(code: string) {
   const dir = mkdtempSync(join(tmpdir(), "route-tools-schemas-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
   let source = code;
   for (const library of ["zod", "valibot", "arktype"]) {
     const specifier = JSON.stringify(import.meta.resolve(library));

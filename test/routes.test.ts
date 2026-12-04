@@ -36,7 +36,6 @@ const projectIssues = defineEndpoint({
     validate: { body: z.object({ title: z.string() }), response: { 201: ServedIssue } },
     handler: async (event) => {
       event.res.status = 201;
-
       return { id: 2, title: (await event.req.json()).title };
     },
   },

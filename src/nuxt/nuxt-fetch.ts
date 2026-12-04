@@ -36,7 +36,6 @@ export function setupNuxtFetch(
           ...(registered.length > 0 ? ["RegisteredRoutes"] : []),
         ];
         const typeArguments = [files, ...(registered.length > 0 ? [registered.join(" & ")] : [])];
-
         return `${renderHeader(REQUEST_TYPES_MODULE)}
 import type { ${typeNames.join(", ")} } from "h3-route-tools/nuxt";
 
@@ -48,7 +47,6 @@ declare module "@nuxt/schema" {
     },
     { nuxt: true },
   );
-
   return [SERVER_ROUTES_TEMPLATE];
 }
 
@@ -102,7 +100,6 @@ export function withoutHandlers<TEntry extends ServerRouteHandler>(
   return entries.filter(({ method, middleware, handler }) => {
     const path = normalize(handler);
     if (own.has(path)) return false;
-
     return middleware || method || !methodless.has(path);
   });
 }

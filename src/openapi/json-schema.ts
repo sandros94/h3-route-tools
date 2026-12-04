@@ -88,7 +88,6 @@ export function convertSchema(
       target: "draft-2020-12",
       ...(options && { libraryOptions: options }),
     });
-
     return { schema: withoutDefaultDialect(converted) };
   } catch (cause) {
     return { error: "failed", cause };
@@ -115,6 +114,5 @@ export function hasJSONSchema<T extends StandardTypedV1>(
  */
 export function withoutDefaultDialect(schema: JSONSchemaDocument): JSONSchemaDocument {
   const { $schema, ...rest } = schema;
-
   return $schema === undefined || $schema === DRAFT_2020_12 ? rest : { $schema, ...rest };
 }

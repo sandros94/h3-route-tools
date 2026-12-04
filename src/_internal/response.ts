@@ -43,6 +43,7 @@ export function validateResponse(
     const opaque = isResponse(value) ? "a Response" : isStream ? "a stream" : undefined;
     const isRawStatus = raw?.response !== undefined && Object.hasOwn(raw.response, status);
     const schema = Object.hasOwn(response, status) ? response[Number(status)]! : undefined;
+
     if (!schema && !opaque && !isRawStatus) {
       const refusal =
         responseHeaders && Object.hasOwn(responseHeaders, status)
@@ -53,6 +54,7 @@ export function validateResponse(
         `defineEndpoint: the handler returned a plain value for status ${status}, ${refusal}, or return a Response`,
       );
     }
+
     if (schema && !opaque) {
       body = validateAgainst(schema, { value, status });
     } else if (schema && !isRawStatus) {
@@ -62,14 +64,17 @@ export function validateResponse(
         (value.body == null ||
           (REDIRECT_STATUSES.has(Number(status)) &&
             (value.headers.has("location") || event.res.headers.has("location"))));
+
       if (!isBodyless) {
         throw new TypeError(
           `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under raw.response`,
         );
       }
+
       body = chain(validateAgainst(schema, { value: null, status }), () => value);
     }
   }
+
   if (!responseHeaders || !Object.hasOwn(responseHeaders, status)) return body;
 
   const schema = responseHeaders[Number(status)]!;
@@ -78,11 +83,13 @@ export function validateResponse(
     // The headers h3 sends, merged as its `prepareResponse` does: a `Response`'s own under `event.res.headers` (`event.res.errHeaders` from status 400), an `HTTPResponse`'s own under `event.res.headers`, a later `set-cookie` appended, any other header replaced
     const merged =
       value instanceof Response && Number(status) >= 400 ? event.res.errHeaders : event.res.headers;
+
     const sent = new Headers(isResponse(value) ? value.headers : undefined);
     for (const [name, entry] of merged) {
       if (name === "set-cookie") sent.append(name, entry);
       else sent.set(name, entry);
     }
+
     // Each value combined as the Fetch standard combines it, but `set-cookie`, which Fetch never combines, a list of every value.
     const headers = createRecord<string | string[]>();
     for (const [name, entry] of sent) if (name !== "set-cookie") headers[name] = entry;

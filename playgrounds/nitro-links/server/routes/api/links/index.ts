@@ -37,7 +37,6 @@ export default defineEndpoint({
     validate: { response: { 200: z.array(Link), 401: APIError } },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
-
       return loadLinks(user.id);
     },
   },
@@ -82,7 +81,6 @@ async function loadLinks(ownerId: number) {
   const { rows } = await useDatabase().sql<{ rows: LinkRow[] }> /* sql */ `
     SELECT * FROM linkDetails WHERE ownerId = ${ownerId} ORDER BY id DESC
   `;
-
   return rows;
 }
 
@@ -97,6 +95,5 @@ async function tryAddLink(ownerId: number, { target, slug }: NewLink): Promise<s
     ON CONFLICT (slug) DO NOTHING
   `;
   if (changes) return addedSlug;
-
   return slug === undefined ? tryAddLink(ownerId, { target }) : undefined;
 }

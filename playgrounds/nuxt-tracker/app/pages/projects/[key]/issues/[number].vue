@@ -18,6 +18,7 @@ const [{ data: project, error: projectError }, { data: issue, error: issueError 
     useEndpointFetch("/api/projects/:key/issues/:number", { routerParams }),
   ]);
 const fetchError = projectError.value ?? issueError.value;
+
 if (fetchError) {
   throw createError({ status: fetchError.status, statusText: fetchError.statusText, fatal: true });
 }
@@ -31,6 +32,7 @@ const draft = reactive({
   assignee: "",
 });
 const error = ref<string>();
+
 function startEditing() {
   if (!issue.value) return;
   const { title, body, priority, labels, assignee } = issue.value;
@@ -56,9 +58,9 @@ async function save(patch: IssuePatch) {
     body: patch,
     ignoreResponseError: true,
   });
+
   if (response.status !== 200) {
     error.value = response._data?.message;
-
     return;
   }
 
@@ -88,6 +90,7 @@ async function removeIssue() {
 // A comment is plain text, checked with the endpoint's own schema before sending it
 const commentSchemas = getEndpointSchemas("/api/projects/:key/issues/:number/comments");
 const commentError = ref<string>();
+
 async function addComment(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;

@@ -44,7 +44,6 @@ export interface RouteTemplate extends OpenAPIPath {
 export function toOpenAPIPath(route: string): OpenAPIPath {
   const { variants } = parseRoute(route);
   const [segments = []] = variants;
-
   return toPathTemplate(segments, {
     isOptional: (capture) =>
       capture.optional ||
@@ -85,6 +84,7 @@ export function scanRoute(route: string): {
     if (templatesByKey.has(key)) continue;
     templatesByKey.set(key, { ...template, route: variants.length === 1 ? route : routes[index]! });
   }
+
   const templates = [...templatesByKey.values()];
 
   return { templates, captures: [...new Set(templates.flatMap(({ params }) => params))] };
@@ -116,6 +116,7 @@ function toPathTemplate(
           const param = piece.alias ?? piece.key;
           params.push(param);
           if (!piece.named && !piece.alias) losses.push({ kind: "unnamed", param });
+
           if (piece.multi) losses.push({ kind: "catch-all", param });
           else {
             if (piece.pattern !== undefined) losses.push({ kind: "pattern", param });
@@ -127,7 +128,6 @@ function toPathTemplate(
         .join(""),
     )
     .join("/");
-
   return { path: `/${path}`, params, losses };
 }
 

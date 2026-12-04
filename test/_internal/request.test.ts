@@ -129,7 +129,6 @@ function createGatedEvent(
 ): H3Event {
   const event = new H3Event(request);
   gateRequest(event, { schema, kind, declared: ["application/json"], onError: undefined });
-
   return event;
 }
 

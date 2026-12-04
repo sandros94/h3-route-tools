@@ -119,6 +119,7 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
   for (const key of Object.keys(unknownExperimental)) {
     throw new TypeError(`routeTools.experimental: '${key}' is not an experimental option`);
   }
+
   if (typeof clientSchemas !== "boolean") {
     throw new TypeError(
       `routeTools.experimental.clientSchemas: '${String(clientSchemas)}' is not a boolean`,
@@ -126,6 +127,7 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
   }
 
   const mode = openapi ? (openapi.mode ?? "build") : "build";
+
   if (!OPENAPI_MODES.includes(mode)) {
     throw new TypeError(
       `routeTools.openapi.mode: '${mode}' is not one of ${OPENAPI_MODES.join(", ")}`,
@@ -137,6 +139,7 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
       `routeTools.autoImports: '${String(autoImports)}' is neither a boolean nor a list of names`,
     );
   }
+
   const names: readonly unknown[] = autoImports === true ? AUTO_IMPORT_NAMES : autoImports || [];
   names.forEach((name, i) => {
     if (!(AUTO_IMPORT_NAMES as readonly unknown[]).includes(name)) {

@@ -50,6 +50,7 @@ export function renderSchemaModule(
   const globals = new Map<string, number>();
   const schemaIds = new Map<string, string>();
   let usesBodyOf = false;
+
   // Returns the id of the slot's schema, `undefined` for a refused slot
   const addSlot = (slot: SchemaSlot): string | undefined => {
     if (slot.refused !== undefined) return undefined;
@@ -62,6 +63,7 @@ export function renderSchemaModule(
         type: dependency.type && (known?.type ?? true),
       });
     }
+
     for (const start of slot.units) units.add(start);
     for (const { name, at } of slot.globals) if (!globals.has(name)) globals.set(name, at);
 
@@ -70,6 +72,7 @@ export function renderSchemaModule(
       usesBodyOf = true;
       expression = `${freeName("bodyOf")}(${expression})`;
     }
+
     const knownId = schemaIds.get(expression);
     if (knownId) return knownId;
 
@@ -83,16 +86,19 @@ export function renderSchemaModule(
   for (const { method, slots } of extraction.operations.filter((item) => item.path === path)) {
     const parts: string[] = [];
     const mediaEntries: string[] = [];
+
     // Every declared media type, with the id of its schema when kept
     const declared = new Map<string, string | undefined>();
     let body: string | undefined;
     let hasUnreadBody = false;
     for (const slot of slots) {
       const id = addSlot(slot);
+
       if (slot.part === "body") {
         if (slot.mediaType !== undefined) declared.set(slot.mediaType, id);
         else if (id === undefined) hasUnreadBody = true;
       }
+
       if (id === undefined) continue;
       if (slot.part !== "body") parts.push(`${slot.part}: ${id}`);
       else if (slot.mediaType === undefined) body = id;
@@ -102,6 +108,7 @@ export function renderSchemaModule(
     if (body !== undefined) parts.push(`...${body}`);
     else if (mediaEntries.length > 0) {
       parts.push(`body: { ${mediaEntries.join(", ")} }`);
+
       // A body key the extraction could not read may be the one the server picks, so no shortcut is sure
       if (!hasUnreadBody) {
         // A shortcut such as `json` for the declared media type matching the one it names
@@ -112,6 +119,7 @@ export function renderSchemaModule(
         }
       }
     }
+
     operations.push(`  ${JSON.stringify(method)}: { ${parts.join(", ")} },`);
   }
 
@@ -119,6 +127,7 @@ export function renderSchemaModule(
   const namedImports = new Map<string, string[]>();
   for (const [local, { specifier, imported, type }] of imports) {
     const from = JSON.stringify(specifier);
+
     if (imported === "default" || imported === "*") {
       const clause = imported === "default" ? local : `* as ${local}`;
       importLines.push(`import ${type ? "type " : ""}${clause} from ${from};`);
@@ -133,6 +142,7 @@ export function renderSchemaModule(
         : `${IDENTIFIER.test(imported) ? imported : JSON.stringify(imported)} as ${local}`,
     ]);
   }
+
   for (const [key, names] of namedImports) {
     const [type, from] = key.split("\0") as [string, string];
     importLines.push(`import ${type}{ ${names.join(", ")} } from ${from};`);
@@ -141,7 +151,6 @@ export function renderSchemaModule(
   // A dev-only warning for each name the file does not import, when it is undefined where the module runs
   const globalChecks = [...globals.keys()].map((name) => {
     const message = `getEndpointSchemas: \`${name}\`, used in ${file}, is not available in the app. If you need it in both the app and the server, move it to \`shared/utils/\`.`;
-
     return `if (import.meta.dev && typeof ${name} === "undefined") console.warn(${JSON.stringify(message)});`;
   });
 
@@ -156,6 +165,7 @@ export function renderSchemaModule(
       `}`,
     );
   }
+
   for (const [expression, id] of schemaIds) declarations.push(`const ${id} = ${expression};`);
 
   const code = [
@@ -202,7 +212,6 @@ export function renderRouteModule(
   const importLines = [...moduleIds].map(
     ([module, id]) => `import ${id} from ${JSON.stringify(module)};`,
   );
-
   return [
     renderHeader("h3-route-tools/nuxt"),
     ...importLines,
@@ -252,7 +261,6 @@ export function getRefusedSchemas(extraction: SchemaExtraction): RefusedSchema[]
 export function createFreeNamer(source: string): (base: string) => string {
   let prefix = "__";
   while (source.includes(prefix)) prefix = `${prefix}_`;
-
   return (base) => `${prefix}${base}`;
 }
 

@@ -44,7 +44,6 @@ export default defineEndpoint({
     handler: async (event) => {
       const id = await addPoll(await event.req.json());
       event.res.status = 201;
-
       return requirePoll(id);
     },
   },
@@ -66,6 +65,5 @@ async function addPoll({
     INSERT INTO pollOptions (pollId, position, label)
     SELECT ${id}, key, value FROM json_each(${JSON.stringify(options)})
   `;
-
   return id;
 }

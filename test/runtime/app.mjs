@@ -30,7 +30,6 @@ export const app = new H3()
 
       handler: (event) => {
         const { params, query, headers } = getEndpointInput(event);
-
         return { params, query, headers, raw: event.context.params };
       },
     }),
@@ -43,7 +42,6 @@ export const app = new H3()
 
       handler: async (event) => {
         const issue = await event.req.json();
-
         return {
           dueIsDate: issue.due instanceof Date,
           text: await event.req.text(),
@@ -64,7 +62,6 @@ export const app = new H3()
       handler: async (event) => {
         const form = await event.req.formData();
         const file = form.get("file");
-
         return { tags: form.getAll("tags"), name: file.name, content: await file.text() };
       },
     }),
@@ -92,7 +89,6 @@ export const app = new H3()
         const hash = [...new Uint8Array(digest)]
           .map((byte) => byte.toString(16).padStart(2, "0"))
           .join("");
-
         return { hash, event: await event.req.json() };
       },
     }),
@@ -105,7 +101,6 @@ export const app = new H3()
 
       handler: async (event) => {
         const clone = event.req.clone();
-
         return { dueIsDate: (await clone.json()).due instanceof Date, text: await clone.text() };
       },
     }),

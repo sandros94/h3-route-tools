@@ -22,7 +22,6 @@ export async function requirePoll(id: number): Promise<Poll> {
     SELECT * FROM pollDetails WHERE id = ${id}
   `;
   if (!rows[0]) throw HTTPError.status(404, "Not Found", { message: `No poll ${id}` });
-
   return toPoll(rows[0]);
 }
 
@@ -36,7 +35,6 @@ export async function listPolls({
     SELECT * FROM pollDetails WHERE ${status ?? null} IS NULL OR status = ${status ?? null}
     ORDER BY id DESC LIMIT ${limit} OFFSET ${offset}
   `;
-
   return rows.map(toPoll);
 }
 

@@ -58,6 +58,5 @@ async function prepareFixture(overrides: FixtureConfig = {}): Promise<string> {
 /** The names of `names` a generated declaration file of the build dir's `types/` declares. */
 async function readDeclaredImports(buildDir: string, file: string, names: readonly string[]) {
   const source = await readFile(join(buildDir, "types", file), "utf8");
-
   return names.filter((name) => source.includes(`  const ${name}: typeof import(`));
 }

@@ -25,7 +25,6 @@ export default defineEndpoint({
     handler: async (event) => {
       const { params, query } = getEndpointInput(event);
       const project = await requireProject(params.key);
-
       return listIssues(project.id, query);
     },
   },
@@ -63,6 +62,5 @@ async function listIssues(projectId: number, filter: z.output<typeof IssueFilter
       AND (${search} IS NULL OR title LIKE ${search} OR body LIKE ${search})
     ORDER BY number DESC
   `;
-
   return rows.map(toIssue);
 }

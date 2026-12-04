@@ -17,7 +17,6 @@ const PHC = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([\w+/]+)\$([\w+/]+)$/;
 export async function hashPassword(password: string): Promise<string> {
   const nonce = randomBytes(16);
   const tag = await derive("argon2id", { ...PARAMETERS, message: password, nonce });
-
   return `$argon2id$v=19$${ENCODED_PARAMETERS}$${encodeBase64(nonce)}$${encodeBase64(tag)}`;
 }
 

@@ -11,7 +11,6 @@ export default defineEndpoint({
     const { rows } = await useDatabase().sql<{ rows: z.infer<typeof User>[] }> /* sql */ `
       SELECT id, username, createdAt FROM users ORDER BY username
     `;
-
     return rows;
   },
 });

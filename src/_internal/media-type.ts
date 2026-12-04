@@ -21,7 +21,6 @@ export function toMediaType(contentType: string | null | undefined): string | un
   const type = (semicolon === -1 ? contentType : contentType.slice(0, semicolon))
     .trim()
     .toLowerCase();
-
   return type || undefined;
 }
 
@@ -66,7 +65,6 @@ export function resolveBodylessMediaType(
 ): MediaType | undefined {
   if (!body) return undefined;
   const mediaTypes = Object.keys(body) as MediaType[];
-
   return (
     (matchMediaType(mediaTypes, { against: "application/json" }) as MediaType | undefined) ??
     mediaTypes[0]

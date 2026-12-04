@@ -90,6 +90,7 @@ export function getEndpointDefinition<TEndpoint extends AnyEndpoint>(
   handler: TEndpoint,
 ): TEndpoint["~endpoint"];
 export function getEndpointDefinition(handler: unknown): EndpointDefinition | undefined;
+
 export function getEndpointDefinition(handler: unknown): EndpointDefinition | undefined {
   if (typeof handler !== "function" || !Object.hasOwn(handler, ENDPOINT_KEY)) return undefined;
 
@@ -120,9 +121,11 @@ export function parseEndpointDefinition(input: object): EndpointDefinition {
         : Array.isArray(def.method)
           ? def.method
           : undefined;
+
     if (def.method !== undefined && !names) {
       refuse({ at: "method.", reason: "is not a method or a list of methods" });
     }
+
     if (names?.length === 0) refuse({ at: "method.", reason: "lists no method" });
     const methods =
       names &&
@@ -151,6 +154,7 @@ export function parseEndpointDefinition(input: object): EndpointDefinition {
       isKnownKey: (key) => key === "params" || isMethodValidateKey(key),
       topLevel,
     });
+
     if (methods?.every((method) => BODYLESS_METHODS.has(method))) {
       assertBodyless(operation, { at: "" });
     }
@@ -208,6 +212,7 @@ export function parseEndpointDefinition(input: object): EndpointDefinition {
     });
     if (BODYLESS_METHODS.has(method)) assertBodyless(operations[method], { at });
   }
+
   const methods = Object.keys(operations) as HTTPMethod[];
   if (methods.length === 0) refuse({ at: "", reason: "declares no method" });
 
@@ -298,11 +303,11 @@ function parseOperation(
     ...Object.keys(own.response ?? {}),
     ...Object.keys(own.responseHeaders ?? {}),
   ]);
+
   // A status the method declares replaces the shared one whole.
   const mergeStatuses = (shared: StatusSchemas | undefined, over: StatusSchemas | undefined) => {
     if (!shared) return over;
     const kept = Object.entries(shared).filter(([status]) => !owned.has(status));
-
     return Object.freeze({ ...Object.fromEntries(kept), ...over });
   };
 
@@ -426,7 +431,6 @@ function parseRecord<T>(
 ): Readonly<Record<string, T>> {
   const record = requireObject(value, { at: check.at });
   assertKnownKeys(record, check);
-
   return Object.freeze(
     Object.fromEntries(
       toDefinedEntries(record).map(([key, entry]) => [

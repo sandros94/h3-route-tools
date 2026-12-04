@@ -796,13 +796,13 @@ export function defineEndpoint<
         "multi"
       >
   : Endpoint<SingleOperations<TValidate, TMethod, TRaw, TReturn>, "single">;
+
 export function defineEndpoint(def: object): AnyEndpoint {
   const definition = parseEndpointDefinition(def);
   const handler = createEndpointHandler(
     definition,
     def as Pick<MultiEndpointDefinition, "middleware">,
   );
-
   return Object.defineProperty(handler, ENDPOINT_KEY, {
     value: definition,
     enumerable: true,
@@ -830,7 +830,6 @@ export function defineEndpoint(def: object): AnyEndpoint {
 export function getEndpointInput<TEvent extends H3Event>(event: TEvent): EndpointInput<TEvent> {
   const validated: Partial<Record<"params" | "query" | "headers" | "body", unknown>> =
     (event.context as { validated?: object }).validated ?? {};
-
   return {
     params: Object.hasOwn(validated, "params")
       ? validated.params

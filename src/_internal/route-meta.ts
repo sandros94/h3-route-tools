@@ -30,7 +30,6 @@ export function toOperationsMeta(definition: EndpointDefinition | undefined): H3
     ([key, operation]) => [key, toOperationTraits(operation)] as const,
   );
   const registered: RegisteredOperations = Object.freeze(Object.fromEntries(operations));
-
   return { [REGISTERED_OPERATIONS]: registered } satisfies RouteMeta;
 }
 
@@ -77,7 +76,6 @@ export function resolveOperationKey<K extends string>(
 ): K | undefined {
   const upper = method.toUpperCase();
   const candidates = upper === "HEAD" ? [upper, "GET", "*"] : [upper, "*"];
-
   return candidates.find((key) => Object.hasOwn(operations, key)) as K | undefined;
 }
 

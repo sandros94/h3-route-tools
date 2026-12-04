@@ -3,6 +3,7 @@ const route = useRoute();
 const sku = ref(String(route.query.sku ?? "mug"));
 
 const requests = useState("product:requests", () => 0);
+
 function countRequest() {
   if (import.meta.client) requests.value++;
 }

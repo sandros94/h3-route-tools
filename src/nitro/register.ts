@@ -66,6 +66,7 @@ export function resolveRecords(
       extensions: MODULE_EXTENSIONS,
       try: true,
     });
+
     if (!resolved) {
       const hint =
         !isPath &&
@@ -108,7 +109,6 @@ export function renderRecordHandler(
   { base }: { base: string },
 ): string {
   const message = `routeTools.register '${route}': the default export of '${handler}' is not a defineEndpoints record: serve a plain handler as a route file`;
-
   return `import { H3 } from "nitro/h3";
 import { defineEndpoints } from "h3-route-tools";
 import * as record from ${JSON.stringify(specifier)};

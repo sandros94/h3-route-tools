@@ -2,6 +2,7 @@
 const { fetch: refreshSession } = useUserSession();
 
 const error = ref<string>();
+
 async function logIn(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
@@ -12,9 +13,9 @@ async function logIn(event: SubmitEvent) {
     body: { username: String(fields.get("username")), password: String(fields.get("password")) },
     ignoreResponseError: true,
   });
+
   if (response.status !== 200) {
     error.value = response._data?.message;
-
     return;
   }
 

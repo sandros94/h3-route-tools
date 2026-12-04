@@ -124,6 +124,7 @@ export default defineNuxtModule<ModuleOptions>({
       })),
     );
     addServerImports(autoImports.server.map((name) => ({ name, from: "h3-route-tools" })));
+
     if (autoImports.app.includes("useEndpointFetch")) {
       nuxt.options.optimization.keyedComposables.push({
         name: "useEndpointFetch",
@@ -178,11 +179,11 @@ export default defineNuxtModule<ModuleOptions>({
         autoImported: appImports.filter((name) => MACRO_NAMES.includes(name)),
       });
     }
+
     setupServerRoutes(nuxt, {
       routes: useTypedRoutes,
       own: () => {
         const nitro = tryUseNitro();
-
         return nitro ? getModuleHandlers(nitro) : [];
       },
     });
@@ -202,13 +203,11 @@ export default defineNuxtModule<ModuleOptions>({
 
 function useTypedRoutes(): ServedRoute[] {
   const nitro = tryUseNitro();
-
   return nitro ? getTypedRoutes(nitro) : [];
 }
 
 function useRegisteredRecords(): RegisteredRecord[] {
   const nitro = tryUseNitro();
-
   return nitro ? resolveRegisteredRecords(nitro) : [];
 }
 

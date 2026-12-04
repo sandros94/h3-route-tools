@@ -410,6 +410,7 @@ describe("parseRoute", () => {
             rou3.addRoute(rou3.createRouter(), "", pattern);
             disagreements.push(`${pattern}: refused, rou3 adds it: ${(error as Error).message}`);
           } catch {}
+
           continue;
         }
 
@@ -421,6 +422,7 @@ describe("parseRoute", () => {
               pieces.length > 1 && pieces.some((piece) => piece.kind === "capture" && piece.multi),
           ),
         );
+
         for (const key of hasSplitSegment ? [] : parsed.variants.map(toNodeKey)) {
           if (!nodes.has(key))
             disagreements.push(`${pattern}: a variant at node ${key}, not rou3's`);
@@ -437,6 +439,7 @@ describe("parseRoute", () => {
           for (const skipOptional of [false, true]) {
             const path = fillVariant(segments, { skipOptional });
             const match = rou3.findRoute(router, "GET", path);
+
             if (!match) {
               disagreements.push(`${pattern}: ${path} matches no route`);
               continue;
@@ -447,6 +450,7 @@ describe("parseRoute", () => {
             const namedParams = Object.entries(match.params ?? {}).filter(
               ([key, value]) => key !== "_" && value,
             );
+
             for (const [key] of namedParams) {
               if (!patternKeys.has(key))
                 disagreements.push(`${pattern}: ${path} reads '${key}', no key of it`);
@@ -466,9 +470,11 @@ function toNodeKey(segments: readonly RouteSegment[]): string {
   const key = segments
     .map((pieces) => {
       const [only] = pieces;
+
       if (pieces.length === 1 && only?.kind === "capture" && only.segment && only.multi) {
         return "**";
       }
+
       if (pieces.some((piece) => piece.kind === "capture")) return `:_${paramIndex++}`;
 
       const text = pieces.map((piece) => (piece.kind === "text" ? piece.text : "")).join("");
@@ -477,7 +483,6 @@ function toNodeKey(segments: readonly RouteSegment[]): string {
     })
     .map((segment) => `/${segment}`)
     .join("");
-
   return key || "/";
 }
 
@@ -493,6 +498,7 @@ function getCaptureKeys(segments: readonly RouteSegment[]): string[] {
 function* generateCorpus(): Generator<string> {
   for (const first of ATOMS) {
     yield `/${first}`;
+
     for (const second of ATOMS) {
       yield `/${first}${second}`;
       yield `/${first}/${second}`;
@@ -507,6 +513,7 @@ function fillVariant(
 ): string {
   const filledSegments: string[] = [];
   let captureIndex = 0;
+
   for (const pieces of segments) {
     let segment = "";
     let isDropped = false;
@@ -515,6 +522,7 @@ function fillVariant(
         segment += encodeLiteral(piece.text);
         continue;
       }
+
       if (piece.optional && skipOptional) {
         if (piece.segment) isDropped = true;
         continue;
@@ -527,6 +535,7 @@ function fillVariant(
             ? `M${captureIndex}/N${captureIndex++}`
             : `V${captureIndex++}`;
     }
+
     if (!isDropped) filledSegments.push(segment);
   }
 

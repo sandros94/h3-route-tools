@@ -48,13 +48,11 @@ describe("routeTools", () => {
 /** Whether the OpenAPI document the app serves holds the added route. */
 async function isAddedRouteDocumented(app: FixtureApp): Promise<boolean> {
   const document = (await (await app.fetch("/_openapi.json")).json()) as { paths: object };
-
   return Object.hasOwn(document.paths, "/added/{id}");
 }
 
 /** Whether the route types of the app hold the added route. */
 async function isAddedRouteTyped(app: FixtureApp): Promise<boolean> {
   const types = await readFile(join(app.nitro.options.buildDir, "types/route-tools.d.ts"), "utf8");
-
   return types.includes('"/added/:id"');
 }

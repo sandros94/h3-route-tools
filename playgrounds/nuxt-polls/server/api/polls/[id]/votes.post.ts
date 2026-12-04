@@ -11,6 +11,7 @@ export default defineEndpoint({
 
   handler: async (event) => {
     const poll = await requirePoll(getEndpointInput(event).params.id);
+
     if (poll.status === "closed") {
       throw HTTPError.status(409, "Conflict", { message: "The poll is closed" });
     }
@@ -19,6 +20,7 @@ export default defineEndpoint({
     const { changes } = await useDatabase().sql`
       UPDATE pollOptions SET votes = votes + 1 WHERE pollId = ${poll.id} AND position = ${option}
     `;
+
     if (!changes) {
       throw HTTPError.status(422, "Unprocessable Content", { message: `No option ${option}` });
     }

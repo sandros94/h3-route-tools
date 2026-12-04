@@ -17,7 +17,6 @@ export function createEndpointHandler(
 ): EventHandlerWithFetch {
   if (definition.form === "single") {
     const operation = Object.values(definition.operations)[0]!;
-
     return createOperationHandler(operation, {
       method: definition.method,
       middleware: operation.middleware,
@@ -30,7 +29,6 @@ export function createEndpointHandler(
       const operation = definition.operations[method]!;
       // The top-level layer opens `operation.middleware` and runs before dispatch.
       const ownMiddleware = operation.middleware.slice(middleware.length);
-
       return [
         method,
         createOperationHandler(operation, { method: undefined, middleware: ownMiddleware }),
@@ -52,7 +50,6 @@ export function createEndpointHandler(
     ],
     handler: (event) => {
       assertMethod(event, [...methods], allowHead);
-
       return operationHandlers[resolveKey(event)!]!(event);
     },
   });

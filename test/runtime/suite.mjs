@@ -201,6 +201,7 @@ export async function runSuite(baseURL) {
 
       await check(response, (actual, expected) => {
         const [actualJson, expectedJson] = [JSON.stringify(actual), JSON.stringify(expected)];
+
         if (actualJson !== expectedJson) {
           throw new Error(`expected ${expectedJson}, got ${actualJson}`);
         }
@@ -226,6 +227,5 @@ function createFormInit(tags) {
   formData.append("title", "spec");
   for (const tag of tags) formData.append("tags", tag);
   formData.append("file", new Blob(["hello upload"], { type: "text/plain" }), "spec.txt");
-
   return { method: "POST", body: formData };
 }

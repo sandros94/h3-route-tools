@@ -157,7 +157,6 @@ export async function serveFixture(
  */
 export async function readPrerenderedDocument(nitro: Nitro): Promise<any> {
   const { publicDir } = nitro.options.output;
-
   return JSON.parse(await readFile(join(publicDir, "_openapi.json"), "utf8"));
 }
 
@@ -172,7 +171,6 @@ export async function readTracedResponse(
   response: Promise<Response>,
 ): Promise<[status: number, body: string, middleware: string | null]> {
   const served = await response;
-
   return [served.status, await served.text(), served.headers.get("x-middleware")];
 }
 
@@ -187,6 +185,7 @@ export async function findGeneratorFiles(dir: string): Promise<string[]> {
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !/\.m?js$/.test(entry.name)) continue;
     const path = join(entry.parentPath, entry.name);
+
     if (GENERATOR_MARKERS.test(await readFile(path, "utf8"))) {
       generatorFiles.push(relative(dir, path));
     }

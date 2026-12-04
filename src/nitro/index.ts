@@ -68,6 +68,7 @@ const routeTools: NitroModule = {
       const changed = await writeRouteTypesInternal(nitro);
       if (changed.length > 0) nitro.logger.debug(`[route-tools] wrote ${changed.join(", ")}`);
     };
+
     nitro.hooks.hook("build:before", write);
     nitro.hooks.hook("compiled", write);
   },

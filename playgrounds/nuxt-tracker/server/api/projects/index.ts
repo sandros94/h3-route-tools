@@ -21,7 +21,6 @@ export default defineEndpoint({
       const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `
         SELECT * FROM projectDetails ORDER BY createdAt DESC
       `;
-
       return rows;
     },
   },
@@ -38,6 +37,7 @@ export default defineEndpoint({
       if (!(await addProject(project, user.id))) {
         throw HTTPError.status(409, "Conflict", { message: `${project.key} is taken` });
       }
+
       event.res.status = 201;
 
       return requireProject(project.key);
@@ -55,6 +55,5 @@ async function addProject(
     VALUES (${key}, ${name}, ${description}, ${ownerId})
     ON CONFLICT (key) DO NOTHING
   `;
-
   return Boolean(changes);
 }

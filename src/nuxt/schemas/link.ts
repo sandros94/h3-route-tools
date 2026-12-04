@@ -16,7 +16,6 @@ export interface Position {
  */
 export function toPosition(code: string, offset: number): Position {
   const preceding = code.slice(0, offset);
-
   return { line: preceding.split("\n").length, column: offset - preceding.lastIndexOf("\n") };
 }
 
@@ -29,7 +28,6 @@ export function toPosition(code: string, offset: number): Position {
  */
 export function createFileNamer(nuxt: Nuxt): (file: string, position?: Position) => string {
   const aliases = { ...nuxt.options.alias, "@": "", "@@": "" };
-
   return (file, position) =>
     link(file, {
       ...position,

@@ -1937,6 +1937,7 @@ describe("generateOpenAPIDocument", () => {
           },
         });
       }
+
       expect(diagnostics).toEqual([]);
     });
 
@@ -1953,7 +1954,6 @@ describe("generateOpenAPIDocument", () => {
         jsonSchema: {
           zod: (schema) => {
             vendors.push(schema["~standard"].vendor);
-
             return undefined;
           },
         },
@@ -2454,6 +2454,7 @@ describe("generateOpenAPIDocument", () => {
           content: { "application/json": { schema: toRef("User") } },
         });
       }
+
       expect(document.components!.schemas!.User).toEqual(userSchema);
       expect(diagnostics).toEqual([]);
     });
@@ -3141,7 +3142,6 @@ function generateRaw(
       handler: () => null,
     }),
   }));
-
   return generate(entries, { diagnostics: { "missing-response": "off" } });
 }
 

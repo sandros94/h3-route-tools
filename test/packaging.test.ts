@@ -82,7 +82,6 @@ describe("the package", () => {
               },
             },
           ];
-
           return config.hooks?.rolldownConfig?.(rolldownOptions, context);
         },
       },
@@ -280,7 +279,6 @@ describe("the package", () => {
           .filter((specifier) => !specifier.startsWith("node:"))
           .map((specifier) => {
             const [scope, name] = specifier.split("/");
-
             return { file, name: specifier.startsWith("@") ? `${scope}/${name}` : scope! };
           }),
       );
@@ -297,6 +295,7 @@ describe("the package", () => {
     // the build dir installed with the package's dependencies, outside the repo where `nitro` does not resolve
     beforeAll(async () => {
       const { dependencies } = await readPackageJSON();
+
       for (const name of Object.keys(dependencies)) {
         const target = join(outDir, "node_modules", name);
         await mkdir(dirname(target), { recursive: true });
@@ -359,6 +358,7 @@ function getReachableChunks(entry: string): EmittedChunk[] {
     seen.set(fileName, chunk);
     for (const importedFile of [...chunk.imports, ...chunk.dynamicImports]) visit(importedFile);
   };
+
   visit(entry);
 
   return [...seen.values()];
@@ -372,10 +372,12 @@ async function readReachableDeclarations(entry: string): Promise<Map<string, str
 
     const source = await readFile(join(outDir, file), "utf8");
     seen.set(file, source);
+
     for (const [, specifier] of source.matchAll(/from "(\.{1,2}\/[^"]+)"/g)) {
       await visit(join(dirname(file), specifier!.replace(/\.mjs$/, ".d.mts")));
     }
   };
+
   await visit(entry);
 
   return seen;
@@ -392,7 +394,6 @@ async function readModuleCode(): Promise<Map<string, string>> {
       names.map((name) => `${dir}/${name}.mjs`),
     ),
   ];
-
   return new Map(
     await Promise.all(
       files.map(async (file) => [file, await readFile(join(outDir, file), "utf8")] as const),

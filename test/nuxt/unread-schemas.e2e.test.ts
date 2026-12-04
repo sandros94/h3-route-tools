@@ -66,7 +66,6 @@ async function captureBuildOutput(...pages: string[]): Promise<string> {
 
   try {
     await buildWithUnreadRecord(...pages);
-
     return spies
       .flatMap((spy) => spy.mock.calls.map((args) => args.map(String).join(" ")))
       .join("\n");

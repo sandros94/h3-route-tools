@@ -18,6 +18,7 @@ export default defineEndpoint({
     const { sku, quantity } = await event.req.json();
 
     const stock = products.find((product) => product.sku === sku)?.stock ?? 0;
+
     if (stock < quantity) {
       throw HTTPError.status(409, "Conflict", { message: "Not enough stock" });
     }

@@ -70,6 +70,7 @@ export function parseRoute(route: string): ParsedRoute {
   const path = /^[/{]/.test(route) ? route : `/${route}`;
   const tokens: Token[] = [];
   let unnamedCount = 0;
+
   for (let at = 0; at < path.length; at++) {
     const char = path[at]!;
     const previous = tokens.at(-1);
@@ -86,6 +87,7 @@ export function parseRoute(route: string): ParsedRoute {
     } else if (char === ":" && NAME.test(path.slice(at + 1))) {
       const key = NAME.exec(path.slice(at + 1))![0];
       at += key.length;
+
       if (previous?.is === "star" && previous.double) {
         unnamedCount--;
         tokens[tokens.length - 1] = { is: "rest", key };
@@ -100,6 +102,7 @@ export function parseRoute(route: string): ParsedRoute {
           break;
         }
       }
+
       const pattern = path.slice(at + 1, closeIndex);
       at = closeIndex;
 
@@ -126,6 +129,7 @@ export function parseRoute(route: string): ParsedRoute {
 
   // `.` and `..` segments resolve as `new URL()` resolves them, before any group is expanded
   const [first = [], ...rest] = splitSegments(tokens);
+
   const kept = [first];
   let hasTrailingDot = false;
   for (const segment of rest) {
@@ -133,6 +137,7 @@ export function parseRoute(route: string): ParsedRoute {
       ? segment.map((token) => (token as { text: string }).text).join("")
       : "";
     const dotMatch = DOT_SEGMENT.exec(text);
+
     if (dotMatch) {
       if (dotMatch[1] && (kept.length > 1 || first.length > 0)) kept.pop();
       hasTrailingDot = true;
@@ -142,6 +147,7 @@ export function parseRoute(route: string): ParsedRoute {
     kept.push(segment);
     hasTrailingDot = false;
   }
+
   if (hasTrailingDot) kept.push([]);
   const resolved: Token[] = kept.flatMap((segment, index) =>
     index ? [{ is: "slash" } as const, ...segment] : segment,
@@ -154,6 +160,7 @@ export function parseRoute(route: string): ParsedRoute {
       groupRoute[0]?.is === "slash" ? groupRoute : [{ is: "slash" }, ...groupRoute],
     ).slice(1);
     while (segments.at(-1)?.length === 0) segments.pop();
+
     for (const [index, segment] of segments.entries()) {
       const [first, second] = segment;
       if (first?.is !== "star" || !first.double || second === undefined) continue;
@@ -162,6 +169,7 @@ export function parseRoute(route: string): ParsedRoute {
           ? [{ is: "rest", key: second.key, unnumbered: true }]
           : [{ ...first, double: false }, ...segment.slice(1)];
     }
+
     tokenRoutes.push(...expandModifiers(segments));
   }
 
@@ -173,9 +181,11 @@ export function parseRoute(route: string): ParsedRoute {
       key: String(typeof key === "number" ? key - numbering.skipped : key),
       named: typeof key === "string",
     });
+
     const variant: RouteSegment[] = [];
     for (const [index, tokens] of segments.entries()) {
       const [onlyToken] = tokens;
+
       if (tokens.length === 1 && onlyToken?.is === "star") {
         variant.push([
           {
@@ -197,6 +207,7 @@ export function parseRoute(route: string): ParsedRoute {
         text = "";
         pieces.push({ kind: "capture", segment: tokens.length === 1, ...piece });
       };
+
       for (const token of tokens) {
         if (token.is === "text") text += token.text;
         else if (token.is === "rest") {
@@ -221,9 +232,11 @@ export function parseRoute(route: string): ParsedRoute {
           });
         }
       }
+
       if (text) pieces.push({ kind: "text", text });
       variant.push(pieces);
     }
+
     variants.push(variant);
   }
 
@@ -233,9 +246,11 @@ export function parseRoute(route: string): ParsedRoute {
     const appendToKeys = (part: string) => {
       for (const [index, key] of keys.entries()) keys[index] = `${key}/${part}`;
     };
+
     for (const pieces of variant) {
       const [onlyPiece] = pieces;
       const multiIndex = pieces.findIndex((piece) => piece.kind === "capture" && piece.multi);
+
       if (pieces.every((piece) => piece.kind === "text")) {
         const text = pieces.map((piece) => (piece as { text: string }).text).join("");
         appendToKeys(encodeLiteral(text).replace(/[\\:(){}*]/g, "\\$&"));
@@ -250,13 +265,14 @@ export function parseRoute(route: string): ParsedRoute {
         keys.push(...withinKeys);
       }
     }
+
     const missingKey = keys
       .map((key) => {
         let paramIndex = 0;
-
         return key.replace(/(?<=\/):(?=\/|$)/g, () => `:_${paramIndex++}`) || "/";
       })
       .find((key) => !addedKeys.has(key));
+
     if (missingKey !== undefined) {
       throw new TypeError(`'${route}' is read at '${missingKey}', which rou3 does not add it at`);
     }
@@ -270,6 +286,7 @@ export function parseRoute(route: string): ParsedRoute {
       for (const token of tokens) {
         const isAfterBareParam =
           previous?.is === "param" && previous.pattern === undefined && !previous.modifier;
+
         if (token.is === "text") {
           pattern +=
             /[\\:(){}*?+.%]/.test(token.text) ||
@@ -287,12 +304,12 @@ export function parseRoute(route: string): ParsedRoute {
         else
           pattern +=
             previous && previous.is !== "text" ? `${isAfterBareParam ? "{}" : ""}(.*)` : "*";
+
         previous = token;
       }
 
       return pattern;
     });
-
     return `/${patterns.join("/")}`;
   });
 
@@ -344,6 +361,7 @@ function expandGroups(tokens: readonly Token[]): (readonly Token[])[] {
   const isOptional = (tokens[closeIndex] as { optional: boolean }).optional;
   const [onlyToken] = groupTokens;
   const [segmentHead] = before.slice(before.findLastIndex((token) => token.is === "slash") + 1);
+
   // an optional lone param after text of its segment, ending it, is that param with a `?`
   if (
     isOptional &&
@@ -375,11 +393,11 @@ function expandModifiers(segments: readonly Token[][]): Token[][][] {
     const after = segments.slice(index + 1);
     const withoutParam = [...before, ...(leading.length > 0 ? [leading] : []), ...after];
     while (withoutParam.at(-1)?.length === 0) withoutParam.pop();
+
     if (param.modifier === "?") {
       // after a capture, the param is optional in place
       if (leading.some((token) => token.is !== "text")) continue;
       const { modifier: _, ...unmodified } = param;
-
       return [
         ...expandModifiers([...before, [...leading, unmodified], ...after]),
         ...expandModifiers(withoutParam),

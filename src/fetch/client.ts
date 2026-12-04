@@ -169,9 +169,11 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
   options: EndpointFetchOptions = {},
 ): EndpointFetch<TRoutes> {
   const { fetch: transport, $fetch: instance, ...defaults } = options;
+
   if (transport !== undefined && instance !== undefined) {
     throw new TypeError("createEndpointFetch takes either `fetch` or `$fetch`, not both");
   }
+
   for (const key of TYPING) {
     if (Object.hasOwn(defaults, key)) {
       throw new TypeError(
@@ -186,10 +188,12 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
         defaults,
         transport && { fetch: async (input, init) => transport(input, init) },
       );
+
   const resolveCall = (path: string, { routerParams, ...init }: CallInit = {}) => {
     if (Object.hasOwn(init, "parseResponse")) {
       throw new TypeError("A call takes no `parseResponse`: it changes what the call resolves to");
     }
+
     if (!routerParams && path.split("?")[0]!.split("/").includes("**")) {
       throw new TypeError(
         `'${path}' has an unnamed wildcard: fill it with routerParams, or call a concrete path`,
@@ -199,6 +203,7 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
     if (!routerParams) return [path, init] as const;
 
     const router = createRouter<true>();
+
     try {
       addRoute(router, "", path, true);
     } catch (error) {
@@ -215,7 +220,6 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
     );
     const holdingVariants = variants.filter((segments) => {
       const keys = new Set(getCaptures(segments).map((capture) => capture.key));
-
       return [...givenKeys].every((key) => keys.has(key));
     });
     const variant = holdingVariants.findLast((segments) =>
@@ -223,6 +227,7 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
         (capture) => capture.optional || isParamGiven(capture, routerParams),
       ),
     );
+
     if (!variant) {
       const missing = getCaptures(holdingVariants[0] ?? variants[0]!).find(
         (capture) => !capture.optional && !isParamGiven(capture, routerParams),
@@ -247,6 +252,7 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
 
         const keyedValue = getOwnParam(routerParams, piece.key);
         const aliasValue = piece.alias ? getOwnParam(routerParams, piece.alias) : undefined;
+
         for (const [key, given] of [
           [piece.key, keyedValue],
           ["_", aliasValue],
@@ -257,6 +263,7 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
             );
           }
         }
+
         if (
           keyedValue !== undefined &&
           aliasValue !== undefined &&
@@ -266,37 +273,47 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
             `Invalid param '_' for '${path}': it is the alias of '${piece.key}', which it differs from`,
           );
         }
+
         const value = keyedValue ?? aliasValue;
+
         if (value === undefined) {
           if (piece.segment) {
             segment = undefined;
             break;
           }
+
           continue;
         }
 
         const parts = piece.multi ? String(value).split("/") : [String(value)];
         const unsafePart = parts.find((part) => UNSAFE_SEGMENTS.has(part));
+
         if (unsafePart !== undefined) {
           throw new TypeError(
             `Invalid param '${piece.key}' for '${path}': ${JSON.stringify(unsafePart)} is an empty or dot segment`,
           );
         }
+
         const separatedPart = parts.find((part) => SEPARATOR.test(part));
+
         if (separatedPart !== undefined) {
           throw new TypeError(
             `Invalid param '${piece.key}' for '${path}': ${JSON.stringify(separatedPart)} holds a path separator, which a segment cannot carry`,
           );
         }
+
         const encoded = parts.map(encodeURIComponent).join("/");
         filled.set(piece.key, encoded);
         segment += encoded;
       }
+
       if (segment !== undefined) segments.push(segment);
     }
+
     const filledPath = `/${segments.join("/")}`;
     // URL parsing resolves a dot segment the route's own text leaves alone, as in `/a/.:x?`
     const dotSegment = segments.find((segment) => DOT_SEGMENT.test(segment));
+
     if (dotSegment !== undefined) {
       throw new TypeError(
         `Invalid params for '${path}': '${filledPath}' holds the dot segment ${JSON.stringify(dotSegment)}, which URL parsing resolves away`,
@@ -304,17 +321,22 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
     }
 
     const match = findRoute(router, "", filledPath);
+
     if (!match) {
       throw new TypeError(`Invalid params for '${path}': '${filledPath}' does not match it`);
     }
+
     const aliasedKey = getCaptures(variant).find((capture) => capture.alias)?.key;
+
     const readParams = new Map(Object.entries(match.params ?? {}));
     if (!filled.has("_") && readParams.get("_") === readParams.get(aliasedKey ?? "")) {
       readParams.delete("_");
     }
+
     for (const key of new Set([...readParams.keys(), ...filled.keys()])) {
       const read = readParams.get(key);
       const expected = filled.get(key);
+
       if (read !== expected && !(!read && expected === undefined)) {
         throw new TypeError(
           `Invalid params for '${path}': '${filledPath}' reads '${key}' as ${JSON.stringify(read)}, not ${JSON.stringify(expected)}`,

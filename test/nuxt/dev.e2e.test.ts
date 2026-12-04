@@ -41,6 +41,7 @@ describe("an app in dev", async () => {
     const { buildDir } = useNuxtOptions();
     const isTyped = async (file: string) =>
       (await readFile(join(buildDir, "route-tools", file), "utf8")).includes('"/api/added/:id"');
+
     const expectAddedRoute = async (isPresent: boolean) => {
       await expect.poll(isDocumented, { timeout: 15_000 }).toBe(isPresent);
       await expect.poll(() => isTyped("routes.d.ts"), { timeout: 15_000 }).toBe(isPresent);
@@ -105,7 +106,6 @@ describe("an app in dev", async () => {
 /** Whether the OpenAPI document lists the added route. */
 async function isDocumented(): Promise<boolean> {
   const { paths } = await $fetch<{ paths: object }>("/_openapi.json");
-
   return Object.keys(paths).includes("/api/added/{id}");
 }
 
@@ -115,7 +115,6 @@ async function readGeneratedSchemas(buildDir: string): Promise<string> {
   const sources = await Promise.all(
     (await readdir(dir)).map((name) => readFile(join(dir, name), "utf8").catch(() => "")),
   );
-
   return sources.join("\n");
 }
 

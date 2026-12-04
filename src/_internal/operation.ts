@@ -31,7 +31,6 @@ export function createOperationHandler(
     ...Object.keys(operation.body ?? {}),
     ...Object.keys(operation.raw?.body ?? {}),
   ];
-
   return defineHandler({
     middleware: [(event) => bindOperation(event, operation), ...middleware],
     handler: (event) => {
@@ -39,19 +38,23 @@ export function createOperationHandler(
 
       const { body, params, query, headers, onError } = operation;
       const requestHeaders = event.req.headers;
+
       let gate: BodyGate | undefined;
       if (declared.length > 0 && !requestHeaders.get("content-type")) {
         // A request announces a body with `Transfer-Encoding` or a non-zero `Content-Length`.
         const length = requestHeaders.get("content-length");
+
         if (requestHeaders.has("transfer-encoding") || (length !== null && length !== "0")) {
           throw createMissingContentTypeError(declared);
         }
+
         const key = resolveBodylessMediaType(body);
         const schema = key && body?.[key];
         if (schema) gate = { schema, kind: undefined, declared, onError };
       } else if (declared.length > 0) {
         const type = requireContentType(event, [...declared]);
         const key = body && (matchMediaType(declared, { against: type })! as MediaType);
+
         if (body && key) {
           gate = Object.hasOwn(body, key)
             ? { schema: body[key]!, kind: toBodyKind(type), declared, onError }
@@ -70,17 +73,17 @@ export function createOperationHandler(
           () => createRecord(Object.entries(getRouterParams(event, { decode }))),
         ]);
       }
+
       if (query) checks.push(["query", query, () => getQuery(event)]);
       if (headers) checks.push(["headers", headers, () => createRecord(event.req.headers)]);
+
       const parts: Record<string, unknown> = {};
       const validateFrom = (index: number): MaybePromise<Record<string, unknown>> => {
         const check = checks[index];
         if (!check) return parts;
         const [source, schema, read] = check;
-
         return chain(validate(schema, { data: read(), source, onError }), (output) => {
           parts[source] = output;
-
           return validateFrom(index + 1);
         });
       };
@@ -89,7 +92,6 @@ export function createOperationHandler(
         if (body) validated.body = () => readBodyOutput(event.req);
         event.context.validated = validated;
         if (gate) gateRequest(event, gate);
-
         return chain(operation.handler(event), (value) =>
           validateResponse(value, { event, operation }),
         );

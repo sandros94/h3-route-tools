@@ -127,7 +127,6 @@ export function resolveConfig(
     { document: inline.document, diagnostics: inline.diagnostics },
   );
   const definedEntries = Object.entries(generatorConfig).filter(([, value]) => value !== undefined);
-
   return {
     ...Object.fromEntries(definedEntries),
     document: mergeObject(DEFAULT_DOCUMENT, document ?? {}),
@@ -165,10 +164,12 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
   const loaded = await Promise.all(
     routes.map(async (loader) => {
       const { route, method, base = "", record, load } = loader;
+
       try {
         const handler = (await load()).default;
         // An h3 app, as a sub-app module exports one, recognized by the marker of its class
         const app = handler as Partial<H3Core> | null | undefined;
+
         if (
           typeof app !== "object" ||
           app === null ||
@@ -191,7 +192,6 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
                 ? entry.route.slice(base.length)
                 : undefined;
           if (path === undefined || !outer.test(path)) return [];
-
           return [{ ...entry, route: path, method: inner || method }];
         });
         if (record === undefined) return entries;
@@ -202,6 +202,7 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
           if (other === loader) return false;
           const relation = compareRoutes(other.route, route);
           if (relation !== "subset" && relation !== "equal") return false;
+
           if (!["equal", "superset"].includes(compareRoutes(other.route, wildcard))) {
             return relation === "subset";
           }
@@ -222,7 +223,6 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
           const kept = methods.filter((entryMethod) => {
             const taker = takers.find((other) => {
               const registered = other.method.toUpperCase();
-
               return (
                 registered === "" ||
                 registered === entryMethod ||
@@ -236,7 +236,6 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
               record,
               by: { route: taker.route, method: taker.method },
             });
-
             return false;
           });
           if (kept.length === methods.length) return [entry];
@@ -249,7 +248,6 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
           method,
           message: error instanceof Error ? error.message : String(error),
         });
-
         return [];
       }
     }),

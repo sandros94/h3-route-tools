@@ -18,7 +18,6 @@ const productReviews = defineEndpoint({
   get: {
     handler: (event) => {
       const { sku } = requireProduct(event.context.validated.params.sku);
-
       return reviews.filter((review) => review.sku === sku);
     },
   },
@@ -28,7 +27,6 @@ const productReviews = defineEndpoint({
       const review = { sku: event.context.validated.params.sku, ...(await event.req.json()) };
       reviews.push(review);
       event.res.status = 201;
-
       return review;
     },
   },

@@ -39,7 +39,6 @@ export default defineEndpoint({
     handler: async (event) => {
       const project = await requireOwnProject(event, getEndpointInput(event).params.key);
       await useDatabase().sql`DELETE FROM projects WHERE id = ${project.id}`;
-
       return noContent();
     },
   },

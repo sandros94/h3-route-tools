@@ -414,10 +414,8 @@ function flattenRoutes(
   { base, middleware: outerMiddleware }: { base: string; middleware: readonly Middleware[] },
 ): { readonly path: string; readonly endpoint: AnyEndpoint; readonly middleware: Middleware[] }[] {
   const middleware = [...outerMiddleware, ...definition.middleware];
-
   return Object.entries(definition.routes).flatMap(([key, target]) => {
     const path = resolveRecordPath(base, key);
-
     return Object.hasOwn(target, ENDPOINTS_KEY)
       ? flattenRoutes((target as EndpointsPlugin)[ENDPOINTS_KEY], {
           base: toRecordBase(path),

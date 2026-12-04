@@ -20,7 +20,6 @@ export default defineEndpoint({
     handler: async (event) => {
       const { key, number } = getEndpointInput(event).params;
       const issue = await requireIssue(key, number);
-
       return listComments(issue.id);
     },
   },
@@ -52,7 +51,6 @@ async function listComments(issueId: number) {
     WHERE comments.issueId = ${issueId}
     ORDER BY comments.id
   `;
-
   return rows;
 }
 
@@ -64,6 +62,5 @@ async function addComment(issueId: number, authorId: number, text: string) {
     INSERT INTO comments (issueId, authorId, body) VALUES (${issueId}, ${authorId}, ${text})
     RETURNING id, createdAt
   `;
-
   return rows[0]!;
 }

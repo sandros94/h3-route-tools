@@ -8,7 +8,6 @@
 export function createRecord<V>(entries: Iterable<readonly [string, V]> = []): Record<string, V> {
   const record: Record<string, V> = Object.create(null);
   for (const [key, value] of entries) record[key] = value;
-
   return record;
 }
 
@@ -32,6 +31,5 @@ export function withoutUndefined<T extends object>(object: T): T {
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const prototype: unknown = Object.getPrototypeOf(value);
-
   return prototype === Object.prototype || prototype === null;
 }

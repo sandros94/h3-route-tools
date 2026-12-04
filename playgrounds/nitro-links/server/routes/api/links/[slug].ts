@@ -45,7 +45,6 @@ export default defineEndpoint({
     handler: async (event) => {
       const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
       await deleteLink(link.id);
-
       return noContent();
     },
   },

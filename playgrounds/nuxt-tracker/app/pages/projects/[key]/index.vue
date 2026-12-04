@@ -26,6 +26,7 @@ const { data: issues, refresh } = useEndpointFetch("/api/projects/:key/issues", 
 const { data: project, error: projectError } = await useEndpointFetch("/api/projects/:key", {
   routerParams: { key },
 });
+
 if (projectError.value) {
   throw createError({
     status: projectError.value.status,
@@ -35,6 +36,7 @@ if (projectError.value) {
 }
 
 const error = ref<string>();
+
 async function openIssue(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
@@ -51,9 +53,9 @@ async function openIssue(event: SubmitEvent) {
     },
     ignoreResponseError: true,
   });
+
   if (response.status !== 201) {
     error.value = response._data?.message;
-
     return;
   }
 
@@ -65,6 +67,7 @@ async function openIssue(event: SubmitEvent) {
 // The file is checked with the endpoint's own schema before uploading it
 const importSchemas = getEndpointSchemas("/api/projects/:key/issues/import");
 const importError = ref<string>();
+
 async function importIssues(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
@@ -82,9 +85,9 @@ async function importIssues(event: SubmitEvent) {
     body: fields,
     ignoreResponseError: true,
   });
+
   if (response.status !== 201) {
     importError.value = response._data?.message;
-
     return;
   }
 

@@ -16,7 +16,6 @@ export default defineEndpoint({
     validate: { response: { 200: Issue, 401: APIError, 404: APIError } },
     handler: (event) => {
       const { key, number } = getEndpointInput(event).params;
-
       return requireIssue(key, number);
     },
   },
@@ -43,7 +42,6 @@ export default defineEndpoint({
       const project = await requireOwnProject(event, key);
       const issue = await requireIssue(project.key, number);
       await useDatabase().sql`DELETE FROM issues WHERE id = ${issue.id}`;
-
       return noContent();
     },
   },

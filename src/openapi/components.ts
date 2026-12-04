@@ -155,18 +155,20 @@ export function extractComponents<TOrigin>(
   const visit = (node: unknown): void => {
     if (Array.isArray(node)) {
       node.forEach(visit);
-
       return;
     }
+
     if (!isPlainObject(node) || typeof node.$id === "string") return;
     const name = node[OPENAPI_REF_KEY];
     if (typeof name === "string" && COMPONENT_NAME.test(name)) markedNodes.push([node, name]);
+
     for (const [keyword, child] of Object.entries(node)) {
       if (DATA_KEYWORDS.has(keyword)) continue;
       if (MAP_KEYWORDS.has(keyword) && isPlainObject(child)) Object.values(child).forEach(visit);
       else visit(child);
     }
   };
+
   visit(root);
 
   const marks = new Map<unknown, string>();
@@ -175,9 +177,11 @@ export function extractComponents<TOrigin>(
       ? resolveLocalRef(root, { ref: node.$ref })?.chain.at(-1)
       : undefined,
   );
+
   for (const [index, [node, name]] of markedNodes.entries()) {
     if (!isPlainObject(targets[index])) marks.set(node, name);
   }
+
   // A key next to a `$ref` names the referenced schema, unless that one names itself.
   for (const [index, [, name]] of markedNodes.entries()) {
     const target = targets[index];
@@ -237,24 +241,29 @@ export function resolveComponents<TOrigin>(
     dependencies.set(name, new Set([...input.refs, ...output.refs]));
     if (!isEqual(input.body, { to: output.body })) splitNames.add(name);
   }
+
   for (let grew = true; grew;) {
     grew = false;
+
     for (const [name, refs] of dependencies) {
       if (splitNames.has(name) || ![...refs].some((ref) => splitNames.has(ref))) continue;
       splitNames.add(name);
       grew = true;
     }
   }
+
   const toComponentName = (name: string, direction: SchemaDirection) =>
     splitNames.has(name) ? `${name}${DIRECTION_SUFFIXES[direction]}` : name;
 
   const winners = new Map<string, ComponentClaim<TOrigin>>();
+
   const conflicts: ComponentConflict<TOrigin>[] = [];
   const addConflict = (conflict: ComponentConflict<TOrigin>) => {
     if (!conflicts.some((c) => c.name === conflict.name && c.origin === conflict.origin)) {
       conflicts.push(conflict);
     }
   };
+
   for (const claim of collection.claims) {
     const name = toComponentName(claim.name, claim.direction);
     const toSplit = (splitClaim: ComponentClaim<TOrigin>, role: "origin" | "first") =>
@@ -262,6 +271,7 @@ export function resolveComponents<TOrigin>(
         ? {}
         : { split: { name: splitClaim.name, direction: splitClaim.direction, claim: role } };
     const first = winners.get(name);
+
     if (manualNames.has(name)) {
       if (claim.name !== name) {
         addConflict({ name, origin: claim.origin, ...toSplit(claim, "origin") });
@@ -340,9 +350,9 @@ function copySchema<TOrigin>(
   if (Array.isArray(node)) return node.map((entry) => copySchema(entry, { placement, extraction }));
   if (!isPlainObject(node) || typeof node.$id === "string") return node;
   const markName = body ? undefined : extraction.marks.get(node);
+
   if (markName !== undefined) {
     claimComponent(node, { name: markName, extraction });
-
     return referenceComponent(markName, { segments: [], placement, extraction });
   }
 
@@ -350,13 +360,16 @@ function copySchema<TOrigin>(
   if (typeof label === "string" && !COMPONENT_NAME.test(label)) extraction.invalid.add(label);
   const ref = typeof node.$ref === "string" && node.$ref.startsWith("#") ? node.$ref : undefined;
   const dynamicRef = typeof node.$dynamicRef === "string" ? node.$dynamicRef : undefined;
+
   if (dynamicRef !== undefined) {
     extraction.dangling.set(`$dynamicRef ${dynamicRef}`, {
       keyword: "$dynamicRef",
       ref: dynamicRef,
     });
   }
+
   const copy: JSONSchemaDocument = {};
+
   for (const [key, value] of Object.entries(node)) {
     if (key === OPENAPI_REF_KEY || ANCHOR_KEYWORDS.has(key)) continue;
     if (key === "$ref" && ref !== undefined) continue;
@@ -376,22 +389,23 @@ function copySchema<TOrigin>(
           : copySchema(value, { placement, extraction }),
     });
   }
+
   if (ref === undefined) return copy;
 
   const location = resolveLocalRef(extraction.root, { ref });
+
   if (!location) {
     extraction.dangling.set(`$ref ${ref}`, { keyword: "$ref", ref });
-
     return copy;
   }
 
   const { definition, path, chain } = location;
   const markedIndex = chain.findLastIndex((link) => extraction.marks.has(link));
+
   if (markedIndex !== -1) {
     const target = chain[markedIndex];
     const name = extraction.marks.get(target)!;
     claimComponent(target, { name, extraction });
-
     return referenceComponent(name, {
       segments: path.slice(markedIndex),
       placement,
@@ -399,12 +413,13 @@ function copySchema<TOrigin>(
       siblings: copy,
     });
   }
+
   if (placement.kind === "inline") {
     if (placement.resolving.includes(ref)) {
       extraction.unresolved = true;
-
       return copy;
     }
+
     const resolving = [...placement.resolving, ref];
     const resolved = copySchema(chain.at(-1), {
       placement: { kind: "inline", resolving },
@@ -413,6 +428,7 @@ function copySchema<TOrigin>(
 
     return isPlainObject(resolved) ? { ...resolved, ...copy } : resolved;
   }
+
   if (placement.kind === "site" && definition === undefined) {
     return { $ref: `#${encodeURI(`${placement.at}${toPointer(path)}`)}`, ...copy };
   }
@@ -441,6 +457,7 @@ function copySchema<TOrigin>(
 /** Reads a JSON Pointer fragment, or a plain-name fragment as the subschema of the root's resource declaring it with `$anchor` or `$dynamicAnchor`. */
 function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation | undefined {
   if (!ref.startsWith("#")) return undefined;
+
   let fragment: string;
   try {
     fragment = decodeURI(ref.slice(1));
@@ -455,22 +472,26 @@ function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation |
     const visit = (node: unknown, at: readonly string[]): void => {
       if (Array.isArray(node)) {
         node.forEach((entry, index) => visit(entry, [...at, String(index)]));
-
         return;
       }
+
       if (!isPlainObject(node) || (node !== root && typeof node.$id === "string")) return;
       if ([...ANCHOR_KEYWORDS].some((keyword) => node[keyword] === fragment)) anchored.push(at);
+
       for (const [key, value] of Object.entries(node)) {
         if (DATA_KEYWORDS.has(key)) continue;
+
         if (!MAP_KEYWORDS.has(key) || !isPlainObject(value)) {
           visit(value, [...at, key]);
           continue;
         }
+
         for (const [entry, subschema] of Object.entries(value)) {
           visit(subschema, [...at, key, entry]);
         }
       }
     };
+
     visit(root, []);
     if (anchored.length !== 1) return undefined;
     segments = anchored[0]!;
@@ -484,6 +505,7 @@ function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation |
       : undefined;
   const chain: unknown[] = [definition === undefined ? root : definitions?.[definition]];
   const path = definition === undefined ? segments : rest;
+
   for (const segment of path) {
     const child = getChild(chain.at(-1), { segment });
     if (child === undefined) return undefined;
@@ -556,7 +578,6 @@ function referenceComponent<TOrigin>(
     suffix,
   });
   if (placement.kind === "component") placement.refs.add(name);
-
   return reference;
 }
 
@@ -565,9 +586,11 @@ function addDefinitions(schema: unknown, placement: Placement): unknown {
   if (!isPlainObject(schema)) return schema;
 
   const definitions = isPlainObject(schema.$defs) ? { ...schema.$defs } : {};
+
   for (const [name, body] of placement.definitions.bodies) {
     setOwnProperty(definitions, { key: name, value: body });
   }
+
   setOwnProperty(schema, { key: "$defs", value: definitions });
 
   return schema;

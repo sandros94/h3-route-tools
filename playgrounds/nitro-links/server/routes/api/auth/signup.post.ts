@@ -43,6 +43,5 @@ async function tryAddUser(username: string, passwordHash: string) {
     ON CONFLICT (username) DO NOTHING
     RETURNING *
   `;
-
   return rows[0];
 }

@@ -143,6 +143,7 @@ export function setOwnProperty(
  */
 export function isEqual(a: unknown, { to: b }: { to: unknown }): boolean {
   if (a === b) return true;
+
   if (Array.isArray(a)) {
     return (
       Array.isArray(b) &&
@@ -150,6 +151,7 @@ export function isEqual(a: unknown, { to: b }: { to: unknown }): boolean {
       a.every((entry, i) => isEqual(entry, { to: b[i] }))
     );
   }
+
   if (!isPlainObject(a) || !isPlainObject(b)) return false;
   const keys = Object.keys(a);
 
@@ -168,11 +170,13 @@ function mergeValue(base: unknown, { patch }: { patch: unknown }): unknown {
 
   const merged: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(base)) setOwnProperty(merged, { key, value });
+
   for (const [key, patched] of Object.entries(patch)) {
     if (patched === undefined) {
       delete merged[key];
       continue;
     }
+
     if (!Object.hasOwn(merged, key)) {
       setOwnProperty(merged, { key, value: clone(patched) });
       continue;
@@ -202,6 +206,7 @@ function clone<T>(source: T): T {
   if (!isPlainObject(source)) return source;
 
   const copy: Record<string, unknown> = {};
+
   for (const [key, entry] of Object.entries(source)) {
     if (entry !== undefined) setOwnProperty(copy, { key, value: clone(entry) });
   }

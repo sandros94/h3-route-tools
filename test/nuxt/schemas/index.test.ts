@@ -90,7 +90,6 @@ function createApp() {
     { route: "/api/notes", method: "POST", handler: notes },
     { route: "/api/tags", method: "POST", handler: tags },
   ] as const;
-
   return { nuxt, rootDir, notes, tags, routes };
 }
 

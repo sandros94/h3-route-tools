@@ -39,7 +39,6 @@ export async function requireLink(slug: string): Promise<LinkRow> {
   `;
   const link = rows[0];
   if (!link) throw HTTPError.status(404, "Not Found", { message: `No link /${slug}` });
-
   return link;
 }
 
@@ -48,6 +47,7 @@ export async function requireOwnLink(event: H3Event, slug: string): Promise<Link
   const { user } = await requireUserSession(event);
 
   const link = await requireLink(slug);
+
   if (link.ownerId !== user.id) {
     throw HTTPError.status(403, "Forbidden", { message: `/${slug} is not your link` });
   }

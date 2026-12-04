@@ -26,7 +26,6 @@ export async function requireProject(key: string): Promise<ProjectRow> {
   `;
   const project = rows[0];
   if (!project) throw HTTPError.status(404, "Not Found", { message: `No project ${key}` });
-
   return project;
 }
 
@@ -42,6 +41,7 @@ export async function requireOwnProject(event: H3Event, key: string): Promise<Ow
   `;
   const project = rows[0];
   if (!project) throw HTTPError.status(404, "Not Found", { message: `No project ${key}` });
+
   if (project.ownerId !== user.id) {
     throw HTTPError.status(403, "Forbidden", { message: `Only the owner of ${key} can do this` });
   }

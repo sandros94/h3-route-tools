@@ -27,18 +27,15 @@ export function getServedRoutes(
 ): ServedRoute[] {
   const renderer = nitro.options.renderer?.handler;
   const excluded = new Set([...exclude, ...(renderer ? [renderer] : [])].map(normalize));
-
   return nitro.routing.routes.routes.flatMap(({ route, method, data }) => {
     if (route.startsWith("/_nitro")) return [];
     const path = (route.startsWith("/") ? route : `/${route}`) as RoutePath;
     const verb = (method ?? "").toUpperCase() as HTTPMethod | "";
-
     return (Array.isArray(data) ? data : [data]).flatMap(({ handler, env }): ServedRoute[] => {
       const file = normalize(handler);
       if (excluded.has(file) || file in nitro.options.virtual) return [];
       const envs = (Array.isArray(env) ? env : [env]).filter(Boolean);
       if (envs.length > 0 && envs.every((name) => name === "prerender")) return [];
-
       return [{ route: path, method: verb, handler: file }];
     });
   });

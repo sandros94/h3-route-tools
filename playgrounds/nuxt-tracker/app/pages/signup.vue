@@ -16,6 +16,7 @@ const SignUpForm = SignUp.extend({
 
 const account = reactive({ username: "", password: "" });
 const fieldErrors = ref<Partial<Record<keyof typeof account, string>>>({});
+
 /** Checks one field on its own, as it loses focus. */
 async function checkField(field: keyof typeof account) {
   const validation = await SignUpForm.shape[field].safeParseAsync(account[field]);
@@ -23,14 +24,16 @@ async function checkField(field: keyof typeof account) {
 }
 
 const error = ref<string>();
+
 async function signUp() {
   const validation = await SignUpForm.safeParseAsync(account);
+
   if (!validation.success) {
     const messages = z.flattenError(validation.error).fieldErrors;
     fieldErrors.value = { username: messages.username?.[0], password: messages.password?.[0] };
-
     return;
   }
+
   fieldErrors.value = {};
 
   const response = await $endpointFetch.raw("/api/auth/signup", {
@@ -38,9 +41,9 @@ async function signUp() {
     body: validation.data,
     ignoreResponseError: true,
   });
+
   if (response.status !== 201) {
     error.value = response._data?.message;
-
     return;
   }
 

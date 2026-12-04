@@ -7,6 +7,7 @@ const offset = ref(0);
 const { data: polls, refresh } = useFetch("/api/polls", {
   query: { status, limit: PAGE_SIZE, offset },
 });
+
 function showStatus(selected: PollStatus | undefined) {
   status.value = selected;
   offset.value = 0;
@@ -15,8 +16,10 @@ function showStatus(selected: PollStatus | undefined) {
 // The schema the endpoint validates the new poll with, rendered and checked here before sending it
 const NewPoll = getEndpointSchemas("/api/polls").POST.json;
 const autoForm = useTemplateRef("autoForm");
+
 const addPoll: SubmitHandler<typeof NewPoll> = async (poll) => {
   const previousPolls = polls.value;
+
   if (status.value !== "closed" && offset.value === 0) {
     // Shown until the server answers, with no id yet.
     polls.value = [
@@ -57,7 +60,6 @@ const addPoll: SubmitHandler<typeof NewPoll> = async (poll) => {
 function toLocalInput(timestamp: string | undefined): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
-
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 

@@ -2,6 +2,7 @@
 const id = useRoute().params.id as string;
 
 const { data: poll, error: pollError } = await useFetch(`/api/polls/${id}`);
+
 if (pollError.value) {
   throw createError({
     status: pollError.value.status,
@@ -9,11 +10,13 @@ if (pollError.value) {
     fatal: true,
   });
 }
+
 const totalVotes = computed(
   () => poll.value?.options.reduce((sum, { votes }) => sum + votes, 0) ?? 0,
 );
 
 const error = ref<string>();
+
 async function vote(option: number) {
   error.value = undefined;
 

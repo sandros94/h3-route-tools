@@ -63,7 +63,6 @@ export function gateRequest(event: H3Event, gate: BodyGate): void {
  */
 export function readBodyOutput(req: ServerRequest): Promise<unknown> {
   const readOutput = bodyOutputs.get(req);
-
   return readOutput ? readOutput() : Promise.reject(new TypeError("The request validates no body"));
 }
 
@@ -126,6 +125,7 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
         case "json": {
           const bodyText = await readText();
           if (!bodyText) return undefined;
+
           try {
             return JSON.parse(bodyText);
           } catch {
@@ -134,7 +134,6 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
         }
         case "urlencoded": {
           const bodyText = await readText();
-
           return bodyText ? collectEntries(new URLSearchParams(bodyText)) : undefined;
         }
         case "form-data": {
@@ -145,6 +144,7 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
         }
       }
     };
+
     readOutput = () =>
       (output ??= readParsedBody().then((data) =>
         validate(gate.schema, { data, source: "body", onError: gate.onError }),
@@ -175,8 +175,10 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
           const fields = new FormData();
           if (data === undefined) return fields;
           if (!isPlainObject(data)) throw refusal;
+
           for (const [name, field] of Object.entries(data)) {
             if (field === undefined) continue;
+
             for (const value of Array.isArray(field) ? field : [field]) {
               if (typeof value === "string") fields.append(name, value);
               else if (value instanceof Blob) fields.append(name, value);
@@ -203,10 +205,12 @@ function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
       if (typeof prop === "string" && Object.hasOwn(readers, prop)) {
         return readers[prop as keyof Readers];
       }
+
       if (prop === "clone") return clone;
 
       const property: unknown = Reflect.get(target, prop, target);
       if (typeof property !== "function") return property;
+
       let boundMethod = boundMethods.get(property);
       if (boundMethod === undefined) {
         boundMethod = property.bind(target) as Function;

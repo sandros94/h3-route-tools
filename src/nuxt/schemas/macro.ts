@@ -79,7 +79,6 @@ export function createSchemaMacro({
     withoutExtension(source.replace(/^\/@fs/, "")) === runtimeId;
   // webpack and rspack pass a `.vue` file once per block, so a warning is reported once per version of a file
   const reported = new Set<string>();
-
   return createUnplugin(() => ({
     name: "h3-route-tools:endpoint-schema",
     enforce: "pre",
@@ -87,6 +86,7 @@ export function createSchemaMacro({
       filter: { id: { exclude: /^\0/ }, code: { include: [...MACRO_NAMES] } },
       handler(code, id) {
         const file = id.replace(/\?.*$/, "");
+
         // The `<script>` blocks of a `.vue` file, with their offset in the file and their language, or a script file as one block in the language of its extension
         let scripts: { start: number; content: string; lang: string }[] = [];
         if (file.endsWith(".vue")) {
@@ -105,11 +105,13 @@ export function createSchemaMacro({
                 : "js";
           scripts = [{ start: 0, content: code, lang }];
         }
+
         // Vite's compiled `?vue&type=script` modules have no block, their source was read with the `.vue` file
         if (scripts.length === 0) return undefined;
         const withLocation = (message: string, offset: number) =>
           `${message} (at ${name(file, toPosition(code, offset))})`;
         const version = createHash("sha256").update(code).digest("hex");
+
         const warnOnce = (message: string) => {
           const key = `${file}\0${version}\0${message}`;
           if (reported.has(key)) return;
@@ -123,9 +125,9 @@ export function createSchemaMacro({
             scopeTracker: scope,
           }) as unknown as { program: AnyNode; errors: ParseError[] };
           scope.freeze();
-
           return { ...script, scope, program, errors };
         });
+
         // A use the parse missed would be left as it is, failing only when it runs
         if (
           scripts.some(({ content }) =>
@@ -153,6 +155,7 @@ export function createSchemaMacro({
             // The names the statement declares
             const target =
               statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+
             if (target?.type === "ImportDeclaration") {
               for (const specifier of target.specifiers as AnyNode[]) {
                 topLevelNames.add(specifier.local.name);
@@ -167,23 +170,28 @@ export function createSchemaMacro({
                 if (declarator.id.type === "Identifier") topLevelNames.add(declarator.id.name);
               }
             }
+
             if (
               statement.type !== "ImportDeclaration" ||
               !isRuntimeSource(statement.source.value)
             ) {
               continue;
             }
+
             for (const specifier of statement.specifiers as AnyNode[]) {
               const imported = specifier.imported?.name ?? specifier.imported?.value;
               if (specifier.importKind === "type" || statement.importKind === "type") continue;
+
               if (specifier.type === "ImportSpecifier" && MACRO_NAMES.includes(imported)) {
                 localNames.add(specifier.local.name);
               }
+
               if (specifier.type === "ImportNamespaceSpecifier")
                 namespaces.add(specifier.local.name);
             }
           }
         }
+
         if (localNames.size === 0 && namespaces.size === 0 && autoImported.length === 0)
           return undefined;
 
@@ -209,6 +217,7 @@ export function createSchemaMacro({
             ),
           ];
           const callPattern = new RegExp(`(?<![\\w$.])(?:${callees.join("|")})\\s*\\(`, "g");
+
           for (const match of callees.length > 0 ? uncommented.matchAll(callPattern) : []) {
             if (
               scripts.some(
@@ -218,6 +227,7 @@ export function createSchemaMacro({
             ) {
               continue;
             }
+
             throw new Error(
               withLocation(
                 `${MACRO_NAME}: call it in a \`<script>\` block, not in the template`,
@@ -234,15 +244,16 @@ export function createSchemaMacro({
           const isTopLevel = (local: string, kind: "Import" | "any") => {
             const declaration = scope.getDeclaration(local);
             if (declaration) return kind === "any" || declaration.type === "Import";
-
             return topLevelNames.has(local);
           };
+
           walk(program as never, {
             scopeTracker: scope,
             enter(node: AnyNode, parent: AnyNode | null) {
               // A re-export names another module's export, not a use
               if (node.type === "ExportNamedDeclaration" && node.source) return this.skip();
               if (node.type === "ExportAllDeclaration") return this.skip();
+
               // A type reads the function's type, not the function
               if (
                 TYPE_NODES.test(node.type) ||
@@ -253,6 +264,7 @@ export function createSchemaMacro({
 
               const call =
                 parent?.type === "CallExpression" && parent.callee === node ? parent : undefined;
+
               if (
                 node.type === "MemberExpression" &&
                 node.object.type === "Identifier" &&
@@ -265,13 +277,16 @@ export function createSchemaMacro({
                   uses.push({ node, start, ...(call && { call }) });
                 return;
               }
+
               if (node.type !== "Identifier" || node.name === undefined) return;
               if (!isReferenceIdentifier(node as never, parent as never)) return;
+
               // The namespace passed on as a value may reach the function
               if (namespaces.has(node.name) && isTopLevel(node.name, "Import")) {
                 if (parent?.type !== "MemberExpression" || parent.object !== node) {
                   uses.push({ node, start });
                 }
+
                 return;
               }
 
@@ -282,10 +297,12 @@ export function createSchemaMacro({
             },
           });
         }
+
         if (uses.length === 0) return undefined;
 
         const freeName = createFreeNamer(code);
         const output = new MagicString(code);
+
         const localByModule = new Map<string, string>();
         for (const { node, call, start } of uses) {
           if (!call) {
@@ -299,6 +316,7 @@ export function createSchemaMacro({
 
           const args = call.arguments as AnyNode[];
           const path = getStringLiteral(args[0]);
+
           if (path === undefined || args.length > 1) {
             throw new Error(
               withLocation(
@@ -309,6 +327,7 @@ export function createSchemaMacro({
           }
 
           const schemas = route(path);
+
           if (schemas === undefined) {
             const matched = pattern(path);
             const unread = record(path);
@@ -328,6 +347,7 @@ export function createSchemaMacro({
               ),
             );
           }
+
           for (const [operation, reason] of Object.entries(schemas.unread)) {
             warnOnce(
               withLocation(
@@ -342,6 +362,7 @@ export function createSchemaMacro({
             local = freeName(`routeSchemas${localByModule.size}`);
             localByModule.set(schemas.module, local);
           }
+
           output.overwrite(start + call.start, start + call.end, local);
         }
 
@@ -380,6 +401,7 @@ function escapeIdentifier(name: string): string {
 // The value of a string literal argument, `undefined` for any other
 function getStringLiteral(node: AnyNode | undefined): string | undefined {
   if (node?.type === "Literal" && typeof node.value === "string") return node.value;
+
   if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
     return node.quasis[0].value.cooked;
   }
