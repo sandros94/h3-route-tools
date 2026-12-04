@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { resolveModuleOptions, toNitroOptions } from "../../src/nuxt/options.ts";
+import type { AutoImportName, ModuleOptions } from "../../src/nuxt/options.ts";
 
 describe("resolveModuleOptions", () => {
   it("applies the defaults, building the document with `nuxt build`", () => {
@@ -20,7 +21,6 @@ describe("resolveModuleOptions", () => {
       server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
     });
     expect(options.experimental).toEqual({ clientSchemas: true });
-
     expect(resolveModuleOptions({ openapi: {} }).openapi).toMatchObject({
       route: "/_openapi.json",
       mode: "build",
@@ -68,6 +68,12 @@ describe("resolveModuleOptions", () => {
     );
     expect(() => resolveModuleOptions({ openapi: { failOn: "warning" as "warn" } })).toThrow(
       "routeTools.openapi.failOn: 'warning' is not one of error, warn, never",
+    );
+  });
+
+  it("refuses a registered record without a handler", () => {
+    expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
+      "routeTools.register[0].handler: is required",
     );
   });
 
@@ -123,8 +129,29 @@ describe("toNitroOptions", () => {
     const register = [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }];
 
     expect(toNitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
-    expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
-      "routeTools.register[0].handler: is required",
-    );
+  });
+});
+
+describe("AutoImportName", () => {
+  it("lists every auto-imported name as a literal", () => {
+    expectTypeOf<AutoImportName>().toEqualTypeOf<
+      | "$endpointFetch"
+      | "useRequestEndpointFetch"
+      | "useEndpointFetch"
+      | "endpointClient"
+      | "useEndpointSchemas"
+      | "defineEndpoint"
+      | "defineEndpoints"
+      | "getEndpointInput"
+    >();
+  });
+
+  it("types `autoImports` as a boolean or a list of the names", () => {
+    type AutoImports = NonNullable<ModuleOptions["autoImports"]>;
+
+    expectTypeOf<AutoImports>().toEqualTypeOf<boolean | AutoImportName[]>();
+    expectTypeOf<["useEndpointFetch", "defineEndpoint"]>().toExtend<AutoImports>();
+    expectTypeOf<["useFetch"]>().not.toExtend<AutoImports>();
+    expectTypeOf<string[]>().not.toExtend<AutoImports>();
   });
 });

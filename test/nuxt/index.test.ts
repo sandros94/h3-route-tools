@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import routeTools from "../../src/nuxt/index.ts";
 
-describe("h3-route-tools/nuxt", () => {
+describe("default", () => {
   it("is disabled on a Nuxt older than 4.7", async () => {
-    expect(await routeTools.getMeta?.()).toMatchObject({ compatibility: { nuxt: ">=4.7.0" } });
+    const meta = await routeTools.getMeta?.();
+
+    expect(meta).toMatchObject({ compatibility: { nuxt: ">=4.7.0" } });
     await expect(
       routeTools({}, createNuxt({ version: "4.6.0", nitroMajor: 3 })),
     ).resolves.toBeUndefined();

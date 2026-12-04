@@ -13,11 +13,10 @@ describe("a prepared app", () => {
 
   it("adds the params and record checks to the server typecheck", async () => {
     const buildDir = await prepareFixture();
-
     const tsconfig = JSON.parse(await readFile(join(buildDir, "tsconfig.server.json"), "utf8"));
-    expect(tsconfig.include).toContain("./route-tools/routes.check.ts");
-
     const checks = await readFile(join(buildDir, "route-tools/routes.check.ts"), "utf8");
+
+    expect(tsconfig.include).toContain("./route-tools/routes.check.ts");
     expect(checks).toMatch(/satisfies ParamsIssues<"\/api\/catalog\/:sku", Module\d+>;/);
     expect(checks).toMatch(
       /satisfies RecordIssues<"\/api\/catalog", "#layers\/catalog\/server\/reviews", Module\d+>;/,
@@ -25,10 +24,11 @@ describe("a prepared app", () => {
   });
 
   it("auto-imports only the names autoImports lists", async () => {
+    const { app, server } = resolveModuleOptions().autoImports;
+
     const buildDir = await prepareFixture({
       routeTools: { autoImports: ["useEndpointFetch", "defineEndpoint"] },
     });
-    const { app, server } = resolveModuleOptions().autoImports;
 
     expect(await readDeclaredImports(buildDir, "imports.d.ts", app)).toEqual(["useEndpointFetch"]);
     expect(await readDeclaredImports(buildDir, "server-imports.d.ts", server)).toEqual([

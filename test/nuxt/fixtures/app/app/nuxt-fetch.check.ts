@@ -35,6 +35,7 @@ export async function checkNuxtFetch() {
     method: "POST",
     body: { sku: "mug", quantity: 2 },
   });
+
   expectTypeOf(error.value).toEqualTypeOf<NuxtError<unknown> | undefined>();
 
   await $fetch("/api/orders", {

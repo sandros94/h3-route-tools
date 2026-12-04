@@ -35,14 +35,14 @@ describe("a built app", async () => {
     const mug = await loadPage("/product?sku=mug");
     const again = await loadPage("/product?sku=mug");
     const tee = await loadPage("/product?sku=tee");
+    const keys = mug.keys!.split(",");
+    const teeKeys = tee.keys!.split(",");
 
     expect([mug.product, mug.twin, tee.product, tee.twin]).toEqual(["mug", "mug", "tee", "tee"]);
-
-    const keys = mug.keys!.split(",");
     expect(new Set(keys).size).toBe(2);
     expect(again.keys).toBe(mug.keys);
-    expect(tee.keys!.split(",")).not.toContain(keys[0]);
-    expect(tee.keys!.split(",")).not.toContain(keys[1]);
+    expect(teeKeys).not.toContain(keys[0]);
+    expect(teeKeys).not.toContain(keys[1]);
   });
 
   it("hydrates useEndpointFetch from the payload and refetches when the router params change", async () => {
@@ -103,6 +103,8 @@ describe("a built app", async () => {
   });
 
   it("validates on the client with the endpoints' input schemas, without their server code", async () => {
+    const publicDir = join(useNuxtOptions().nitro.output!.dir!, "public");
+
     expect(await loadPage("/schemas")).toEqual({
       "invalid": "2",
       "valid": "yes",
@@ -111,9 +113,6 @@ describe("a built app", async () => {
       // The shared util the endpoint auto-imports, which the app auto-imports too
       "note-invalid": "1",
     });
-
-    const publicDir = join(useNuxtOptions().nitro.output!.dir!, "public");
-
     expect(await readMatchingScripts(publicDir, /sku: string\(\)|\.min\(1\)/)).not.toEqual([]);
     expect(await readMatchingScripts(publicDir, SERVER_MARKERS)).toEqual([]);
     // Only the schemas of the routes a page reads ship, not the reviews' the page never reads

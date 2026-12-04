@@ -16,26 +16,24 @@ const draftsRoute = join(rootDir, "server/api/drafts.post.ts");
 const sharedTitles = join(rootDir, "shared/utils/titles.ts");
 const serverTitles = join(rootDir, "server/utils/drafts.ts");
 
-await cp(FIXTURE_DIR, rootDir, {
-  recursive: true,
-  filter: (source) =>
-    !relative(FIXTURE_DIR, source)
-      .split(/[\\/]/)
-      .some((part) => GENERATED_DIRS.has(part)),
-});
-
-await mkdir(dirname(sharedTitles), { recursive: true });
-await writeFile(
-  sharedTitles,
-  'import { z } from "zod";\n\nexport const DraftTitle = z.string().min(3);\n',
-);
-await mkdir(dirname(serverTitles), { recursive: true });
-await writeFile(
-  serverTitles,
-  'import { z } from "zod";\n\nexport const ServerTitle = z.string().min(3);\n',
-);
-
 describe("an app in dev", async () => {
+  await cp(FIXTURE_DIR, rootDir, {
+    recursive: true,
+    filter: (source) =>
+      !relative(FIXTURE_DIR, source)
+        .split(/[\\/]/)
+        .some((part) => GENERATED_DIRS.has(part)),
+  });
+  await mkdir(dirname(sharedTitles), { recursive: true });
+  await writeFile(
+    sharedTitles,
+    'import { z } from "zod";\n\nexport const DraftTitle = z.string().min(3);\n',
+  );
+  await mkdir(dirname(serverTitles), { recursive: true });
+  await writeFile(
+    serverTitles,
+    'import { z } from "zod";\n\nexport const ServerTitle = z.string().min(3);\n',
+  );
   afterAll(() => rm(rootDir, { recursive: true, force: true }));
   await setup({ rootDir, dev: true });
 
@@ -72,8 +70,11 @@ describe("an app in dev", async () => {
       );
 
     await writeDraftsRoute("z.object({ title: z.string() })");
+
     await expect.poll(isTyped, { timeout: 15_000 }).toBe(true);
+
     await writeDraftsRoute("z.object({ title: z.string(), pages: z.number() })");
+
     await expect
       .poll(() => readGeneratedSchemas(buildDir), { timeout: 15_000 })
       .toContain("pages: z.number()");
@@ -83,16 +84,20 @@ describe("an app in dev", async () => {
       "z.object({ title: ServerTitle })",
       'import { ServerTitle } from "~~/server/utils/drafts";\n',
     );
+
     await expect
       .poll(() => readGeneratedSchemas(buildDir), { timeout: 15_000 })
       .toContain('import { ServerTitle } from "~~/server/utils/drafts";');
+
     // A name the file does not import is left to the app's auto-imports, checked during dev
     await writeDraftsRoute("z.object({ title: DraftTitle })");
+
     await expect
       .poll(() => readGeneratedSchemas(buildDir), { timeout: 15_000 })
       .toContain('if (import.meta.dev && typeof DraftTitle === "undefined")');
 
     await rm(draftsRoute);
+
     await expect.poll(isTyped, { timeout: 15_000 }).toBe(false);
   });
 });

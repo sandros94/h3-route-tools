@@ -26,10 +26,7 @@ describe("an app built with webpack", async () => {
   await setup({ rootDir: FIXTURE_DIR, browser: true, nuxtConfig: { builder: "webpack" } });
 
   it("validates with the endpoints' input schemas during SSR and on the client, without their server code", async () => {
-    expect(
-      toParagraphs(await $fetch<string>("/schemas", { headers: { accept: "text/html" } })),
-    ).toEqual(SCHEMAS_PAGE);
-
+    const publicDir = usePublicDir();
     const errors: string[] = [];
     const page = await createPage();
     page.on("pageerror", (error) => errors.push(error.message));
@@ -37,6 +34,7 @@ describe("an app built with webpack", async () => {
       if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
     });
 
+    const served = await $fetch<string>("/schemas", { headers: { accept: "text/html" } });
     await page.goto(url("/schemas"), { waitUntil: "hydration" });
     const hydrated = await page.evaluate(() =>
       Object.fromEntries(
@@ -45,11 +43,12 @@ describe("an app built with webpack", async () => {
     );
     await page.close();
 
+    expect(toParagraphs(served)).toEqual(SCHEMAS_PAGE);
     expect(hydrated).toEqual(SCHEMAS_PAGE);
     expect(errors).toEqual([]);
-    expect(await readMatchingScripts(usePublicDir(), /\.min\(1\)/)).not.toEqual([]);
-    expect(await readMatchingScripts(usePublicDir(), SERVER_MARKERS)).toEqual([]);
-    expect(await readMatchingScripts(usePublicDir(), /\brating\b/)).toEqual([]);
+    expect(await readMatchingScripts(publicDir, /\.min\(1\)/)).not.toEqual([]);
+    expect(await readMatchingScripts(publicDir, SERVER_MARKERS)).toEqual([]);
+    expect(await readMatchingScripts(publicDir, /\brating\b/)).toEqual([]);
   });
 });
 
@@ -57,9 +56,11 @@ describe("an app built with rspack", async () => {
   await setup({ rootDir: FIXTURE_DIR, nuxtConfig: { builder: "rspack" } });
 
   it("builds the client schemas without their server code", async () => {
-    expect(await readMatchingScripts(usePublicDir(), /\.min\(1\)/)).not.toEqual([]);
-    expect(await readMatchingScripts(usePublicDir(), SERVER_MARKERS)).toEqual([]);
-    expect(await readMatchingScripts(usePublicDir(), /\brating\b/)).toEqual([]);
+    const publicDir = usePublicDir();
+
+    expect(await readMatchingScripts(publicDir, /\.min\(1\)/)).not.toEqual([]);
+    expect(await readMatchingScripts(publicDir, SERVER_MARKERS)).toEqual([]);
+    expect(await readMatchingScripts(publicDir, /\brating\b/)).toEqual([]);
   });
 
   // docs/limitations/nuxt.md: Nuxt does not auto-import in its build dir's modules under rspack

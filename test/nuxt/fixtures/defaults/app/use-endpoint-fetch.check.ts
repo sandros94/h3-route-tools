@@ -6,5 +6,6 @@ export async function checkUseEndpointFetch() {
   expectTypeOf(useEndpointFetch).not.toEqualTypeOf(createUseFetch({ addons: [endpointClient] }));
 
   const { data } = useEndpointFetch("/api/item");
+
   expectTypeOf(data.value).toEqualTypeOf<{ id: number } | undefined>();
 }

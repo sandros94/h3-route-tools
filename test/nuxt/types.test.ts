@@ -1,8 +1,4 @@
 import type {
-  RequestBodyOf as StockBodyOf,
-  ResponseBodyOf as StockResponseOf,
-} from "@nuxt/nitro-v3-server/request-types";
-import type {
   DynamicParam,
   Endpoint,
   HTTPMethod,
@@ -11,8 +7,6 @@ import type {
 } from "fetchdts";
 import { describe, expectTypeOf, it } from "vitest";
 
-import type { AutoImportName, ModuleOptions } from "../../src/nuxt/options.ts";
-import type { RequestBodyOf, ResponseBodyOf } from "../../src/nuxt/request-types.ts";
 import type {
   MethodlessRoutes,
   PreciseServerRoutes,
@@ -105,30 +99,22 @@ describe("PreciseServerRoutes", () => {
   });
 
   describe("of a record route answering every method on a method file's path", () => {
-    type AllRouteMethods<Tree> = keyof (Tree extends {
-      "/api": { "/all": { [K in typeof DynamicParam]: { [E in typeof Endpoint]: infer M } } };
-    }
-      ? M
-      : never);
-
     it("leaves the method a file serves and HEAD of a GET file to Nuxt's own types", () => {
       type Behind = Exclude<HTTPMethod, "GET" | "HEAD" | "CONNECT" | "TRACE">;
+      type PlainTree = PreciseServerRoutes<
+        { "/api/all/:id": { GET: typeof plain } },
+        RegisteredRoutes<"/api", typeof record>
+      >;
+      type SearchTree = PreciseServerRoutes<
+        { "/api/all/:id": { GET: typeof search } },
+        RegisteredRoutes<"/api", typeof record>
+      >;
 
       expectTypeOf<
-        AllRouteMethods<
-          PreciseServerRoutes<
-            { "/api/all/:id": { GET: typeof plain } },
-            RegisteredRoutes<"/api", typeof record>
-          >
-        >
+        keyof PlainTree["/api"]["/all"][typeof DynamicParam][typeof Endpoint]
       >().toEqualTypeOf<Behind>();
       expectTypeOf<
-        AllRouteMethods<
-          PreciseServerRoutes<
-            { "/api/all/:id": { GET: typeof search } },
-            RegisteredRoutes<"/api", typeof record>
-          >
-        >
+        keyof SearchTree["/api"]["/all"][typeof DynamicParam][typeof Endpoint]
       >().toEqualTypeOf<Behind>();
     });
   });
@@ -185,49 +171,5 @@ describe("PreciseServerRoutes", () => {
     it("adds no route for a method file declaring no error response", () => {
       expectTypeOf<"/search" extends keyof Tree ? true : false>().toEqualTypeOf<false>();
     });
-  });
-});
-
-describe("request types", () => {
-  it("reads a GET endpoint that declares HEAD too by its GET operation", () => {
-    expectTypeOf<ResponseBodyOf<typeof headed.default>>().toEqualTypeOf<{ got: true }>();
-  });
-
-  it("reads an endpoint without a GET operation by every operation", () => {
-    expectTypeOf<ResponseBodyOf<typeof ordered.default>>().toEqualTypeOf<{ id: string }>();
-  });
-
-  it("reads an any handler as Nuxt does", () => {
-    expectTypeOf<RequestBodyOf<any>>().toEqualTypeOf<StockBodyOf<any>>();
-    expectTypeOf<ResponseBodyOf<any>>().toEqualTypeOf<StockResponseOf<any>>();
-  });
-
-  it("reads a plain handler as Nuxt does", () => {
-    expectTypeOf<RequestBodyOf<typeof plain.default>>().toEqualTypeOf<never>();
-    expectTypeOf<ResponseBodyOf<typeof plain.default>>().toEqualTypeOf<{ plain: true }>();
-  });
-});
-
-describe("AutoImportName", () => {
-  it("lists every auto-imported name as a literal", () => {
-    expectTypeOf<AutoImportName>().toEqualTypeOf<
-      | "$endpointFetch"
-      | "useRequestEndpointFetch"
-      | "useEndpointFetch"
-      | "endpointClient"
-      | "useEndpointSchemas"
-      | "defineEndpoint"
-      | "defineEndpoints"
-      | "getEndpointInput"
-    >();
-  });
-
-  it("types `autoImports` as a boolean or a list of the names", () => {
-    type AutoImports = NonNullable<ModuleOptions["autoImports"]>;
-
-    expectTypeOf<AutoImports>().toEqualTypeOf<boolean | AutoImportName[]>();
-    expectTypeOf<["useEndpointFetch", "defineEndpoint"]>().toExtend<AutoImports>();
-    expectTypeOf<["useFetch"]>().not.toExtend<AutoImports>();
-    expectTypeOf<string[]>().not.toExtend<AutoImports>();
   });
 });
