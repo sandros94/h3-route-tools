@@ -2047,8 +2047,8 @@ describe("createEndpointFetch", () => {
       ]);
       expectTypeOf(queried).toEqualTypeOf<
         | EndpointFetchResponse<200, string>
-        | EndpointFetchResponse<400, { message: string }>
-        | EndpointFetchResponse<500, { message: string }>
+        | EndpointFetchResponse<400, { message: string } | ValidationErrorWire>
+        | EndpointFetchResponse<500, { message: string } | UnhandledWire>
       >();
       expect([hooked.status, hooked._data]).toEqual([200, "hooked"]);
       expect([malformed.status, malformed._data]).toEqual([

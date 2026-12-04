@@ -17,7 +17,13 @@ import { defineEndpoint, getEndpointInput } from "../../src/endpoint.ts";
 import type { ToFetchdts } from "../../src/fetchdts/tree.ts";
 import { defineEndpoints } from "../../src/routes.ts";
 import type { EndpointOperation, EndpointRoute, InferRoutes } from "../../src/routes.ts";
-import type { ErrorWire, TypedFormData, UnhandledErrorWire } from "../../src/wire.ts";
+import type {
+  ErrorWire,
+  InvalidBodyErrorWire,
+  TypedFormData,
+  UnhandledErrorWire,
+  ValidationErrorWire,
+} from "../../src/wire.ts";
 import { defineNamedGet, sku } from "../fixtures/fetch-endpoints.ts";
 import { Issue, NotFound } from "../fixtures/issue-api.ts";
 
@@ -161,7 +167,13 @@ describe("ToFetchdts", () => {
       { reason: "Empty title" },
       { status: 400, data: { issues: [{ path: ["title"] }] } },
     ]);
-    expectTypeOf(invalid).toEqualTypeOf<{ reason: string } | ErrorWire | UnhandledErrorWire>();
+    expectTypeOf(invalid).toEqualTypeOf<
+      | { reason: string }
+      | ValidationErrorWire
+      | InvalidBodyErrorWire
+      | ErrorWire
+      | UnhandledErrorWire
+    >();
     expect(listed).toEqual([]);
     expectTypeOf(listed).toEqualTypeOf<{ id: number; title: string; createdAt: string }[]>();
     expect(found).toEqual({ id: 7, title: "Bug", createdAt: new Date(0).toISOString() });

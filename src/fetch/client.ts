@@ -53,7 +53,7 @@ export type EndpointFetchResponse<TStatus, TData> = FetchResponse<TData> & {
  *
  * `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
  *
- * A call resolves to the response body below status 400 and throws a `FetchError` from 400 up, unless `ignoreResponseError` is set. An operation declaring a redirect resolves to `unknown`: the redirect itself or its target's response, which `raw` tells apart by `redirected`. A HEAD call is typed by the operation the route answers HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
+ * A call resolves to the response body below status 400 and throws a `FetchError` from 400 up, unless `ignoreResponseError` is set. With it, a call also resolves to the errors the route answers on its own, a status the operation declares too typed by either body. An operation declaring a redirect resolves to `unknown`: the redirect itself or its target's response, which `raw` tells apart by `redirected`. A HEAD call is typed by the operation the route answers HEAD with, the GET one unless it declares its own, and resolves to `undefined`.
  *
  * @example
  * const issue = await $fetch("/projects/:id/issues", { method: "POST", routerParams: { id: "web" }, body });
@@ -604,11 +604,27 @@ type ReceivedStatus<TOperation, TIgnoreResponseError> = {
       : never;
 }[keyof Responses<TOperation, TIgnoreResponseError>];
 
-/** The responses a call receives: the declared ones, and with `TIgnoreResponseError` the implicit ones they leave. */
+/**
+ * The responses a call receives: the declared ones, and with `TIgnoreResponseError` the implicit ones too. A status both declare receives either body, since a declared status never replaces an error the route answers on its own.
+ */
 type Responses<TOperation, TIgnoreResponseError> = TIgnoreResponseError extends true
-  ? DeclaredResponses<TOperation> &
-      Omit<ImplicitResponses<TOperation>, keyof DeclaredResponses<TOperation>>
+  ? MergedResponses<DeclaredResponses<TOperation>, ImplicitResponses<TOperation>>
   : DeclaredResponses<TOperation>;
+
+/**
+ * The declared responses of an operation merged with the ones its route answers on its own, a status both have receiving either body.
+ *
+ * @internal
+ * @example
+ * type Received = MergedResponses<{ 400: Rejected }, ImplicitResponses<Operations["POST"]>>; // { 400: Rejected | ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 500: UnhandledErrorWire }
+ */
+export type MergedResponses<TDeclared, TImplicit> = [TDeclared] extends [never]
+  ? never
+  : {
+      [S in keyof TDeclared | keyof TImplicit]:
+        | (S extends keyof TDeclared ? TDeclared[S] : never)
+        | (S extends keyof TImplicit ? TImplicit[S] : never);
+    };
 
 type DeclaredResponses<TOperation> = TOperation extends { readonly response: infer Declared }
   ? Declared
