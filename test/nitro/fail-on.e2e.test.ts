@@ -11,22 +11,24 @@ const invalidDocumentError = new Error(
   "[route-tools] the OpenAPI document /_openapi.json has errors (routeTools.openapi.failOn: error)",
 );
 
-describe("a build whose OpenAPI document has errors", async () => {
-  const [conflicting, unregistered] = await Promise.all([
-    buildWithReport({ handlers: conflictingHandlers }),
-    buildWithReport({ routeTools: { register: [{ route: "/broken", handler: notRecordPath }] } }),
-  ]);
+describe("routeTools", () => {
+  describe("a build whose OpenAPI document has errors", async () => {
+    const [conflicting, unregistered] = await Promise.all([
+      buildWithReport({ handlers: conflictingHandlers }),
+      buildWithReport({ routeTools: { register: [{ route: "/broken", handler: notRecordPath }] } }),
+    ]);
 
-  it("fails on an error diagnostic, as failOn defaults to error", () => {
-    expect(conflicting.failure).toEqual(invalidDocumentError);
-    expect(conflicting.report).toContain("error path-template-conflict POST /_conflict/:key");
-  });
+    it("fails on an error diagnostic, as failOn defaults to error", () => {
+      expect(conflicting.failure).toEqual(invalidDocumentError);
+      expect(conflicting.report).toContain("error path-template-conflict POST /_conflict/:key");
+    });
 
-  it("fails on a registered module whose default export is not a defineEndpoints record", () => {
-    expect(unregistered.failure).toEqual(invalidDocumentError);
-    expect(unregistered.report).toContain(
-      `error load-failed * /broken/**: routeTools.register '/broken': the default export of '${notRecordPath}' is not a defineEndpoints record: serve a plain handler as a route file`,
-    );
+    it("fails on a registered module whose default export is not a defineEndpoints record", () => {
+      expect(unregistered.failure).toEqual(invalidDocumentError);
+      expect(unregistered.report).toContain(
+        `error load-failed * /broken/**: routeTools.register '/broken': the default export of '${notRecordPath}' is not a defineEndpoints record: serve a plain handler as a route file`,
+      );
+    });
   });
 });
 

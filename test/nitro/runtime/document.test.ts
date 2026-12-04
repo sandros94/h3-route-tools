@@ -9,8 +9,8 @@ import {
   formatReport,
   loadEntries,
   resolveConfig,
-} from "../../src/nitro/runtime/document.ts";
-import type { RouteLoader } from "../../src/nitro/runtime/document.ts";
+} from "../../../src/nitro/runtime/document.ts";
+import type { RouteLoader } from "../../../src/nitro/runtime/document.ts";
 
 const getOnly = defineEndpoint({ method: "GET", handler: () => "ok" });
 const getAndPost = defineEndpoint({
@@ -109,19 +109,21 @@ describe("loadEntries", () => {
     expect(entries.map(({ route }) => route)).toEqual(["/api/items"]);
   });
 
-  it("reports a module that fails to import", async () => {
+  it("reports a module that fails to import, by the message of what it threw", async () => {
     const { entries, failures } = await loadEntries([
       {
         route: "/db",
         method: "GET",
         load: () => Promise.reject(new Error("DATABASE_URL is not set")),
       },
+      { route: "/cache", method: "", load: () => Promise.reject("no cache driver") },
     ]);
 
     expect(entries).toEqual([]);
-    expect(formatReport({ diagnostics: [], failures })).toBe(
-      "error load-failed GET /db: DATABASE_URL is not set",
-    );
+    expect(failures).toEqual([
+      { route: "/db", method: "GET", message: "DATABASE_URL is not set" },
+      { route: "/cache", method: "", message: "no cache driver" },
+    ]);
   });
 
   describe("of registered records", () => {
@@ -226,42 +228,78 @@ describe("loadEntries", () => {
       expect(shadowed).toEqual([]);
       expect(toRouteLabels(entries).at(-1)).toEqual("* /api/projects");
     });
+  });
+});
 
-    it("reports them as record-shadowed", async () => {
-      const info = { title: "t", version: "1" };
-      const { entries, failures, shadowed } = await loadEntries([
-        createFileLoader("/api/:id", ""),
-        createRecordLoader("/api", { "/projects": getAndPost }),
-      ]);
+describe("buildDocument", () => {
+  it("reports the shadowed record operations as record-shadowed, unless turned off", async () => {
+    const info = { title: "t", version: "1" };
+    const { entries, failures, shadowed } = await loadEntries([
+      createFileLoader("/api/:id", ""),
+      createRecordLoader("/api", { "/projects": getAndPost }),
+    ]);
 
-      const build = await buildDocument(entries, {
-        config: { document: { info } },
-        failures,
-        shadowed,
-      });
-
-      expect(Object.keys(build.document.paths ?? {})).toEqual(["/api/{id}"]);
-      expect(formatReport(build)).toBe(
-        [
-          "warning record-shadowed GET /api/projects of the record under /api is never served: nitro serves it by * /api/:id",
-          "warning record-shadowed POST /api/projects of the record under /api is never served: nitro serves it by * /api/:id",
-        ].join("\n"),
-      );
-
-      const silenced = await buildDocument(entries, {
-        config: { document: { info }, diagnostics: { "record-shadowed": "off" } },
-        failures,
-        shadowed,
-      });
-
-      expect(silenced.diagnostics.map(({ code }) => code)).not.toContain("record-shadowed");
+    const build = await buildDocument(entries, {
+      config: { document: { info } },
+      failures,
+      shadowed,
     });
+
+    expect(Object.keys(build.document.paths ?? {})).toEqual(["/api/{id}"]);
+    expect(formatReport(build)).toBe(
+      [
+        "warning record-shadowed GET /api/projects of the record under /api is never served: nitro serves it by * /api/:id",
+        "warning record-shadowed POST /api/projects of the record under /api is never served: nitro serves it by * /api/:id",
+      ].join("\n"),
+    );
+
+    const silenced = await buildDocument(entries, {
+      config: { document: { info }, diagnostics: { "record-shadowed": "off" } },
+      failures,
+      shadowed,
+    });
+
+    expect(silenced.diagnostics.map(({ code }) => code)).not.toContain("record-shadowed");
+  });
+});
+
+describe("formatReport", () => {
+  it("lists the load failures, then the warning and error diagnostics, leaving out info", () => {
+    const failures = [{ route: "/db", method: "GET", message: "DATABASE_URL is not set" }];
+    const diagnostics = [
+      { code: "missing-response", severity: "info", message: "GET /a has no response" },
+      { code: "undocumented-route", severity: "warning", message: "* /b is undocumented" },
+    ] as const;
+
+    expect(formatReport({ diagnostics, failures })).toBe(
+      [
+        "error load-failed GET /db: DATABASE_URL is not set",
+        "warning undocumented-route * /b is undocumented",
+      ].join("\n"),
+    );
+  });
+
+  it("labels a load failure of every method with *", () => {
+    const failures = [{ route: "/db", method: "", message: "DATABASE_URL is not set" }];
+
+    expect(formatReport({ diagnostics: [], failures })).toBe(
+      "error load-failed * /db: DATABASE_URL is not set",
+    );
+  });
+
+  it("reports nothing without failures, warnings or errors", () => {
+    const diagnostics = [
+      { code: "missing-response", severity: "info", message: "GET /a has no response" },
+    ] as const;
+
+    expect(formatReport({ diagnostics, failures: [] })).toBe(undefined);
   });
 });
 
 describe("resolveConfig", () => {
   it("merges the config file over the inline options, tags concatenated as mergeObject does", () => {
     const jsonSchema = { valibot: () => undefined };
+
     const config = resolveConfig(
       {
         document: { info: { title: "Inline", version: "1.0.0" }, tags: [{ name: "a" }] },
@@ -277,6 +315,7 @@ describe("resolveConfig", () => {
         ],
       },
     );
+
     expect(config).toEqual({
       document: { info: { title: "File", version: "2.0.0" }, tags: [{ name: "a" }, { name: "b" }] },
       diagnostics: { "undocumented-route": "warning", "missing-response": "off" },
@@ -294,6 +333,7 @@ describe("resolveConfig", () => {
         ],
       },
     );
+
     expect(config.document).toEqual({
       info: { title: "Nitro Server Routes", version: "0.2.0", description: "The app" },
       tags: [{ name: "inline" }, { name: "layer" }],
@@ -310,6 +350,7 @@ describe("resolveConfig", () => {
     const layerSchema = { valibot: () => undefined };
     const appSchema = { arktype: () => undefined };
     const libraryOptions = { zod: { unrepresentable: "any" } } as const;
+
     const config = resolveConfig(
       { document: { info: { title: "Inline", version: "1.0.0" } }, diagnostics: {} },
       {
@@ -328,6 +369,7 @@ describe("resolveConfig", () => {
         ],
       },
     );
+
     expect(config).toEqual({
       document: { info: { title: "App", version: "1.0.0" }, tags: [{ name: "layer" }] },
       diagnostics: { "missing-response": "warning", "undocumented-route": "warning" },

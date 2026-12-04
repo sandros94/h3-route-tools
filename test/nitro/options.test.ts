@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { resolveOptions } from "../../src/nitro/options.ts";
-import type { RegisterEntry } from "../../src/nitro/options.ts";
+import type { RegisterEntry, ResolvedOptions } from "../../src/nitro/options.ts";
 
 describe("resolveOptions", () => {
   it("applies the defaults", () => {
-    expect(resolveOptions()).toEqual({ openapi: false, register: [] });
+    const options = resolveOptions();
+
+    expect(options).toEqual({ openapi: false, register: [] });
+    expectTypeOf(options).toEqualTypeOf<ResolvedOptions>();
     expect(resolveOptions({ openapi: {} }).openapi).toEqual({
       route: "/_openapi.json",
       mode: "auto",
@@ -23,7 +26,18 @@ describe("resolveOptions", () => {
     ).toMatchObject({ diagnostics: { "undocumented-route": "warning" }, failOn: "warn" });
   });
 
-  it("ignores the keys it does not know, which its type refuses", () => {
+  it("skips a diagnostic code whose severity is undefined", () => {
+    const diagnostics = { "undocumented-route": undefined };
+
+    expect(resolveOptions({ openapi: { diagnostics } }).openapi).toMatchObject({ diagnostics });
+  });
+
+  it("accepts its own keys, ignores the keys it does not know, which its type refuses", () => {
+    expect(resolveOptions({ register: [], openapi: false })).toEqual({
+      openapi: false,
+      register: [],
+    });
+
     // @ts-expect-error `checks` is not an option, every check is on
     expect(resolveOptions({ checks: { params: "off" } })).toEqual({ openapi: false, register: [] });
     // @ts-expect-error `types` is not an option, the routes are always registered
@@ -81,6 +95,9 @@ describe("resolveOptions", () => {
     ).toThrow(
       "routeTools.openapi.diagnostics: 'off' is not a map of diagnostic codes to severities",
     );
+    expect(() =>
+      resolveOptions({ openapi: { diagnostics: [] as unknown as Record<string, never> } }),
+    ).toThrow("routeTools.openapi.diagnostics: '' is not a map of diagnostic codes to severities");
   });
 
   it("normalizes the register routes, refusing a missing route or handler and a route registered twice", () => {
@@ -89,14 +106,21 @@ describe("resolveOptions", () => {
         register: [
           { route: "/api/", handler: "./server/lib/api.ts" },
           { route: "/", handler: "records" },
+          { route: "/v2//", handler: "./server/lib/v2.ts" },
+          { route: "/files/v1*", handler: "./server/lib/files.ts" },
         ],
       }).register,
     ).toEqual([
       { route: "/api", handler: "./server/lib/api.ts" },
       { route: "/", handler: "records" },
+      { route: "/v2", handler: "./server/lib/v2.ts" },
+      { route: "/files/v1*", handler: "./server/lib/files.ts" },
     ]);
 
     expect(() => resolveRegister([{ handler: "./api.ts" }])).toThrow(
+      "routeTools.register[0].route: is required, the route prefix the record is served under",
+    );
+    expect(() => resolveRegister([{ route: "", handler: "./api.ts" }])).toThrow(
       "routeTools.register[0].route: is required, the route prefix the record is served under",
     );
     expect(() => resolveRegister([{ route: "api", handler: "./api.ts" }])).toThrow(
@@ -104,6 +128,9 @@ describe("resolveOptions", () => {
     );
     expect(() => resolveRegister([{ route: "/api/**", handler: "./api.ts" }])).toThrow(
       "routeTools.register[0].route: '/api/**' holds a wildcard, the record is served under every path of its prefix",
+    );
+    expect(() => resolveRegister([{ route: "/api/**:rest", handler: "./api.ts" }])).toThrow(
+      "routeTools.register[0].route: '/api/**:rest' holds a wildcard, the record is served under every path of its prefix",
     );
     expect(() => resolveRegister([{ route: "/api" }])).toThrow(
       "routeTools.register[0].handler: is required, the module whose default export is the defineEndpoints record",
