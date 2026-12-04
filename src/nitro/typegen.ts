@@ -24,8 +24,19 @@ export async function writeTypes(
     [files.declarations, renderDeclarations(routes, { from, records })],
     [files.checks, renderChecks(routes, { from, records })],
   ];
+  // A file rewritten only when its content changes, removed when no longer generated
   const changed = await Promise.all(
-    sources.map(async ([file, source]) => ((await syncFile(file, { source })) ? [file] : [])),
+    sources.map(async ([file, source]) => {
+      const current = await readFile(file, "utf8").catch(() => undefined);
+      if (current === source) return [];
+      if (source === undefined) await rm(file, { force: true });
+      else {
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, source);
+      }
+
+      return [file];
+    }),
   );
 
   return changed.flat();
@@ -101,7 +112,16 @@ export function renderChecks(
 ): string | undefined {
   if (routes.length === 0 && records.length === 0) return undefined;
 
-  const aliases = createModuleAliases();
+  // Each module imported once under an alias, in the order they are named
+  const aliasBySpecifier = new Map<string, string>();
+  const alias = (specifier: string) => {
+    const known = aliasBySpecifier.get(specifier);
+    if (known) return known;
+    const name = `Module${aliasBySpecifier.size}`;
+    aliasBySpecifier.set(specifier, name);
+
+    return name;
+  };
   const methodFiles = routes.filter(({ method }) => method !== "");
   const importedTypes = [
     ...(methodFiles.length > 0 ? ["MethodIssues"] : []),
@@ -113,27 +133,45 @@ export function renderChecks(
   const checks = [
     ...routes.map(
       ({ route, handler }) =>
-        `undefined as unknown satisfies ParamsIssues<${JSON.stringify(route)}, ${aliases.alias(handler)}>;`,
+        `undefined as unknown satisfies ParamsIssues<${JSON.stringify(route)}, ${alias(handler)}>;`,
     ),
     ...methodFiles.map(
       ({ route, method, handler }) =>
-        `undefined as unknown satisfies MethodIssues<${JSON.stringify(route)}, ${JSON.stringify(method)}, ${aliases.alias(handler)}>;`,
+        `undefined as unknown satisfies MethodIssues<${JSON.stringify(route)}, ${JSON.stringify(method)}, ${alias(handler)}>;`,
     ),
     ...records.map(
       ({ route, handler, specifier }) =>
-        `undefined as unknown satisfies RecordIssues<${JSON.stringify(route)}, ${JSON.stringify(handler)}, ${aliases.alias(specifier)}>;`,
+        `undefined as unknown satisfies RecordIssues<${JSON.stringify(route)}, ${JSON.stringify(handler)}, ${alias(specifier)}>;`,
     ),
     ...records.map(({ route, specifier }) => {
       const others = records.filter((other) => other.route !== route).map((other) => other.route);
       const union = [...new Set(others)].map((other) => JSON.stringify(other)).join(" | ");
 
-      return `undefined as unknown satisfies ShadowIssues<${JSON.stringify(route)}, ${aliases.alias(specifier)}, ${filesType}, ${union || "never"}>;`;
+      return `undefined as unknown satisfies ShadowIssues<${JSON.stringify(route)}, ${alias(specifier)}, ${filesType}, ${union || "never"}>;`;
     }),
   ];
+  const aliasLines = [...aliasBySpecifier].map(([specifier, name]) => {
+    const ignore = TS_EXTENSIONS.has(extname(specifier))
+      ? ""
+      : "// @ts-ignore TypeScript decides whether it resolves types for this module\n";
+
+    return `${ignore}type ${name} = ${moduleType(specifier, { from })};`;
+  });
+
+  // The registered methods of each route, `""` for every method
+  const methodsByPath = new Map<string, Set<string>>();
+  for (const { route, method } of routes) {
+    methodsByPath.set(route, (methodsByPath.get(route) ?? new Set()).add(method));
+  }
+  const pathLines = [...methodsByPath].map(
+    ([route, methods]) =>
+      `  ${JSON.stringify(route)}: ${[...methods].map((method) => JSON.stringify(method)).join(" | ")};`,
+  );
+
   const blocks = [
     `import type { ${importedTypes.join(", ")} } from ${JSON.stringify(typesModule)};`,
-    aliases.render({ from }),
-    ...(filesType === "Files" ? [`type Files = ${renderRouteMethods(routes)};`] : []),
+    aliasLines.join("\n"),
+    ...(filesType === "Files" ? [`type Files = {\n${pathLines.join("\n")}\n};`] : []),
     checks.join("\n"),
   ];
 
@@ -184,72 +222,8 @@ export function moduleType(specifier: string, { from }: { from: string }): strin
 
 // #region internal
 
-/** The modules a check file imports, each once under an alias, in the order they are named. */
-function createModuleAliases(): {
-  alias(specifier: string): string;
-  render(options: { from: string }): string;
-} {
-  const aliasBySpecifier = new Map<string, string>();
-
-  return {
-    alias(specifier) {
-      const known = aliasBySpecifier.get(specifier);
-      if (known) return known;
-      const name = `Module${aliasBySpecifier.size}`;
-      aliasBySpecifier.set(specifier, name);
-
-      return name;
-    },
-    render({ from }) {
-      return [...aliasBySpecifier]
-        .map(([specifier, name]) => {
-          const ignore = TS_EXTENSIONS.has(extname(specifier))
-            ? ""
-            : "// @ts-ignore TypeScript decides whether it resolves types for this module\n";
-
-          return `${ignore}type ${name} = ${moduleType(specifier, { from })};`;
-        })
-        .join("\n");
-    },
-  };
-}
-
-/** The type literal of the registered methods of each route, `""` for every method. */
-function renderRouteMethods(routes: readonly ServedRoute[]): string {
-  const methodsByPath = new Map<string, Set<string>>();
-  for (const { route, method } of routes) {
-    methodsByPath.set(route, (methodsByPath.get(route) ?? new Set()).add(method));
-  }
-
-  const pathLines = [...methodsByPath].map(
-    ([route, methods]) =>
-      `  ${JSON.stringify(route)}: ${[...methods].map((method) => JSON.stringify(method)).join(" | ")};`,
-  );
-
-  return `{\n${pathLines.join("\n")}\n}`;
-}
-
 function renderHeader(typesModule: string): string {
   return `// Generated by ${typesModule}. Do not edit.\n`;
-}
-
-async function syncFile(
-  file: string,
-  { source }: { source: string | undefined },
-): Promise<boolean> {
-  const current = await readFile(file, "utf8").catch(() => undefined);
-  if (current === source) return false;
-
-  if (source === undefined) {
-    await rm(file, { force: true });
-
-    return true;
-  }
-
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, source);
-
-  return true;
 }
 
 // #endregion

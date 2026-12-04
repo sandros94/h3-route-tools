@@ -128,7 +128,39 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
   const openapi = options.openapi ?? false;
   const register = options.register ?? [];
 
-  const resolvedOpenAPI = openapi === false ? false : resolveOpenAPI(openapi);
+  let resolvedOpenAPI: ResolvedOpenAPIOptions | false = false;
+  if (openapi !== false) {
+    const route = openapi.route ?? "/_openapi.json";
+    if (!route.startsWith("/")) refuse({ at: "openapi.route", reason: `'${route}' is not a path` });
+    const mode = requireOneOf(openapi.mode ?? "auto", { allowed: MODES, at: "openapi.mode" });
+
+    const diagnostics = openapi.diagnostics ?? {};
+    if (typeof diagnostics !== "object" || Array.isArray(diagnostics)) {
+      refuse({
+        at: "openapi.diagnostics",
+        reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
+      });
+    }
+    const severities: Record<string, DiagnosticSeverity | "off"> = {};
+    for (const [code, severity] of Object.entries(diagnostics)) {
+      if (severity === undefined || severity === null) continue;
+      severities[code] = requireOneOf(String(severity), {
+        allowed: SEVERITIES,
+        at: `openapi.diagnostics[${JSON.stringify(code)}]`,
+      });
+    }
+
+    resolvedOpenAPI = {
+      route,
+      mode,
+      document: openapi.document ?? {},
+      diagnostics: severities,
+      failOn: requireOneOf(openapi.failOn ?? "error", {
+        allowed: FAIL_ON_VALUES,
+        at: "openapi.failOn",
+      }),
+    };
+  }
 
   const indexByPrefix = new Map<string, number>();
   const records = register.map(({ route, handler }: Partial<RegisterEntry>, index) => {
@@ -170,39 +202,6 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
 }
 
 // #region internal
-
-function resolveOpenAPI(openapi: RouteToolsOpenAPIOptions): ResolvedOpenAPIOptions {
-  const route = openapi.route ?? "/_openapi.json";
-  if (!route.startsWith("/")) refuse({ at: "openapi.route", reason: `'${route}' is not a path` });
-  const mode = requireOneOf(openapi.mode ?? "auto", { allowed: MODES, at: "openapi.mode" });
-
-  const diagnostics = openapi.diagnostics ?? {};
-  if (typeof diagnostics !== "object" || Array.isArray(diagnostics)) {
-    refuse({
-      at: "openapi.diagnostics",
-      reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
-    });
-  }
-  const severities: Record<string, DiagnosticSeverity | "off"> = {};
-  for (const [code, severity] of Object.entries(diagnostics)) {
-    if (severity === undefined || severity === null) continue;
-    severities[code] = requireOneOf(String(severity), {
-      allowed: SEVERITIES,
-      at: `openapi.diagnostics[${JSON.stringify(code)}]`,
-    });
-  }
-
-  return {
-    route,
-    mode,
-    document: openapi.document ?? {},
-    diagnostics: severities,
-    failOn: requireOneOf(openapi.failOn ?? "error", {
-      allowed: FAIL_ON_VALUES,
-      at: "openapi.failOn",
-    }),
-  };
-}
 
 function requireOneOf<T extends string>(
   value: string,

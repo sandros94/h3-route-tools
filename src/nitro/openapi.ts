@@ -6,9 +6,7 @@ import type { Nitro, PrerenderRoute } from "nitro/types";
 
 import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
 import { MODULE_EXTENSIONS, registeredRecords, toRecordRoute } from "./register.ts";
-import type { RegisteredRecord } from "./register.ts";
 import { getServedRoutes } from "./routes.ts";
-import type { ServedRoute } from "./routes.ts";
 import type { DocumentBuild, InlineConfig, PrerenderedDocument } from "./runtime/document.ts";
 
 const ROUTES_MODULE = "#route-tools/openapi-routes";
@@ -30,7 +28,34 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   const target = resolveDocumentTarget(nitro, openapi);
   if (target === "static") {
     (nitro.options.prerender.routes ??= []).push(openapi.route);
-    hookPrerender(nitro, openapi);
+    // The prerendered response carries the document and its diagnostics: the document is written, the diagnostics reported
+    let prerendered: PrerenderedDocument | undefined;
+    nitro.hooks.hook("prerender:generate", (route: PrerenderRoute) => {
+      if (route.route !== openapi.route || route.error || route.contents === undefined) return;
+      prerendered = JSON.parse(route.contents) as PrerenderedDocument;
+      route.contents = JSON.stringify(prerendered.document);
+    });
+
+    nitro.hooks.hook("prerender:done", ({ failedRoutes }) => {
+      const failed = failedRoutes.find(({ route }) => route === openapi.route);
+      if (failed) {
+        throw new Error(
+          `[route-tools] prerendering ${openapi.route} failed: ${failed.error?.message}`,
+        );
+      }
+      if (!prerendered) throw new Error(`[route-tools] ${openapi.route} was not prerendered`);
+
+      if (prerendered.report) {
+        nitro.logger.warn(`[route-tools] ${openapi.route}:\n${prerendered.report}`);
+      }
+
+      if (shouldFail(prerendered, openapi)) {
+        const problems = openapi.failOn === "warn" ? "warnings or errors" : "errors";
+        throw new Error(
+          `[route-tools] the OpenAPI document ${openapi.route} has ${problems} (routeTools.openapi.failOn: ${openapi.failOn})`,
+        );
+      }
+    });
 
     return;
   }
@@ -41,13 +66,34 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   }
 
   const configFiles = resolveConfigFiles(nitro);
-  nitro.options.virtual[ROUTES_MODULE] = () =>
-    renderLoaders(getServedRoutes(nitro, { exclude: Object.values(handlers) }), {
-      records: registeredRecords(nitro),
-      baseURL: nitro.options.baseURL,
-    });
-  nitro.options.virtual[CONFIG_MODULE] = () =>
-    renderConfig(resolveInlineConfig(openapi, nitro.options), { configFiles });
+  nitro.options.virtual[ROUTES_MODULE] = () => {
+    const base = nitro.options.baseURL.replace(/\/+$/, "");
+    const served = getServedRoutes(nitro, { exclude: Object.values(handlers) });
+    const loaders = [
+      ...served.map(({ route, method, handler }) =>
+        renderLoader(route, method, `import(${JSON.stringify(handler)})`, { base }),
+      ),
+      ...registeredRecords(nitro).map((record) =>
+        renderLoader(
+          toRecordRoute(record),
+          "",
+          `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
+          { base: "", record: record.route },
+        ),
+      ),
+    ];
+
+    return `export default [\n${loaders.join("\n")}\n];\n`;
+  };
+  nitro.options.virtual[CONFIG_MODULE] = () => {
+    const inline = resolveInlineConfig(openapi, nitro.options);
+    const imports = configFiles.map(
+      (file, index) => `import file${index} from ${JSON.stringify(file)};\n`,
+    );
+    const files = configFiles.map((_, index) => `file${index}`).join(", ");
+
+    return `${imports.join("")}export const inline = ${JSON.stringify(inline)};\nexport const files = [${files}];\n`;
+  };
 
   nitro.options.handlers.push({
     route: openapi.route,
@@ -151,59 +197,6 @@ export function resolveInlineConfig(
 
 // #region internal
 
-function hookPrerender(nitro: Nitro, openapi: ResolvedOpenAPIOptions): void {
-  let prerendered: PrerenderedDocument | undefined;
-  nitro.hooks.hook("prerender:generate", (route: PrerenderRoute) => {
-    if (route.route !== openapi.route || route.error || route.contents === undefined) return;
-    prerendered = JSON.parse(route.contents) as PrerenderedDocument;
-    route.contents = JSON.stringify(prerendered.document);
-  });
-
-  nitro.hooks.hook("prerender:done", ({ failedRoutes }) => {
-    const failed = failedRoutes.find(({ route }) => route === openapi.route);
-    if (failed) {
-      throw new Error(
-        `[route-tools] prerendering ${openapi.route} failed: ${failed.error?.message}`,
-      );
-    }
-    if (!prerendered) throw new Error(`[route-tools] ${openapi.route} was not prerendered`);
-
-    if (prerendered.report) {
-      nitro.logger.warn(`[route-tools] ${openapi.route}:\n${prerendered.report}`);
-    }
-
-    if (shouldFail(prerendered, openapi)) {
-      const problems = openapi.failOn === "warn" ? "warnings or errors" : "errors";
-      throw new Error(
-        `[route-tools] the OpenAPI document ${openapi.route} has ${problems} (routeTools.openapi.failOn: ${openapi.failOn})`,
-      );
-    }
-  });
-}
-
-function renderLoaders(
-  routes: readonly ServedRoute[],
-  { records, baseURL }: { records: readonly RegisteredRecord[]; baseURL: string },
-): string {
-  const base = baseURL.replace(/\/+$/, "");
-
-  const loaders = [
-    ...routes.map(({ route, method, handler }) =>
-      renderLoader(route, method, `import(${JSON.stringify(handler)})`, { base }),
-    ),
-    ...records.map((record) =>
-      renderLoader(
-        toRecordRoute(record),
-        "",
-        `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
-        { base: "", record: record.route },
-      ),
-    ),
-  ];
-
-  return `export default [\n${loaders.join("\n")}\n];\n`;
-}
-
 function renderLoader(
   route: string,
   method: string,
@@ -213,18 +206,6 @@ function renderLoader(
   const recordField = record === undefined ? "" : `record: ${JSON.stringify(record)}, `;
 
   return `  { route: ${JSON.stringify(route)}, method: ${JSON.stringify(method)}, base: ${JSON.stringify(base)}, ${recordField}load: () => ${load} },`;
-}
-
-function renderConfig(
-  inline: InlineConfig,
-  { configFiles }: { configFiles: readonly string[] },
-): string {
-  const imports = configFiles.map(
-    (file, index) => `import file${index} from ${JSON.stringify(file)};\n`,
-  );
-  const files = configFiles.map((_, index) => `file${index}`).join(", ");
-
-  return `${imports.join("")}export const inline = ${JSON.stringify(inline)};\nexport const files = [${files}];\n`;
 }
 
 // #endregion
