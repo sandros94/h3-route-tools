@@ -26,10 +26,13 @@ describe("resolveOptions", () => {
     ).toMatchObject({ diagnostics: { "undocumented-route": "warning" }, failOn: "warn" });
   });
 
-  it("skips a diagnostic code whose severity is undefined", () => {
+  it("leaves out a diagnostic code whose severity is undefined", () => {
     const diagnostics = { "undocumented-route": undefined };
 
-    expect(resolveOptions({ openapi: { diagnostics } }).openapi).toMatchObject({ diagnostics });
+    const resolved = resolveOptions({ openapi: { diagnostics } }).openapi;
+
+    expect(resolved).toMatchObject({ diagnostics: {} });
+    expect(resolved && resolved.diagnostics).not.toHaveProperty("undocumented-route");
   });
 
   it("accepts its own keys, ignores the keys it does not know, which its type refuses", () => {

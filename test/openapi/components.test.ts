@@ -115,51 +115,61 @@ describe("extractComponents", () => {
 
   describe("with a local reference it cannot resolve", () => {
     const refs = {
-      missing: { $ref: "#/nope" },
+      missing: { $ref: "#/nope", type: "string" },
       undecodable: { $ref: "#%E0%A4%A" },
       undefined: { $ref: "#/$defs/missing" },
       deep: { $ref: "#/properties/zz" },
+      anchor: { $ref: "#nope" },
       external: { $ref: "https://example.com/schema" },
     };
 
-    it("rebases it onto the site of the schema", () => {
-      const { schema, unresolved } = extractComponents(
+    it("leaves it out at the site of the schema, keeping its siblings and listing it", () => {
+      const { schema, dangling, unresolved } = extractComponents(
         { properties: refs, $defs: {} },
         { collection: createCollection(), direction: "input", origin: "/a", at: "/s" },
       );
 
       expect(schema).toEqual({
         properties: {
-          missing: { $ref: "#/s/nope" },
-          undecodable: { $ref: "#/s%E0%A4%A" },
-          undefined: { $ref: "#/s/$defs/missing" },
-          deep: { $ref: "#/s/properties/zz" },
+          missing: { type: "string" },
+          undecodable: {},
+          undefined: {},
+          deep: {},
+          anchor: {},
           external: { $ref: "https://example.com/schema" },
         },
       });
+      expect(dangling).toEqual(
+        ["#/nope", "#%E0%A4%A", "#/$defs/missing", "#/properties/zz", "#nope"].map((ref) => ({
+          keyword: "$ref",
+          ref,
+        })),
+      );
       expect(unresolved).toBe(false);
     });
 
-    it("keeps it as is in a component body", () => {
+    it("leaves it out of a component body", () => {
       const collection = createCollection();
 
-      const { schema } = extractComponents(
+      const { schema, dangling } = extractComponents(
         { properties: { a: { $ref: "#/nope", openapiRef: "X" } } },
         { collection, direction: "input", origin: "/a", at: "/s" },
       );
 
       expect(schema).toEqual({ properties: { a: toRef("X") } });
-      expect(collection.claims.map(({ body }) => body)).toEqual([{ $ref: "#/nope" }]);
+      expect(collection.claims.map(({ body }) => body)).toEqual([{}]);
+      expect(dangling).toEqual([{ keyword: "$ref", ref: "#/nope" }]);
     });
 
-    it("inlines it as `{}`, reporting it, for a schema without site", () => {
-      const { schema, unresolved } = extractComponents(
+    it("leaves it out of a schema without site, listing it apart from a recursive one", () => {
+      const { schema, dangling, unresolved } = extractComponents(
         { properties: { a: refs.missing } },
         { collection: createCollection(), direction: "input", origin: "/a" },
       );
 
-      expect(schema).toEqual({ properties: { a: {} } });
-      expect(unresolved).toBe(true);
+      expect(schema).toEqual({ properties: { a: { type: "string" } } });
+      expect(dangling).toEqual([{ keyword: "$ref", ref: "#/nope" }]);
+      expect(unresolved).toBe(false);
     });
   });
 

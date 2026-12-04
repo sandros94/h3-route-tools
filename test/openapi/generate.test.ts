@@ -11,7 +11,13 @@ import { OPENAPI_REF_KEY } from "../../src/openapi/components.ts";
 import type { Diagnostic } from "../../src/openapi/diagnostics.ts";
 import { generateOpenAPIDocument } from "../../src/openapi/generate.ts";
 import type { GeneratedOpenAPIDocument, SchemaHookContext } from "../../src/openapi/generate.ts";
-import type { ResponseObject } from "../../src/openapi/types.ts";
+import { resolvePointer } from "../../src/openapi/pointer.ts";
+import type {
+  MediaTypeObject,
+  OpenAPIObject,
+  RequestBodyObject,
+  ResponseObject,
+} from "../../src/openapi/types.ts";
 import { createGenerator, info } from "./generator.ts";
 import { toValibotJsonSchema } from "./valibot.ts";
 
@@ -2025,7 +2031,305 @@ describe("generateOpenAPIDocument", () => {
         severity: "warning",
         pointer: "/paths/~1issues/get/parameters",
         message:
-          "the schema of parameter 'x-filter' is recursive, which a parameter cannot reference: it is documented as {}",
+          "the schema of parameter 'x-filter' is recursive, which a parameter cannot reference: the reference is left out",
+      });
+    });
+
+    describe("to an anchor", () => {
+      const tagged = { type: "string" };
+      const tag = { $anchor: "tag", ...tagged };
+      const bodyAt = "/paths/~1tags/post/requestBody/content/application~1json/schema";
+
+      it("resolve at a site to the anchored subschema", async () => {
+        const schema = { type: "object", properties: { a: { $ref: "#tag" }, default: tag } };
+
+        const { document, diagnostics } = await generateRaw([["/tags", schema]]);
+
+        const ref = bodySchemaOf(document, "/tags").properties.a.$ref;
+        expect(ref).toBe(`#${bodyAt}/properties/default`);
+        expect(referenced(document, ref)).toEqual(tagged);
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("carry the root definition declaring the anchor", async () => {
+        const schema = { type: "object", properties: { a: { $ref: "#tag" } }, $defs: { Tag: tag } };
+
+        const { document, diagnostics } = await generateRaw([["/tags", schema]]);
+
+        const body = bodySchemaOf(document, "/tags");
+        expect(body.$defs).toEqual({ Tag: tagged });
+        expect(body.properties.a.$ref).toBe(`#${bodyAt}/$defs/Tag`);
+        expect(referenced(document, body.properties.a.$ref)).toEqual(tagged);
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("resolve each schema's anchor to its own", async () => {
+        const anchored = (type: string) => ({
+          type: "object",
+          properties: { a: { $ref: "#tag" } },
+          $defs: { Tag: { $anchor: "tag", type } },
+        });
+
+        const { document } = await generateRaw([
+          ["/a", anchored("string")],
+          ["/b", anchored("number")],
+        ]);
+
+        const a = bodySchemaOf(document, "/a").properties.a.$ref;
+        const b = bodySchemaOf(document, "/b").properties.a.$ref;
+        expect(referenced(document, a)).toEqual({ type: "string" });
+        expect(referenced(document, b)).toEqual({ type: "number" });
+      });
+
+      it("inline the anchored subschema in a parameter", async () => {
+        const query = { type: "object", properties: { a: { $ref: "#tag" } }, $defs: { Tag: tag } };
+        const endpoint = defineEndpoint({
+          method: "GET",
+          validate: { query: z.object({ a: z.string() }) },
+
+          handler: () => [],
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/tags", handler: endpoint }], {
+          hooks: { schema: (_, { part }) => (part === "query" ? query : undefined) },
+          diagnostics: { "missing-response": "off" },
+        });
+
+        expect(document.paths!["/tags"]!.get!.parameters).toEqual([
+          { name: "a", in: "query", schema: tagged },
+        ]);
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("leave out the anchors of a nested resource, which keeps them", async () => {
+        const inner = { $id: "https://example.com/inner", $defs: { Tag: tag } };
+        const schema = { type: "object", properties: { a: { $ref: "#tag" }, inner } };
+
+        const { document, diagnostics } = await generateRaw([["/tags", schema]]);
+
+        expect(bodySchemaOf(document, "/tags").properties).toEqual({ a: {}, inner });
+        expect(diagnostics).toEqual([unresolvedRef("#tag", { route: "/tags", pointer: bodyAt })]);
+      });
+
+      it("leave out a reference to a missing or repeated anchor, reporting it", async () => {
+        const missing = {
+          type: "object",
+          properties: { a: { $ref: "#tag" } },
+          default: { ...tag },
+        };
+        const repeated = { ...missing, $defs: { One: tag, Two: tag } };
+
+        const { document, diagnostics } = await generateRaw([
+          ["/missing", missing],
+          ["/repeated", repeated],
+        ]);
+
+        const documented = { type: "object", properties: { a: {} }, default: tag };
+        expect(bodySchemaOf(document, "/missing")).toEqual(documented);
+        expect(bodySchemaOf(document, "/repeated")).toEqual(documented);
+        expect(diagnostics).toEqual([
+          unresolvedRef("#tag", {
+            route: "/missing",
+            pointer: "/paths/~1missing/post/requestBody/content/application~1json/schema",
+          }),
+          unresolvedRef("#tag", {
+            route: "/repeated",
+            pointer: "/paths/~1repeated/post/requestBody/content/application~1json/schema",
+          }),
+        ]);
+      });
+
+      it("resolve to a $dynamicAnchor as to an $anchor", async () => {
+        const schema = {
+          type: "object",
+          properties: { a: { $ref: "#node" } },
+          $defs: { Node: { $dynamicAnchor: "node", ...tagged } },
+        };
+
+        const { document, diagnostics } = await generateRaw([["/tags", schema]]);
+
+        const body = bodySchemaOf(document, "/tags");
+        expect(body.properties.a.$ref).toBe(`#${bodyAt}/$defs/Node`);
+        expect(referenced(document, body.properties.a.$ref)).toEqual(tagged);
+        expect(diagnostics).toEqual([]);
+      });
+    });
+
+    describe("dynamic", () => {
+      const dynamic = {
+        type: "object",
+        properties: { a: { $dynamicRef: "#node", type: "string" } },
+        $defs: { Node: { $dynamicAnchor: "node", type: "string" } },
+      };
+      const documented = { type: "object", properties: { a: { type: "string" } } };
+
+      it("are left out at a site, in a component and inline, keeping their siblings", async () => {
+        const endpoint = defineEndpoint({
+          method: "POST",
+          validate: { query: z.object({ a: z.string() }) },
+          raw: {
+            body: { "application/json": dynamic },
+            response: { 200: { "application/json": { ...dynamic, openapiRef: "Dynamic" } } },
+          },
+
+          handler: () => ({}),
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/d", handler: endpoint }], {
+          hooks: { schema: (_, { part }) => (part === "query" ? dynamic : undefined) },
+        });
+
+        const operation = document.paths!["/d"]!.post!;
+        expect(operation.parameters).toEqual([
+          { name: "a", in: "query", schema: { type: "string" } },
+        ]);
+        expect(bodySchemaOf(document, "/d")).toEqual(documented);
+        expect(document.components!.schemas!.Dynamic).toEqual(documented);
+        expect(diagnostics).toEqual([
+          dynamicRef({
+            pointer: "/paths/~1d/post/parameters",
+            subject: "the schema of parameter 'a'",
+          }),
+          dynamicRef({ pointer: "/paths/~1d/post/requestBody/content/application~1json/schema" }),
+          dynamicRef({ pointer: "/paths/~1d/post/responses/200/content/application~1json/schema" }),
+        ]);
+      });
+    });
+
+    describe("resolving to nothing", () => {
+      const dangling = {
+        type: "object",
+        properties: { a: { $ref: "#/$defs/nope", type: "string" } },
+      };
+      const documented = { type: "object", properties: { a: { type: "string" } } };
+
+      it("are left out of a body and a response, keeping their siblings", async () => {
+        const endpoint = defineEndpoint({
+          method: "POST",
+          raw: {
+            body: { "application/json": dangling },
+            response: { 200: { "application/json": dangling } },
+          },
+
+          handler: () => ({}),
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/d", handler: endpoint }]);
+
+        const response = document.paths!["/d"]!.post!.responses!["200"] as ResponseObject;
+        expect(bodySchemaOf(document, "/d")).toEqual(documented);
+        const content = response.content!["application/json"] as MediaTypeObject;
+        expect(content.schema).toEqual(documented);
+        expect(diagnostics).toEqual([
+          unresolvedRef("#/$defs/nope", {
+            route: "/d",
+            pointer: "/paths/~1d/post/requestBody/content/application~1json/schema",
+          }),
+          unresolvedRef("#/$defs/nope", {
+            route: "/d",
+            pointer: "/paths/~1d/post/responses/200/content/application~1json/schema",
+          }),
+        ]);
+      });
+
+      it("are reported per parameter as resolving to nothing, not as recursive", async () => {
+        const query = {
+          type: "object",
+          properties: { a: dangling.properties.a, b: dangling.properties.a },
+        };
+        const endpoint = defineEndpoint({
+          method: "GET",
+          validate: { query: z.object({ a: z.string(), b: z.string() }) },
+
+          handler: () => [],
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/d", handler: endpoint }], {
+          hooks: { schema: (_, { part }) => (part === "query" ? query : undefined) },
+          diagnostics: { "missing-response": "off" },
+        });
+
+        expect(document.paths!["/d"]!.get!.parameters).toEqual([
+          { name: "a", in: "query", schema: { type: "string" } },
+          { name: "b", in: "query", schema: { type: "string" } },
+        ]);
+        expect(diagnostics).toEqual(
+          ["a", "b"].map((name) =>
+            unresolvedRef("#/$defs/nope", {
+              route: "/d",
+              method: "GET",
+              pointer: "/paths/~1d/get/parameters",
+              subject: `the schema of parameter '${name}'`,
+            }),
+          ),
+        );
+      });
+
+      it("are reported per response header, naming it", async () => {
+        const endpoint = defineEndpoint({
+          method: "GET",
+          validate: {
+            response: { 200: { headers: z.object({ etag: z.string() }), body: z.null() } },
+          },
+
+          handler: () => null,
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/d", handler: endpoint }], {
+          hooks: { schema: (_, { part }) => (part === "headers" ? dangling : undefined) },
+        });
+
+        const response = document.paths!["/d"]!.get!.responses!["200"] as ResponseObject;
+        expect(response.headers).toEqual({ a: { schema: { type: "string" } } });
+        expect(diagnostics).toEqual([
+          unresolvedRef("#/$defs/nope", {
+            route: "/d",
+            method: "GET",
+            pointer: "/paths/~1d/get/responses/200/headers",
+            subject: "the schema of response header 'a' for 200",
+          }),
+        ]);
+      });
+    });
+
+    describe("recursive in a parameter or a header", () => {
+      const filter = {
+        type: "object",
+        properties: { f: { $ref: "#/$defs/Filter" } },
+        $defs: {
+          Filter: {
+            type: "object",
+            properties: { or: { $ref: "#/$defs/Filter", description: "Another filter" } },
+          },
+        },
+      };
+      const inlined = { type: "object", properties: { or: { description: "Another filter" } } };
+
+      it("are left out, keeping their siblings", async () => {
+        const endpoint = defineEndpoint({
+          method: "GET",
+          validate: {
+            query: z.object({ f: z.string() }),
+            response: { 200: { headers: z.object({ f: z.string() }), body: z.null() } },
+          },
+
+          handler: () => null,
+        });
+
+        const { document, diagnostics } = await generate([{ route: "/r", handler: endpoint }], {
+          hooks: {
+            schema: (_, { part }) => (part === "query" || part === "headers" ? filter : undefined),
+          },
+        });
+
+        const operation = document.paths!["/r"]!.get!;
+        const response = operation.responses!["200"] as ResponseObject;
+        expect(operation.parameters).toEqual([{ name: "f", in: "query", schema: inlined }]);
+        expect(response.headers).toEqual({ f: { schema: inlined } });
+        expect(diagnostics.map(({ message }) => message)).toEqual([
+          "the schema of parameter 'f' is recursive, which a parameter cannot reference: the reference is left out",
+          "the schema of response header 'f' for 200 is recursive, which a header cannot reference: the reference is left out",
+        ]);
       });
     });
   });
@@ -2423,6 +2727,65 @@ describe("generateOpenAPIDocument", () => {
       });
     });
 
+    describe("local references", () => {
+      function rawPost(schema: Record<string, unknown>) {
+        return defineEndpoint({
+          method: "POST",
+          raw: { body: { "application/json": schema } },
+
+          handler: () => null,
+        });
+      }
+
+      it("resolve an anchor inside the component", async () => {
+        const tagged = { type: "string" };
+        const Thing = {
+          openapiRef: "Thing",
+          type: "object",
+          properties: { a: { $ref: "#tag" } },
+          $defs: { Tag: { $anchor: "tag", ...tagged } },
+        };
+
+        const { document, diagnostics } = await generate([
+          { route: "/a", handler: rawPost(Thing) },
+        ]);
+
+        const component = document.components!.schemas!.Thing as Record<string, any>;
+        const pointer = decodeURI(component.properties.a.$ref.slice(1));
+        expect(pointer).toBe("/components/schemas/Thing/$defs/Tag");
+        expect(resolvePointer(document, { pointer })).toEqual(tagged);
+        expect(diagnostics).toEqual([]);
+      });
+
+      it("leave out a reference resolving to nothing, keeping its siblings", async () => {
+        const Thing = {
+          openapiRef: "Thing",
+          type: "object",
+          properties: { a: { $ref: "#/$defs/nope", type: "string" } },
+        };
+
+        const { document, diagnostics } = await generate([
+          { route: "/a", handler: rawPost(Thing) },
+        ]);
+
+        expect(document.components!.schemas!.Thing).toEqual({
+          type: "object",
+          properties: { a: { type: "string" } },
+        });
+        expect(diagnostics).toEqual([
+          {
+            code: "schema-ref-unresolved",
+            severity: "warning",
+            route: "/a",
+            method: "POST",
+            pointer: "/paths/~1a/post/requestBody/content/application~1json/schema",
+            message:
+              "the schema references '#/$defs/nope', which resolves to nothing: the reference is left out",
+          },
+        ]);
+      });
+    });
+
     describe("conflicts", () => {
       const First = z.object({ id: z.string() }).meta({ openapiRef: "User" });
       const Second = z.object({ name: z.string() }).meta({ openapiRef: "User" });
@@ -2757,4 +3120,68 @@ function toRef(name: string) {
 
 function definePost(body: StandardSchemaV1) {
   return defineEndpoint({ method: "POST", validate: { body }, handler: () => null });
+}
+
+function generateRaw(
+  bodies: [route: string, schema: Record<string, unknown>][],
+): Promise<GeneratedOpenAPIDocument> {
+  const entries = bodies.map(([route, schema]) => ({
+    route,
+    handler: defineEndpoint({
+      method: "POST",
+      raw: { body: { "application/json": schema } },
+
+      handler: () => null,
+    }),
+  }));
+
+  return generate(entries, { diagnostics: { "missing-response": "off" } });
+}
+
+function bodySchemaOf(document: OpenAPIObject, route: string): Record<string, any> {
+  const body = document.paths![route]!.post!.requestBody as RequestBodyObject;
+
+  const content = body.content["application/json"] as MediaTypeObject;
+
+  return content.schema as Record<string, any>;
+}
+
+function referenced(document: OpenAPIObject, ref: string): unknown {
+  return resolvePointer(document, { pointer: decodeURI(ref.slice(1)) });
+}
+
+function dynamicRef({
+  pointer,
+  subject = "the schema",
+}: {
+  pointer: string;
+  subject?: string;
+}): Diagnostic {
+  return {
+    code: "schema-ref-unresolved",
+    severity: "warning",
+    route: "/d",
+    method: "POST",
+    pointer,
+    message: `${subject} references '#node' dynamically, which this document cannot resolve: the reference is left out`,
+  };
+}
+
+function unresolvedRef(
+  ref: string,
+  {
+    route,
+    method = "POST",
+    pointer,
+    subject = "the schema",
+  }: { route: string; method?: string; pointer: string; subject?: string },
+): Diagnostic {
+  return {
+    code: "schema-ref-unresolved",
+    severity: "warning",
+    route,
+    method,
+    pointer,
+    message: `${subject} references '${ref}', which resolves to nothing: the reference is left out`,
+  };
 }
