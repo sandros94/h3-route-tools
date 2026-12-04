@@ -1,8 +1,8 @@
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
-import { recordBase, recordPath } from "./_internal/record-path.ts";
-import { operationsMeta } from "./_internal/route-meta.ts";
+import { toRecordBase, resolveRecordPath } from "./_internal/record-path.ts";
+import { toOperationsMeta } from "./_internal/route-meta.ts";
 import type { UnionToIntersection } from "./_internal/types.ts";
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
@@ -380,7 +380,7 @@ export function defineEndpoints<const R extends EndpointRecord>(
     for (const route of flatRoutes(definition, { base: "", middleware: [] })) {
       app.all(route.path, route.endpoint, {
         middleware: route.middleware,
-        meta: operationsMeta(getEndpointDefinition(route.endpoint)),
+        meta: toOperationsMeta(getEndpointDefinition(route.endpoint)),
       });
     }
   };
@@ -402,10 +402,10 @@ function flatRoutes(
 ): FlatRoute[] {
   const layers = [...middleware, ...definition.middleware];
   return Object.entries(definition.routes).flatMap(([key, value]) => {
-    const path = recordPath(base, key);
+    const path = resolveRecordPath(base, key);
     return Object.hasOwn(value, ENDPOINTS_KEY)
       ? flatRoutes((value as EndpointsPlugin)[ENDPOINTS_KEY], {
-          base: recordBase(path),
+          base: toRecordBase(path),
           middleware: layers,
         })
       : [{ path, endpoint: value as AnyEndpoint, middleware: layers }];

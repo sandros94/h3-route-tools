@@ -5,6 +5,8 @@ import type { ErrorDetails } from "h3";
 import type { ValidationErrorHook } from "../endpoint.ts";
 import type { MaybePromise } from "./types.ts";
 
+const VALIDATION_FAILED = "Validation failed";
+
 /**
  * The request part a value was read from, passed to `validate.onError` as `_source`.
  *
@@ -12,23 +14,6 @@ import type { MaybePromise } from "./types.ts";
  * const source: ValidationSource = "query";
  */
 export type ValidationSource = "params" | "query" | "headers" | "body";
-
-const VALIDATION_FAILED = "Validation failed";
-
-/**
- * Passes a value to `next`, right away when it is not a promise, after it resolves when it is. A promise is anything with a `then` method, as h3 recognizes a handler's async return.
- *
- * @example
- * return chain(handler(event), (value) => validatedResponse(value, { event, operation }));
- */
-export function chain<T, R>(
-  value: MaybePromise<T>,
-  next: (value: T) => MaybePromise<R>,
-): MaybePromise<R> {
-  return typeof (value as Partial<Promise<T>> | undefined)?.then === "function"
-    ? (value as Promise<T>).then(next)
-    : next(value as T);
-}
 
 /**
  * Validates a request part, returning the schema OUTPUT, synchronously when the schema validates synchronously. A failure throws the error h3's validated handlers throw: a 400 `HTTPError`, or the one built from `onError`'s details.
@@ -46,37 +31,51 @@ export function validate(
 ): MaybePromise<unknown> {
   return chain(schema["~standard"].validate(data), (result) => {
     if (!result.issues) return result.value;
-    throw validationError(
-      onError?.({ _source: source, ...result }) || {
-        message: VALIDATION_FAILED,
-        issues: result.issues,
+
+    const details: ErrorDetails & { issues?: unknown } = onError?.({
+      _source: source,
+      ...result,
+    }) || { message: VALIDATION_FAILED, issues: result.issues };
+    if (HTTPError.isError(details)) throw details;
+    const { status, statusText, message } = details as Partial<HTTPError>;
+
+    throw new HTTPError({
+      cause: details,
+      status: status || 400,
+      statusText: statusText || VALIDATION_FAILED,
+      message: message || VALIDATION_FAILED,
+      data: {
+        issues: details.issues,
+        message: details instanceof Error ? VALIDATION_FAILED : message || VALIDATION_FAILED,
       },
-    );
+    });
   });
 }
 
-function validationError(details: ErrorDetails & { issues?: unknown }): HTTPError {
-  if (HTTPError.isError(details)) return details;
-  const { status, statusText, message } = details as Partial<HTTPError>;
-  return new HTTPError({
-    cause: details,
-    status: status || 400,
-    statusText: statusText || VALIDATION_FAILED,
-    message: message || VALIDATION_FAILED,
-    data: {
-      issues: details.issues,
-      message: details instanceof Error ? VALIDATION_FAILED : message || VALIDATION_FAILED,
-    },
-  });
+/**
+ * Passes a value to `next`, right away when it is not a promise, after it resolves when it is. A promise is anything with a `then` method, as h3 recognizes a handler's async return.
+ *
+ * @example
+ * return chain(handler(event), (value) => validateResponse(value, { event, operation }));
+ */
+export function chain<T, R>(
+  value: MaybePromise<T>,
+  next: (value: T) => MaybePromise<R>,
+): MaybePromise<R> {
+  return typeof (value as Partial<Promise<T>> | undefined)?.then === "function"
+    ? (value as Promise<T>).then(next)
+    : next(value as T);
 }
 
 /**
  * The 400 h3 throws for a body its parser cannot read.
  *
  * @example
- * throw invalidBody("Invalid JSON body");
+ * throw createInvalidBodyError("Invalid JSON body");
  */
-export function invalidBody(message: "Invalid JSON body" | "Invalid form data body"): HTTPError {
+export function createInvalidBodyError(
+  message: "Invalid JSON body" | "Invalid form data body",
+): HTTPError {
   return new HTTPError({ status: 400, statusText: "Bad Request", message });
 }
 
@@ -84,9 +83,9 @@ export function invalidBody(message: "Invalid JSON body" | "Invalid form data bo
  * The 415 for a request body sent without a `Content-Type`.
  *
  * @example
- * throw missingContentType(["application/json"]);
+ * throw createMissingContentTypeError(["application/json"]);
  */
-export function missingContentType(declared: readonly string[]): HTTPError {
+export function createMissingContentTypeError(declared: readonly string[]): HTTPError {
   return new HTTPError({
     status: 415,
     statusText: "Unsupported Media Type",
@@ -98,9 +97,9 @@ export function missingContentType(declared: readonly string[]): HTTPError {
  * The 415 h3's `requireContentType` throws for a media type outside `declared`, for a raw body read by a parsing reader.
  *
  * @example
- * throw unsupportedMediaType("text/plain", { declared: ["application/json"] });
+ * throw createUnsupportedMediaTypeError("text/plain", { declared: ["application/json"] });
  */
-export function unsupportedMediaType(
+export function createUnsupportedMediaTypeError(
   type: string,
   { declared }: { declared: readonly string[] },
 ): HTTPError {

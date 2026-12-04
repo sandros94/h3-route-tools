@@ -45,25 +45,6 @@ export type UnionToIntersection<U> = (U extends unknown ? (member: U) => void : 
   ? I
   : never;
 
-/** Values whose type is never rewritten by {@link Writable} or {@link ConstCompatible}. */
-type Opaque =
-  | Date
-  | RegExp
-  | URL
-  | URLSearchParams
-  | Error
-  | Map<unknown, unknown>
-  | Set<unknown>
-  | Promise<unknown>
-  | Blob
-  | FormData
-  | Response
-  | HTTPResponse
-  | ReadableStream
-  | ArrayBuffer
-  | ArrayBufferView
-  | ((...args: never[]) => unknown);
-
 /**
  * Deeply removes `readonly` from objects, arrays and tuples, keeping literal types.
  *
@@ -107,3 +88,26 @@ export type UnknownKeys<T, Known, Message extends string> = {
  * type Sendable = Exclude<HTTPMethod, ForbiddenMethod>;
  */
 export type ForbiddenMethod = "CONNECT" | "TRACE";
+
+// #region internal
+
+/** Values whose type is never rewritten by {@link Writable} or {@link ConstCompatible}. */
+type Opaque =
+  | Date
+  | RegExp
+  | URL
+  | URLSearchParams
+  | Error
+  | Map<unknown, unknown>
+  | Set<unknown>
+  | Promise<unknown>
+  | Blob
+  | FormData
+  | Response
+  | HTTPResponse
+  | ReadableStream
+  | ArrayBuffer
+  | ArrayBufferView
+  | ((...args: never[]) => unknown);
+
+// #endregion

@@ -1,8 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { HTTPMethod, Middleware } from "h3";
 
-import { isMediaTypeKey, mediaTypeKeyHint } from "./_internal/media-type.ts";
-import { defined } from "./_internal/object.ts";
+import { isMediaTypeKey, explainMediaTypeKey } from "./_internal/media-type.ts";
+import { withoutUndefined } from "./_internal/object.ts";
 import type {
   AnyEndpoint,
   EndpointDefinition,
@@ -224,7 +224,7 @@ function operationOf(
   const validate = def.validate === undefined ? {} : record(def.validate, { at: validateAt });
   checkKeys(validate, { at: validateAt, known, what: "a validate key" });
   return Object.freeze(
-    defined({
+    withoutUndefined({
       params: optionalSchema(validate.params, { at: `${validateAt}params.` }) ?? layers.params,
       decodeParams: layers.decodeParams,
       query: optionalSchema(validate.query, { at: `${validateAt}query.` }) ?? layers.query,
@@ -233,7 +233,7 @@ function operationOf(
         at: `${validateAt}body.`,
         known: isMediaTypeKey,
         what: "a media type",
-        hint: mediaTypeKeyHint,
+        hint: explainMediaTypeKey,
         bare: "application/json",
       }),
       ...mergedResponses(
@@ -296,7 +296,7 @@ function responsesOf(value: unknown, { at }: At): Responses {
     if (body) response[status] = body;
     if (headers) responseHeaders[status] = headers;
   }
-  return defined({
+  return withoutUndefined({
     response: Object.freeze(response),
     responseHeaders:
       Object.keys(responseHeaders).length > 0 ? Object.freeze(responseHeaders) : undefined,
@@ -311,7 +311,7 @@ function descriptor(value: unknown, { at }: At): ResponseDescriptor {
   const headers = optionalSchema(value.headers, { at: `${at}headers.` });
   const body = optionalSchema(value.body, { at: `${at}body.` });
   if (!headers && !body) refuse({ at, reason: "declares neither headers nor body" });
-  return defined({ headers, body });
+  return withoutUndefined({ headers, body });
 }
 
 /** A method's statuses over the shared ones: a status the method declares replaces the shared one whole. */
@@ -325,7 +325,7 @@ function mergedResponses(shared: Responses, own: Responses): Responses {
     const kept = Object.entries(base).filter(([status]) => !owned.has(status));
     return Object.freeze({ ...Object.fromEntries(kept), ...over });
   };
-  return defined({
+  return withoutUndefined({
     response: merged(shared.response, own.response),
     responseHeaders: merged(shared.responseHeaders, own.responseHeaders),
   });
@@ -345,7 +345,7 @@ function rawOf(value: unknown, { at }: At): Readonly<EndpointRaw> | undefined {
   const raw = record(value, { at });
   checkKeys(raw, { at, known: isRawKey, what: "a raw key" });
   return Object.freeze(
-    defined({
+    withoutUndefined({
       body: raw.body === undefined ? undefined : rawMediaTypes(raw.body, { at: `${at}body.` }),
       response:
         raw.response === undefined
@@ -365,7 +365,7 @@ function rawMediaTypes(value: unknown, { at }: At): RawMediaTypes {
     at,
     known: isMediaTypeKey,
     what: "a media type",
-    hint: mediaTypeKeyHint,
+    hint: explainMediaTypeKey,
     item: (item, { at: itemAt }) =>
       item === true || isObject(item)
         ? item

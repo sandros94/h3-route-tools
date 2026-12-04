@@ -2,7 +2,7 @@ import { HTTPError, requireContentType } from "h3";
 import type { H3Event } from "h3";
 import { describe, it, expect } from "vitest";
 
-import { bodyKind, matchMediaType, parseMediaType } from "../../src/_internal/media-type.ts";
+import { toBodyKind, matchMediaType, parseMediaType } from "../../src/_internal/media-type.ts";
 
 describe("parseMediaType", () => {
   it("returns lowercased media type without parameters", () => {
@@ -118,19 +118,19 @@ describe("matchMediaType against h3's requireContentType", () => {
   });
 });
 
-describe("bodyKind", () => {
+describe("toBodyKind", () => {
   it("reads JSON media types, +json suffixes included, as json", () => {
-    expect(bodyKind("application/json")).toBe("json");
-    expect(bodyKind("application/merge-patch+json")).toBe("json");
+    expect(toBodyKind("application/json")).toBe("json");
+    expect(toBodyKind("application/merge-patch+json")).toBe("json");
   });
 
   it("reads form media types as their form kind", () => {
-    expect(bodyKind("multipart/form-data")).toBe("form-data");
-    expect(bodyKind("application/x-www-form-urlencoded")).toBe("urlencoded");
+    expect(toBodyKind("multipart/form-data")).toBe("form-data");
+    expect(toBodyKind("application/x-www-form-urlencoded")).toBe("urlencoded");
   });
 
   it("reads every other media type as text", () => {
-    expect(bodyKind("text/plain")).toBe("text");
-    expect(bodyKind("application/xml")).toBe("text");
+    expect(toBodyKind("text/plain")).toBe("text");
+    expect(toBodyKind("application/xml")).toBe("text");
   });
 });

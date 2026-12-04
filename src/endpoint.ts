@@ -13,9 +13,9 @@ import type {
   defineValidatedHandler,
 } from "h3";
 
-import { endpointHandler } from "./_internal/dispatch.ts";
+import { createEndpointHandler } from "./_internal/dispatch.ts";
 import { createRecord } from "./_internal/object.ts";
-import { endpointParamsDecoding, endpointValidatesBody } from "./_internal/route-meta.ts";
+import { shouldDecodeParams, isBodyValidated } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
   InputOf,
@@ -1020,7 +1020,7 @@ export function defineEndpoint<
   : Endpoint<SingleOperations<V, M, St, R>, "single">;
 export function defineEndpoint(def: object): AnyEndpoint {
   const definition = buildEndpointDefinition(def);
-  const handler = endpointHandler(definition, def as Pick<MultiEndpointDef, "middleware">);
+  const handler = createEndpointHandler(definition, def as Pick<MultiEndpointDef, "middleware">);
   return Object.defineProperty(handler, ENDPOINT_KEY, {
     value: definition,
     enumerable: true,
@@ -1077,7 +1077,7 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
   return {
     params: Object.hasOwn(validated, "params")
       ? validated.params
-      : getRouterParams(event, { decode: endpointParamsDecoding(event) }),
+      : getRouterParams(event, { decode: shouldDecodeParams(event) }),
     query: Object.hasOwn(validated, "query") ? validated.query : getQuery(event),
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers
@@ -1088,7 +1088,7 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
 }
 
 async function unvalidatedBody(event: H3Event): Promise<unknown> {
-  if (endpointValidatesBody(event)) {
+  if (isBodyValidated(event)) {
     throw new TypeError(
       "getEndpointInput: body() is read in the handler, once its schema validated it: a middleware reading it would leave no body to validate",
     );

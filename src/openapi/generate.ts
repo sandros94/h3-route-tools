@@ -1,8 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { compareRoutes } from "rou3";
 
-import { bodylessMediaType } from "../_internal/media-type.ts";
-import { defined, isPlainObject } from "../_internal/object.ts";
+import { resolveBodylessMediaType } from "../_internal/media-type.ts";
+import { withoutUndefined, isPlainObject } from "../_internal/object.ts";
 import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
 import type { OperationDefinition, RawMediaTypes } from "../endpoint.ts";
 import {
@@ -245,7 +245,7 @@ export async function generateOpenAPIDocument(
     components: { claims: [], references: [] },
     report(code, diagnostic) {
       const severity = config.diagnostics?.[code] ?? DIAGNOSTIC_SEVERITY[code];
-      if (severity !== "off") diagnostics.push(defined({ code, severity, ...diagnostic }));
+      if (severity !== "off") diagnostics.push(withoutUndefined({ code, severity, ...diagnostic }));
     },
   };
   const claimed: { entry: OpenAPIRouteEntry; site: Site; operation: OperationDefinition }[] = [];
@@ -483,7 +483,7 @@ type BodyProbes = ReadonlyMap<StandardSchemaV1, BodyProbe>;
 async function probeBodies(operations: readonly OperationDefinition[]): Promise<BodyProbes> {
   const schemas = new Set<StandardSchemaV1>();
   for (const { body } of operations) {
-    const mediaType = bodylessMediaType(body);
+    const mediaType = resolveBodylessMediaType(body);
     if (mediaType !== undefined) schemas.add(body![mediaType]!);
   }
   const probe = async (schema: StandardSchemaV1): Promise<BodyProbe> => {
@@ -817,7 +817,7 @@ function bodyRequired(
   { body }: OperationDefinition,
   { probes, pending }: { probes: BodyProbes; pending: Pending[] },
 ): boolean {
-  const mediaType = bodylessMediaType(body);
+  const mediaType = resolveBodylessMediaType(body);
   if (mediaType === undefined) return false;
   const schema = body![mediaType]!;
   const probe = probes.get(schema)!;

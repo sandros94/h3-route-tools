@@ -1,7 +1,7 @@
 import { ScopeTracker, isReferenceIdentifier, parseAndWalk, walk } from "oxc-walker";
 
-import { isMediaTypeKey, mediaTypeKeyHint } from "../../_internal/media-type.ts";
-import { recordBase, recordPath } from "../../_internal/record-path.ts";
+import { isMediaTypeKey, explainMediaTypeKey } from "../../_internal/media-type.ts";
+import { toRecordBase, resolveRecordPath } from "../../_internal/record-path.ts";
 
 /** An input part of an endpoint whose schema the client can validate with. */
 export type InputPart = "params" | "query" | "headers" | "body";
@@ -368,7 +368,7 @@ export function extractInputSchemas(
     if (typeof map !== "object") return [{ part: "body", refused: map!, at: value.start }];
     return [...entries(map)].flatMap(([mediaType, item]): SchemaSlot[] => {
       if (!isMediaTypeKey(mediaType)) {
-        const hint = mediaTypeKeyHint(mediaType);
+        const hint = explainMediaTypeKey(mediaType);
         return [
           {
             part: "body",
@@ -496,14 +496,14 @@ export function extractInputSchemas(
       return;
     }
     for (const [key, item] of entries(routes)) {
-      const path = recordPath(base, key);
+      const path = resolveRecordPath(base, key);
       const inner = callOf(item.value);
-      if (inner?.name === "defineEndpoints") records(inner.call, recordBase(path));
+      if (inner?.name === "defineEndpoints") records(inner.call, toRecordBase(path));
       else if (inner?.name === "defineEndpoint") endpoint(inner.call, path);
       else {
         // An endpoint or a record: either way, it may serve the path and any under it
         unread.push({
-          path: recordBase(path) || "/",
+          path: toRecordBase(path) || "/",
           record: true,
           reason: `\`${key}\` is not a \`defineEndpoint\` or \`defineEndpoints\` call of this file`,
           at: item.value.start,
@@ -514,10 +514,10 @@ export function extractInputSchemas(
 
   const call = defaultExport && callOf(defaultExport);
   if (record) {
-    if (call?.name === "defineEndpoints") records(call.call, recordBase(route));
+    if (call?.name === "defineEndpoints") records(call.call, toRecordBase(route));
     else {
       unread.push({
-        path: recordBase(route) || "/",
+        path: toRecordBase(route) || "/",
         record: true,
         reason: "the default export is not a `defineEndpoints` call of this file",
         at: defaultExport?.start ?? 0,
