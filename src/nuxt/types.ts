@@ -1,13 +1,8 @@
 import type { EndpointOperation, EndpointRoute } from "h3-route-tools";
-import type { IsResolved, RedirectStatus } from "h3-route-tools/fetch";
+import type { IsResolved, RedirectStatus } from "h3-route-tools/fetch/internal";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
-import type {
-  EndpointOf,
-  FileMethods,
-  HandlerOf,
-  RouteFiles,
-  UnshadowedRoutes,
-} from "h3-route-tools/nitro";
+import type { EndpointOf, HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-route-tools/nitro";
+import type { FileMethods } from "h3-route-tools/nitro/internal";
 import type { HTTPMethod } from "nitro/h3";
 
 import type { Flat } from "../_internal/types.ts";

@@ -17,10 +17,10 @@ import {
   registeredRecords,
   renderChecks,
   renderDeclarations,
-  routeToolsServer,
   typedRoutes,
 } from "h3-route-tools/nitro";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
+import { routeToolsServer } from "h3-route-tools/nitro/internal";
 
 import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
 import { resolveModuleOptions, toNitroOptions } from "./options.ts";

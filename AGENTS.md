@@ -34,6 +34,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 - `test/`: vitest suites mirroring `src/`, one `test/a/b.test.ts` for each tested `src/a/b.ts`, with the e2e tests and their harnesses beside the unit tests in `test/nitro/` and `test/nuxt/`
 - `test/nitro/fixtures/app/`: the nitro app the nitro module's e2e tests and type probes run against, own `tsconfig.json`, no `package.json`. `test/nitro/fixtures/*.ts`: module shapes for the nitro unit and type tests
 - `test/nitro/harness.ts`: builds, prerenders and serves the nitro fixture in-process through `nitro/builder`
+- `test/nitro/stub.ts`: the nitro stub of the fixture the nitro module's unit tests set up against
 - `test/nuxt/fixtures/app/`: the Nuxt app (with the `layers/catalog` layer) the Nuxt module's e2e tests and type probes run against, own `tsconfig.json`, no `package.json`. `test/nuxt/fixtures/modules.ts`: module shapes for the Nuxt type tests
 - `test/nuxt/harness.ts`: builds the Nuxt fixture through `@nuxt/kit`, each build in a dir of its own, and reads what a build or a page outputs
 - `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, for the type of the auto-imported `useEndpointFetch` under the defaults, own `tsconfig.json`, no `package.json`
@@ -48,7 +49,9 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 
 Notes:
 
-- Public subpaths are declared in `package.json` `exports` and in `build.config.ts` `entries`. Keep both in sync. The nitro and Nuxt entries share the core's bundle, keeping `h3-route-tools/*` external, so the `src/_internal/` modules they use land in shared chunks instead of copies. The CLI is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file.
+- Public subpaths are declared in `package.json` `exports` and in `build.config.ts` `entries`. Keep both in sync.
+- Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/internal.ts` → `h3-route-tools/internal`, `src/fetch/internal.ts`, `src/nitro/internal.ts`), which only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition.
+- The nitro and Nuxt entries share the core's bundle, keeping `h3-route-tools/*` external, so the `src/_internal/` modules they use land in shared chunks instead of copies. The CLI is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file.
 - `src/fetch/route-pattern.ts` reads the expansions of a route on rou3's public API (rou3 is a dependency, kept external by the build).
 
 ## Commands

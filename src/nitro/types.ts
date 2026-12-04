@@ -3,12 +3,10 @@ import type {
   EndpointRoute,
   EndpointsDefinition,
   InferRoutes,
-  OperationKey,
-  RecordNeeds,
-  RouteIssues,
   RoutePath,
 } from "h3-route-tools";
-import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch";
+import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch/internal";
+import type { OperationKey, RecordNeeds, RouteIssues } from "h3-route-tools/internal";
 import type { HTTPMethod } from "nitro/h3";
 
 import type { Flat } from "../_internal/types.ts";

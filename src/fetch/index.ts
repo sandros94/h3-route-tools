@@ -10,4 +10,3 @@ export type {
   Stringable,
   Transport,
 } from "./client.ts";
-export type { IsOpaqueRoute, IsResolved, RedirectStatus, RouteNodes, Segments } from "./paths.ts";

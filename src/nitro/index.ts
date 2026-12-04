@@ -1,11 +1,11 @@
 import type { Nitro, NitroModule } from "nitro/types";
 
-import { getDocumentHandlers, setupOpenAPI } from "./openapi.ts";
-import { resolveOptions } from "./options.ts";
+import { getDocumentHandlers } from "./openapi.ts";
 import type { RouteToolsOptions } from "./options.ts";
-import { registeredRecords, setupRegister } from "./register.ts";
+import { registeredRecords } from "./register.ts";
 import { getServedRoutes } from "./routes.ts";
 import type { ServedRoute } from "./routes.ts";
+import { routeToolsServer } from "./server.ts";
 import { writeTypes } from "./typegen.ts";
 
 export { defineOpenAPIConfig } from "./config.ts";
@@ -26,7 +26,6 @@ export type { RegisteredRecord } from "./register.ts";
 export type { ServedRoute } from "./routes.ts";
 export type {
   EndpointOf,
-  FileMethods,
   HandlerOf,
   MethodIssues,
   NitroRoutes,
@@ -59,7 +58,7 @@ declare module "nitro/types" {
 const routeTools: NitroModule = {
   name: "route-tools",
   setup(nitro) {
-    serve(nitro);
+    routeToolsServer.setup(nitro);
     if (nitro.options.preset === "nitro-prerender") return;
 
     const write = async () => {
@@ -72,15 +71,6 @@ const routeTools: NitroModule = {
 };
 
 export default routeTools;
-
-/**
- * The serving part of the nitro module. It serves the `defineEndpoints` records of `routeTools.register` under their routes and, with `routeTools.openapi`, the OpenAPI document. It writes no route types, for a host framework that generates them itself, as the Nuxt module does.
- *
- * @internal
- * @example
- * nuxt.options.nitro.modules = [...(nuxt.options.nitro.modules ?? []), routeToolsServer];
- */
-export const routeToolsServer: NitroModule = { name: "route-tools", setup: serve };
 
 /**
  * The handlers this module serves: the OpenAPI document handlers and the virtual modules of the registered records.
@@ -119,14 +109,3 @@ export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
     records: registeredRecords(nitro),
   });
 }
-
-// #region internal
-
-function serve(nitro: Nitro): void {
-  const { openapi } = resolveOptions(nitro.options.routeTools);
-
-  setupRegister(nitro, registeredRecords(nitro));
-  if (openapi) setupOpenAPI(nitro, openapi);
-}
-
-// #endregion

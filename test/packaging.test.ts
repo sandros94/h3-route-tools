@@ -102,7 +102,7 @@ describe("the package", () => {
 
       const emittedFiles = await Promise.all(
         Object.values(packageJson.exports).flatMap((target) =>
-          [target.types, target.import].map((file) =>
+          Object.values(target).map((file) =>
             readFile(join(outDir, relative("dist", file))).then(
               () => file,
               () => undefined,
@@ -113,10 +113,13 @@ describe("the package", () => {
 
       expect(Object.keys(packageJson.exports)).toEqual([
         ".",
+        "./internal",
         "./fetch",
+        "./fetch/internal",
         "./fetchdts",
         "./openapi",
         "./nitro",
+        "./nitro/internal",
         "./nuxt",
         "./nuxt/runtime",
       ]);
