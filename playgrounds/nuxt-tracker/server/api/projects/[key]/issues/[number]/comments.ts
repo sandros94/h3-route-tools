@@ -62,8 +62,8 @@ async function tryAddComment(key: string, number: number, authorId: number, text
   const { rows } = await useDatabase().sql<{
     rows: { id: number; createdAt: string }[];
   }> /* sql */ `
-    INSERT INTO comments (issueId, authorId, body, createdAt)
-    SELECT id, ${authorId}, ${text}, ${new Date().toISOString()} FROM issues
+    INSERT INTO comments (issueId, authorId, body)
+    SELECT id, ${authorId}, ${text} FROM issues
     WHERE projectId = (SELECT id FROM projects WHERE key = ${key}) AND number = ${number}
     RETURNING id, createdAt
   `;

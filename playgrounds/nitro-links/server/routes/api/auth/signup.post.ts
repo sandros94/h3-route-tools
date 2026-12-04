@@ -36,8 +36,7 @@ export default defineEndpoint({
 /** Adds a user, or returns `undefined` when the username is taken. */
 async function tryAddUser(username: string, passwordHash: string) {
   const { rows } = await useDatabase().sql<{ rows: User[] }> /* sql */ `
-    INSERT INTO users (username, passwordHash, createdAt)
-    VALUES (${username}, ${passwordHash}, ${new Date().toISOString()})
+    INSERT INTO users (username, passwordHash) VALUES (${username}, ${passwordHash})
     ON CONFLICT (username) DO NOTHING
     RETURNING id, username, createdAt
   `;

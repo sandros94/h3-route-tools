@@ -89,10 +89,9 @@ async function loadLinks(ownerId: number) {
  * the added link, or `undefined` when its own slug is taken.
  */
 async function tryAddLink(ownerId: number, { target, slug }: NewLink): Promise<Link | undefined> {
-  const now = new Date().toISOString();
   const { rows } = await useDatabase().sql<{ rows: Link[] }> /* sql */ `
-    INSERT INTO links (slug, target, ownerId, createdAt, updatedAt)
-    VALUES (${slug ?? randomBytes(6).toString("base64url")}, ${target}, ${ownerId}, ${now}, ${now})
+    INSERT INTO links (slug, target, ownerId)
+    VALUES (${slug ?? randomBytes(6).toString("base64url")}, ${target}, ${ownerId})
     ON CONFLICT (slug) DO NOTHING
     RETURNING slug, target, 0 AS clicks, createdAt, updatedAt
   `;

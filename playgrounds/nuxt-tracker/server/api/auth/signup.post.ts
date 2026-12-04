@@ -32,8 +32,7 @@ export default defineEndpoint({
 async function tryAddUser(username: string, passwordHash: string) {
   // Two sign-ups can still race for the same username past the body's check
   const { rows } = await useDatabase().sql<{ rows: z.infer<typeof User>[] }> /* sql */ `
-    INSERT INTO users (username, passwordHash, createdAt)
-    VALUES (${username}, ${passwordHash}, ${new Date().toISOString()})
+    INSERT INTO users (username, passwordHash) VALUES (${username}, ${passwordHash})
     ON CONFLICT (username) DO NOTHING
     RETURNING id, username, createdAt
   `;

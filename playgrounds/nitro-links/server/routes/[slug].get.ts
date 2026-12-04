@@ -40,8 +40,8 @@ async function tryAddClick(
   { referrer, userAgent }: { referrer: string | null; userAgent: string | null },
 ): Promise<string | undefined> {
   const { rows } = await useDatabase().sql<{ rows: { target: string }[] }> /* sql */ `
-    INSERT INTO clicks (linkId, at, referrer, userAgent)
-    SELECT id, ${new Date().toISOString()}, ${referrer}, ${userAgent} FROM links WHERE slug = ${slug}
+    INSERT INTO clicks (linkId, referrer, userAgent)
+    SELECT id, ${referrer}, ${userAgent} FROM links WHERE slug = ${slug}
     RETURNING (SELECT target FROM links WHERE links.id = clicks.linkId) AS target
   `;
   return rows[0]?.target;

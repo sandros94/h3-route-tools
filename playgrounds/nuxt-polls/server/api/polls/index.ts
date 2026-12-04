@@ -56,23 +56,26 @@ export default defineEndpoint({
 async function addPoll({ question, options, closesAt }: v.InferOutput<typeof NewPoll>) {
   // nitro's `sqlite` connector is db0's `node-sqlite`, whose instance is a `node:sqlite` database
   const db = (await useDatabase().getInstance()) as DatabaseSync;
-  const createdAt = new Date().toISOString();
 
   // A transaction with no `await` inside: no other request writes in between
   db.exec("BEGIN");
   try {
-    const { id } = db
-      .prepare("INSERT INTO polls (question, closesAt, createdAt) VALUES (?, ?, ?) RETURNING id")
-      .get(question, closesAt ?? null, createdAt) as { id: number };
-    db.prepare(
-      "INSERT INTO pollOptions (pollId, position, label, votes) SELECT ?, key, value, 0 FROM json_each(?)",
-    ).run(id, JSON.stringify(options));
+    const { id, createdAt } = db
+      .prepare("INSERT INTO polls (question, closesAt) VALUES (?, ?) RETURNING id, createdAt")
+      .get(question, closesAt ?? null) as { id: number; createdAt: string };
+    const added = db
+      .prepare(
+        "INSERT INTO pollOptions (pollId, position, label) SELECT ?, key, value FROM json_each(?) RETURNING position, label, votes",
+      )
+      .all(id, JSON.stringify(options)) as { position: number; label: string; votes: number }[];
     db.exec("COMMIT");
 
     return {
       id,
       question,
-      options: options.map((label) => ({ label, votes: 0 })),
+      options: added
+        .sort((a, b) => a.position - b.position)
+        .map(({ label, votes }) => ({ label, votes })),
       status: "open" as const,
       closesAt: closesAt ?? null,
       createdAt,

@@ -50,16 +50,14 @@ async function openIssues(key: string, authorId: number, titles: string[]) {
     priority: true,
     labels: true,
   }).parse({});
-  const now = new Date().toISOString();
   const { rows } = await useDatabase().sql<{ rows: IssueRow[] }> /* sql */ `
     INSERT INTO issues (
-      projectId, number, title, body, status, priority, labels, assigneeId, authorId, createdAt, updatedAt
+      projectId, number, title, body, priority, labels, authorId
     )
     SELECT
       projects.id,
       (SELECT coalesce(max(number), 0) FROM issues WHERE projectId = projects.id) + titles.key + 1,
-      titles.value, ${body}, 'open', ${priority}, ${JSON.stringify(labels)}, NULL, ${authorId},
-      ${now}, ${now}
+      titles.value, ${body}, ${priority}, ${JSON.stringify(labels)}, ${authorId}
     FROM projects, json_each(${JSON.stringify(titles)}) AS titles
     WHERE projects.key = ${key}
     ORDER BY titles.key

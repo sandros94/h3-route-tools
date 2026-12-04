@@ -85,16 +85,14 @@ async function tryOpenIssue(
   authorId: number,
   { title, body, priority, labels, assignee }: z.output<typeof NewIssue>,
 ) {
-  const now = new Date().toISOString();
   const { rows } = await useDatabase().sql<{ rows: IssueRow[] }> /* sql */ `
     INSERT INTO issues (
-      projectId, number, title, body, status, priority, labels, assigneeId, authorId, createdAt, updatedAt
+      projectId, number, title, body, priority, labels, assigneeId, authorId
     )
     SELECT
       projects.id,
       (SELECT coalesce(max(number), 0) + 1 FROM issues WHERE projectId = projects.id),
-      ${title}, ${body}, 'open', ${priority}, ${JSON.stringify(labels)}, assignee.id, ${authorId},
-      ${now}, ${now}
+      ${title}, ${body}, ${priority}, ${JSON.stringify(labels)}, assignee.id, ${authorId}
     FROM projects LEFT JOIN users AS assignee ON assignee.username = ${assignee}
     WHERE projects.key = ${key} AND (${assignee} IS NULL OR assignee.id IS NOT NULL)
     RETURNING number, title, body, status, priority, labels, createdAt, updatedAt,

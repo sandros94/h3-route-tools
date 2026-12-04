@@ -53,8 +53,8 @@ async function tryAddProject(
   const { rows } = await useDatabase().sql<{
     rows: Omit<z.infer<typeof Project>, "owner" | "openIssues">[];
   }> /* sql */ `
-    INSERT INTO projects (key, name, description, ownerId, createdAt)
-    VALUES (${key}, ${name}, ${description}, ${ownerId}, ${new Date().toISOString()})
+    INSERT INTO projects (key, name, description, ownerId)
+    VALUES (${key}, ${name}, ${description}, ${ownerId})
     ON CONFLICT (key) DO NOTHING
     RETURNING key, name, description, createdAt
   `;

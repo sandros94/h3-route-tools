@@ -13,7 +13,7 @@ export class Bookmarks extends DurableObject<Env> {
         url TEXT NOT NULL UNIQUE,
         title TEXT NOT NULL,
         tags TEXT NOT NULL,
-        createdAt TEXT NOT NULL
+        createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       )
     `);
   }
@@ -47,12 +47,11 @@ export class Bookmarks extends DurableObject<Env> {
   add({ url, title, tags }: NewBookmark): Bookmark | undefined {
     const [row] = this.ctx.storage.sql
       .exec<BookmarkRow>(
-        `INSERT INTO bookmarks (url, title, tags, createdAt) VALUES (?, ?, ?, ?)
+        `INSERT INTO bookmarks (url, title, tags) VALUES (?, ?, ?)
          ON CONFLICT (url) DO NOTHING RETURNING *`,
         url,
         title,
         JSON.stringify(tags),
-        new Date().toISOString(),
       )
       .toArray();
     return row && toBookmark(row);
