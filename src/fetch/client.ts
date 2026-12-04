@@ -547,7 +547,7 @@ function fillParams(pattern: string, { params }: { params: EndpointRouterParams 
     addRoute(router, "", pattern, true);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`Invalid route pattern '${pattern}': ${reason}`);
+    throw new TypeError(`Invalid route pattern '${pattern}': ${reason}`, { cause: error });
   }
 
   // the shortest route of the pattern holding every param given and needing none missing, as its variants come fullest first
