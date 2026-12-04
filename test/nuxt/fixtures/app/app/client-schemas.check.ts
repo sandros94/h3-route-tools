@@ -3,6 +3,7 @@ import { expectTypeOf } from "vitest";
 
 export function checkClientSchemas() {
   const { POST } = useEndpointSchemas("/api/orders");
+
   expectTypeOf<
     StandardSchemaV1.InferInput<(typeof POST.body)["application/json"]>
   >().toEqualTypeOf<{
@@ -12,6 +13,7 @@ export function checkClientSchemas() {
 
   // the shared params under ALL and merged into each method, the method file's DELETE beside them
   const product = useEndpointSchemas("/api/catalog/:sku");
+
   expectTypeOf<keyof typeof product>().toEqualTypeOf<"ALL" | "GET" | "PUT" | "DELETE">();
   expectTypeOf<StandardSchemaV1.InferOutput<typeof product.ALL.params>>().toEqualTypeOf<{
     sku: string;
@@ -22,6 +24,7 @@ export function checkClientSchemas() {
 
   // every media type, the one whose schema imports a server util too
   const notes = useEndpointSchemas("/api/notes");
+
   expectTypeOf<keyof (typeof notes)["POST"]["body"]>().toEqualTypeOf<
     "application/json" | "application/x-stocked+json"
   >();

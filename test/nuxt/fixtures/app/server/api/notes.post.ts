@@ -18,8 +18,10 @@ export default defineEndpoint({
 
   handler: async (event) => {
     const body = await event.req.json();
+
     const notes: Note[] = "note" in body ? [body] : [];
     event.res.status = 201;
+
     return { saved: notes.length > 0 };
   },
 });

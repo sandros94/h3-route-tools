@@ -5,6 +5,7 @@ import { resolveModuleOptions, toNitroOptions } from "../../src/nuxt/options.ts"
 describe("resolveModuleOptions", () => {
   it("applies the defaults, building the document with `nuxt build`", () => {
     const options = resolveModuleOptions();
+
     expect(options.openapi).toBe(false);
     expect(options).not.toHaveProperty("types");
     expect(options).not.toHaveProperty("checks");
@@ -19,6 +20,7 @@ describe("resolveModuleOptions", () => {
       server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
     });
     expect(options.experimental).toEqual({ clientSchemas: true });
+
     expect(resolveModuleOptions({ openapi: {} }).openapi).toMatchObject({
       route: "/_openapi.json",
       mode: "build",
@@ -68,28 +70,28 @@ describe("resolveModuleOptions", () => {
       "routeTools.openapi.failOn: 'warning' is not one of error, warn, never",
     );
   });
-});
 
-describe("autoImports", () => {
-  it("keeps the listed names, none for `false`", () => {
-    expect(
-      resolveModuleOptions({ autoImports: ["endpointClient", "defineEndpoint"] }).autoImports,
-    ).toEqual({ app: ["endpointClient"], server: ["defineEndpoint"] });
-    expect(resolveModuleOptions({ autoImports: false }).autoImports).toEqual({
-      app: [],
-      server: [],
+  describe("autoImports", () => {
+    it("keeps the listed names, none for `false`", () => {
+      expect(
+        resolveModuleOptions({ autoImports: ["endpointClient", "defineEndpoint"] }).autoImports,
+      ).toEqual({ app: ["endpointClient"], server: ["defineEndpoint"] });
+      expect(resolveModuleOptions({ autoImports: false }).autoImports).toEqual({
+        app: [],
+        server: [],
+      });
     });
-  });
 
-  it("refuses unknown names and other values", () => {
-    expect(() =>
-      resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
-    ).toThrow(
-      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
-    );
-    expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
-      "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
-    );
+    it("refuses unknown names and other values", () => {
+      expect(() =>
+        resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
+      ).toThrow(
+        "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
+      );
+      expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
+        "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
+      );
+    });
   });
 });
 
@@ -103,6 +105,7 @@ describe("toNitroOptions", () => {
         failOn: "warn",
       },
     });
+
     expect(toNitroOptions(options)).toEqual({
       openapi: {
         route: "/docs.json",
@@ -118,6 +121,7 @@ describe("toNitroOptions", () => {
 
   it("passes the registered records on", () => {
     const register = [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }];
+
     expect(toNitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
     expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
       "routeTools.register[0].handler: is required",

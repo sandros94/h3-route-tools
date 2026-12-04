@@ -16,10 +16,12 @@ export default defineEndpoint({
 
   handler: async (event) => {
     const { text } = await event.req.json();
-    const found = products.filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()));
-    if (found.length === 0) {
+
+    const matches = products.filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()));
+    if (matches.length === 0) {
       throw HTTPError.status(404, "Not Found", { message: "No product matches" });
     }
-    return found.map(({ sku, name }) => ({ sku, name }));
+
+    return matches.map(({ sku, name }) => ({ sku, name }));
   },
 });

@@ -16,11 +16,14 @@ export default defineEndpoint({
 
   handler: async (event) => {
     const { sku, quantity } = await event.req.json();
+
     const stock = products.find((product) => product.sku === sku)?.stock ?? 0;
     if (stock < quantity) {
       throw HTTPError.status(409, "Conflict", { message: "Not enough stock" });
     }
+
     event.res.status = 201;
+
     return { id: crypto.randomUUID(), sku, quantity };
   },
 });

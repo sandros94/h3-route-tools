@@ -14,10 +14,12 @@ export default defineEndpoint({
 
   handler: (event) => {
     const { kind } = event.context.validated.query;
+
     if (kind === "html") return redirect("/api/me");
     if (kind === "fail") return redirect("/api/missing");
     if (kind === "bare")
       return new Response(null, { status: 302, headers: { location: "/api/me" } });
+
     return { stayed: true };
   },
 });

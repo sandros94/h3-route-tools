@@ -40,5 +40,6 @@ export async function checkComposedEndpointFetch() {
   const { data } = useComposedEndpointFetch("/api/catalog/:sku", {
     routerParams: { sku: "mug" },
   });
+
   expectTypeOf(data.value).toEqualTypeOf<Product | undefined>();
 }
