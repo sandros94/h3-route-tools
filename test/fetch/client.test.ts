@@ -1011,14 +1011,19 @@ describe("createEndpointFetch", () => {
       ).rejects.toThrow(/^Missing param 'id'/);
     });
 
-    it("refuses a pattern rou3 rejects", async () => {
-      await expect(
-        patternFetch(
-          // @ts-expect-error a `?` in a path starts its query, which a route path never holds
-          "/e/:id?x=:y",
-          { routerParams: { id: "1", y: "2" } },
-        ),
-      ).rejects.toThrow(/^Invalid route pattern '\/e\/:id\?x=:y': rou3: misplaced/);
+    it("refuses a pattern rou3 rejects, with rou3's error as the cause", async () => {
+      const error = await patternFetch(
+        // @ts-expect-error a `?` in a path starts its query, which a route path never holds
+        "/e/:id?x=:y",
+        { routerParams: { id: "1", y: "2" } },
+      ).catch((error: unknown) => error);
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as TypeError).message).toMatch(
+        /^Invalid route pattern '\/e\/:id\?x=:y': rou3: misplaced/,
+      );
+      expect((error as TypeError).cause).toBeInstanceOf(Error);
+      expect(((error as TypeError).cause as Error).message).toMatch(/^rou3: misplaced/);
     });
   });
 

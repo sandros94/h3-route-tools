@@ -203,7 +203,7 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
       addRoute(router, "", path, true);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new TypeError(`Invalid route pattern '${path}': ${reason}`);
+      throw new TypeError(`Invalid route pattern '${path}': ${reason}`, { cause: error });
     }
 
     // the shortest route of the pattern holding every param given and needing none missing, as its variants come fullest first
