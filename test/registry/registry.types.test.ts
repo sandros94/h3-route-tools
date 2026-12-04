@@ -1,4 +1,4 @@
-import type { ErrorWire, UnhandledErrorWire } from "h3-route-tools";
+import type { UnhandledErrorWire, ValidationErrorWire } from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { EndpointFetch, EndpointRoutes } from "h3-route-tools/fetch";
 import { describe, expectTypeOf, it } from "vitest";
@@ -24,7 +24,7 @@ describe("createEndpointFetch over the route registry", () => {
         await $fetch("/issues/7", { method: "PATCH", body: { title: "Bug" } }),
       ).toEqualTypeOf<IssueWire>();
       expectTypeOf(await $fetch("/issues/7", { ignoreResponseError: true })).toEqualTypeOf<
-        IssueWire | { message: string } | ErrorWire | UnhandledErrorWire
+        IssueWire | { message: string } | ValidationErrorWire | UnhandledErrorWire
       >();
       expectTypeOf(await $fetch("/api/health")).toEqualTypeOf<{ ok: true }>();
 

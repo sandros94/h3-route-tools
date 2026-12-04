@@ -15,7 +15,12 @@ import type {
 } from "../../src/fetch/client.ts";
 import { defineEndpoints } from "../../src/routes.ts";
 import type { EndpointOperation, EndpointRoute, InferRoutes } from "../../src/routes.ts";
-import type { TypedFormData, TypedSearchParams } from "../../src/wire.ts";
+import type {
+  InvalidBodyErrorWire,
+  TypedFormData,
+  TypedSearchParams,
+  ValidationErrorWire,
+} from "../../src/wire.ts";
 import { defineNamedGet, sku } from "../fixtures/fetch-endpoints.ts";
 import { Issue, NotFound } from "../fixtures/issue-api.ts";
 import type { Routes as NitroRoutes } from "../fixtures/nitro/routes.d.ts";
@@ -668,7 +673,7 @@ describe("createEndpointFetch", () => {
       | EndpointFetchResponse<201, IssueWire>
       | EndpointFetchResponse<404, { message: string }>
       | EndpointFetchResponse<409, "">
-      | EndpointFetchResponse<400, HTTPErrorWire>
+      | EndpointFetchResponse<400, ValidationErrorWire | InvalidBodyErrorWire>
       | EndpointFetchResponse<415, HTTPErrorWire>
       | EndpointFetchResponse<500, UnhandledWire>
     >();
@@ -677,7 +682,13 @@ describe("createEndpointFetch", () => {
       expectTypeOf(response._data).toEqualTypeOf<{ message: string } | undefined>();
     }
     expectTypeOf(await $fetch("/projects/mobile/issues", init)).toEqualTypeOf<
-      IssueWire | { message: string } | "" | HTTPErrorWire | UnhandledWire
+      | IssueWire
+      | { message: string }
+      | ""
+      | ValidationErrorWire
+      | InvalidBodyErrorWire
+      | HTTPErrorWire
+      | UnhandledWire
     >();
   });
 
@@ -1806,7 +1817,7 @@ describe("createEndpointFetch", () => {
           }),
         ).toEqualTypeOf<
           | EndpointFetchResponse<"default", "hooked">
-          | EndpointFetchResponse<400, HTTPErrorWire>
+          | EndpointFetchResponse<400, InvalidBodyErrorWire>
           | EndpointFetchResponse<415, HTTPErrorWire>
           | EndpointFetchResponse<500, UnhandledWire>
         >();

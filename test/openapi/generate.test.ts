@@ -1385,7 +1385,7 @@ describe("generateOpenAPIDocument", () => {
       });
     });
 
-    it("documents a 400 per validated part only, onError set or not", async () => {
+    it("documents a 400 per validated part, left to the operation under onError", async () => {
       const onlyParams = defineEndpoint({
         method: "GET",
         validate: { params: z.object({ id: z.string() }) },
@@ -1399,9 +1399,17 @@ describe("generateOpenAPIDocument", () => {
         handler: () => null,
       });
 
+      const customBody = defineEndpoint({
+        method: "POST",
+        validate: { body: Title, onError: () => ({ status: 422 }) },
+
+        handler: () => null,
+      });
+
       const { document } = await generate([
         { route: "/a/:id", handler: onlyParams },
         { route: "/b", handler: custom },
+        { route: "/c", handler: customBody },
       ]);
 
       expect(Object.keys(document.paths!["/a/{id}"]!.get!.responses!)).toEqual([
@@ -1409,11 +1417,10 @@ describe("generateOpenAPIDocument", () => {
         "500",
         "default",
       ]);
-      expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual([
-        "400",
-        "500",
-        "default",
-      ]);
+      expect(Object.keys(document.paths!["/b"]!.get!.responses!)).toEqual(["500", "default"]);
+      expect(document.paths!["/c"]!.post!.responses!["400"]).toEqual({
+        content: { "application/json": { schema: { $ref: "#/components/schemas/HTTPError" } } },
+      });
     });
 
     it("are overridable, and emit only the components still referenced", async () => {

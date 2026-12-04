@@ -1,4 +1,9 @@
-import type { ErrorWire, UnhandledErrorWire } from "h3-route-tools";
+import type {
+  ErrorWire,
+  InvalidBodyErrorWire,
+  UnhandledErrorWire,
+  ValidationErrorWire,
+} from "h3-route-tools";
 import { expectTypeOf } from "vitest";
 
 type Product = { sku: string; name: string; price: number; stock: number };
@@ -57,7 +62,12 @@ export async function checkEndpointUseFetch() {
 
   expectTypeOf(found.value).toEqualTypeOf<{ sku: string; name: string }[] | undefined>();
   expectTypeOf(error.value?.data).toEqualTypeOf<
-    ErrorWire | UnhandledErrorWire | { message: string } | undefined
+    | ValidationErrorWire
+    | InvalidBodyErrorWire
+    | ErrorWire
+    | UnhandledErrorWire
+    | { message: string }
+    | undefined
   >();
 
   // @ts-expect-error the text is required

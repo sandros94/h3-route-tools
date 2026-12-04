@@ -44,12 +44,14 @@ import type {
   EndpointClientRequest,
   EndpointEvent,
   EndpointWire,
+  InvalidBodyErrorWire,
   MultiEndpointDef,
   OpenAPIOperationOverride,
   ResponseWire,
   TypedFormData,
   TypedSearchParams,
   ValidationErrorHook,
+  ValidationErrorWire,
 } from "../src/index.ts";
 import type { OperationObject, OperationPatch } from "../src/openapi/index.ts";
 import type {
@@ -4127,6 +4129,66 @@ describe("defineEndpoint", () => {
       });
 
       expectTypeOf<keyof WireOf<typeof unvalidated>["GET"]["errors"]>().toBeNever();
+    });
+
+    it("types the 400 by its cause, leaving the error of validate.onError to the endpoint", async () => {
+      const plain = defineEndpoint({
+        method: "POST",
+        validate: {
+          query: z.object({ limit: z.coerce.number() }),
+          body: z.object({ title: z.string() }),
+        },
+
+        handler: () => null,
+      });
+      const hooked = defineEndpoint({
+        method: "POST",
+        validate: {
+          query: z.object({ limit: z.coerce.number() }),
+          body: z.object({ title: z.string() }),
+          response: { 200: z.null(), 422: z.object({ message: z.string() }) },
+          onError: () => ({ status: 422, message: "Unprocessable Content" }),
+        },
+
+        handler: async (event) => {
+          await event.req.json();
+          return null;
+        },
+      });
+      const send = (endpoint: typeof plain | typeof hooked, query: string, body: string) =>
+        endpoint.fetch(
+          toRequest(`/?${query}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body,
+          }),
+        );
+
+      const invalid = await send(plain, "limit=a", '{"title":"a"}');
+      const unreadable = await send(hooked, "limit=1", "{");
+      const unprocessable = await send(hooked, "limit=a", '{"title":"a"}');
+
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toMatchObject({
+        status: 400,
+        message: "Validation failed",
+        data: {
+          message: "Validation failed",
+          issues: [{ message: expect.any(String), path: ["limit"] }],
+        },
+      });
+      expect(unreadable.status).toBe(400);
+      expect(await unreadable.json()).not.toHaveProperty("data");
+      expect(unprocessable.status).toBe(422);
+      expectTypeOf<WireOf<typeof plain>["POST"]["errors"][400]>().toEqualTypeOf<
+        ValidationErrorWire | InvalidBodyErrorWire
+      >();
+      expectTypeOf<
+        WireOf<typeof hooked>["POST"]["errors"][400]
+      >().toEqualTypeOf<InvalidBodyErrorWire>();
+      expectTypeOf<WireOf<typeof hooked>["POST"]["response"][422]>().toEqualTypeOf<{
+        message: string;
+      }>();
     });
 
     it("carries only the declared inputs, the body checked against its schema INPUT", () => {

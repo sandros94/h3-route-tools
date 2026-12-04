@@ -166,7 +166,8 @@ const imports = defineEndpoint({
 
 What a request gets when it does not match:
 
-- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.
+- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues` (`ValidationErrorWire`), and when the body cannot be read as its media type, without `data` (`InvalidBodyErrorWire`).
+- The error `validate.onError` returns instead of a failed schema's `400`. Declare its status under `validate.response` to type it in the client and document it.
 - `415` for a body media type the endpoint does not declare, or a body without `content-type`.
 - `405` with an `Allow` header for a method the endpoint does not declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas reject, or a plain value for a status `validate.response` declares no body schema for. The issues stay on the server.

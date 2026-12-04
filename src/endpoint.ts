@@ -33,10 +33,12 @@ import type { OperationObject } from "./openapi/types.ts";
 import type {
   ClientInput,
   ErrorWire,
+  InvalidBodyErrorWire,
   ResponseWire,
   StringQuery,
   TypedFormData,
   TypedSearchParams,
+  ValidationErrorWire,
 } from "./wire.ts";
 
 /**
@@ -985,8 +987,17 @@ type HasRequestSchema<V> = [
   ? false
   : true;
 
-type ImplicitErrors<V, St> = (HasRequestSchema<V> extends true ? { 400: ErrorWire } : {}) &
+type ImplicitErrors<V, St> = ([BadRequests<V>] extends [never] ? {} : { 400: BadRequests<V> }) &
   ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
+
+// A failed validation answers with the error of `validate.onError` when declared, which the endpoint declares itself
+type BadRequests<V> =
+  | (HasRequestSchema<V> extends true
+      ? V extends { onError: ValidationErrorHook }
+        ? never
+        : ValidationErrorWire
+      : never)
+  | ([SchemaOf<V, "body">] extends [never] ? never : InvalidBodyErrorWire);
 
 type ClientRequest<Op> =
   Op extends OperationTypes<infer V>

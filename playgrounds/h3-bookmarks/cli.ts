@@ -10,6 +10,7 @@
  */
 import { parseArgs } from "node:util";
 
+import type { ValidationErrorWire } from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import { FetchError } from "ofetch";
 
@@ -72,10 +73,13 @@ try {
   }
 } catch (error) {
   if (error instanceof FetchError) {
-    console.error(error.data?.message ?? error.message);
+    const body: Partial<ValidationErrorWire> | undefined = error.data;
+    console.error(body?.message ?? error.message);
 
-    const issues: { path: string[]; message: string }[] = error.data?.data?.issues ?? [];
-    for (const issue of issues) console.error(`  ${issue.path.join(".")}: ${issue.message}`);
+    for (const { path = [], message } of body?.data?.issues ?? []) {
+      const keys = path.map((segment) => (typeof segment === "object" ? segment?.key : segment));
+      console.error(`  ${keys.join(".")}: ${message}`);
+    }
   } else {
     console.error(error instanceof Error ? error.message : error);
   }

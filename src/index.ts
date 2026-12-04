@@ -59,9 +59,12 @@ export type {
   ClientChannel,
   ClientInput,
   ErrorWire,
+  InvalidBodyErrorWire,
+  IssueWire,
   ResponseWire,
   StringQuery,
   TypedFormData,
   TypedSearchParams,
   UnhandledErrorWire,
+  ValidationErrorWire,
 } from "./wire.ts";
