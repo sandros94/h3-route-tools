@@ -196,7 +196,7 @@ export type IsResolved<TStatus> = TStatus extends "default"
     : false;
 
 /**
- * The path a call of a route pattern sends, each `:name` segment filled with its param: a literal value as sent, a value of a wider type (`string`, `number`) as a hole (`${string}`), and a literal that encoding changes as a segment no static one matches. The pattern itself when it holds other syntax or misses a param.
+ * The path a call of a route pattern sends, each `:name` segment filled with its param: a literal value as sent, a value of a wider type (`string`, `number`) as a hole (`${string}`), and a literal holding `%` or a separator, whose encoding the server keeps, as a segment no static one matches. The pattern itself when it holds other syntax or misses a param.
  *
  * @example
  * type Sent = FilledPath<"/c/:sku", { sku: "mug" }>; // "/c/mug"
@@ -226,7 +226,9 @@ type FilledSegment<TSegment extends string, TParams> = TSegment extends `:${infe
     ? never
     : TSegment;
 
-/** A param value as the segment it fills: `encodeURIComponent` keeps a literal free of `EncodedChar` as is. */
+/**
+ * A param value as the segment it fills. A literal reaches the static segment of its own text, as h3 decodes the escapes `encodeURIComponent` needlessly adds and rou3 keys static text percent-encoded, unless it holds an `EncodedChar`.
+ */
 type ParamSegment<TValue, TName extends string> = TValue extends string | number | bigint | boolean
   ? string extends TValue
     ? string
@@ -237,31 +239,8 @@ type ParamSegment<TValue, TName extends string> = TValue extends string | number
         : `${TValue}`
   : string;
 
-type EncodedChar =
-  | " "
-  | '"'
-  | "#"
-  | "$"
-  | "%"
-  | "&"
-  | "+"
-  | ","
-  | "/"
-  | ":"
-  | ";"
-  | "<"
-  | "="
-  | ">"
-  | "?"
-  | "@"
-  | "["
-  | "\\"
-  | "]"
-  | "^"
-  | "`"
-  | "{"
-  | "|"
-  | "}";
+/** The characters whose `encodeURIComponent` escape the server keeps while a static route keeps them as written: `%`, and the separators a param value cannot hold. */
+type EncodedChar = "%" | "/" | "\\";
 
 /**
  * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those nodes, see {@link RouteNodes}. Routes sharing a node share its key.

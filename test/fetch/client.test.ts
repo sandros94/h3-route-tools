@@ -1233,7 +1233,7 @@ describe("createEndpointFetch", () => {
       expect(await readStatus(precedenceFetch("/c/search", { method: "GET" }))).toBe(405);
     });
 
-    it("resolves a static record key by its operation, and a pattern call by its route", async () => {
+    it("resolves a static record key by its operation, and a pattern call by the path it sends", async () => {
       const found = await precedenceFetch("/c/search", {
         method: "QUERY",
         // @ts-expect-error a QUERY body is typed by its schema, though ofetch sends it as is
@@ -1246,6 +1246,48 @@ describe("createEndpointFetch", () => {
       expectTypeOf(found).toEqualTypeOf<IssueWire[]>();
       expect(bySku).toBe("sku");
       expectTypeOf(bySku).toEqualTypeOf<"sku">();
+      expect(
+        // @ts-expect-error `/c/search` is sent, which answers GET with a 405
+        await readStatus(precedenceFetch("/c/:sku", { routerParams: { sku: "search" } })),
+      ).toBe(405);
+    });
+
+    it("types a pattern call by the static route its encoded param value reaches, as h3 decodes needless escapes and rou3 keys static text percent-encoded", async () => {
+      const tags = defineEndpoints({
+        "/tags/c#": defineEchoingGet("sharp"),
+        "/tags/a b": defineEchoingGet("space"),
+        "/tags/café": defineEchoingGet("cafe"),
+        "/tags/a$b": defineEchoingGet("dollar"),
+        "/tags/a%b": defineEchoingGet("percent"),
+        "/tags/:tag": defineEchoingGet("tag"),
+      });
+      const tagsFetch = createEndpointFetch<InferRoutes<typeof tags>>({
+        fetch: new H3().register(tags).request,
+        retry: 0,
+      });
+
+      const calls = {
+        sharp: await tagsFetch("/tags/:tag", { routerParams: { tag: "c#" } }),
+        space: await tagsFetch("/tags/:tag", { routerParams: { tag: "a b" } }),
+        cafe: await tagsFetch("/tags/:tag", { routerParams: { tag: "café" } }),
+        dollar: await tagsFetch("/tags/:tag", { routerParams: { tag: "a$b" } }),
+        percent: await tagsFetch("/tags/:tag", { routerParams: { tag: "a%b" } }),
+      };
+
+      expect(calls).toEqual({
+        sharp: { name: "sharp", params: {} },
+        space: { name: "space", params: {} },
+        cafe: { name: "cafe", params: {} },
+        dollar: { name: "dollar", params: {} },
+        percent: { name: "tag", params: { tag: "a%25b" } },
+      });
+      expectTypeOf(calls).toEqualTypeOf<{
+        sharp: Echoed<"sharp">;
+        space: Echoed<"space">;
+        cafe: Echoed<"cafe">;
+        dollar: Echoed<"dollar">;
+        percent: Echoed<"tag">;
+      }>();
     });
 
     it("prefers static segments over params at every depth", async () => {
@@ -1746,6 +1788,36 @@ describe("createEndpointFetch", () => {
       expectTypeOf<
         PathOf<"/a/_payload.json">
       >().toEqualTypeOf<"'/a/_payload.json' may or may not match '/**/_payload.json': call the route with routerParams">();
+    });
+
+    it("types a pattern call by its route and the regex or mixed siblings its filled path may reach", async () => {
+      const siblings = defineEndpoints({
+        "/re/:id(\\d+)": defineEchoingGet("digits"),
+        "/re/:name": defineEchoingGet("name"),
+        "/mix/:name.:ext": defineEchoingGet("mix"),
+        "/mix/:file": defineEchoingGet("file"),
+      });
+      const siblingsFetch = createEndpointFetch<InferRoutes<typeof siblings>>({
+        fetch: new H3().register(siblings).request,
+        retry: 0,
+      });
+
+      const calls = {
+        digits: await siblingsFetch("/re/:name", { routerParams: { name: "12" } }),
+        name: await siblingsFetch("/re/:name", { routerParams: { name: "ab" } }),
+        mixed: await siblingsFetch("/mix/:file", { routerParams: { file: "a.b" } }),
+      };
+
+      expect(calls).toEqual({
+        digits: { name: "digits", params: { id: "12" } },
+        name: { name: "name", params: { name: "ab" } },
+        mixed: { name: "mix", params: { name: "a", ext: "b" } },
+      });
+      expectTypeOf(calls).toEqualTypeOf<{
+        digits: Echoed<"digits"> | Echoed<"name">;
+        name: Echoed<"digits"> | Echoed<"name">;
+        mixed: Echoed<"mix"> | Echoed<"file">;
+      }>();
     });
 
     it("refuses a query or fragment in a concrete path, and a pattern call without routerParams, which reach the route anyway", async () => {
@@ -2267,11 +2339,45 @@ describe("createEndpointFetch", () => {
 
       handler: () => ({ ok: true }),
     });
+    const namedItem = defineEndpoint({
+      method: "GET",
+      validate: { params: z.object({ id: z.string() }) },
+
+      handler: () => "item" as const,
+    });
+    const anySearch = defineEndpoint({ handler: () => "search" as const });
+    const querySearch = defineEndpoint({ method: "QUERY", handler: () => "query" as const });
+    const termSearch = defineEndpoint({
+      method: "GET",
+      validate: { query: z.object({ term: z.string() }) },
+
+      handler: () => "term" as const,
+    });
     const itemFetch = createEndpointFetch<InferRoutes<{ "/items/:id/tags": typeof item }>>({
       fetch: new H3().all("/items/:id/tags", item).request,
       retry: 0,
     });
+    const siblingFetch = createEndpointFetch<
+      InferRoutes<{
+        "/c/search": typeof anySearch;
+        "/q/search": typeof querySearch;
+        "/t/search": typeof termSearch;
+        "/c/:id": typeof namedItem;
+        "/q/:id": typeof namedItem;
+        "/t/:id": typeof namedItem;
+      }>
+    >({
+      fetch: new H3()
+        .all("/c/search", anySearch)
+        .all("/q/search", querySearch)
+        .all("/t/search", termSearch)
+        .all("/c/:id", namedItem)
+        .all("/q/:id", namedItem)
+        .all("/t/:id", namedItem).request,
+      retry: 0,
+    });
     const id: string = "a";
+    const search: string = "search";
 
     it("sends a path whose holes the route's pattern also fits as a concrete path, without routerParams", async () => {
       const concrete = await itemFetch(`/items/${id}/tags`);
@@ -2280,6 +2386,50 @@ describe("createEndpointFetch", () => {
       expect([concrete, filled]).toEqual([{ ok: true }, { ok: true }]);
       expectTypeOf(concrete).toEqualTypeOf<{ ok: boolean }>();
       expectTypeOf(filled).toEqualTypeOf<{ ok: boolean }>();
+    });
+
+    it("types a hole a static route may also be by every route it may reach, a pattern call's params included", async () => {
+      const byHole = await siblingFetch(`/c/${id}`);
+      const bySearchHole = await siblingFetch(`/c/${search}`);
+      const byFilledHole = await siblingFetch("/c/:id", { routerParams: { id } });
+      const byMug = await siblingFetch("/c/mug");
+      const byFilledMug = await siblingFetch("/c/:id", { routerParams: { id: "mug" } });
+      const byFilledSearch = await siblingFetch("/c/:id", { routerParams: { id: "search" } });
+      const byEncoded = await siblingFetch("/c/:id", { routerParams: { id: "se arch" } });
+      const byTrailingSlash = await siblingFetch("/c/search/");
+
+      expect([
+        byHole,
+        bySearchHole,
+        byFilledHole,
+        byMug,
+        byFilledMug,
+        byFilledSearch,
+        byEncoded,
+        byTrailingSlash,
+      ]).toEqual(["item", "search", "item", "item", "item", "search", "item", "search"]);
+      expectTypeOf(byHole).toEqualTypeOf<"search" | "item">();
+      expectTypeOf(bySearchHole).toEqualTypeOf<"search" | "item">();
+      expectTypeOf(byFilledHole).toEqualTypeOf<"search" | "item">();
+      expectTypeOf(byMug).toEqualTypeOf<"item">();
+      expectTypeOf(byFilledMug).toEqualTypeOf<"item">();
+      expectTypeOf(byFilledSearch).toEqualTypeOf<"search">();
+      // `se%20arch` is sent, which no static segment matches
+      expectTypeOf(byEncoded).toEqualTypeOf<"item">();
+      // rou3 matches a path with a trailing slash as the path without it
+      expectTypeOf(byTrailingSlash).toEqualTypeOf<"search">();
+    });
+
+    it("leaves out a reached route answering the method with a 405, and asks the options of every other one", async () => {
+      const byQueryHole = await siblingFetch(`/q/${id}`);
+      const byTermHole = await siblingFetch(`/t/${search}`, { query: { term: "mug" } });
+
+      expect([byQueryHole, byTermHole]).toEqual(["item", "term"]);
+      expect(await readStatus(siblingFetch(`/q/${search}`))).toBe(405);
+      expectTypeOf(byQueryHole).toEqualTypeOf<"item">();
+      expectTypeOf(byTermHole).toEqualTypeOf<"term" | "item">();
+      // @ts-expect-error `${string}` may be `search`, which requires its `term` query
+      expect(await readStatus(siblingFetch(`/t/${search}`))).toBe(400);
     });
   });
 });
