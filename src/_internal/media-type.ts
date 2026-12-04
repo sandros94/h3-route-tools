@@ -10,7 +10,7 @@ import { REFUSALS } from "./refusals.ts";
 export type BodyKind = "json" | "urlencoded" | "form-data" | "text";
 
 /**
- * Picks the declared media type (or range) that applies to a media type, as h3's `requireContentType` returns it (lowercase, without parameters): an exact key first, then a `type/*` range, then the match-all range. Keys compare case-insensitively. Returns the key as declared, or `undefined`.
+ * Picks the declared media type (or range) that applies to a media type, as h3's `requireContentType` returns it (lowercase, without parameters): an exact key first, then a `type/*` range, then the match-all range. Returns the matching key, or `undefined`.
  *
  * @example
  * matchMediaType(["application/*", "application/json"], { against: "application/json" }); // "application/json"
@@ -21,13 +21,12 @@ export function matchMediaType(
 ): string | undefined {
   let bestMatch: { key: string; rank: number } | undefined;
   for (const key of declared) {
-    const range = key.toLowerCase();
     const rank =
-      range === type
+      key === type
         ? 3
-        : range === "*/*"
+        : key === "*/*"
           ? 1
-          : range.endsWith("/*") && type.startsWith(range.slice(0, -1))
+          : key.endsWith("/*") && type.startsWith(key.slice(0, -1))
             ? 2
             : 0;
     if (rank > (bestMatch?.rank ?? 0)) bestMatch = { key, rank };
@@ -67,18 +66,22 @@ export function toBodyKind(type: string): BodyKind {
 }
 
 /**
- * Whether a media type key of a body or response map is one the endpoint can match: `type/subtype` without parameters or whitespace, a `*` standing only for a whole subtype, as in `text/*`, or for both type and subtype.
+ * Whether a media type key of a body or response map is one the endpoint can match: a lowercase `type/subtype` without parameters or whitespace, a `*` standing only for a whole subtype, as in `text/*`, or for both type and subtype.
  *
  * @example
  * isMediaTypeKey("application/*"); // true
  * isMediaTypeKey("application/json;charset=utf-8"); // false
  */
 export function isMediaTypeKey(key: string): boolean {
-  return /^[^\s/;]+\/[^\s/;]+$/.test(key) && (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key));
+  return (
+    key === key.toLowerCase() &&
+    /^[^\s/;]+\/[^\s/;]+$/.test(key) &&
+    (!key.includes("*") || /^(?:\*|[^*]+)\/\*$/.test(key))
+  );
 }
 
 /**
- * Why a key {@link isMediaTypeKey} refuses is not a media type, when it looks like one: it has parameters or whitespace, or a `*` in the wrong place.
+ * Why a key {@link isMediaTypeKey} refuses is not a media type, when it looks like one: it has parameters or whitespace, a `*` in the wrong place, or uppercase letters.
  *
  * @example
  * explainMediaTypeKey("application/json;charset=utf-8"); // "declare it without parameters or whitespace"
@@ -86,5 +89,6 @@ export function isMediaTypeKey(key: string): boolean {
 export function explainMediaTypeKey(key: string): string | undefined {
   if (/[;\s]/.test(key)) return REFUSALS.mediaTypeParameters;
   if (key.includes("*")) return REFUSALS.mediaTypeWildcard;
+  if (key !== key.toLowerCase()) return REFUSALS.mediaTypeCase;
   return undefined;
 }

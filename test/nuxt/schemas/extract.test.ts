@@ -367,6 +367,7 @@ export default defineEndpoint({ method: "POST", validate: { body: Body }, handle
       `\`body\` has a key that is not a media type: ${wildcard}`,
       `\`body\` has a key that is not a media type: ${wildcard}`,
       "`body` has a key that is not a media type",
+      "`body` has a key that is not a media type: declare it lowercase",
     ]);
   });
 

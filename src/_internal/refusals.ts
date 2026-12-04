@@ -8,6 +8,7 @@ export const REFUSALS = {
   mediaType: "is not a media type",
   mediaTypeParameters: "declare it without parameters or whitespace",
   mediaTypeWildcard: "`*` stands only for a whole subtype (type/*) or for both (*/*)",
+  mediaTypeCase: "declare it lowercase",
   validateKey: "is not a validate key",
   sharedValidateKey: "is not a shared validate key",
   rawKey: "is not a raw key",
