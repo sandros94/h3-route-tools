@@ -10,8 +10,8 @@ import type {
   ComponentClaim,
   ComponentCollection,
   ComponentReference,
-  SchemaDirection,
 } from "../../src/openapi/components.ts";
+import type { SchemaDirection } from "../../src/openapi/json-schema.ts";
 import type { SchemaObject } from "../../src/openapi/types.ts";
 
 const stringSchema = { type: "string" };

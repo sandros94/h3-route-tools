@@ -315,6 +315,27 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
   return endpointFetch as unknown as EndpointFetch<Routes>;
 }
 
+/**
+ * A `fetch` the client sends its requests through, such as the `fetch` of a test server or an h3 app's `request`.
+ *
+ * @example
+ * const transport: Transport = (input, init) => app.request(input, init);
+ */
+export type Transport = (
+  input: Request | URL | string,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
+/**
+ * A router param value: anything the client turns into a string with its `toString()`, such as a string, a number or a `Date`.
+ *
+ * @example
+ * const params: Record<string, Stringable> = { id: 7 };
+ */
+export interface Stringable {
+  toString(): string;
+}
+
 // #region internal
 
 /**
@@ -647,15 +668,6 @@ interface ClientKeys {
   readonly dynamic: ":";
   readonly wildcard: "**";
   readonly namedWildcard: "**:";
-}
-
-type Transport = (
-  input: Request | URL | string,
-  init?: RequestInit,
-) => Response | Promise<Response>;
-
-interface Stringable {
-  toString(): string;
 }
 
 type CallInit = FetchOptions & { routerParams?: EndpointRouterParams };

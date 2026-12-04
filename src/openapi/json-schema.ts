@@ -35,13 +35,21 @@ export type VendorJSONSchemaConverters = { readonly [vendor: string]: JSONSchema
 export type VendorLibraryOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 /**
+ * Which side of the validation a schema documents.
+ *
+ * @example
+ * const direction: SchemaDirection = "output";
+ */
+export type SchemaDirection = "input" | "output";
+
+/**
  * Options of {@link convertSchema}.
  *
  * @example
  * const options: ConvertSchemaOptions = { direction: "input", libraryOptions: { zod: { unrepresentable: "any" } } };
  */
 export interface ConvertSchemaOptions {
-  direction: "input" | "output";
+  direction: SchemaDirection;
   converters?: VendorJSONSchemaConverters;
   libraryOptions?: VendorLibraryOptions;
 }

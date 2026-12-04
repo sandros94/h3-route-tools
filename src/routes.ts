@@ -166,7 +166,6 @@ export interface EndpointsPlugin<R extends EndpointRecord = EndpointRecord> exte
 /**
  * A `defineEndpoints` record whose params schemas require `Needs`, keys no path of the record captures. A record nested under a param prefix receives the params of its full path, which can capture them. h3's `register()` refuses it: nest it in a record under a prefix capturing those keys.
  *
- * @internal
  * @example
  * const tenant = defineEndpoints({ "/x/:id": byTenantAndId }); // OpenEndpoints<..., "tenant">
  * const app = new H3().register(defineEndpoints({ "/p/:tenant": tenant }));

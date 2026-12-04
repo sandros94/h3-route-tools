@@ -12,7 +12,7 @@ import {
   extractComponents,
   resolveComponents,
 } from "./components.ts";
-import type { ComponentCollection, ExtractedSchema, SchemaDirection } from "./components.ts";
+import type { ComponentCollection, ExtractedSchema } from "./components.ts";
 import { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
 import type { Diagnostic, DiagnosticCode, DiagnosticConfig } from "./diagnostics.ts";
 import { ERROR_SCHEMAS } from "./error-schemas.ts";
@@ -20,6 +20,7 @@ import type { ErrorSchemaName } from "./error-schemas.ts";
 import { convertSchema, withoutDefaultDialect } from "./json-schema.ts";
 import type {
   JSONSchemaDocument,
+  SchemaDirection,
   VendorJSONSchemaConverters,
   VendorLibraryOptions,
 } from "./json-schema.ts";
@@ -107,7 +108,7 @@ export interface SchemaHookContext {
   readonly path: string;
   readonly method: string;
   readonly part: SchemaPart;
-  readonly direction: "input" | "output";
+  readonly direction: SchemaDirection;
   readonly vendor: string | undefined;
   readonly mediaType?: string;
   readonly status?: string;

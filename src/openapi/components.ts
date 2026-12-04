@@ -1,5 +1,5 @@
 import { isPlainObject } from "../_internal/object.ts";
-import type { JSONSchemaDocument } from "./json-schema.ts";
+import type { JSONSchemaDocument, SchemaDirection } from "./json-schema.ts";
 import { isEqual, setOwnProperty } from "./merge.ts";
 import { getChild, toPointer, toPointerSegments } from "./pointer.ts";
 import type { SchemaObject } from "./types.ts";
@@ -20,14 +20,6 @@ const MAP_KEYWORDS = new Set([
   "definitions",
   "dependentSchemas",
 ]);
-
-/**
- * Which side of the validation a schema documents.
- *
- * @example
- * const direction: SchemaDirection = "output";
- */
-export type SchemaDirection = "input" | "output";
 
 /**
  * A component body found in a schema, with the component names it refers to.
