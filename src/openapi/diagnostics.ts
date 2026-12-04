@@ -18,7 +18,7 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `params-mismatch`: a `validate.params` key the route does not capture
  * - `schema-unsupported`: a schema without JSON Schema, documented as `{}`
  * - `schema-conversion-failed`: a schema whose conversion threw, documented as `{}`
- * - `schema-ref-unresolved`: a parameter schema with a recursive reference, documented as `{}`
+ * - `schema-ref-unresolved`: a local reference that resolves to nothing, a `$dynamicRef`, or a recursive reference in a parameter or header schema, left out with its siblings kept
  * - `missing-response`: an operation declaring no response
  * - `component-conflict`: a component name given to different schemas, documented as the first
  * - `component-name-invalid`: a component name OpenAPI rejects, its schema inlined

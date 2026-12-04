@@ -12,6 +12,7 @@ import type {
   OpenAPIGeneratorConfig,
   OpenAPIRouteEntry,
 } from "../../src/openapi/index.ts";
+import { resolvePointer } from "../../src/openapi/pointer.ts";
 import { openAPIErrors } from "./oas-validator.ts";
 
 declare global {
@@ -523,6 +524,61 @@ describe("components", () => {
     expect(document.components!.schemas!.Event).toEqual({
       type: "object",
       properties: { n: { type: "integer" } },
+    });
+  });
+
+  describe("local references", () => {
+    function rawPost(schema: Record<string, unknown>) {
+      return defineEndpoint({
+        method: "POST",
+        raw: { body: { "application/json": schema } },
+
+        handler: () => null,
+      });
+    }
+
+    it("resolve an anchor inside the component", async () => {
+      const tagged = { type: "string" };
+      const Thing = {
+        openapiRef: "Thing",
+        type: "object",
+        properties: { a: { $ref: "#tag" } },
+        $defs: { Tag: { $anchor: "tag", ...tagged } },
+      };
+
+      const { document, diagnostics } = await generate([{ route: "/a", handler: rawPost(Thing) }]);
+
+      const component = document.components!.schemas!.Thing as Record<string, any>;
+      const pointer = decodeURI(component.properties.a.$ref.slice(1));
+      expect(pointer).toBe("/components/schemas/Thing/$defs/Tag");
+      expect(resolvePointer(document, { pointer })).toEqual(tagged);
+      expect(diagnostics).toEqual([]);
+    });
+
+    it("leave out a reference resolving to nothing, keeping its siblings", async () => {
+      const Thing = {
+        openapiRef: "Thing",
+        type: "object",
+        properties: { a: { $ref: "#/$defs/nope", type: "string" } },
+      };
+
+      const { document, diagnostics } = await generate([{ route: "/a", handler: rawPost(Thing) }]);
+
+      expect(document.components!.schemas!.Thing).toEqual({
+        type: "object",
+        properties: { a: { type: "string" } },
+      });
+      expect(diagnostics).toEqual([
+        {
+          code: "schema-ref-unresolved",
+          severity: "warning",
+          route: "/a",
+          method: "POST",
+          pointer: "/paths/~1a/post/requestBody/content/application~1json/schema",
+          message:
+            "the schema references '#/$defs/nope', which resolves to nothing: the reference is left out",
+        },
+      ]);
     });
   });
 

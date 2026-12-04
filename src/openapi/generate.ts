@@ -612,7 +612,7 @@ function hookSchema(
 }
 
 /**
- * Places a documented schema at `within`, its marked subschemas referring to their components. With `root`, the schema is a subschema of `root` whose local references are inlined.
+ * Places a documented schema at `within`, its marked subschemas referring to their components. With `root`, the schema is a subschema of `root` whose local references are inlined. `subject` names the schema in the diagnostics.
  */
 function extract(
   schema: SchemaObject,
@@ -623,7 +623,13 @@ function extract(
     part,
     within,
     root,
-  }: Parts & { part: SchemaPart; within: readonly string[]; root?: SchemaObject },
+    subject = "the schema",
+  }: Parts & {
+    part: SchemaPart;
+    within: readonly string[];
+    root?: SchemaObject;
+    subject?: string;
+  },
 ): ExtractedSchema {
   const result = extractComponents(schema, {
     collection: generator.components,
@@ -636,6 +642,17 @@ function extract(
       code: "component-name-invalid",
       within,
       message: `'${name}' is not a component name, which matches ${COMPONENT_NAME.source}: its schema is inlined`,
+    });
+  }
+  for (const { keyword, ref } of result.dangling) {
+    const outcome =
+      keyword === "$dynamicRef"
+        ? " dynamically, which this document cannot resolve"
+        : ", which resolves to nothing";
+    pending.push({
+      code: "schema-ref-unresolved",
+      within,
+      message: `${subject} references '${ref}'${outcome}: the reference is left out`,
     });
   }
   return result;
@@ -690,7 +707,13 @@ function objectParameters(
       });
       return [];
     }
-    const { schema: whole, unresolved } = extract(root, { ...parts, part, within, root });
+    const { schema: whole, unresolved } = extract(root, {
+      ...parts,
+      part,
+      within,
+      root,
+      subject: "the schema of parameter 'query'",
+    });
     if (unresolved) reportUnresolved(parts, { name: "query" });
     return [
       {
@@ -745,6 +768,7 @@ function parameter(
     part,
     within: ["parameters"],
     root,
+    subject: `the schema of parameter '${name}'`,
   });
   if (unresolved) reportUnresolved(parts, { name });
   const base = { name, in: location, ...(required && { required }) };
@@ -759,7 +783,7 @@ function reportUnresolved({ pending }: Parts, { name }: { name: string }): void 
   pending.push({
     code: "schema-ref-unresolved",
     within: ["parameters"],
-    message: `the schema of parameter '${name}' is recursive, which a parameter cannot reference: it is documented as {}`,
+    message: `the schema of parameter '${name}' is recursive, which a parameter cannot reference: the reference is left out`,
   });
 }
 
@@ -965,12 +989,13 @@ function responseHeaders(
       part: "headers",
       within,
       root,
+      subject: `the schema of response header '${name}' for ${status}`,
     });
     if (unresolved) {
       parts.pending.push({
         code: "schema-ref-unresolved",
         within,
-        message: `the schema of response header '${name}' for ${status} is recursive, which a header cannot reference: it is documented as {}`,
+        message: `the schema of response header '${name}' for ${status} is recursive, which a header cannot reference: the reference is left out`,
       });
     }
     const base: HeaderObject = required.includes(name) ? { required: true } : {};

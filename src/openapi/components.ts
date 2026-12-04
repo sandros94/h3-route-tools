@@ -83,14 +83,15 @@ export interface ExtractComponentsOptions<O> {
 }
 
 /**
- * The outcome of {@link extractComponents}. `invalid` lists the names inlined because OpenAPI rejects them, `unresolved` reports a recursive local reference inlined as `{}`.
+ * The outcome of {@link extractComponents}. `invalid` lists the names inlined because OpenAPI rejects them, `dangling` the references left out (a `$ref` resolving to nothing, or a `$dynamicRef`), and `unresolved` reports a recursive local reference of an inlined schema, left out too. A reference left out keeps its siblings.
  *
  * @example
- * const { schema, invalid, unresolved }: ExtractedSchema = extractComponents(json, options);
+ * const { schema, invalid, dangling, unresolved }: ExtractedSchema = extractComponents(json, options);
  */
 export interface ExtractedSchema {
   readonly schema: SchemaObject;
   readonly invalid: readonly string[];
+  readonly dangling: readonly { readonly keyword: "$ref" | "$dynamicRef"; readonly ref: string }[];
   readonly unresolved: boolean;
 }
 
@@ -127,6 +128,8 @@ const SUFFIXES = { input: "Input", output: "Output" } as const satisfies Record<
   SchemaDirection,
   string
 >;
+/** Keywords declaring a plain-name fragment, left out of the copies, whose references are JSON Pointers. */
+const ANCHOR_KEYWORDS = new Set(["$anchor", "$dynamicAnchor"]);
 /** Keywords holding instance data rather than subschemas. */
 const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples", "example"]);
 /** Keywords holding subschemas keyed by names, which may collide with keywords. */
@@ -163,11 +166,13 @@ interface State<O> {
   readonly marks: ReadonlyMap<unknown, string>;
   readonly claimed: Set<unknown>;
   readonly invalid: Set<string>;
+  /** The references left out, by keyword and reference. */
+  readonly dangling: Map<string, ExtractedSchema["dangling"][number]>;
   unresolved: boolean;
 }
 
 /**
- * Copies a schema, replacing each subschema marked with {@link OPENAPI_REF_KEY} with a reference to its component and claiming the component body in `collection`. Local references (`#`, `#/$defs/...`) follow their target: to its component when it is marked, else to where the definition is carried, next to the schema or inside the component referring to it.
+ * Copies a schema, replacing each subschema marked with {@link OPENAPI_REF_KEY} with a reference to its component and claiming the component body in `collection`. Local references (`#`, `#/$defs/...`, or a plain name declared by one `$anchor` or `$dynamicAnchor` of the schema resource) follow their target as a JSON Pointer: to its component when it is marked, else to where the definition is carried, next to the schema or inside the component referring to it. The copies leave `$anchor` and `$dynamicAnchor` out, outside nested `$id` resources, which are kept as written. A local reference resolving to nothing, and every `$dynamicRef`, whose dynamic scope the split into components changes, is left out, its siblings kept, and listed in `dangling`.
  *
  * @example
  * const { schema } = extractComponents(json, { collection, direction: "input", origin, at: "/paths/~1users/post/requestBody/content/application~1json/schema" });
@@ -184,6 +189,7 @@ export function extractComponents<O>(
     marks: marksOf(root),
     claimed: new Set(),
     invalid: new Set(),
+    dangling: new Map(),
     unresolved: false,
   };
   const context: Context =
@@ -193,6 +199,7 @@ export function extractComponents<O>(
   return {
     schema: withDefinitions(emit(schema, { context, state }), context) as SchemaObject,
     invalid: [...state.invalid],
+    dangling: [...state.dangling.values()],
     unresolved: state.unresolved,
   };
 }
@@ -308,14 +315,17 @@ interface Location {
   readonly chain: readonly unknown[];
 }
 
+/** Reads a JSON Pointer fragment, or a plain-name fragment as the subschema {@link findAnchor} finds. */
 function locate(root: unknown, { ref }: { ref: string }): Location | undefined {
   if (!ref.startsWith("#")) return undefined;
-  let segments: string[] | undefined;
+  let fragment: string;
   try {
-    segments = fromPointer(decodeURI(ref.slice(1)));
+    fragment = decodeURI(ref.slice(1));
   } catch {
     return undefined;
   }
+
+  const segments = fromPointer(fragment) ?? findAnchor(root, { name: fragment });
   if (!segments) return undefined;
   const definitions = isPlainObject(root) && isPlainObject(root.$defs) ? root.$defs : undefined;
   const [first, name, ...rest] = segments;
@@ -331,6 +341,30 @@ function locate(root: unknown, { ref }: { ref: string }): Location | undefined {
     chain.push(child);
   }
   return { definition, path, chain };
+}
+
+/** The segments of the one subschema of the root's resource declaring the plain name `name`, `undefined` for none or several. */
+function findAnchor(root: unknown, { name }: { name: string }): readonly string[] | undefined {
+  const anchored: (readonly string[])[] = [];
+  const visit = (node: unknown, at: readonly string[]): void => {
+    if (Array.isArray(node)) {
+      node.forEach((entry, index) => visit(entry, [...at, String(index)]));
+      return;
+    }
+    if (!isPlainObject(node) || (node !== root && typeof node.$id === "string")) return;
+    if ([...ANCHOR_KEYWORDS].some((keyword) => node[keyword] === name)) anchored.push(at);
+    for (const [key, value] of Object.entries(node)) {
+      if (DATA_KEYWORDS.has(key)) continue;
+      if (!MAP_KEYWORDS.has(key) || !isPlainObject(value)) {
+        visit(value, [...at, key]);
+        continue;
+      }
+      for (const [entry, subschema] of Object.entries(value)) visit(subschema, [...at, key, entry]);
+    }
+  };
+  visit(root, []);
+
+  return anchored.length === 1 ? anchored[0] : undefined;
 }
 
 interface Walk<O> {
@@ -353,9 +387,15 @@ function emit<O>(
   const label = node[OPENAPI_REF_KEY];
   if (typeof label === "string" && !COMPONENT_NAME.test(label)) state.invalid.add(label);
   const local = typeof node.$ref === "string" && node.$ref.startsWith("#") ? node.$ref : undefined;
+  const dynamic = typeof node.$dynamicRef === "string" ? node.$dynamicRef : undefined;
+  if (dynamic !== undefined) {
+    state.dangling.set(`$dynamicRef ${dynamic}`, { keyword: "$dynamicRef", ref: dynamic });
+  }
   const copy: Node = {};
   for (const [key, value] of Object.entries(node)) {
-    if (key === OPENAPI_REF_KEY || (key === "$ref" && local !== undefined)) continue;
+    if (key === OPENAPI_REF_KEY || ANCHOR_KEYWORDS.has(key)) continue;
+    if (key === "$ref" && local !== undefined) continue;
+    if (key === "$dynamicRef" && dynamic !== undefined) continue;
     if (key === "$defs" && node === state.root) continue;
     define(copy, {
       key,
@@ -375,11 +415,8 @@ function follow<O>(
 ): unknown {
   const location = locate(state.root, { ref });
   if (!location) {
-    if (context.kind === "component") return { $ref: ref, ...siblings };
-    if (context.kind === "site")
-      return { $ref: `#${encodeURI(context.at)}${ref.slice(1)}`, ...siblings };
-    state.unresolved = true;
-    return {};
+    state.dangling.set(`$ref ${ref}`, { keyword: "$ref", ref });
+    return siblings;
   }
   const { definition, path, chain } = location;
   const marked = chain.findLastIndex((node) => state.marks.has(node));
@@ -392,7 +429,7 @@ function follow<O>(
   if (context.kind === "inline") {
     if (context.resolving.includes(ref)) {
       state.unresolved = true;
-      return {};
+      return siblings;
     }
     const resolving = [...context.resolving, ref];
     const resolved = emit(chain.at(-1), { context: { kind: "inline", resolving }, state });
