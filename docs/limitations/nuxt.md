@@ -71,9 +71,9 @@ With rspack, the modules of Nuxt's build dir live under `node_modules/.virtual/`
 - **Instead:** import the name explicitly in the endpoint file, such as `import { NoteText } from "~~/shared/utils/notes"`.
 - **Upstream:** Nuxt's auto-import transform reaching the modules of its build dir under rspack, as its default `imports.transform.include` does under Vite and webpack.
 
-## `useEndpointSchemas` in a `.vue` file with `>` in a `<script>` attribute
+## `getEndpointSchemas` in a `.vue` file with `>` in a `<script>` attribute
 
-The module finds the `<script>` blocks of a `.vue` file as Nuxt does, ending the opening tag at its first `>`. A `>` inside an attribute value, as in `generic="T extends Record<string, unknown>"`, cuts the tag short, so the block cannot be parsed and a `.vue` file using `useEndpointSchemas` fails the build.
+The module finds the `<script>` blocks of a `.vue` file as Nuxt does, ending the opening tag at its first `>`. A `>` inside an attribute value, as in `generic="T extends Record<string, unknown>"`, cuts the tag short, so the block cannot be parsed and a `.vue` file using `getEndpointSchemas` fails the build.
 
 - **Instead:** keep `>` out of the attribute, such as with a type alias: `generic="T extends Fields"`, with `type Fields = Record<string, unknown>` declared in a `<script lang="ts">` block.
 - **Upstream:** Nuxt's `SFC_SCRIPT_RE` reading quoted attribute values.

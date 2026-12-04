@@ -20,7 +20,7 @@ import type {
   EndpointOperation,
   EndpointRoute,
   InferRoutes,
-  PrefixRoutes,
+  PrefixedRoutes,
 } from "../../src/routes.ts";
 import type {
   ErrorWire,
@@ -180,7 +180,7 @@ describe("ToFetchdts", () => {
       { message: string } | ValidationErrorWire | UnhandledErrorWire
     >();
 
-    type Mounted = ToFetchdts<PrefixRoutes<"/api", Routes>>;
+    type Mounted = ToFetchdts<PrefixedRoutes<"/api", Routes>>;
 
     expectTypeOf<TypedFetchResponseBody<Mounted, "/api/any", "PUT">>().toEqualTypeOf<"any">();
     expectTypeOf<TypedFetchResponseBody<Mounted, "/api", "GET">>().toEqualTypeOf<"root">();

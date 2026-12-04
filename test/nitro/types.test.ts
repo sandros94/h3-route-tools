@@ -478,10 +478,10 @@ describe("ParamsIssues", () => {
 
 describe("ShadowIssues", () => {
   type Issues<
-    Files,
-    Records extends string = never,
-    Route extends `/${string}` = "/api",
-  > = keyof ShadowIssues<Route, typeof record, Files, Records>;
+    TFiles,
+    TRecords extends string = never,
+    TRoute extends `/${string}` = "/api",
+  > = keyof ShadowIssues<TRoute, typeof record, TFiles, TRecords>;
   type NitroServes = "routeTools.register '/api': nitro serves";
 
   it("is unknown when nitro serves every record path by the record", () => {
@@ -640,9 +640,9 @@ describe("MethodIssues", () => {
 type Unresolved = typeof import("./fixtures/missing.ts");
 
 /** The body of the default response of an operation, or of its 200 response. */
-type ResponseOf<Operation> = Operation extends { response: { default: infer Body } }
+type ResponseOf<TOperation> = TOperation extends { response: { default: infer Body } }
   ? Body
-  : Operation extends { response: { 200: infer Body } }
+  : TOperation extends { response: { 200: infer Body } }
     ? Body
     : never;
 

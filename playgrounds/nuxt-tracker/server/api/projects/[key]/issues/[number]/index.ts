@@ -13,7 +13,7 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "An issue" },
-    validate: { response: { 200: Issue, 401: ApiError, 404: ApiError } },
+    validate: { response: { 200: Issue, 401: APIError, 404: APIError } },
     handler: (event) => {
       const { key, number } = getEndpointInput(event).params;
 
@@ -24,7 +24,7 @@ export default defineEndpoint({
     openapi: { summary: "Edit an issue: its fields, its status to close or reopen it" },
     validate: {
       body: IssuePatch,
-      response: { 200: Issue, 401: ApiError, 404: ApiError, 422: ApiError },
+      response: { 200: Issue, 401: APIError, 404: APIError, 422: APIError },
     },
     handler: async (event) => {
       const { key, number } = getEndpointInput(event).params;
@@ -37,7 +37,7 @@ export default defineEndpoint({
   },
   delete: {
     openapi: { summary: "Delete an issue, as the owner of its project" },
-    validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 204: z.null(), 401: APIError, 403: APIError, 404: APIError } },
     handler: async (event) => {
       const { key, number } = getEndpointInput(event).params;
       const project = await requireOwnProject(event, key);

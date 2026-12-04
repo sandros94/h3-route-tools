@@ -14,7 +14,7 @@ describe("client schemas of a registered record the extraction cannot read", () 
     const output = await captureBuildOutput("item.vue", "stock.vue", "tag.vue");
 
     expect(output).toContain(
-      "useEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas",
+      "getEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas",
     );
     // One warning for the parts an imported `validate` leaves out
     expect(
@@ -23,7 +23,7 @@ describe("client schemas of a registered record the extraction cannot read", () 
     // Only at the call of the route using it, not at another path of the same record
     expect(output.match(/`products`, used in/g)).toHaveLength(1);
     expect(output).toMatch(
-      /useEndpointSchemas: `products`, used in \S*record\.ts:\d+:\d+, is a server auto-import the app does not have, so this page fails to load the schemas of '\/api\/unread\/stock'/,
+      /getEndpointSchemas: `products`, used in \S*record\.ts:\d+:\d+, is a server auto-import the app does not have, so this page fails to load the schemas of '\/api\/unread\/stock'/,
     );
     // A shared util both sides auto-import is not one
     expect(output).not.toContain("`NoteText`, used in");
@@ -31,7 +31,7 @@ describe("client schemas of a registered record the extraction cannot read", () 
 
   it("fails the build at the call of a path a nested record it cannot read may serve", async () => {
     await expect(buildWithUnreadRecord("admin.vue")).rejects.toThrow(
-      "useEndpointSchemas: '/api/unread/admin/users' may be served by the record mounted at '/api/unread/admin', whose paths could not be read",
+      "getEndpointSchemas: '/api/unread/admin/users' may be served by the record mounted at '/api/unread/admin', whose paths could not be read",
     );
   });
 });

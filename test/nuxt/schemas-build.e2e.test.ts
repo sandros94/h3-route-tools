@@ -35,7 +35,7 @@ describe("client schemas in the build", () => {
     expect(existsSync(join(buildDir, "route-tools/schemas.d.ts"))).toBe(false);
     // The fixture's schemas page keeps its call, left without the auto-import
     expect(
-      await readMatchingScripts(join(buildDir, "output/public"), /useEndpointSchemas\(/),
+      await readMatchingScripts(join(buildDir, "output/public"), /getEndpointSchemas\(/),
     ).not.toEqual([]);
   });
 });

@@ -58,10 +58,10 @@ export function validate(
  * @example
  * return chain(handler(event), (value) => validateResponse(value, { event, operation }));
  */
-export function chain<T, R>(
+export function chain<T, TResult>(
   value: MaybePromise<T>,
-  next: (value: T) => MaybePromise<R>,
-): MaybePromise<R> {
+  next: (value: T) => MaybePromise<TResult>,
+): MaybePromise<TResult> {
   return typeof (value as Partial<Promise<T>> | undefined)?.then === "function"
     ? (value as Promise<T>).then(next)
     : next(value as T);

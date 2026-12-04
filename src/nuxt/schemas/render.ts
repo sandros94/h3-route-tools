@@ -140,7 +140,7 @@ export function renderSchemaModule(
 
   // A dev-only warning for each name the file does not import, when it is undefined where the module runs
   const globalChecks = [...globals.keys()].map((name) => {
-    const message = `useEndpointSchemas: \`${name}\`, used in ${file}, is not available in the app. If you need it in both the app and the server, move it to \`shared/utils/\`.`;
+    const message = `getEndpointSchemas: \`${name}\`, used in ${file}, is not available in the app. If you need it in both the app and the server, move it to \`shared/utils/\`.`;
 
     return `if (import.meta.dev && typeof ${name} === "undefined") console.warn(${JSON.stringify(message)});`;
   });

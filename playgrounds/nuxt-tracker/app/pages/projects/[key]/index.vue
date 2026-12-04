@@ -63,7 +63,7 @@ async function openIssue(event: SubmitEvent) {
 }
 
 // The file is checked with the endpoint's own schema before uploading it
-const importSchemas = useEndpointSchemas("/api/projects/:key/issues/import");
+const importSchemas = getEndpointSchemas("/api/projects/:key/issues/import");
 const importError = ref<string>();
 async function importIssues(event: SubmitEvent) {
   const form = event.currentTarget;

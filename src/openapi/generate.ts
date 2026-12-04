@@ -149,13 +149,13 @@ export type OpenAPIBaseDocument = Omit<OpenAPIObject, "openapi">;
  * The options of {@link generateOpenAPIDocument}. `jsonSchema` holds a converter for each vendor (`~standard.vendor`) whose schemas it converts, natively convertible ones included. Where a converter returns `undefined`, the native conversion is used. `libraryOptions` are passed to the converter of each vendor, and `diagnostics` overrides the severity of diagnostic codes.
  *
  * @example
- * const config: OpenAPIGeneratorConfig = {
+ * const options: OpenAPIGeneratorOptions = {
  *   document: { info: { title: "Tracker", version: "1.0.0" } },
  *   jsonSchema: { valibot: (schema) => toStandardJsonSchema(schema as GenericSchema) },
  *   diagnostics: { "missing-response": "off" },
  * };
  */
-export interface OpenAPIGeneratorConfig {
+export interface OpenAPIGeneratorOptions {
   document: OpenAPIBaseDocument;
   hooks?: OpenAPIHooks;
   jsonSchema?: VendorJSONSchemaConverters;
@@ -163,11 +163,14 @@ export interface OpenAPIGeneratorConfig {
   diagnostics?: DiagnosticConfig;
 }
 
+/** @deprecated Use {@link OpenAPIGeneratorOptions}. */
+export type OpenAPIGeneratorConfig = OpenAPIGeneratorOptions;
+
 /**
  * The generated document and what could not be documented exactly.
  *
  * @example
- * const { document, diagnostics }: GeneratedOpenAPIDocument = await generateOpenAPIDocument(entries, config);
+ * const { document, diagnostics }: GeneratedOpenAPIDocument = await generateOpenAPIDocument(entries, options);
  */
 export interface GeneratedOpenAPIDocument {
   document: OpenAPIObject;
@@ -201,14 +204,14 @@ export interface GeneratedOpenAPIDocument {
  */
 export async function generateOpenAPIDocument(
   entries: readonly OpenAPIRouteEntry[],
-  config: OpenAPIGeneratorConfig,
+  options: OpenAPIGeneratorOptions,
 ): Promise<GeneratedOpenAPIDocument> {
   const diagnostics: Diagnostic[] = [];
   const generator: Generator = {
-    config,
+    options,
     components: { claims: [], references: [] },
     report(code, diagnostic) {
-      const severity = config.diagnostics?.[code] ?? DIAGNOSTIC_SEVERITY[code];
+      const severity = options.diagnostics?.[code] ?? DIAGNOSTIC_SEVERITY[code];
       if (severity !== "off") diagnostics.push(withoutUndefined({ code, severity, ...diagnostic }));
     },
   };
@@ -589,7 +592,7 @@ export async function generateOpenAPIDocument(
 
   // The schemas documented once under `components.schemas`, a conflict reported on the operation that refers to it
   const { schemas, conflicts } = resolveComponents(generator.components, {
-    manual: Object.keys(config.document.components?.schemas ?? {}),
+    manual: Object.keys(options.document.components?.schemas ?? {}),
   });
   for (const { origin, name, first, split } of conflicts) {
     const documents = first ? `${first.site.method} ${first.site.route} documents first` : "";
@@ -608,7 +611,7 @@ export async function generateOpenAPIDocument(
   }
 
   // The `operationId` each operation of the base document owns
-  const { paths: basePaths, components: baseComponents, ...baseFields } = config.document;
+  const { paths: basePaths, components: baseComponents, ...baseFields } = options.document;
   const idOwners = new Map<string, OperationIdOwner>();
   for (const [path, pathItem] of Object.entries(basePaths ?? {})) {
     const baseOperations: (readonly [string, OperationObject | undefined])[] = [
@@ -642,7 +645,7 @@ export async function generateOpenAPIDocument(
     operationsByPath.set(path.path, pathOperations);
     const baseline = structuredClone(built);
     let customized = built;
-    const hook = config.hooks?.operation;
+    const hook = options.hooks?.operation;
     if (hook) {
       customized = hook(customized, { route: site.route, path: path.path, method }) ?? customized;
     }
@@ -770,7 +773,7 @@ export async function generateOpenAPIDocument(
 // #region internal
 
 interface Generator {
-  readonly config: OpenAPIGeneratorConfig;
+  readonly options: OpenAPIGeneratorOptions;
   readonly components: ComponentCollection<Origin>;
   report(code: DiagnosticCode, diagnostic: Omit<Diagnostic, "code" | "severity">): void;
 }
@@ -851,13 +854,13 @@ function convert(
     status,
   }: Pick<BuildContext, "generator"> & Omit<SchemaSite, "within">,
 ): ConvertedSchema {
-  const { config } = generator;
+  const { options } = generator;
   const direction = toDirection(part);
   const vendor = schema["~standard"].vendor;
   const conversion = convertSchema(schema, {
     direction,
-    converters: config.jsonSchema,
-    libraryOptions: config.libraryOptions,
+    converters: options.jsonSchema,
+    libraryOptions: options.libraryOptions,
   });
   if ("schema" in conversion) return { json: conversion.schema, direction, vendor };
 
@@ -911,7 +914,7 @@ function runSchemaHook(
   }: Omit<BuildContext, "pending"> &
     SchemaSite & { direction: SchemaDirection; vendor: string | undefined },
 ): SchemaObject {
-  const hook = generator.config.hooks?.schema;
+  const hook = generator.options.hooks?.schema;
   if (!hook) return schema;
 
   const copy = structuredClone(schema);

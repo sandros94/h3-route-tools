@@ -45,7 +45,7 @@ interface EmittedChunk {
   moduleIds: string[];
 }
 
-interface PackageJson {
+interface PackageJSON {
   exports: Record<string, { types: string; import: string }>;
   dependencies: Record<string, string>;
   peerDependencies: Record<string, string>;
@@ -108,10 +108,10 @@ describe("the package", () => {
 
   describe("package exports", () => {
     it("point at files emitted by the build", async () => {
-      const packageJson = await readPackageJson();
+      const packageJSON = await readPackageJSON();
 
       const emittedFiles = await Promise.all(
-        Object.values(packageJson.exports).flatMap((target) =>
+        Object.values(packageJSON.exports).flatMap((target) =>
           Object.values(target).map((file) =>
             readFile(join(outDir, relative("dist", file))).then(
               () => file,
@@ -121,7 +121,7 @@ describe("the package", () => {
         ),
       );
 
-      expect(Object.keys(packageJson.exports)).toEqual([
+      expect(Object.keys(packageJSON.exports)).toEqual([
         ".",
         "./internal",
         "./fetch",
@@ -193,11 +193,11 @@ describe("the package", () => {
 
   describe.each([
     { entry: "nitro/index.mjs", own: nitroDir, imports: [] },
-    { entry: "nuxt/index.mjs", own: nuxtDir, imports: ["h3-route-tools/nitro"] },
+    { entry: "nuxt/index.mjs", own: nuxtDir, imports: ["h3-route-tools/nitro/internal"] },
     {
       entry: "cli.mjs",
       own: join(srcDir, "cli.ts"),
-      imports: ["nitro/builder", "h3-route-tools/nitro"],
+      imports: ["nitro/builder", "h3-route-tools/nitro/internal"],
     },
   ])("$entry", ({ entry, own, imports }) => {
     it("is emitted as an entry chunk reaching no other entry", () => {
@@ -265,10 +265,10 @@ describe("the package", () => {
     });
 
     it("imports no package outside its dependencies, peers and own subpaths", async () => {
-      const packageJson = await readPackageJson();
+      const packageJSON = await readPackageJSON();
       const allowedPackages = new Set([
-        ...Object.keys(packageJson.dependencies),
-        ...Object.keys(packageJson.peerDependencies),
+        ...Object.keys(packageJSON.dependencies),
+        ...Object.keys(packageJSON.peerDependencies),
         "h3-route-tools",
       ]);
       // nitro and nuxt resolve these in the app that runs the generated or runtime code
@@ -296,7 +296,7 @@ describe("the package", () => {
   describe("the h3-route-tools bin", () => {
     // the build dir installed with the package's dependencies, outside the repo where `nitro` does not resolve
     beforeAll(async () => {
-      const { dependencies } = await readPackageJson();
+      const { dependencies } = await readPackageJSON();
       for (const name of Object.keys(dependencies)) {
         const target = join(outDir, "node_modules", name);
         await mkdir(dirname(target), { recursive: true });
@@ -305,7 +305,7 @@ describe("the package", () => {
     });
 
     it("is cli.mjs, an executable node script", async () => {
-      const { bin } = await readPackageJson();
+      const { bin } = await readPackageJSON();
       const cliPath = join(outDir, "cli.mjs");
 
       expect(bin).toEqual({ "h3-route-tools": "./dist/cli.mjs" });
@@ -400,6 +400,6 @@ async function readModuleCode(): Promise<Map<string, string>> {
   );
 }
 
-async function readPackageJson(): Promise<PackageJson> {
-  return JSON.parse(await readFile(join(rootDir, "package.json"), "utf8")) as PackageJson;
+async function readPackageJSON(): Promise<PackageJSON> {
+  return JSON.parse(await readFile(join(rootDir, "package.json"), "utf8")) as PackageJSON;
 }

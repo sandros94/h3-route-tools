@@ -12,7 +12,7 @@ import type {
   EndpointsPlugin,
   InferRoutes,
   OpenEndpoints,
-  PrefixRoutes,
+  PrefixedRoutes,
   RecordNeeds,
   RouteIssues,
   RouteMap,
@@ -91,9 +91,9 @@ describe("defineEndpoints", () => {
 
     const app = new H3().register(routes);
 
-    expect(await readJson(app, "/projects/web/issues")).toEqual([{ id: 1, title: "web" }]);
+    expect(await readJSON(app, "/projects/web/issues")).toEqual([{ id: 1, title: "web" }]);
     expect((await app.request("/health")).status).toBe(200);
-    expect(await readJson(app, "/echo", { method: "PUT" })).toEqual({ method: "PUT" });
+    expect(await readJSON(app, "/echo", { method: "PUT" })).toEqual({ method: "PUT" });
     expectTypeOf(routes).toExtend<H3Plugin>();
     expectTypeOf(app).toEqualTypeOf<H3>();
   });
@@ -163,8 +163,8 @@ describe("defineEndpoints", () => {
 
     const app = new H3().register(defineEndpoints({ "/f/:id/**": rest }));
 
-    expect(await readJson(app, "/f/1/a/b")).toEqual({ id: "1", 0: "a/b", _: "a/b" });
-    expect(await readJson(app, "/f/1")).toEqual({ id: "1" });
+    expect(await readJSON(app, "/f/1/a/b")).toEqual({ id: "1", 0: "a/b", _: "a/b" });
+    expect(await readJSON(app, "/f/1")).toEqual({ id: "1" });
     expectTypeOf<
       RouteIssues<{ "/f/:id/**": typeof rest; "/n/(\\d+)": typeof numbered }>
     >().toEqualTypeOf<{ "/f/:id/**": unknown; "/n/(\\d+)": unknown }>();
@@ -297,9 +297,9 @@ describe("defineEndpoints", () => {
         }),
       );
 
-      expect(await readJson(app, "/raw/a%20b")).toEqual({ name: "a%20b" });
-      expect(await readJson(app, "/decoded/a%20b")).toEqual({ name: "a b" });
-      expect(await readJson(app, "/nested/a%20b")).toEqual({ name: "a%20b" });
+      expect(await readJSON(app, "/raw/a%20b")).toEqual({ name: "a%20b" });
+      expect(await readJSON(app, "/decoded/a%20b")).toEqual({ name: "a b" });
+      expect(await readJSON(app, "/nested/a%20b")).toEqual({ name: "a%20b" });
     });
 
     it("accepts options without decodeParams, refuses decodeParams, which each endpoint sets", () => {
@@ -326,13 +326,13 @@ describe("defineEndpoints", () => {
 
     it("register under their path as prefix", async () => {
       const servedV1 = defineEndpoints({ "/health": health, "/": echo });
-      const servedApi = defineEndpoints({
+      const servedAPI = defineEndpoints({
         "/projects/:project/issues": projectIssues,
         "/v1": servedV1,
       });
 
       const served = new H3().register(
-        defineEndpoints({ "/api": servedApi, "/files/**:path": params }),
+        defineEndpoints({ "/api": servedAPI, "/files/**:path": params }),
       );
 
       expect(served["~routes"].map((route) => route.route)).toEqual([
@@ -343,7 +343,7 @@ describe("defineEndpoints", () => {
       ]);
       expect((await served.request("/api/v1/health")).status).toBe(200);
       expect((await served.request("/api/v1")).status).toBe(200);
-      expect(await readJson(served, "/files/a/b.txt")).toEqual({ path: "a/b.txt" });
+      expect(await readJSON(served, "/files/a/b.txt")).toEqual({ path: "a/b.txt" });
       expect((await served.request("/v1/health")).status).toBe(404);
     });
 
@@ -369,7 +369,7 @@ describe("defineEndpoints", () => {
 
     it("match nested records under a prefix", () => {
       expectTypeOf<Pick<App, "/api/v1/ping" | "/api/v1">>().toEqualTypeOf<
-        PrefixRoutes<"/api/v1", InferRoutes<typeof v1>>
+        PrefixedRoutes<"/api/v1", InferRoutes<typeof v1>>
       >();
     });
 
@@ -401,7 +401,7 @@ describe("defineEndpoints", () => {
     it("validate the params of their full path", async () => {
       const served = new H3().register(app);
 
-      expect(await readJson(served, "/p/acme/x/1")).toEqual({ tenant: "acme", id: "1" });
+      expect(await readJSON(served, "/p/acme/x/1")).toEqual({ tenant: "acme", id: "1" });
       expectTypeOf(served).toEqualTypeOf<H3>();
     });
 
@@ -636,7 +636,7 @@ describe("defineEndpoints", () => {
 
     it("follows sub-apps mounted with h3", async () => {
       const mounted = new H3().mount("/v2", new H3().register(v1));
-      const client = createEndpointFetch<PrefixRoutes<"/v2", InferRoutes<typeof v1>>>({
+      const client = createEndpointFetch<PrefixedRoutes<"/v2", InferRoutes<typeof v1>>>({
         fetch: mounted.request,
         retry: 0,
       });
@@ -804,16 +804,16 @@ describe("InferRoutes", () => {
   });
 });
 
-describe("PrefixRoutes", () => {
-  type Mounted = PrefixRoutes<"/api", InferRoutes<{ "/ping": typeof ping; "/": typeof ping }>>;
+describe("PrefixedRoutes", () => {
+  type Mounted = PrefixedRoutes<"/api", InferRoutes<{ "/ping": typeof ping; "/": typeof ping }>>;
 
   it("prefixes every path as a nested record does", () => {
     expectTypeOf<keyof Mounted>().toEqualTypeOf<"/api/ping" | "/api">();
     expectTypeOf<Mounted["/api/ping"]>().toEqualTypeOf<EndpointRoute<typeof ping, "/ping">>();
-    expectTypeOf<keyof PrefixRoutes<"/api/", Mounted>>().toEqualTypeOf<
+    expectTypeOf<keyof PrefixedRoutes<"/api/", Mounted>>().toEqualTypeOf<
       "/api/api/ping" | "/api/api"
     >();
-    expectTypeOf<PrefixRoutes<"/", Mounted>>().toEqualTypeOf<Mounted>();
+    expectTypeOf<PrefixedRoutes<"/", Mounted>>().toEqualTypeOf<Mounted>();
   });
 });
 
@@ -833,6 +833,6 @@ function createNameEndpoint(options: { decodeParams?: boolean } = {}) {
   });
 }
 
-async function readJson(app: H3, path: string, init?: RequestInit): Promise<unknown> {
+async function readJSON(app: H3, path: string, init?: RequestInit): Promise<unknown> {
   return (await app.request(path, init)).json();
 }

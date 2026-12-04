@@ -24,18 +24,23 @@ declare const endpointFetch: EndpointFetch<EndpointRoutes>;
  */
 export interface EndpointUseFetch {
   <
-    const P extends string,
-    const M extends FetchMethodName = "GET",
-    DataT = ResponseData<P, M>,
-    PickKeys extends KeysOf<DataT> = KeysOf<DataT>,
-    DefaultT = undefined,
+    const TPath extends string,
+    const TMethod extends FetchMethodName = "GET",
+    TData = ResponseData<TPath, TMethod>,
+    TPickKeys extends KeysOf<TData> = KeysOf<TData>,
+    TDefault = undefined,
   >(
-    path: MaybeRefOrGetter<P extends ClientArgs<P, M>[0] ? P : ClientArgs<P, M>[0]>,
+    path: MaybeRefOrGetter<
+      TPath extends ClientArgs<TPath, TMethod>[0] ? TPath : ClientArgs<TPath, TMethod>[0]
+    >,
     ...options: OptionArgs<
-      Tail<ClientArgs<P, M>>,
-      ComposableOptions<P, M, DataT, PickKeys, DefaultT>
+      Tail<ClientArgs<TPath, TMethod>>,
+      ComposableOptions<TPath, TMethod, TData, TPickKeys, TDefault>
     >
-  ): AsyncData<PickFrom<DataT, PickKeys> | DefaultT, NuxtError<ErrorData<P, M>> | undefined>;
+  ): AsyncData<
+    PickFrom<TData, TPickKeys> | TDefault,
+    NuxtError<ErrorData<TPath, TMethod>> | undefined
+  >;
 }
 
 /**
@@ -48,25 +53,29 @@ export declare const useEndpointFetch: EndpointUseFetch;
 
 // #region internal
 
-type ClientArgs<P extends string, M extends FetchMethodName> = Parameters<
-  typeof endpointFetch<P, M>
+type ClientArgs<TPath extends string, TMethod extends FetchMethodName> = Parameters<
+  typeof endpointFetch<TPath, TMethod>
 >;
 
-type ResponseData<P extends string, M extends FetchMethodName> = Awaited<
-  ReturnType<typeof endpointFetch<P, M>>
+type ResponseData<TPath extends string, TMethod extends FetchMethodName> = Awaited<
+  ReturnType<typeof endpointFetch<TPath, TMethod>>
 >;
 
-type RawResponse<P extends string, M extends FetchMethodName, E extends boolean> = Awaited<
-  ReturnType<typeof endpointFetch.raw<P, M, "json", E>>
->;
+type RawResponse<
+  TPath extends string,
+  TMethod extends FetchMethodName,
+  TIgnoreResponseError extends boolean,
+> = Awaited<ReturnType<typeof endpointFetch.raw<TPath, TMethod, "json", TIgnoreResponseError>>>;
 
-type ResponseBodies<R> = R extends { readonly _data?: infer D } ? D : never;
+type ResponseBodies<TResponses> = TResponses extends { readonly _data?: infer D } ? D : never;
 
 // A followed redirect fails with the error of its target, of any body
-type ErrorData<P extends string, M extends FetchMethodName> = [
-  Extract<RawResponse<P, M, false>, { readonly redirected: true }>,
+type ErrorData<TPath extends string, TMethod extends FetchMethodName> = [
+  Extract<RawResponse<TPath, TMethod, false>, { readonly redirected: true }>,
 ] extends [never]
-  ? ResponseBodies<Exclude<RawResponse<P, M, true>, RawResponse<P, M, false>>> extends infer D
+  ? ResponseBodies<
+      Exclude<RawResponse<TPath, TMethod, true>, RawResponse<TPath, TMethod, false>>
+    > extends infer D
     ? [D] extends [never]
       ? unknown
       : D
@@ -83,19 +92,19 @@ type ReactiveOptions<T> = {
 
 type Tail<T> = T extends [unknown, ...infer Rest] ? Rest : never;
 
-type OptionArgs<Rest, Extra> = Rest extends [options: infer O]
-  ? [options: ReactiveOptions<O> & Extra]
-  : Rest extends [options?: infer O]
-    ? [options?: ReactiveOptions<NonNullable<O>> & Extra]
+type OptionArgs<TRest, TExtra> = TRest extends [options: infer O]
+  ? [options: ReactiveOptions<O> & TExtra]
+  : TRest extends [options?: infer O]
+    ? [options?: ReactiveOptions<NonNullable<O>> & TExtra]
     : never;
 
 type ComposableOptions<
-  P extends string,
-  M extends FetchMethodName,
-  DataT,
-  PickKeys extends KeysOf<DataT>,
-  DefaultT,
-> = Omit<AsyncDataOptions<ResponseData<P, M>, DataT, PickKeys, DefaultT>, "watch"> &
-  Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: M; $fetch?: FetchInstance };
+  TPath extends string,
+  TMethod extends FetchMethodName,
+  TData,
+  TPickKeys extends KeysOf<TData>,
+  TDefault,
+> = Omit<AsyncDataOptions<ResponseData<TPath, TMethod>, TData, TPickKeys, TDefault>, "watch"> &
+  Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: TMethod; $fetch?: FetchInstance };
 
 // #endregion

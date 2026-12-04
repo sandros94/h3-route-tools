@@ -9,7 +9,7 @@ import { bindOperation, resolveOperationKey, shouldAllowHead } from "./route-met
  * Builds the h3 handler of an endpoint from its definition. A single-form endpoint runs its operation. A multi-form endpoint binds the event to the request method's operation and runs the top-level `middleware`, then dispatches on the request method to the declared operation (`405` otherwise, HEAD served by GET), which runs its own middleware layers and validation.
  *
  * @example
- * const handler = createEndpointHandler(buildEndpointDefinition(def), { middleware: def.middleware });
+ * const handler = createEndpointHandler(parseEndpointDefinition(def), { middleware: def.middleware });
  */
 export function createEndpointHandler(
   definition: EndpointDefinition,

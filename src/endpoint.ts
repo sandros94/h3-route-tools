@@ -26,7 +26,7 @@ import type {
   ValuesOf,
   Writable,
 } from "./_internal/types.ts";
-import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
+import { ENDPOINT_KEY, parseEndpointDefinition } from "./definition.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
@@ -189,12 +189,12 @@ export type EndpointMethod = MethodName | readonly [MethodName, ...MethodName[]]
  * @example
  * const title = async (req: EndpointRequest<{ title: string }>) => (await req.json()).title;
  */
-export interface EndpointRequest<Json = unknown> extends Omit<
+export interface EndpointRequest<TJSON = unknown> extends Omit<
   TypedServerRequest,
   "json" | "clone"
 > {
-  json: (() => Promise<Json>) & TypedServerRequest["json"];
-  clone: (() => EndpointRequest<Json>) & TypedServerRequest["clone"];
+  json: (() => Promise<TJSON>) & TypedServerRequest["json"];
+  clone: (() => EndpointRequest<TJSON>) & TypedServerRequest["clone"];
 }
 
 /**
@@ -204,12 +204,12 @@ export interface EndpointRequest<Json = unknown> extends Omit<
  * type Parts = ValidatedInput<{ params: typeof IssueParams }>; // { params: { id: number } }
  * type Body = ValidatedInput<{ body: typeof NewIssue }>; // { body: () => Promise<{ title: string }> }
  */
-export type ValidatedInput<V> = {
+export type ValidatedInput<TValidate> = {
   -readonly [
-    K in keyof V as K extends "params" | "query" | "headers" | "body" ? K : never
+    K in keyof TValidate as K extends "params" | "query" | "headers" | "body" ? K : never
   ]-?: K extends "body"
-    ? () => Promise<OutputOf<ValuesOf<BodySchemas<Exclude<V[K], undefined>>>>>
-    : OutputOf<Exclude<V[K], undefined>>;
+    ? () => Promise<OutputOf<ValuesOf<BodySchemas<Exclude<TValidate[K], undefined>>>>>
+    : OutputOf<Exclude<TValidate[K], undefined>>;
 };
 
 /**
@@ -218,8 +218,8 @@ export type ValidatedInput<V> = {
  * @example
  * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
  */
-export type EndpointEvent<V extends EndpointValidate = {}> = WithJSONBody<V> & {
-  readonly context: { readonly validated: ValidatedInput<V> };
+export type EndpointEvent<TValidate extends EndpointValidate = {}> = WithJSONBody<TValidate> & {
+  readonly context: { readonly validated: ValidatedInput<TValidate> };
 };
 
 /**
@@ -230,10 +230,10 @@ export type EndpointEvent<V extends EndpointValidate = {}> = WithJSONBody<V> & {
  * @example
  * type Return = HandlerReturn<{ response: typeof Issue }, {}>;
  */
-export type HandlerReturn<V, St> =
-  HasRawResponse<St> extends true
+export type HandlerReturn<TValidate, TRaw> =
+  HasRawResponse<TRaw> extends true
     ? unknown
-    : V extends { response: infer Rs }
+    : TValidate extends { response: infer Rs }
       ? MaybePromise<ResponseInput<Rs>>
       : unknown;
 
@@ -241,31 +241,39 @@ export type HandlerReturn<V, St> =
  * A single-form endpoint definition.
  *
  * @example
- * const def: SingleEndpointDef = { method: "GET", handler: () => "ok" };
+ * const def: SingleEndpointDefinition = { method: "GET", handler: () => "ok" };
  */
-export interface SingleEndpointDef<
-  V extends EndpointValidate = EndpointValidate,
-  M extends EndpointMethod | undefined = EndpointMethod | undefined,
-  St extends EndpointRaw = EndpointRaw,
-  R = unknown,
+export interface SingleEndpointDefinition<
+  TValidate extends EndpointValidate = EndpointValidate,
+  TMethod extends EndpointMethod | undefined = EndpointMethod | undefined,
+  TRaw extends EndpointRaw = EndpointRaw,
+  TReturn = unknown,
 > {
-  method?: M;
+  method?: TMethod;
   /**
    * Passes `validate.params` the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
   decodeParams?: boolean;
-  validate?: V &
-    CheckValidate<V, EndpointValidate> &
-    CheckBodyless<V, M> &
+  validate?: TValidate &
+    CheckValidate<TValidate, EndpointValidate> &
+    CheckBodyless<TValidate, TMethod> &
     Pick<EndpointValidate, "onError">;
-  raw?: St & CheckRaw<St> & CheckBodyless<St, M>;
+  raw?: TRaw & CheckRaw<TRaw> & CheckBodyless<TRaw, TMethod>;
   /**
    * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
-  handler: (event: EndpointEvent<V>) => R;
+  handler: (event: EndpointEvent<TValidate>) => TReturn;
 }
+
+/** @deprecated Use {@link SingleEndpointDefinition}. */
+export type SingleEndpointDef<
+  TValidate extends EndpointValidate = EndpointValidate,
+  TMethod extends EndpointMethod | undefined = EndpointMethod | undefined,
+  TRaw extends EndpointRaw = EndpointRaw,
+  TReturn = unknown,
+> = SingleEndpointDefinition<TValidate, TMethod, TRaw, TReturn>;
 
 /**
  * The schemas of one method of a multi-method endpoint: its own over the shared ones, as {@link SharedValidate} describes.
@@ -273,31 +281,39 @@ export interface SingleEndpointDef<
  * @example
  * type Get = MergedValidate<{ params: typeof IssueParams }, { query: typeof ListQuery }>;
  */
-export type MergedValidate<Shared, Own> = Omit<Shared, keyof Own | "response"> &
-  Omit<Own, "response"> &
-  MergedResponse<Shared, Own>;
+export type MergedValidate<TShared, TOwn> = Omit<TShared, keyof TOwn | "response"> &
+  Omit<TOwn, "response"> &
+  MergedResponse<TShared, TOwn>;
 
 /**
  * One method of a multi-form endpoint. Its schemas apply over the endpoint's shared ones.
  *
  * @example
- * const get: MethodEndpointDef = { validate: { query: ListQuery }, handler: () => [] };
+ * const get: MethodEndpointDefinition = { validate: { query: ListQuery }, handler: () => [] };
  */
-export interface MethodEndpointDef<
-  V extends MethodValidate = MethodValidate,
-  St extends EndpointRaw = EndpointRaw,
-  R = unknown,
-  Shared extends SharedValidate = SharedValidate,
+export interface MethodEndpointDefinition<
+  TValidate extends MethodValidate = MethodValidate,
+  TRaw extends EndpointRaw = EndpointRaw,
+  TReturn = unknown,
+  TShared extends SharedValidate = SharedValidate,
 > {
-  validate?: V & CheckValidate<V, MethodValidate> & Pick<MethodValidate, "onError">;
-  raw?: St & CheckRaw<St>;
+  validate?: TValidate & CheckValidate<TValidate, MethodValidate> & Pick<MethodValidate, "onError">;
+  raw?: TRaw & CheckRaw<TRaw>;
   /**
    * Runs once the request method matches, before the request is validated, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
-  handler: (event: EndpointEvent<MergedValidate<Shared, V>>) => R;
+  handler: (event: EndpointEvent<MergedValidate<TShared, TValidate>>) => TReturn;
 }
+
+/** @deprecated Use {@link MethodEndpointDefinition}. */
+export type MethodEndpointDef<
+  TValidate extends MethodValidate = MethodValidate,
+  TRaw extends EndpointRaw = EndpointRaw,
+  TReturn = unknown,
+  TShared extends SharedValidate = SharedValidate,
+> = MethodEndpointDefinition<TValidate, TRaw, TReturn, TShared>;
 
 /**
  * The declared types of one operation: its schemas, route `params` included, its raw bodies and statuses, and its handler return.
@@ -305,10 +321,14 @@ export interface MethodEndpointDef<
  * @example
  * type Get = OperationTypes<{ query: typeof ListQuery }, {}, Issue[]>;
  */
-export interface OperationTypes<V = EndpointValidate, St = EndpointRaw, R = unknown> {
-  readonly validate: V;
-  readonly raw: St;
-  readonly return: R;
+export interface OperationTypes<
+  TValidate = EndpointValidate,
+  TRaw = EndpointRaw,
+  TReturn = unknown,
+> {
+  readonly validate: TValidate;
+  readonly raw: TRaw;
+  readonly return: TReturn;
 }
 
 /**
@@ -335,12 +355,12 @@ export type EndpointForm = "single" | "multi";
  * type Wire = NonNullable<(typeof endpoint)["~endpoint"]["~types"]>["wire"];
  */
 export interface EndpointTypes<
-  Ops extends OperationMap = OperationMap,
-  Form extends EndpointForm = EndpointForm,
+  TOperations extends OperationMap = OperationMap,
+  TForm extends EndpointForm = EndpointForm,
 > {
-  readonly form: Form;
-  readonly operations: Ops;
-  readonly wire: EndpointWire<Ops>;
+  readonly form: TForm;
+  readonly operations: TOperations;
+  readonly wire: EndpointWire<TOperations>;
 }
 
 /**
@@ -357,7 +377,7 @@ export interface EndpointTypes<
  */
 export interface OperationDefinition extends Readonly<
   Pick<EndpointValidate, "params" | "query" | "headers" | "onError"> &
-    Pick<SingleEndpointDef, "decodeParams">
+    Pick<SingleEndpointDefinition, "decodeParams">
 > {
   readonly body?: MediaTypeSchemas;
   readonly response?: StatusSchemas;
@@ -376,15 +396,15 @@ export interface OperationDefinition extends Readonly<
  * const { form, method, operations } = getEndpointDefinition(issues);
  */
 export interface EndpointDefinition<
-  Ops extends OperationMap = OperationMap,
-  Form extends EndpointForm = EndpointForm,
-  Method extends readonly HTTPMethod[] | undefined = DefinitionMethod<Ops>,
+  TOperations extends OperationMap = OperationMap,
+  TForm extends EndpointForm = EndpointForm,
+  TMethod extends readonly HTTPMethod[] | undefined = DefinitionMethod<TOperations>,
 > {
   readonly "version": 1;
-  readonly "form": Form;
-  readonly "method": Method;
-  readonly "operations": { readonly [M in keyof Ops]: OperationDefinition };
-  readonly "~types"?: EndpointTypes<Ops, Form>;
+  readonly "form": TForm;
+  readonly "method": TMethod;
+  readonly "operations": { readonly [M in keyof TOperations]: OperationDefinition };
+  readonly "~types"?: EndpointTypes<TOperations, TForm>;
 }
 
 /**
@@ -398,8 +418,8 @@ export interface EndpointDefinition<
  * type Get = OperationWire<Operations["GET"]>;
  * const query: Get["query"] = { limit: 10 };
  */
-export type OperationWire<Op> =
-  Op extends OperationTypes<infer V, infer St, infer R>
+export type OperationWire<TOperation> =
+  TOperation extends OperationTypes<infer V, infer St, infer R>
     ? {
         params: ClientInput<PartInput<V, "params">, "path">;
         query: ClientInput<PartInput<V, "query">, "query">;
@@ -416,8 +436,8 @@ export type OperationWire<Op> =
  * @example
  * type Wire = EndpointWire<Operations>; // { GET: OperationWire<...>; POST: ... }
  */
-export type EndpointWire<Ops extends OperationMap> = {
-  [M in keyof Ops]: OperationWire<NonNullable<Ops[M]>>;
+export type EndpointWire<TOperations extends OperationMap> = {
+  [M in keyof TOperations]: OperationWire<NonNullable<TOperations[M]>>;
 };
 
 /**
@@ -426,10 +446,10 @@ export type EndpointWire<Ops extends OperationMap> = {
  * @example
  * type Req = EndpointClientRequest<Operations>;
  */
-export type EndpointClientRequest<Ops extends OperationMap> = {
-  body: ClientRequests<Ops>["body"];
-  query: ClientRequests<Ops>["query"];
-  headers: ClientRequests<Ops>["headers"];
+export type EndpointClientRequest<TOperations extends OperationMap> = {
+  body: ClientRequests<TOperations>["body"];
+  query: ClientRequests<TOperations>["query"];
+  headers: ClientRequests<TOperations>["headers"];
 };
 
 /**
@@ -438,9 +458,9 @@ export type EndpointClientRequest<Ops extends OperationMap> = {
  * @example
  * type Res = EndpointResponse<Operations>;
  */
-export type EndpointResponse<Ops extends OperationMap> = {
-  [M in keyof Ops]-?: ValuesOf<Responses<NonNullable<Ops[M]>>>;
-}[keyof Ops];
+export type EndpointResponse<TOperations extends OperationMap> = {
+  [M in keyof TOperations]-?: ValuesOf<Responses<NonNullable<TOperations[M]>>>;
+}[keyof TOperations];
 
 /**
  * An endpoint: an h3 handler that carries its operation types.
@@ -449,10 +469,10 @@ export type EndpointResponse<Ops extends OperationMap> = {
  * const app = new H3().get("/issues", endpoint satisfies Endpoint<OperationMap>);
  */
 export type Endpoint<
-  Ops extends OperationMap,
-  Form extends EndpointForm = EndpointForm,
-> = EventHandlerWithFetch<EndpointClientRequest<Ops>, EndpointResponse<Ops>> & {
-  readonly "~endpoint": EndpointDefinition<Ops, Form>;
+  TOperations extends OperationMap,
+  TForm extends EndpointForm = EndpointForm,
+> = EventHandlerWithFetch<EndpointClientRequest<TOperations>, EndpointResponse<TOperations>> & {
+  readonly "~endpoint": EndpointDefinition<TOperations, TForm>;
 };
 
 /**
@@ -471,62 +491,141 @@ export type AnyEndpoint = EventHandlerWithFetch<any, any> & {
  * @example
  * const def = { validate: { params: IssueParams }, get: { handler: () => issue }, delete: { handler: remove } };
  */
-export interface MultiEndpointDef<
-  VS extends SharedValidate = SharedValidate,
-  VGet extends MethodValidate = MethodValidate,
-  SGet extends EndpointRaw = EndpointRaw,
-  RGet = unknown,
-  VHead extends MethodValidate = MethodValidate,
-  SHead extends EndpointRaw = EndpointRaw,
-  RHead = unknown,
-  VPatch extends MethodValidate = MethodValidate,
-  SPatch extends EndpointRaw = EndpointRaw,
-  RPatch = unknown,
-  VPost extends MethodValidate = MethodValidate,
-  SPost extends EndpointRaw = EndpointRaw,
-  RPost = unknown,
-  VPut extends MethodValidate = MethodValidate,
-  SPut extends EndpointRaw = EndpointRaw,
-  RPut = unknown,
-  VDelete extends MethodValidate = MethodValidate,
-  SDelete extends EndpointRaw = EndpointRaw,
-  RDelete = unknown,
-  VConnect extends MethodValidate = MethodValidate,
-  SConnect extends EndpointRaw = EndpointRaw,
-  RConnect = unknown,
-  VOptions extends MethodValidate = MethodValidate,
-  SOptions extends EndpointRaw = EndpointRaw,
-  ROptions = unknown,
-  VTrace extends MethodValidate = MethodValidate,
-  STrace extends EndpointRaw = EndpointRaw,
-  RTrace = unknown,
-  VQuery extends MethodValidate = MethodValidate,
-  SQuery extends EndpointRaw = EndpointRaw,
-  RQuery = unknown,
+export interface MultiEndpointDefinition<
+  TSharedValidate extends SharedValidate = SharedValidate,
+  TGetValidate extends MethodValidate = MethodValidate,
+  TGetRaw extends EndpointRaw = EndpointRaw,
+  TGetReturn = unknown,
+  THeadValidate extends MethodValidate = MethodValidate,
+  THeadRaw extends EndpointRaw = EndpointRaw,
+  THeadReturn = unknown,
+  TPatchValidate extends MethodValidate = MethodValidate,
+  TPatchRaw extends EndpointRaw = EndpointRaw,
+  TPatchReturn = unknown,
+  TPostValidate extends MethodValidate = MethodValidate,
+  TPostRaw extends EndpointRaw = EndpointRaw,
+  TPostReturn = unknown,
+  TPutValidate extends MethodValidate = MethodValidate,
+  TPutRaw extends EndpointRaw = EndpointRaw,
+  TPutReturn = unknown,
+  TDeleteValidate extends MethodValidate = MethodValidate,
+  TDeleteRaw extends EndpointRaw = EndpointRaw,
+  TDeleteReturn = unknown,
+  TConnectValidate extends MethodValidate = MethodValidate,
+  TConnectRaw extends EndpointRaw = EndpointRaw,
+  TConnectReturn = unknown,
+  TOptionsValidate extends MethodValidate = MethodValidate,
+  TOptionsRaw extends EndpointRaw = EndpointRaw,
+  TOptionsReturn = unknown,
+  TTraceValidate extends MethodValidate = MethodValidate,
+  TTraceRaw extends EndpointRaw = EndpointRaw,
+  TTraceReturn = unknown,
+  TQueryValidate extends MethodValidate = MethodValidate,
+  TQueryRaw extends EndpointRaw = EndpointRaw,
+  TQueryReturn = unknown,
 > {
   /**
    * Passes every method's params schema the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
   decodeParams?: boolean;
-  validate?: VS &
-    CheckValidate<VS, SharedValidate, Refusal<"sharedValidateKey">> &
+  validate?: TSharedValidate &
+    CheckValidate<TSharedValidate, SharedValidate, Refusal<"sharedValidateKey">> &
     Pick<SharedValidate, "onError">;
   /**
    * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
   middleware?: Middleware[];
   openapi?: OpenAPIOperationOverride;
-  get?: MethodEndpointDef<VGet, SGet, RGet, VS> & BodylessDef<VGet, SGet>;
-  head?: MethodEndpointDef<VHead, SHead, RHead, VS> & BodylessDef<VHead, SHead>;
-  patch?: MethodEndpointDef<VPatch, SPatch, RPatch, VS>;
-  post?: MethodEndpointDef<VPost, SPost, RPost, VS>;
-  put?: MethodEndpointDef<VPut, SPut, RPut, VS>;
-  delete?: MethodEndpointDef<VDelete, SDelete, RDelete, VS>;
-  connect?: MethodEndpointDef<VConnect, SConnect, RConnect, VS>;
-  options?: MethodEndpointDef<VOptions, SOptions, ROptions, VS>;
-  trace?: MethodEndpointDef<VTrace, STrace, RTrace, VS>;
-  query?: MethodEndpointDef<VQuery, SQuery, RQuery, VS>;
+  get?: MethodEndpointDefinition<TGetValidate, TGetRaw, TGetReturn, TSharedValidate> &
+    BodylessDef<TGetValidate, TGetRaw>;
+  head?: MethodEndpointDefinition<THeadValidate, THeadRaw, THeadReturn, TSharedValidate> &
+    BodylessDef<THeadValidate, THeadRaw>;
+  patch?: MethodEndpointDefinition<TPatchValidate, TPatchRaw, TPatchReturn, TSharedValidate>;
+  post?: MethodEndpointDefinition<TPostValidate, TPostRaw, TPostReturn, TSharedValidate>;
+  put?: MethodEndpointDefinition<TPutValidate, TPutRaw, TPutReturn, TSharedValidate>;
+  delete?: MethodEndpointDefinition<TDeleteValidate, TDeleteRaw, TDeleteReturn, TSharedValidate>;
+  connect?: MethodEndpointDefinition<
+    TConnectValidate,
+    TConnectRaw,
+    TConnectReturn,
+    TSharedValidate
+  >;
+  options?: MethodEndpointDefinition<
+    TOptionsValidate,
+    TOptionsRaw,
+    TOptionsReturn,
+    TSharedValidate
+  >;
+  trace?: MethodEndpointDefinition<TTraceValidate, TTraceRaw, TTraceReturn, TSharedValidate>;
+  query?: MethodEndpointDefinition<TQueryValidate, TQueryRaw, TQueryReturn, TSharedValidate>;
 }
+
+/** @deprecated Use {@link MultiEndpointDefinition}. */
+export type MultiEndpointDef<
+  TSharedValidate extends SharedValidate = SharedValidate,
+  TGetValidate extends MethodValidate = MethodValidate,
+  TGetRaw extends EndpointRaw = EndpointRaw,
+  TGetReturn = unknown,
+  THeadValidate extends MethodValidate = MethodValidate,
+  THeadRaw extends EndpointRaw = EndpointRaw,
+  THeadReturn = unknown,
+  TPatchValidate extends MethodValidate = MethodValidate,
+  TPatchRaw extends EndpointRaw = EndpointRaw,
+  TPatchReturn = unknown,
+  TPostValidate extends MethodValidate = MethodValidate,
+  TPostRaw extends EndpointRaw = EndpointRaw,
+  TPostReturn = unknown,
+  TPutValidate extends MethodValidate = MethodValidate,
+  TPutRaw extends EndpointRaw = EndpointRaw,
+  TPutReturn = unknown,
+  TDeleteValidate extends MethodValidate = MethodValidate,
+  TDeleteRaw extends EndpointRaw = EndpointRaw,
+  TDeleteReturn = unknown,
+  TConnectValidate extends MethodValidate = MethodValidate,
+  TConnectRaw extends EndpointRaw = EndpointRaw,
+  TConnectReturn = unknown,
+  TOptionsValidate extends MethodValidate = MethodValidate,
+  TOptionsRaw extends EndpointRaw = EndpointRaw,
+  TOptionsReturn = unknown,
+  TTraceValidate extends MethodValidate = MethodValidate,
+  TTraceRaw extends EndpointRaw = EndpointRaw,
+  TTraceReturn = unknown,
+  TQueryValidate extends MethodValidate = MethodValidate,
+  TQueryRaw extends EndpointRaw = EndpointRaw,
+  TQueryReturn = unknown,
+> = MultiEndpointDefinition<
+  TSharedValidate,
+  TGetValidate,
+  TGetRaw,
+  TGetReturn,
+  THeadValidate,
+  THeadRaw,
+  THeadReturn,
+  TPatchValidate,
+  TPatchRaw,
+  TPatchReturn,
+  TPostValidate,
+  TPostRaw,
+  TPostReturn,
+  TPutValidate,
+  TPutRaw,
+  TPutReturn,
+  TDeleteValidate,
+  TDeleteRaw,
+  TDeleteReturn,
+  TConnectValidate,
+  TConnectRaw,
+  TConnectReturn,
+  TOptionsValidate,
+  TOptionsRaw,
+  TOptionsReturn,
+  TTraceValidate,
+  TTraceRaw,
+  TTraceReturn,
+  TQueryValidate,
+  TQueryRaw,
+  TQueryReturn
+>;
 
 /**
  * The input of an endpoint's handler event: the validated `params`, `query` and `headers`, a `body` reader resolving to the body OUTPUT, and the request. Parts without a schema hold h3's raw values.
@@ -534,12 +633,12 @@ export interface MultiEndpointDef<
  * @example
  * type Input = EndpointInput<EndpointEvent<{ params: typeof IssueParams }>>;
  */
-export interface EndpointInput<E extends H3Event = H3Event> {
-  params: PartOr<ValidatedOf<E>, "params", NonNullable<H3EventContext["params"]>>;
-  query: PartOr<ValidatedOf<E>, "query", NonNullable<EventHandlerRequest["query"]>>;
-  headers: PartOr<ValidatedOf<E>, "headers", Record<string, string>>;
-  body: PartOr<ValidatedOf<E>, "body", () => Promise<unknown>>;
-  req: E["req"];
+export interface EndpointInput<TEvent extends H3Event = H3Event> {
+  params: PartOr<ValidatedOf<TEvent>, "params", NonNullable<H3EventContext["params"]>>;
+  query: PartOr<ValidatedOf<TEvent>, "query", NonNullable<EventHandlerRequest["query"]>>;
+  headers: PartOr<ValidatedOf<TEvent>, "headers", Record<string, string>>;
+  body: PartOr<ValidatedOf<TEvent>, "body", () => Promise<unknown>>;
+  req: TEvent["req"];
 }
 
 /**
@@ -561,123 +660,148 @@ export interface EndpointInput<E extends H3Event = H3Event> {
  * });
  */
 export function defineEndpoint<
-  const V extends EndpointValidate = {},
-  const M extends EndpointMethod | undefined = undefined,
-  const St extends EndpointRaw = {},
-  const R extends HandlerReturn<V, St> | Absent = Absent,
-  const VS extends SharedValidate = {},
-  const VGet extends MethodValidate = {},
-  const SGet extends EndpointRaw = {},
-  const RGet extends HandlerReturn<MergedValidate<VS, VGet>, SGet> | Absent = Absent,
-  const VHead extends MethodValidate = {},
-  const SHead extends EndpointRaw = {},
-  const RHead extends HandlerReturn<MergedValidate<VS, VHead>, SHead> | Absent = Absent,
-  const VPatch extends MethodValidate = {},
-  const SPatch extends EndpointRaw = {},
-  const RPatch extends HandlerReturn<MergedValidate<VS, VPatch>, SPatch> | Absent = Absent,
-  const VPost extends MethodValidate = {},
-  const SPost extends EndpointRaw = {},
-  const RPost extends HandlerReturn<MergedValidate<VS, VPost>, SPost> | Absent = Absent,
-  const VPut extends MethodValidate = {},
-  const SPut extends EndpointRaw = {},
-  const RPut extends HandlerReturn<MergedValidate<VS, VPut>, SPut> | Absent = Absent,
-  const VDelete extends MethodValidate = {},
-  const SDelete extends EndpointRaw = {},
-  const RDelete extends HandlerReturn<MergedValidate<VS, VDelete>, SDelete> | Absent = Absent,
-  const VConnect extends MethodValidate = {},
-  const SConnect extends EndpointRaw = {},
-  const RConnect extends HandlerReturn<MergedValidate<VS, VConnect>, SConnect> | Absent = Absent,
-  const VOptions extends MethodValidate = {},
-  const SOptions extends EndpointRaw = {},
-  const ROptions extends HandlerReturn<MergedValidate<VS, VOptions>, SOptions> | Absent = Absent,
-  const VTrace extends MethodValidate = {},
-  const STrace extends EndpointRaw = {},
-  const RTrace extends HandlerReturn<MergedValidate<VS, VTrace>, STrace> | Absent = Absent,
-  const VQuery extends MethodValidate = {},
-  const SQuery extends EndpointRaw = {},
-  const RQuery extends HandlerReturn<MergedValidate<VS, VQuery>, SQuery> | Absent = Absent,
-  const H = unknown,
+  const TValidate extends EndpointValidate = {},
+  const TMethod extends EndpointMethod | undefined = undefined,
+  const TRaw extends EndpointRaw = {},
+  const TReturn extends HandlerReturn<TValidate, TRaw> | Absent = Absent,
+  const TSharedValidate extends SharedValidate = {},
+  const TGetValidate extends MethodValidate = {},
+  const TGetRaw extends EndpointRaw = {},
+  const TGetReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TGetValidate>, TGetRaw>
+    | Absent = Absent,
+  const THeadValidate extends MethodValidate = {},
+  const THeadRaw extends EndpointRaw = {},
+  const THeadReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, THeadValidate>, THeadRaw>
+    | Absent = Absent,
+  const TPatchValidate extends MethodValidate = {},
+  const TPatchRaw extends EndpointRaw = {},
+  const TPatchReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TPatchValidate>, TPatchRaw>
+    | Absent = Absent,
+  const TPostValidate extends MethodValidate = {},
+  const TPostRaw extends EndpointRaw = {},
+  const TPostReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TPostValidate>, TPostRaw>
+    | Absent = Absent,
+  const TPutValidate extends MethodValidate = {},
+  const TPutRaw extends EndpointRaw = {},
+  const TPutReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TPutValidate>, TPutRaw>
+    | Absent = Absent,
+  const TDeleteValidate extends MethodValidate = {},
+  const TDeleteRaw extends EndpointRaw = {},
+  const TDeleteReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TDeleteValidate>, TDeleteRaw>
+    | Absent = Absent,
+  const TConnectValidate extends MethodValidate = {},
+  const TConnectRaw extends EndpointRaw = {},
+  const TConnectReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TConnectValidate>, TConnectRaw>
+    | Absent = Absent,
+  const TOptionsValidate extends MethodValidate = {},
+  const TOptionsRaw extends EndpointRaw = {},
+  const TOptionsReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TOptionsValidate>, TOptionsRaw>
+    | Absent = Absent,
+  const TTraceValidate extends MethodValidate = {},
+  const TTraceRaw extends EndpointRaw = {},
+  const TTraceReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TTraceValidate>, TTraceRaw>
+    | Absent = Absent,
+  const TQueryValidate extends MethodValidate = {},
+  const TQueryRaw extends EndpointRaw = {},
+  const TQueryReturn extends
+    | HandlerReturn<MergedValidate<TSharedValidate, TQueryValidate>, TQueryRaw>
+    | Absent = Absent,
+  const THandler = unknown,
 >(
   def:
-    | (SingleEndpointDef<V, M, St, R> & { readonly handler: H } & NotMulti)
-    | (MultiEndpointDef<
-        VS,
-        VGet,
-        SGet,
-        RGet,
-        VHead,
-        SHead,
-        RHead,
-        VPatch,
-        SPatch,
-        RPatch,
-        VPost,
-        SPost,
-        RPost,
-        VPut,
-        SPut,
-        RPut,
-        VDelete,
-        SDelete,
-        RDelete,
-        VConnect,
-        SConnect,
-        RConnect,
-        VOptions,
-        SOptions,
-        ROptions,
-        VTrace,
-        STrace,
-        RTrace,
-        VQuery,
-        SQuery,
-        RQuery
+    | (SingleEndpointDefinition<TValidate, TMethod, TRaw, TReturn> & {
+        readonly handler: THandler;
+      } & NotMulti)
+    | (MultiEndpointDefinition<
+        TSharedValidate,
+        TGetValidate,
+        TGetRaw,
+        TGetReturn,
+        THeadValidate,
+        THeadRaw,
+        THeadReturn,
+        TPatchValidate,
+        TPatchRaw,
+        TPatchReturn,
+        TPostValidate,
+        TPostRaw,
+        TPostReturn,
+        TPutValidate,
+        TPutRaw,
+        TPutReturn,
+        TDeleteValidate,
+        TDeleteRaw,
+        TDeleteReturn,
+        TConnectValidate,
+        TConnectRaw,
+        TConnectReturn,
+        TOptionsValidate,
+        TOptionsRaw,
+        TOptionsReturn,
+        TTraceValidate,
+        TTraceRaw,
+        TTraceReturn,
+        TQueryValidate,
+        TQueryRaw,
+        TQueryReturn
       > &
         NotSingle),
-): IsAbsent<R> extends true
+): IsAbsent<TReturn> extends true
   ? // A handler typed `any`, such as Nuxt's auto-imported `defineEventHandler`, returns `unknown`
-    [0] extends [1 & H]
-    ? Endpoint<SingleOperations<V, M, St, unknown>, "single">
+    [0] extends [1 & THandler]
+    ? Endpoint<SingleOperations<TValidate, TMethod, TRaw, unknown>, "single">
     : Endpoint<
         MultiOperations<
-          VS,
-          VGet,
-          SGet,
-          RGet,
-          VHead,
-          SHead,
-          RHead,
-          VPatch,
-          SPatch,
-          RPatch,
-          VPost,
-          SPost,
-          RPost,
-          VPut,
-          SPut,
-          RPut,
-          VDelete,
-          SDelete,
-          RDelete,
-          VConnect,
-          SConnect,
-          RConnect,
-          VOptions,
-          SOptions,
-          ROptions,
-          VTrace,
-          STrace,
-          RTrace,
-          VQuery,
-          SQuery,
-          RQuery
+          TSharedValidate,
+          TGetValidate,
+          TGetRaw,
+          TGetReturn,
+          THeadValidate,
+          THeadRaw,
+          THeadReturn,
+          TPatchValidate,
+          TPatchRaw,
+          TPatchReturn,
+          TPostValidate,
+          TPostRaw,
+          TPostReturn,
+          TPutValidate,
+          TPutRaw,
+          TPutReturn,
+          TDeleteValidate,
+          TDeleteRaw,
+          TDeleteReturn,
+          TConnectValidate,
+          TConnectRaw,
+          TConnectReturn,
+          TOptionsValidate,
+          TOptionsRaw,
+          TOptionsReturn,
+          TTraceValidate,
+          TTraceRaw,
+          TTraceReturn,
+          TQueryValidate,
+          TQueryRaw,
+          TQueryReturn
         >,
         "multi"
       >
-  : Endpoint<SingleOperations<V, M, St, R>, "single">;
+  : Endpoint<SingleOperations<TValidate, TMethod, TRaw, TReturn>, "single">;
 export function defineEndpoint(def: object): AnyEndpoint {
-  const definition = buildEndpointDefinition(def);
-  const handler = createEndpointHandler(definition, def as Pick<MultiEndpointDef, "middleware">);
+  const definition = parseEndpointDefinition(def);
+  const handler = createEndpointHandler(
+    definition,
+    def as Pick<MultiEndpointDefinition, "middleware">,
+  );
 
   return Object.defineProperty(handler, ENDPOINT_KEY, {
     value: definition,
@@ -703,7 +827,7 @@ export function defineEndpoint(def: object): AnyEndpoint {
  *   },
  * });
  */
-export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> {
+export function getEndpointInput<TEvent extends H3Event>(event: TEvent): EndpointInput<TEvent> {
   const validated: Partial<Record<"params" | "query" | "headers" | "body", unknown>> =
     (event.context as { validated?: object }).validated ?? {};
 
@@ -727,7 +851,7 @@ export function getEndpointInput<E extends H3Event>(event: E): EndpointInput<E> 
           return readBody(event);
         },
     req: event.req,
-  } as EndpointInput<E>;
+  } as EndpointInput<TEvent>;
 }
 
 // #region internal
@@ -736,21 +860,23 @@ type Schema = StandardSchemaV1;
 
 type JSONMediaType = "application/json" | `${string}+json` | "application/*";
 
-type BodySchemas<B> = B extends Schema ? { readonly "application/json": B } : B;
+type BodySchemas<TBody> = TBody extends Schema ? { readonly "application/json": TBody } : TBody;
 
-type JSONBodySchema<B> = ValuesOf<
-  Pick<BodySchemas<B>, Extract<keyof BodySchemas<B>, JSONMediaType>>
+type JSONBodySchema<TBody> = ValuesOf<
+  Pick<BodySchemas<TBody>, Extract<keyof BodySchemas<TBody>, JSONMediaType>>
 >;
 
 type OrUnknown<T> = [T] extends [never] ? unknown : T;
 
-type JSONBodyOutput<V> = V extends { body: infer B } ? OutputOf<JSONBodySchema<B>> : never;
+type JSONBodyOutput<TValidate> = TValidate extends { body: infer B }
+  ? OutputOf<JSONBodySchema<B>>
+  : never;
 
-type WithJSONBody<V> = [JSONBodyOutput<V>] extends [never]
+type WithJSONBody<TValidate> = [JSONBodyOutput<TValidate>] extends [never]
   ? H3Event
-  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JSONBodyOutput<V>> };
+  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JSONBodyOutput<TValidate>> };
 
-type HasRawResponse<St> = St extends { response: infer R }
+type HasRawResponse<TRaw> = TRaw extends { response: infer R }
   ? [keyof R] extends [never]
     ? false
     : true
@@ -782,24 +908,27 @@ type CheckMediaTypes<T> = UnknownKeys<T, MediaType, Refusal<"mediaType">> &
     `${Refusal<"mediaType">}: ${Refusal<"mediaTypeWildcard">}`
   >;
 
-type CanTake<V, Item> = unknown extends V
+type CanTake<TValidate, TItem> = unknown extends TValidate
   ? true
-  : [Extract<V, Item>] extends [never]
+  : [Extract<TValidate, TItem>] extends [never]
     ? false
     : true;
 
-type LowercaseKeys<I> = {
-  [K in keyof I]: string extends K ? K : K extends Lowercase<K & string> ? K : never;
-}[keyof I];
+type LowercaseKeys<TInput> = {
+  [K in keyof TInput]: string extends K ? K : K extends Lowercase<K & string> ? K : never;
+}[keyof TInput];
 
-type HeaderValueKeys<I> = {
-  [K in keyof I]-?: CanTake<I[K], K extends "set-cookie" ? readonly unknown[] : string> extends true
+type HeaderValueKeys<TInput> = {
+  [K in keyof TInput]-?: CanTake<
+    TInput[K],
+    K extends "set-cookie" ? readonly unknown[] : string
+  > extends true
     ? K
     : never;
-}[keyof I];
+}[keyof TInput];
 
-type CheckHeaders<H> = H extends Schema
-  ? InputOf<H> extends infer I
+type CheckHeaders<THeaders> = THeaders extends Schema
+  ? InputOf<THeaders> extends infer I
     ? I extends object
       ? UnknownKeys<I, LowercaseKeys<I>, "is not lowercase, as Headers names are"> &
           UnknownKeys<
@@ -816,20 +945,22 @@ type CheckHeaders<H> = H extends Schema
     : never
   : {};
 
-type CheckDescriptor<D> = D extends Schema
+type CheckDescriptor<TDescriptor> = TDescriptor extends Schema
   ? {}
-  : [keyof D] extends [never]
+  : [keyof TDescriptor] extends [never]
     ? { [M in Refusal<"emptyDescriptor">]: never }
-    : UnknownKeys<D, keyof ResponseDescriptor, Refusal<"responseKey">> &
-        (D extends { headers: infer H } ? { headers: CheckHeaders<H> } : {});
+    : UnknownKeys<TDescriptor, keyof ResponseDescriptor, Refusal<"responseKey">> &
+        (TDescriptor extends { headers: infer H } ? { headers: CheckHeaders<H> } : {});
 
-type CheckValidate<V, Known, Message extends string = Refusal<"validateKey">> = UnknownKeys<
-  V,
-  keyof Known,
-  Message
-> &
-  (V extends { body: infer B } ? { body: B extends Schema ? {} : CheckMediaTypes<B> } : {}) &
-  (V extends { response: infer Rs }
+type CheckValidate<
+  TValidate,
+  TKnown,
+  TMessage extends string = Refusal<"validateKey">,
+> = UnknownKeys<TValidate, keyof TKnown, TMessage> &
+  (TValidate extends { body: infer B }
+    ? { body: B extends Schema ? {} : CheckMediaTypes<B> }
+    : {}) &
+  (TValidate extends { response: infer Rs }
     ? {
         response: Rs extends Schema
           ? {}
@@ -839,9 +970,9 @@ type CheckValidate<V, Known, Message extends string = Refusal<"validateKey">> = 
       }
     : {});
 
-type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, Refusal<"rawKey">> &
-  (St extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
-  (St extends { response: infer R }
+type CheckRaw<TRaw> = UnknownKeys<TRaw, keyof EndpointRaw, Refusal<"rawKey">> &
+  (TRaw extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
+  (TRaw extends { response: infer R }
     ? {
         response: UnknownKeys<R, number | `${number}`, Refusal<"statusCode">> & {
           [S in keyof R]: CheckMediaTypes<R[S]>;
@@ -849,65 +980,73 @@ type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, Refusal<"rawKey">> &
       }
     : {});
 
-type IsBodylessOnly<M> = [M] extends [undefined]
+type IsBodylessOnly<TMethod> = [TMethod] extends [undefined]
   ? false
-  : [M extends readonly MethodName[] ? M[number] : M] extends ["GET" | "HEAD" | "get" | "head"]
+  : [TMethod extends readonly MethodName[] ? TMethod[number] : TMethod] extends [
+        "GET" | "HEAD" | "get" | "head",
+      ]
     ? true
     : false;
 
 type RefusedBody<T> = UnknownKeys<T, Exclude<keyof T, "body">, Refusal<"bodyless">>;
 
-type CheckBodyless<T, M> = IsBodylessOnly<M> extends true ? RefusedBody<T> : {};
+type CheckBodyless<T, TMethod> = IsBodylessOnly<TMethod> extends true ? RefusedBody<T> : {};
 
-type StatusMap<Rs> = Rs extends Schema ? { 200: Rs } : { [K in keyof Rs as StatusKey<K>]: Rs[K] };
+type StatusMap<TResponses> = TResponses extends Schema
+  ? { 200: TResponses }
+  : { [K in keyof TResponses as StatusKey<K>]: TResponses[K] };
 
-type BodyOf<D> = D extends Schema
-  ? D
-  : D extends { readonly body: infer B extends Schema }
+type BodyOf<TDescriptor> = TDescriptor extends Schema
+  ? TDescriptor
+  : TDescriptor extends { readonly body: infer B extends Schema }
     ? B
     : never;
 
 /** The body schema of each status, without the statuses that declare none. */
-type BodyMap<Rs> = {
-  [K in keyof StatusMap<Rs> as [BodyOf<StatusMap<Rs>[K]>] extends [never] ? never : K]: BodyOf<
-    StatusMap<Rs>[K]
-  >;
+type BodyMap<TResponses> = {
+  [
+    K in keyof StatusMap<TResponses> as [BodyOf<StatusMap<TResponses>[K]>] extends [never]
+      ? never
+      : K
+  ]: BodyOf<StatusMap<TResponses>[K]>;
 };
 
-type MergedResponse<Shared, Own> = Shared extends { readonly response: infer SharedRs }
-  ? Own extends { readonly response: infer OwnRs }
+type MergedResponse<TShared, TOwn> = TShared extends { readonly response: infer SharedRs }
+  ? TOwn extends { readonly response: infer OwnRs }
     ? { readonly response: Omit<StatusMap<SharedRs>, keyof StatusMap<OwnRs>> & StatusMap<OwnRs> }
     : { readonly response: SharedRs }
-  : Pick<Own, Extract<keyof Own, "response">>;
+  : Pick<TOwn, Extract<keyof TOwn, "response">>;
 
-type DefinitionMethod<Ops> = "*" extends keyof Ops
-  ? keyof Ops extends "*"
+type DefinitionMethod<TOperations> = "*" extends keyof TOperations
+  ? keyof TOperations extends "*"
     ? undefined
     : readonly HTTPMethod[] | undefined
-  : readonly Extract<keyof Ops, HTTPMethod>[];
+  : readonly Extract<keyof TOperations, HTTPMethod>[];
 
-type SchemaOf<V, K extends string> = V extends { readonly [P in K]: infer S } ? S : never;
+type SchemaOf<TValidate, K extends string> = TValidate extends { readonly [P in K]: infer S }
+  ? S
+  : never;
 
-type PartInput<V, K extends string> = [SchemaOf<V, K>] extends [never]
+type PartInput<TValidate, K extends string> = [SchemaOf<TValidate, K>] extends [never]
   ? unknown
-  : InputOf<SchemaOf<V, K>>;
+  : InputOf<SchemaOf<TValidate, K>>;
 
-type JSONBodyInput<V> =
-  JSONBodySchema<SchemaOf<V, "body">> extends infer S
+type JSONBodyInput<TValidate> =
+  JSONBodySchema<SchemaOf<TValidate, "body">> extends infer S
     ? [S] extends [never]
       ? never
       : ClientInput<InputOf<S>, "json">
     : never;
 
-type MediaBody<M, S> = M extends "multipart/form-data"
-  ? TypedFormData<ClientInput<InputOf<S>, "form-data">>
-  : M extends "application/x-www-form-urlencoded"
-    ? TypedSearchParams<ClientInput<InputOf<S>, "urlencoded">>
+type MediaBody<TMethod, TSchema> = TMethod extends "multipart/form-data"
+  ? TypedFormData<ClientInput<InputOf<TSchema>, "form-data">>
+  : TMethod extends "application/x-www-form-urlencoded"
+    ? TypedSearchParams<ClientInput<InputOf<TSchema>, "urlencoded">>
     : BodyInit;
 
-type SchemaBodyInput<V> = [SchemaOf<V, "body">] extends [never]
+type SchemaBodyInput<TValidate> = [SchemaOf<TValidate, "body">] extends [never]
   ? {}
-  : BodySchemas<SchemaOf<V, "body">> extends infer B
+  : BodySchemas<SchemaOf<TValidate, "body">> extends infer B
     ? {
         [M in keyof B]: M extends JSONMediaType
           ? ClientInput<InputOf<B[M]>, "json">
@@ -915,11 +1054,13 @@ type SchemaBodyInput<V> = [SchemaOf<V, "body">] extends [never]
       }
     : never;
 
-type RawBodyInput<St> = St extends { readonly body: infer B } ? { [M in keyof B]: BodyInit } : {};
+type RawBodyInput<TRaw> = TRaw extends { readonly body: infer B }
+  ? { [M in keyof B]: BodyInit }
+  : {};
 
-type BodyInput<V, St> =
-  SchemaBodyInput<V> extends infer Schemas
-    ? RawBodyInput<St> extends infer Raws
+type BodyInput<TValidate, TRaw> =
+  SchemaBodyInput<TValidate> extends infer Schemas
+    ? RawBodyInput<TRaw> extends infer Raws
       ? [keyof Schemas | keyof Raws] extends [never]
         ? unknown
         : {
@@ -933,26 +1074,28 @@ type BodyInput<V, St> =
 type StatusKey<K> = K extends `${infer N extends number}` ? N : K;
 
 // A status declaring no body schema sends a Response of any body
-type WireBody<D> = [BodyOf<D>] extends [never] ? unknown : OutputOf<BodyOf<D>>;
+type WireBody<TDescriptor> = [BodyOf<TDescriptor>] extends [never]
+  ? unknown
+  : OutputOf<BodyOf<TDescriptor>>;
 
-type SchemaResponses<V, R> = V extends { readonly response: infer Rs }
+type SchemaResponses<TValidate, TReturn> = TValidate extends { readonly response: infer Rs }
   ? { [K in keyof StatusMap<Rs>]: WireBody<StatusMap<Rs>[K]> }
-  : { default: Writable<Awaited<R>> };
+  : { default: Writable<Awaited<TReturn>> };
 
-type RawResponses<St> = St extends { readonly response: infer R }
+type RawResponses<TRaw> = TRaw extends { readonly response: infer R }
   ? { [K in keyof R as StatusKey<K>]: ReadableStream<Uint8Array> }
   : {};
 
 /**
  * A raw media type as ofetch's `detectResponseType` resolves it by default: a JSON one (or a range taking JSON) is parsed as JSON, `text/event-stream` stays a byte stream, other text is read as a string and any other media type as a `Blob`.
  */
-type DetectedBody<M> = M extends JSONMediaType | "*/*"
+type DetectedBody<TMethod> = TMethod extends JSONMediaType | "*/*"
   ? unknown
-  : M extends "text/event-stream"
+  : TMethod extends "text/event-stream"
     ? ReadableStream<Uint8Array>
-    : M extends "text/*"
+    : TMethod extends "text/*"
       ? string | ReadableStream<Uint8Array>
-      : M extends
+      : TMethod extends
             | `text/${string}`
             | "image/svg"
             | "application/xml"
@@ -962,53 +1105,64 @@ type DetectedBody<M> = M extends JSONMediaType | "*/*"
         : Blob;
 
 /** A raw status as the client receives it by default, per media type it is sent as. */
-type RawWire<Media> = { [M in keyof Media]: DetectedBody<M> }[keyof Media];
+type RawWire<TMedia> = { [M in keyof TMedia]: DetectedBody<M> }[keyof TMedia];
 
-type RawWires<St> = St extends { readonly response: infer R }
+type RawWires<TRaw> = TRaw extends { readonly response: infer R }
   ? { [K in keyof R as StatusKey<K>]: RawWire<R[K]> }
   : {};
 
-type SchemaWires<V, R> = {
-  [S in keyof SchemaResponses<V, R>]: ResponseWire<SchemaResponses<V, R>[S]>;
+type SchemaWires<TValidate, TReturn> = {
+  [S in keyof SchemaResponses<TValidate, TReturn>]: ResponseWire<
+    SchemaResponses<TValidate, TReturn>[S]
+  >;
 };
 
-type MergedStatuses<A, B> = {
-  [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never);
+type MergedStatuses<TLeft, TRight> = {
+  [K in keyof TLeft | keyof TRight]:
+    | (K extends keyof TLeft ? TLeft[K] : never)
+    | (K extends keyof TRight ? TRight[K] : never);
 };
 
-type Responses<Op> =
-  Op extends OperationTypes<infer V, infer St, infer R>
+type Responses<TOperation> =
+  TOperation extends OperationTypes<infer V, infer St, infer R>
     ? MergedStatuses<SchemaResponses<V, R>, RawResponses<St>>
     : never;
 
-type HasRequestSchema<V> = [
-  SchemaOf<V, "params"> | SchemaOf<V, "query"> | SchemaOf<V, "headers"> | SchemaOf<V, "body">,
+type HasRequestSchema<TValidate> = [
+  | SchemaOf<TValidate, "params">
+  | SchemaOf<TValidate, "query">
+  | SchemaOf<TValidate, "headers">
+  | SchemaOf<TValidate, "body">,
 ] extends [never]
   ? false
   : true;
 
-type ImplicitErrors<V, St> = ([BadRequests<V>] extends [never] ? {} : { 400: BadRequests<V> }) &
-  ([SchemaOf<V, "body"> | SchemaOf<St, "body">] extends [never] ? {} : { 415: ErrorWire });
+type ImplicitErrors<TValidate, TRaw> = ([BadRequests<TValidate>] extends [never]
+  ? {}
+  : { 400: BadRequests<TValidate> }) &
+  ([SchemaOf<TValidate, "body"> | SchemaOf<TRaw, "body">] extends [never]
+    ? {}
+    : { 415: ErrorWire });
 
 // A failed validation answers with the error of `validate.onError` when declared, which the endpoint declares itself
-type BadRequests<V> =
-  | (HasRequestSchema<V> extends true
-      ? V extends { onError: ValidationErrorHook }
+type BadRequests<TValidate> =
+  | (HasRequestSchema<TValidate> extends true
+      ? TValidate extends { onError: ValidationErrorHook }
         ? never
         : ValidationErrorWire
       : never)
-  | ([SchemaOf<V, "body">] extends [never] ? never : InvalidBodyErrorWire);
+  | ([SchemaOf<TValidate, "body">] extends [never] ? never : InvalidBodyErrorWire);
 
-type ClientRequest<Op> =
-  Op extends OperationTypes<infer V>
+type ClientRequest<TOperation> =
+  TOperation extends OperationTypes<infer V>
     ? {
         body: OrUnknown<JSONBodyInput<V>>;
         query: StringQuery<PartInput<V, "query">, OutputOf<SchemaOf<V, "query">>>;
-        headers: OperationWire<Op>["headers"];
+        headers: OperationWire<TOperation>["headers"];
       }
     : never;
 
-type ClientRequests<Ops> = ClientRequest<NonNullable<ValuesOf<Ops>>>;
+type ClientRequests<TOperations> = ClientRequest<NonNullable<ValuesOf<TOperations>>>;
 
 /** The type argument of a handler return that is not declared. */
 interface Absent {
@@ -1018,15 +1172,15 @@ interface Absent {
 /**
  * Whether a handler return is not declared. A handler returning `any`, or `never` (one that only throws), still declares one.
  */
-type IsAbsent<R> = [0] extends [1 & R]
+type IsAbsent<TReturn> = [0] extends [1 & TReturn]
   ? false
-  : [R] extends [never]
+  : [TReturn] extends [never]
     ? false
-    : [R] extends [Absent]
+    : [TReturn] extends [Absent]
       ? true
       : false;
 
-type BodylessDef<V, St> = { validate?: RefusedBody<V>; raw?: RefusedBody<St> };
+type BodylessDef<TValidate, TRaw> = { validate?: RefusedBody<TValidate>; raw?: RefusedBody<TRaw> };
 
 type NotMulti = { readonly [M in Lowercase<HTTPMethod>]?: undefined };
 
@@ -1036,81 +1190,95 @@ type NotSingle = {
   readonly raw?: undefined;
 };
 
-type SingleOperationKeys<M> = M extends MethodName
-  ? Uppercase<M>
-  : M extends readonly MethodName[]
-    ? Uppercase<M[number]>
+type SingleOperationKeys<TMethod> = TMethod extends MethodName
+  ? Uppercase<TMethod>
+  : TMethod extends readonly MethodName[]
+    ? Uppercase<TMethod[number]>
     : "*";
 
-type SingleOperations<V extends EndpointValidate, M, St extends EndpointRaw, R> = {
-  readonly [K in SingleOperationKeys<M>]: OperationTypes<V, St, R>;
+type SingleOperations<
+  TValidate extends EndpointValidate,
+  TMethod,
+  TRaw extends EndpointRaw,
+  TReturn,
+> = {
+  readonly [K in SingleOperationKeys<TMethod>]: OperationTypes<TValidate, TRaw, TReturn>;
 };
 
-type MethodOperationKey<M extends HTTPMethod, R> = IsAbsent<R> extends true ? never : M;
+type MethodOperationKey<TMethod extends HTTPMethod, TReturn> =
+  IsAbsent<TReturn> extends true ? never : TMethod;
 
-type ResponseInput<Rs> =
-  | ConstCompatible<InputOf<ValuesOf<BodyMap<Rs>>>>
+type ResponseInput<TResponses> =
+  | ConstCompatible<InputOf<ValuesOf<BodyMap<TResponses>>>>
   | Response
   | HTTPResponse
   | ReadableStream
   | Blob;
 
 type MultiOperations<
-  VS,
-  VGet,
-  SGet,
-  RGet,
-  VHead,
-  SHead,
-  RHead,
-  VPatch,
-  SPatch,
-  RPatch,
-  VPost,
-  SPost,
-  RPost,
-  VPut,
-  SPut,
-  RPut,
-  VDelete,
-  SDelete,
-  RDelete,
-  VConnect,
-  SConnect,
-  RConnect,
-  VOptions,
-  SOptions,
-  ROptions,
-  VTrace,
-  STrace,
-  RTrace,
-  VQuery,
-  SQuery,
-  RQuery,
-> = MethodOperation<"GET", VS, VGet, SGet, RGet> &
-  MethodOperation<"HEAD", VS, VHead, SHead, RHead> &
-  MethodOperation<"PATCH", VS, VPatch, SPatch, RPatch> &
-  MethodOperation<"POST", VS, VPost, SPost, RPost> &
-  MethodOperation<"PUT", VS, VPut, SPut, RPut> &
-  MethodOperation<"DELETE", VS, VDelete, SDelete, RDelete> &
-  MethodOperation<"CONNECT", VS, VConnect, SConnect, RConnect> &
-  MethodOperation<"OPTIONS", VS, VOptions, SOptions, ROptions> &
-  MethodOperation<"TRACE", VS, VTrace, STrace, RTrace> &
-  MethodOperation<"QUERY", VS, VQuery, SQuery, RQuery>;
+  TSharedValidate,
+  TGetValidate,
+  TGetRaw,
+  TGetReturn,
+  THeadValidate,
+  THeadRaw,
+  THeadReturn,
+  TPatchValidate,
+  TPatchRaw,
+  TPatchReturn,
+  TPostValidate,
+  TPostRaw,
+  TPostReturn,
+  TPutValidate,
+  TPutRaw,
+  TPutReturn,
+  TDeleteValidate,
+  TDeleteRaw,
+  TDeleteReturn,
+  TConnectValidate,
+  TConnectRaw,
+  TConnectReturn,
+  TOptionsValidate,
+  TOptionsRaw,
+  TOptionsReturn,
+  TTraceValidate,
+  TTraceRaw,
+  TTraceReturn,
+  TQueryValidate,
+  TQueryRaw,
+  TQueryReturn,
+> = MethodOperation<"GET", TSharedValidate, TGetValidate, TGetRaw, TGetReturn> &
+  MethodOperation<"HEAD", TSharedValidate, THeadValidate, THeadRaw, THeadReturn> &
+  MethodOperation<"PATCH", TSharedValidate, TPatchValidate, TPatchRaw, TPatchReturn> &
+  MethodOperation<"POST", TSharedValidate, TPostValidate, TPostRaw, TPostReturn> &
+  MethodOperation<"PUT", TSharedValidate, TPutValidate, TPutRaw, TPutReturn> &
+  MethodOperation<"DELETE", TSharedValidate, TDeleteValidate, TDeleteRaw, TDeleteReturn> &
+  MethodOperation<"CONNECT", TSharedValidate, TConnectValidate, TConnectRaw, TConnectReturn> &
+  MethodOperation<"OPTIONS", TSharedValidate, TOptionsValidate, TOptionsRaw, TOptionsReturn> &
+  MethodOperation<"TRACE", TSharedValidate, TTraceValidate, TTraceRaw, TTraceReturn> &
+  MethodOperation<"QUERY", TSharedValidate, TQueryValidate, TQueryRaw, TQueryReturn>;
 
-type MethodOperation<M extends HTTPMethod, VS, V, St, R> =
-  IsAbsent<R> extends true
+type MethodOperation<TMethod extends HTTPMethod, TSharedValidate, TValidate, TRaw, TReturn> =
+  IsAbsent<TReturn> extends true
     ? {}
-    : { readonly [K in MethodOperationKey<M, R>]: OperationTypes<MergedValidate<VS, V>, St, R> };
+    : {
+        readonly [K in MethodOperationKey<TMethod, TReturn>]: OperationTypes<
+          MergedValidate<TSharedValidate, TValidate>,
+          TRaw,
+          TReturn
+        >;
+      };
 
-type ValidatedOf<E extends H3Event> = E["context"] extends { readonly validated: infer Parts }
+type ValidatedOf<TEvent extends H3Event> = TEvent["context"] extends {
+  readonly validated: infer Parts;
+}
   ? Parts
   : {};
 
-type PartOr<Parts, K extends string, Unvalidated> = Parts extends {
+type PartOr<TParts, K extends string, TUnvalidated> = TParts extends {
   readonly [P in K]: infer Out;
 }
   ? Out
-  : Unvalidated;
+  : TUnvalidated;
 
 // #endregion

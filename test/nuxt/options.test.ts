@@ -16,6 +16,7 @@ describe("resolveModuleOptions", () => {
         "useRequestEndpointFetch",
         "useEndpointFetch",
         "endpointClient",
+        "getEndpointSchemas",
         "useEndpointSchemas",
       ],
       server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
@@ -92,7 +93,7 @@ describe("resolveModuleOptions", () => {
       expect(() =>
         resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
       ).toThrow(
-        "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
+        "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, getEndpointSchemas, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
       );
       expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
         "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
@@ -139,6 +140,7 @@ describe("AutoImportName", () => {
       | "useRequestEndpointFetch"
       | "useEndpointFetch"
       | "endpointClient"
+      | "getEndpointSchemas"
       | "useEndpointSchemas"
       | "defineEndpoint"
       | "defineEndpoints"

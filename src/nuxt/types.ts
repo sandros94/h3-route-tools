@@ -23,77 +23,79 @@ export type {
  * @example
  * type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof import("./server/api/items/[id].ts") } }>;
  */
-export type MethodlessRoutes<Files extends RouteFiles> = {
-  [P in keyof Files & string as "" extends keyof Files[P] ? P : never]: MethodlessRoute<
+export type MethodlessRoutes<TFiles extends RouteFiles> = {
+  [P in keyof TFiles & string as "" extends keyof TFiles[P] ? P : never]: MethodlessRoute<
     P,
-    Files[P]
+    TFiles[P]
   >;
 };
 
 /**
- * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up, declared and implicit) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
+ * The fetchdts route tree of {@link MethodlessRoutes}, of the `TRegistered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up, declared and implicit) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
  *
  * @example
  * declare module "@nuxt/schema" {
  *   interface ServerRoutes extends PreciseServerRoutes<Files, RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>> {}
  * }
  */
-export type PreciseServerRoutes<Files extends RouteFiles, Registered = {}> = ToFetchdts<
-  MethodlessRoutes<Files> & RecordRoutes<Files, UnshadowedRoutes<Files, Registered>>
+export type PreciseServerRoutes<TFiles extends RouteFiles, TRegistered = {}> = ToFetchdts<
+  MethodlessRoutes<TFiles> & RecordRoutes<TFiles, UnshadowedRoutes<TFiles, TRegistered>>
 > &
-  ToFetchdts<MethodFileErrors<Files>>;
+  ToFetchdts<MethodFileErrors<TFiles>>;
 
 // #region internal
 
-type HandlerRoute<Handler, Path extends string> = Handler extends (...args: never[]) => unknown
-  ? EndpointRoute<Handler, Path>
+type HandlerRoute<THandler, TPath extends string> = THandler extends (...args: never[]) => unknown
+  ? EndpointRoute<THandler, TPath>
   : { "*": {} };
 
 // HEAD without its own operation is left to fetchdts, which answers it by GET
-type Expanded<Route> = Omit<Route, "*"> &
-  ("*" extends keyof Route ? { [M in Exclude<HTTPMethod, keyof Route | "HEAD">]: Route["*"] } : {});
+type Expanded<TRoute> = Omit<TRoute, "*"> &
+  ("*" extends keyof TRoute
+    ? { [M in Exclude<HTTPMethod, keyof TRoute | "HEAD">]: TRoute["*"] }
+    : {});
 
 /** A route without the methods the method files of its path serve, which Nuxt types itself. */
-type BehindFiles<Route, Methods> = Flat<Omit<Expanded<Route>, FileMethods<Methods>>>;
+type BehindFiles<TRoute, TMethods> = Flat<Omit<Expanded<TRoute>, FileMethods<TMethods>>>;
 
-type MethodlessRoute<Path extends string, Methods> = BehindFiles<
-  HandlerRoute<HandlerOf<Methods["" & keyof Methods]>, Path>,
-  Methods
+type MethodlessRoute<TPath extends string, TMethods> = BehindFiles<
+  HandlerRoute<HandlerOf<TMethods["" & keyof TMethods]>, TPath>,
+  TMethods
 >;
 
 // A method file's operation keeps its error responses and implicit errors alone, the rest typed by Nuxt
-type ErrorOperation<Op> = {
-  response: Op extends { readonly response: infer R }
+type ErrorOperation<TOperation> = {
+  response: TOperation extends { readonly response: infer R }
     ? {
         [
           S in keyof R as IsResolved<S> extends true ? (S extends RedirectStatus ? S : never) : S
         ]: R[S];
       }
     : {};
-} & (Op extends { readonly errors: infer Errors } ? { errors: Errors } : {});
+} & (TOperation extends { readonly errors: infer Errors } ? { errors: Errors } : {});
 
-type FileOperation<Path extends string, Module, Method> = Method extends HTTPMethod
-  ? [EndpointOf<HandlerOf<Module>>] extends [never]
+type FileOperation<TPath extends string, TModule, TMethod> = TMethod extends HTTPMethod
+  ? [EndpointOf<HandlerOf<TModule>>] extends [never]
     ? never
-    : EndpointOperation<HandlerOf<Module>, Path, Method>
+    : EndpointOperation<HandlerOf<TModule>, TPath, TMethod>
   : never;
 
-type ErrorMethods<Path extends string, Methods> = {
+type ErrorMethods<TPath extends string, TMethods> = {
   [
-    M in keyof Methods as [FileOperation<Path, Methods[M], M>] extends [never] ? never : M
-  ]: ErrorOperation<FileOperation<Path, Methods[M], M>>;
+    M in keyof TMethods as [FileOperation<TPath, TMethods[M], M>] extends [never] ? never : M
+  ]: ErrorOperation<FileOperation<TPath, TMethods[M], M>>;
 };
 
-type MethodFileErrors<Files extends RouteFiles> = {
+type MethodFileErrors<TFiles extends RouteFiles> = {
   [
-    P in keyof Files & string as [keyof ErrorMethods<P, Files[P]>] extends [never] ? never : P
-  ]: ErrorMethods<P, Files[P]>;
+    P in keyof TFiles & string as [keyof ErrorMethods<P, TFiles[P]>] extends [never] ? never : P
+  ]: ErrorMethods<P, TFiles[P]>;
 };
 
-type RecordRoutes<Files extends RouteFiles, Unshadowed> = {
-  [P in keyof Unshadowed]: P extends keyof Files
-    ? BehindFiles<Unshadowed[P], Files[P]>
-    : Unshadowed[P];
+type RecordRoutes<TFiles extends RouteFiles, TUnshadowed> = {
+  [P in keyof TUnshadowed]: P extends keyof TFiles
+    ? BehindFiles<TUnshadowed[P], TFiles[P]>
+    : TUnshadowed[P];
 };
 
 // #endregion

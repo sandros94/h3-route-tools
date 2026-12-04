@@ -6,7 +6,7 @@ export default defineEndpoint({
   openapi: { tags: ["auth"], summary: "Sign in" },
   validate: {
     body: z.object({ username: z.string(), password: z.string() }),
-    response: { 200: User, 401: ApiError },
+    response: { 200: User, 401: APIError },
   },
 
   handler: async (event) => {

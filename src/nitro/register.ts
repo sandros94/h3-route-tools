@@ -38,10 +38,11 @@ export const MODULE_EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
 /**
  * The records nitro registers, as its `routeTools.register` option lists them.
  *
+ * @internal
  * @example
- * const records = registeredRecords(nitro);
+ * const records = resolveRegisteredRecords(nitro);
  */
-export function registeredRecords(nitro: Nitro): RegisteredRecord[] {
+export function resolveRegisteredRecords(nitro: Nitro): RegisteredRecord[] {
   return resolveRecords(resolveOptions(nitro.options.routeTools).register, nitro.options);
 }
 
@@ -127,7 +128,7 @@ export default new H3().mount(${JSON.stringify(base)}, app);
  * Serves each record on {@link toRecordRoute} from its virtual {@link renderRecordHandler} module.
  *
  * @example
- * setupRegister(nitro, registeredRecords(nitro));
+ * setupRegister(nitro, resolveRegisteredRecords(nitro));
  */
 export function setupRegister(nitro: Nitro, records: readonly RegisteredRecord[]): void {
   for (const record of records) {

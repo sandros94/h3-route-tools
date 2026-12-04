@@ -95,7 +95,7 @@ const search = defineEndpoint({
   handler: async (event) => ({ method: event.req.method, body: await event.req.json() }),
 });
 
-const anyJson = defineEndpoint({
+const anyJSON = defineEndpoint({
   method: ["POST", "PUT", "PATCH", "DELETE", "QUERY"],
   validate: { body: z.json() },
 
@@ -135,7 +135,7 @@ const endpoints = defineEndpoints({
   "/search": search,
   "/any": anyMethod,
   "/headers": echoHeaders,
-  "/json": anyJson,
+  "/json": anyJSON,
   "/raw": rawBody,
   "/text": text,
   "/all/**": echoParams,
@@ -212,14 +212,14 @@ const apiFiles = defineEndpoint({ handler: () => "file" as const });
 const apiHealth = defineHandler(() => ({ ok: true }));
 const apiBlob = defineEndpoint({ method: "GET", handler: () => new Blob(["x"]) });
 
-const apiFetch = createEndpointFetch<ApiRoutes>({ baseURL: "https://api.example.com" });
+const apiFetch = createEndpointFetch<APIRoutes>({ baseURL: "https://api.example.com" });
 
 declare const requestFetch: ReturnType<typeof useRequestFetch>;
 
 type Routes = InferRoutes<typeof endpoints>;
 
 /** The routes of {@link apiFetch}, typed only: its calls are never sent. */
-type ApiRoutes = InferRoutes<{
+type APIRoutes = InferRoutes<{
   "/projects/:id/issues": typeof apiIssues;
   "/projects/:id/issues/new": typeof apiNewIssue;
   "/projects/:id/issues/:number": typeof apiIssue;
@@ -395,8 +395,8 @@ describe("createEndpointFetch", () => {
       expectTypeOf(
         await apiFetch("/catch/:path(.*)", { routerParams: {} }),
       ).toEqualTypeOf<"file">();
-      expectTypeOf<keyof ApiRoutes["/catch/:path(.*)"]["*"]["params"]>().toEqualTypeOf<"path">();
-      expectTypeOf<{}>().toExtend<ApiRoutes["/catch/:path(.*)"]["*"]["params"]>();
+      expectTypeOf<keyof APIRoutes["/catch/:path(.*)"]["*"]["params"]>().toEqualTypeOf<"path">();
+      expectTypeOf<{}>().toExtend<APIRoutes["/catch/:path(.*)"]["*"]["params"]>();
     }),
   );
 
@@ -1596,8 +1596,8 @@ describe("createEndpointFetch", () => {
     });
 
     it("names the route a refused concrete path may reach and the way out, the path alone taken", () => {
-      type PathOf<P extends string, M extends FetchMethodName = "GET"> = Parameters<
-        typeof grammarFetch<P, M>
+      type PathOf<TPath extends string, TMethod extends FetchMethodName = "GET"> = Parameters<
+        typeof grammarFetch<TPath, TMethod>
       >[0];
 
       expectTypeOf<

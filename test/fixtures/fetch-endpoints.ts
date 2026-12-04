@@ -8,8 +8,8 @@ export const sku = defineEndpoint({ method: "GET", handler: () => "sku" as const
  * @example
  * const endpoints = defineEndpoints({ "/opt/:id?": defineNamedGet("opt") });
  */
-export function defineNamedGet<const Name extends string>(
-  name: Name,
-): ReturnType<typeof defineEndpoint<{}, "GET", {}, Name>> {
+export function defineNamedGet<const TName extends string>(
+  name: TName,
+): ReturnType<typeof defineEndpoint<{}, "GET", {}, TName>> {
   return defineEndpoint({ method: "GET", handler: () => name });
 }

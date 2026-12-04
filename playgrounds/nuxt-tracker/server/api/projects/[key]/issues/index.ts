@@ -20,7 +20,7 @@ export default defineEndpoint({
     openapi: { summary: "The issues of a project, newest first, filtered by the query" },
     validate: {
       query: IssueFilter,
-      response: { 200: z.array(Issue), 401: ApiError, 404: ApiError },
+      response: { 200: z.array(Issue), 401: APIError, 404: APIError },
     },
     handler: async (event) => {
       const { params, query } = getEndpointInput(event);
@@ -33,7 +33,7 @@ export default defineEndpoint({
     openapi: { summary: "Open an issue" },
     validate: {
       body: IssueFields.partial({ body: true, priority: true, labels: true, assignee: true }),
-      response: { 201: Issue, 401: ApiError, 404: ApiError, 422: ApiError },
+      response: { 201: Issue, 401: APIError, 404: APIError, 422: APIError },
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);

@@ -10,21 +10,23 @@ import {
   updateTemplates,
 } from "@nuxt/kit";
 import type {} from "@nuxt/nitro-v3-server/augments";
+import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
 import {
-  moduleHandlers,
-  registeredRecords,
+  getModuleHandlers,
+  getTypedRoutes,
   renderChecks,
   renderDeclarations,
-  typedRoutes,
-} from "h3-route-tools/nitro";
-import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
-import { renderHeader, routeToolsServer } from "h3-route-tools/nitro/internal";
+  renderHeader,
+  resolveRegisteredRecords,
+  routeToolsServer,
+} from "h3-route-tools/nitro/internal";
 import { join } from "pathe";
 
 import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
 import { resolveModuleOptions, toNitroOptions } from "./options.ts";
 import type { AppImportName, ModuleOptions } from "./options.ts";
 import { setupClientSchemas } from "./schemas/index.ts";
+import { MACRO_NAMES } from "./schemas/macro.ts";
 
 export type {
   AutoImportName,
@@ -62,7 +64,7 @@ const CHECKS_TEMPLATE = "route-tools/routes.check.ts";
  * - It checks the params schemas, the methods of method files, and the record paths other routes take.
  * - It auto-imports the endpoint clients in the app, as `routeTools.autoImports` lists them: `$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` typed by the endpoint client, and the `endpointClient` add-on of `createUseFetch`. It auto-imports the endpoint helpers in the server.
  * - It serves the `defineEndpoints` records of `routeTools.register` under their routes, and an OpenAPI document with `routeTools.openapi`.
- * - It makes the endpoints' input schemas available in the app through `useEndpointSchemas`, unless `routeTools.experimental.clientSchemas` is `false`.
+ * - It makes the endpoints' input schemas available in the app through `getEndpointSchemas`, unless `routeTools.experimental.clientSchemas` is `false`.
  *
  * A `register` handler path resolves against the app's root dir, as Nuxt resolves the paths of a layer's config. A layer names its own files through its `#layers/<name>` alias.
  *
@@ -106,12 +108,13 @@ export default defineNuxtModule<ModuleOptions>({
       useRequestEndpointFetch: clientPath,
       useEndpointFetch: useEndpointFetchPath,
       endpointClient: clientPath,
+      getEndpointSchemas: schemasPath,
       useEndpointSchemas: schemasPath,
     };
     const endpointUseFetchPath = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
-    // Without the client schemas, nothing rewrites `useEndpointSchemas` calls
+    // Without the client schemas, nothing rewrites `getEndpointSchemas` calls
     const appImports = autoImports.app.filter(
-      (name) => name !== "useEndpointSchemas" || experimental.clientSchemas,
+      (name) => !MACRO_NAMES.includes(name) || experimental.clientSchemas,
     );
     addImports(
       appImports.map((name) => ({
@@ -135,9 +138,9 @@ export default defineNuxtModule<ModuleOptions>({
         filename: DECLARATIONS_TEMPLATE,
         dependsOn: [],
         getContents: () =>
-          renderDeclarations(getTypedRoutes(), {
+          renderDeclarations(useTypedRoutes(), {
             from: templatesDir,
-            records: getRegisteredRecords(),
+            records: useRegisteredRecords(),
             typesModule: TYPES_MODULE,
           }),
       },
@@ -148,9 +151,9 @@ export default defineNuxtModule<ModuleOptions>({
       write: true,
       dependsOn: [],
       getContents: () =>
-        renderChecks(getTypedRoutes(), {
+        renderChecks(useTypedRoutes(), {
           from: templatesDir,
-          records: getRegisteredRecords(),
+          records: useRegisteredRecords(),
           typesModule: TYPES_MODULE,
         }) ?? `${renderHeader(TYPES_MODULE)}\n`,
     });
@@ -161,26 +164,26 @@ export default defineNuxtModule<ModuleOptions>({
       DECLARATIONS_TEMPLATE,
       CHECKS_TEMPLATE,
       ...setupNuxtFetch(nuxt, {
-        routes: getTypedRoutes,
-        records: getRegisteredRecords,
+        routes: useTypedRoutes,
+        records: useRegisteredRecords,
         from: templatesDir,
       }),
     ];
 
     if (experimental.clientSchemas) {
       setupClientSchemas(nuxt, {
-        routes: getTypedRoutes,
-        records: getRegisteredRecords,
+        routes: useTypedRoutes,
+        records: useRegisteredRecords,
         runtime: schemasPath,
-        autoImported: autoImports.app.includes("useEndpointSchemas"),
+        autoImported: appImports.filter((name) => MACRO_NAMES.includes(name)),
       });
     }
     setupServerRoutes(nuxt, {
-      routes: getTypedRoutes,
+      routes: useTypedRoutes,
       own: () => {
         const nitro = tryUseNitro();
 
-        return nitro ? moduleHandlers(nitro) : [];
+        return nitro ? getModuleHandlers(nitro) : [];
       },
     });
     if (!nuxt.options.dev) return;
@@ -197,16 +200,16 @@ export default defineNuxtModule<ModuleOptions>({
 
 // #region internal
 
-function getTypedRoutes(): ServedRoute[] {
+function useTypedRoutes(): ServedRoute[] {
   const nitro = tryUseNitro();
 
-  return nitro ? typedRoutes(nitro) : [];
+  return nitro ? getTypedRoutes(nitro) : [];
 }
 
-function getRegisteredRecords(): RegisteredRecord[] {
+function useRegisteredRecords(): RegisteredRecord[] {
   const nitro = tryUseNitro();
 
-  return nitro ? registeredRecords(nitro) : [];
+  return nitro ? resolveRegisteredRecords(nitro) : [];
 }
 
 // #endregion

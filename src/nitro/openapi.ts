@@ -5,7 +5,7 @@ import type { Nitro, PrerenderRoute } from "nitro/types";
 import { dirname, extname, join } from "pathe";
 
 import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
-import { MODULE_EXTENSIONS, registeredRecords, toRecordRoute } from "./register.ts";
+import { MODULE_EXTENSIONS, resolveRegisteredRecords, toRecordRoute } from "./register.ts";
 import { getServedRoutes } from "./routes.ts";
 import type { DocumentBuild, InlineConfig, PrerenderedDocument } from "./runtime/document.ts";
 
@@ -73,7 +73,7 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
       ...served.map(({ route, method, handler }) =>
         renderLoader(route, method, `import(${JSON.stringify(handler)})`, { base }),
       ),
-      ...registeredRecords(nitro).map((record) =>
+      ...resolveRegisteredRecords(nitro).map((record) =>
         renderLoader(
           toRecordRoute(record),
           "",

@@ -7,7 +7,7 @@ import type { Diagnostic } from "../../src/openapi/diagnostics.ts";
 import { generateOpenAPIDocument } from "../../src/openapi/generate.ts";
 import type {
   GeneratedOpenAPIDocument,
-  OpenAPIGeneratorConfig,
+  OpenAPIGeneratorOptions,
 } from "../../src/openapi/generate.ts";
 import {
   createDocumentCache,
@@ -19,7 +19,7 @@ import type { DocumentCache } from "../../src/openapi/h3.ts";
 import { info } from "./generator.ts";
 import { findOpenAPIErrors } from "./oas-validator.ts";
 
-const config: OpenAPIGeneratorConfig = { document: { info } };
+const config: OpenAPIGeneratorOptions = { document: { info } };
 
 const Issue = z.object({ id: z.number(), title: z.string() });
 const getIssue = defineEndpoint({

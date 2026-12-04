@@ -1,19 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-import type { Nitro } from "nitro/types";
 import { describe, expect, it, vi } from "vitest";
 
-import routeTools, { moduleHandlers, typedRoutes, writeRouteTypes } from "../../src/nitro/index.ts";
-import { getDocumentHandlers } from "../../src/nitro/openapi.ts";
-import type { RouteToolsOptions } from "../../src/nitro/options.ts";
-import { registeredRecords, setupRegister } from "../../src/nitro/register.ts";
+import routeTools from "../../src/nitro/index.ts";
+import * as nitroEntry from "../../src/nitro/index.ts";
+import * as nitroInternal from "../../src/nitro/internal.ts";
 import { resolveTypesFiles } from "../../src/nitro/typegen.ts";
 import { createStubNitro } from "./stub.ts";
-
-const fixtureDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
-const apiRecord: RouteToolsOptions = { register: [{ route: "/api", handler: "./lib/api.ts" }] };
 
 describe("routeTools", () => {
   it("writes the route types before each build and after each scan, logging the files it changed", async () => {
@@ -38,56 +29,18 @@ describe("routeTools", () => {
   });
 });
 
-describe("moduleHandlers", () => {
-  it("lists the document handlers and the virtual modules of the registered records", () => {
-    const { nitro } = createStubNitro({ routeTools: apiRecord });
-    const { jit, prerender } = getDocumentHandlers();
-
-    expect(moduleHandlers(nitro)).toEqual([jit, prerender, "#route-tools/register/0"]);
+describe.each([
+  ["resolveOptions", nitroEntry.resolveOptions, nitroInternal.resolveOptions],
+  ["registeredRecords", nitroEntry.registeredRecords, nitroInternal.resolveRegisteredRecords],
+  ["moduleType", nitroEntry.moduleType, nitroInternal.renderModuleType],
+  ["renderChecks", nitroEntry.renderChecks, nitroInternal.renderChecks],
+  ["renderDeclarations", nitroEntry.renderDeclarations, nitroInternal.renderDeclarations],
+  ["renderRouteFiles", nitroEntry.renderRouteFiles, nitroInternal.renderRouteFiles],
+  ["moduleHandlers", nitroEntry.moduleHandlers, nitroInternal.getModuleHandlers],
+  ["typedRoutes", nitroEntry.typedRoutes, nitroInternal.getTypedRoutes],
+  ["writeRouteTypes", nitroEntry.writeRouteTypes, nitroInternal.writeRouteTypes],
+] as const)("%s", (_name, deprecated, internal) => {
+  it("is the deprecated name of the internal function", () => {
+    expect(deprecated).toBe(internal);
   });
 });
-
-describe("typedRoutes", () => {
-  it("leaves out the handlers of registered records and of the OpenAPI document", () => {
-    const documentHandlers = getDocumentHandlers();
-    const { nitro } = createStubNitro({ routeTools: apiRecord });
-    setupRegister(nitro, registeredRecords(nitro));
-    setRoutes(nitro, [
-      ...nitro.options.handlers.map(({ route, method, ...data }) => ({
-        route,
-        method: method ?? "",
-        data,
-      })),
-      { route: "/_openapi.json", method: "get", data: { handler: documentHandlers.jit } },
-      { route: "/_openapi.json", method: "get", data: { handler: documentHandlers.prerender } },
-      { route: "/notes", method: "", data: { handler: "/app/notes.ts" } },
-    ]);
-
-    expect(nitro.options.handlers.map(({ route }) => route)).toEqual(["/api/**"]);
-    expect(typedRoutes(nitro)).toEqual([{ route: "/notes", method: "", handler: "/app/notes.ts" }]);
-  });
-});
-
-describe("writeRouteTypes", () => {
-  it("writes the types of the routes nitro serves and of the records it registers", async () => {
-    const handler = join(fixtureDir, "server/routes/notes/index.get.ts");
-    const { nitro } = createStubNitro({ routeTools: apiRecord });
-    const { declarations, checks } = resolveTypesFiles({ buildDir: nitro.options.buildDir });
-    setRoutes(nitro, [{ route: "/notes", method: "get", data: { handler } }]);
-
-    const changed = await writeRouteTypes(nitro);
-    const source = await readFile(declarations, "utf8");
-
-    expect(changed).toEqual([declarations, checks]);
-    expect(source).toContain(`"/notes": {\n    "GET": typeof import(`);
-    expect(source).toContain(`RegisteredRoutes<"/api", typeof import(`);
-  });
-});
-
-/** Sets the synced route table of a nitro stub. */
-function setRoutes(
-  nitro: Nitro,
-  routes: { route: string; method: string; data: Record<string, unknown> }[],
-) {
-  (nitro.routing.routes as unknown as { routes: typeof routes }).routes = routes;
-}

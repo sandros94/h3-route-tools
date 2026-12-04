@@ -5,7 +5,7 @@ import { useDatabase } from "nitro/database";
 import { HTTPError, redirect } from "nitro/h3";
 import { z } from "zod";
 
-import { ApiError } from "../../../utils/errors.ts";
+import { APIError } from "../../../utils/errors.ts";
 import { Link, Slug, Target, requireLink } from "../../../utils/links.ts";
 import type { LinkRow } from "../../../utils/links.ts";
 import { requireUserSession, signedIn } from "../../../utils/session.ts";
@@ -34,7 +34,7 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "The links of the signed-in user, newest first" },
-    validate: { response: { 200: z.array(Link), 401: ApiError } },
+    validate: { response: { 200: z.array(Link), 401: APIError } },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
 
@@ -56,8 +56,8 @@ export default defineEndpoint({
       response: {
         201: Link,
         303: { headers: z.object({ location: z.string() }), body: z.null() },
-        401: ApiError,
-        409: ApiError,
+        401: APIError,
+        409: APIError,
       },
     },
     handler: async (event) => {

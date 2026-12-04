@@ -10,7 +10,9 @@ import { toPosition } from "./link.ts";
 import type { Position } from "./link.ts";
 import { createFreeNamer } from "./render.ts";
 
-const MACRO_NAME = "useEndpointSchemas";
+const MACRO_NAME = "getEndpointSchemas";
+/** The names of the macro, its deprecated `useEndpointSchemas` included. */
+export const MACRO_NAMES: readonly string[] = [MACRO_NAME, "useEndpointSchemas"];
 const RUNTIME_ENTRY = "h3-route-tools/nuxt/runtime";
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 // As Nuxt finds the `<script>` blocks of a `.vue` file
@@ -43,15 +45,15 @@ export interface UnreadRecord {
 }
 
 /**
- * The build plugin, for every builder Nuxt supports, replacing each `useEndpointSchemas(path)` call with an import of the route's client module.
+ * The build plugin, for every builder Nuxt supports, replacing each `getEndpointSchemas(path)` call with an import of the route's client module.
  * It runs before the other transforms, on the source as written: the `<script>` blocks of a `.vue` file and JavaScript or TypeScript modules.
- * It handles `useEndpointSchemas` imported from `runtime` or `h3-route-tools/nuxt/runtime`, and with `autoImported` from `#imports` or left for the auto-import.
+ * It handles `getEndpointSchemas`, and its deprecated name `useEndpointSchemas`, imported from `runtime` or `h3-route-tools/nuxt/runtime`, and with the `autoImported` names from `#imports` or left for the auto-import.
  * It throws, failing the build, for a call in a `.vue` template, code it cannot parse in a file using the function, any other use than a direct call with a string literal, and a path no route is declared as: naming the route `pattern` matches it to, else the unread record that may serve it. A namespace import passed on as a value or read with a key that is not a literal is a use too.
  * It reports to `warn` each operation of the route whose endpoint could not be read, and each name its files use that only the server auto-imports, which keeps the page from loading, once per version of a file.
  * Errors and warnings end with the location in the source, labelled by `name`.
  *
  * @example
- * addBuildPlugin(createSchemaMacro({ runtime, autoImported: true, name: createFileNamer(nuxt), route: (path) => routes.get(path), pattern: () => undefined, record: () => undefined, warn: logger.warn }));
+ * addBuildPlugin(createSchemaMacro({ runtime, autoImported: ["getEndpointSchemas"], name: createFileNamer(nuxt), route: (path) => routes.get(path), pattern: () => undefined, record: () => undefined, warn: logger.warn }));
  */
 export function createSchemaMacro({
   runtime,
@@ -63,7 +65,7 @@ export function createSchemaMacro({
   warn,
 }: {
   runtime: string;
-  autoImported: boolean;
+  autoImported: readonly string[];
   name: (file: string, position: Position) => string;
   route: (path: string) => RouteSchemas | undefined;
   pattern: (path: string) => string | undefined;
@@ -73,7 +75,7 @@ export function createSchemaMacro({
   const runtimeId = withoutExtension(runtime);
   const isRuntimeSource = (source: string) =>
     source === RUNTIME_ENTRY ||
-    (autoImported && source === "#imports") ||
+    (autoImported.length > 0 && source === "#imports") ||
     withoutExtension(source.replace(/^\/@fs/, "")) === runtimeId;
   // webpack and rspack pass a `.vue` file once per block, so a warning is reported once per version of a file
   const reported = new Set<string>();
@@ -82,7 +84,7 @@ export function createSchemaMacro({
     name: "h3-route-tools:endpoint-schema",
     enforce: "pre",
     transform: {
-      filter: { id: { exclude: /^\0/ }, code: { include: MACRO_NAME } },
+      filter: { id: { exclude: /^\0/ }, code: { include: [...MACRO_NAMES] } },
       handler(code, id) {
         const file = id.replace(/\?.*$/, "");
         // The `<script>` blocks of a `.vue` file, with their offset in the file and their language, or a script file as one block in the language of its extension
@@ -125,7 +127,11 @@ export function createSchemaMacro({
           return { ...script, scope, program, errors };
         });
         // A use the parse missed would be left as it is, failing only when it runs
-        if (scripts.some(({ content }) => content.includes(MACRO_NAME))) {
+        if (
+          scripts.some(({ content }) =>
+            MACRO_NAMES.some((macroName) => content.includes(macroName)),
+          )
+        ) {
           for (const { start, errors } of blocks) {
             const [error] = errors;
             if (!error) continue;
@@ -170,7 +176,7 @@ export function createSchemaMacro({
             for (const specifier of statement.specifiers as AnyNode[]) {
               const imported = specifier.imported?.name ?? specifier.imported?.value;
               if (specifier.importKind === "type" || statement.importKind === "type") continue;
-              if (specifier.type === "ImportSpecifier" && imported === MACRO_NAME) {
+              if (specifier.type === "ImportSpecifier" && MACRO_NAMES.includes(imported)) {
                 localNames.add(specifier.local.name);
               }
               if (specifier.type === "ImportNamespaceSpecifier")
@@ -178,23 +184,28 @@ export function createSchemaMacro({
             }
           }
         }
-        if (localNames.size === 0 && namespaces.size === 0 && !autoImported) return undefined;
+        if (localNames.size === 0 && namespaces.size === 0 && autoImported.length === 0)
+          return undefined;
 
         // A call in the template, outside the `<script>` blocks and HTML comments
         if (file.endsWith(".vue")) {
           const uncommented = code.replace(HTML_COMMENT, (comment) => " ".repeat(comment.length));
           const names = [
             ...localNames,
-            ...(autoImported && !topLevelNames.has(MACRO_NAME) ? [MACRO_NAME] : []),
+            ...autoImported.filter((macroName) => !topLevelNames.has(macroName)),
           ];
           const callees = [
             ...names.map(escapeIdentifier),
-            ...[...namespaces].map(
-              (namespace) => `${escapeIdentifier(namespace)}\\s*\\.\\s*${MACRO_NAME}`,
+            ...[...namespaces].flatMap((namespace) =>
+              MACRO_NAMES.map(
+                (macroName) => `${escapeIdentifier(namespace)}\\s*\\.\\s*${macroName}`,
+              ),
             ),
-            ...[...namespaces].map(
-              (namespace) =>
-                `${escapeIdentifier(namespace)}\\s*\\[\\s*(?:"${MACRO_NAME}"|'${MACRO_NAME}'|\`${MACRO_NAME}\`)\\s*\\]`,
+            ...[...namespaces].flatMap((namespace) =>
+              MACRO_NAMES.map(
+                (macroName) =>
+                  `${escapeIdentifier(namespace)}\\s*\\[\\s*(?:"${macroName}"|'${macroName}'|\`${macroName}\`)\\s*\\]`,
+              ),
             ),
           ];
           const callPattern = new RegExp(`(?<![\\w$.])(?:${callees.join("|")})\\s*\\(`, "g");
@@ -250,7 +261,7 @@ export function createSchemaMacro({
               ) {
                 // A computed key may be the function's name
                 const key = node.computed ? getStringLiteral(node.property) : node.property.name;
-                if (key === undefined || key === MACRO_NAME)
+                if (key === undefined || MACRO_NAMES.includes(key))
                   uses.push({ node, start, ...(call && { call }) });
                 return;
               }
@@ -266,7 +277,7 @@ export function createSchemaMacro({
 
               const isImported = localNames.has(node.name) && isTopLevel(node.name, "Import");
               const isAutoImported =
-                autoImported && node.name === MACRO_NAME && !isTopLevel(MACRO_NAME, "any");
+                autoImported.includes(node.name) && !isTopLevel(node.name, "any");
               if (isImported || isAutoImported) uses.push({ node, start, ...(call && { call }) });
             },
           });

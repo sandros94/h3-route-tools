@@ -1,8 +1,7 @@
 import { addTypeTemplate } from "@nuxt/kit";
 import type { Nuxt, ServerRouteHandler } from "@nuxt/schema";
-import { moduleType, renderRouteFiles } from "h3-route-tools/nitro";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
-import { renderHeader } from "h3-route-tools/nitro/internal";
+import { renderHeader, renderModuleType, renderRouteFiles } from "h3-route-tools/nitro/internal";
 import { normalize } from "pathe";
 
 const SERVER_ROUTES_TEMPLATE = "route-tools/server-routes.d.ts";
@@ -12,7 +11,7 @@ const REQUEST_TYPES_MODULE = "h3-route-tools/nuxt";
  * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes` augmentation of the paths of the files without a method suffix and of the routes of the `routeTools.register` records the files leave, each module imported relative to `from`. Returns the templates of its own to regenerate after a rescan.
  *
  * @example
- * const templates = setupNuxtFetch(nuxt, { routes: () => typedRoutes(useNitro()), records: () => registeredRecords(useNitro()), from });
+ * const templates = setupNuxtFetch(nuxt, { routes: () => getTypedRoutes(useNitro()), records: () => resolveRegisteredRecords(useNitro()), from });
  */
 export function setupNuxtFetch(
   nuxt: Nuxt,
@@ -30,7 +29,7 @@ export function setupNuxtFetch(
         const files = renderRouteFiles(routes(), { from }).replace(/\n/g, "\n  ");
         const registered = records().map(
           ({ route, specifier }) =>
-            `RegisteredRoutes<${JSON.stringify(route)}, ${moduleType(specifier, { from })}>`,
+            `RegisteredRoutes<${JSON.stringify(route)}, ${renderModuleType(specifier, { from })}>`,
         );
         const typeNames = [
           "PreciseServerRoutes",
@@ -57,7 +56,7 @@ declare module "@nuxt/schema" {
  * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it reads the handler files through the extractors of `h3-route-tools/nuxt`, takes out the handlers of this module, listed by `own`, and takes out the files without a method suffix, which the augmentation of {@link setupNuxtFetch} types instead.
  *
  * @example
- * setupServerRoutes(nuxt, { routes: () => typedRoutes(useNitro()), own: () => moduleHandlers(useNitro()) });
+ * setupServerRoutes(nuxt, { routes: () => getTypedRoutes(useNitro()), own: () => getModuleHandlers(useNitro()) });
  */
 export function setupServerRoutes(
   nuxt: Nuxt,
@@ -96,10 +95,10 @@ export function setupServerRoutes(
  * @example
  * const kept = withoutHandlers(entries, { own: new Set([documentHandler]), methodless: new Set([itemHandler]) });
  */
-export function withoutHandlers<Entry extends ServerRouteHandler>(
-  entries: readonly Entry[],
+export function withoutHandlers<TEntry extends ServerRouteHandler>(
+  entries: readonly TEntry[],
   { own, methodless }: { own: ReadonlySet<string>; methodless: ReadonlySet<string> },
-): Entry[] {
+): TEntry[] {
   return entries.filter(({ method, middleware, handler }) => {
     const path = normalize(handler);
     if (own.has(path)) return false;

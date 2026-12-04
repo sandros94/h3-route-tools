@@ -11,7 +11,7 @@ import type {
   Diagnostic,
   DiagnosticConfig,
   OpenAPIBaseDocument,
-  OpenAPIGeneratorConfig,
+  OpenAPIGeneratorOptions,
   OpenAPIObject,
   OpenAPIRouteEntry,
 } from "h3-route-tools/openapi";
@@ -114,7 +114,7 @@ export const DEFAULT_DOCUMENT: OpenAPIBaseDocument = {
 export function resolveConfig(
   inline: InlineConfig,
   { files }: { files: readonly OpenAPIConfig[] },
-): OpenAPIGeneratorConfig {
+): OpenAPIGeneratorOptions {
   const { document, ...generatorConfig } = files.reduceRight<OpenAPIConfig>(
     (merged, file) => ({
       ...merged,
@@ -271,7 +271,7 @@ export async function generateDocument(
     failures,
     shadowed = [],
   }: {
-    config: OpenAPIGeneratorConfig;
+    config: OpenAPIGeneratorOptions;
     failures: readonly LoadFailure[];
     shadowed?: readonly ShadowedOperation[];
   },

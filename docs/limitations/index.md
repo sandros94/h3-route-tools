@@ -155,7 +155,7 @@ A `body` shortcut (`json`, `formData`, `text`) whose schema is left out is left 
 
 A type a schema references with a labelled tuple member (`[session: string]`) reads the label as a value reference, as oxc-walker does: the schema keeps the import or top-level declaration of the same name, or, without one, gets a dev check for it as a name the file does not import.
 
-An endpoint it cannot read at all still serves its route, with no schemas: `useEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.
+An endpoint it cannot read at all still serves its route, with no schemas: `getEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.
 
 - **Instead:** write `validate` inline or in a top-level `const` of the endpoint file, declare the schemas it references at the top level of the file or in `shared/`, and import what they use explicitly. Define a record's endpoints and nested records in the record's own file.
 - **Instead:** name a tuple member's label apart from the file's imports and top-level declarations, or leave it unlabelled.
@@ -178,6 +178,6 @@ The client schemas modules are ordinary app code, which the builder and Nuxt bui
 - a package is the copy the app resolves
 - a `shared/utils` auto-import is the same module on both sides
 - a composable both sides auto-import, such as `useRuntimeConfig`, is the app's, so it reads only the public runtime config
-- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser. The schemas module throws when it loads, so a page using that route's schemas fails to load, as the same code would in a component. A server auto-import gets a build warning at each `useEndpointSchemas` call of the route, and during dev the console names any such name. `nuxi typecheck` does not catch it: Nuxt types the server auto-imports in the app too
+- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser. The schemas module throws when it loads, so a page using that route's schemas fails to load, as the same code would in a component. A server auto-import gets a build warning at each `getEndpointSchemas` call of the route, and during dev the console names any such name. `nuxi typecheck` does not catch it: Nuxt types the server auto-imports in the app too
 
 - **Instead:** keep the input schemas to values the browser has, import what they use from `shared/`, and validate the rest in the handler.

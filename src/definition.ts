@@ -9,15 +9,15 @@ import type {
   AnyEndpoint,
   EndpointDefinition,
   EndpointRaw,
-  MethodEndpointDef,
+  MethodEndpointDefinition,
   MethodValidate,
-  MultiEndpointDef,
+  MultiEndpointDefinition,
   OpenAPIOperationOverride,
   OperationDefinition,
   RawMediaTypes,
   ResponseDescriptor,
   SharedValidate,
-  SingleEndpointDef,
+  SingleEndpointDefinition,
   StatusSchemas,
 } from "./endpoint.ts";
 
@@ -32,7 +32,7 @@ const METHOD_BY_NAME = new Map(
   ]),
 );
 
-const isSingleKey = createKeyPredicate<SingleEndpointDef>({
+const isSingleKey = createKeyPredicate<SingleEndpointDefinition>({
   method: true,
   decodeParams: true,
   validate: true,
@@ -41,13 +41,13 @@ const isSingleKey = createKeyPredicate<SingleEndpointDef>({
   openapi: true,
   handler: true,
 });
-const isSharedKey = createKeyPredicate<Omit<MultiEndpointDef, Lowercase<HTTPMethod>>>({
+const isSharedKey = createKeyPredicate<Omit<MultiEndpointDefinition, Lowercase<HTTPMethod>>>({
   decodeParams: true,
   validate: true,
   middleware: true,
   openapi: true,
 });
-const isMethodDefKey = createKeyPredicate<MethodEndpointDef>({
+const isMethodDefKey = createKeyPredicate<MethodEndpointDefinition>({
   validate: true,
   raw: true,
   middleware: true,
@@ -86,7 +86,9 @@ export const ENDPOINT_KEY = "~endpoint";
  * const definition = getEndpointDefinition(route.handler);
  * if (definition) for (const method of definition.method ?? []) document(definition.operations[method]);
  */
-export function getEndpointDefinition<E extends AnyEndpoint>(handler: E): E["~endpoint"];
+export function getEndpointDefinition<TEndpoint extends AnyEndpoint>(
+  handler: TEndpoint,
+): TEndpoint["~endpoint"];
 export function getEndpointDefinition(handler: unknown): EndpointDefinition | undefined;
 export function getEndpointDefinition(handler: unknown): EndpointDefinition | undefined {
   if (typeof handler !== "function" || !Object.hasOwn(handler, ENDPOINT_KEY)) return undefined;
@@ -104,9 +106,9 @@ export function getEndpointDefinition(handler: unknown): EndpointDefinition | un
  * Normalizes a `defineEndpoint` definition into frozen plain data. Throws a `TypeError` for a malformed definition.
  *
  * @example
- * const definition = buildEndpointDefinition({ method: "GET", handler: () => "ok" });
+ * const definition = parseEndpointDefinition({ method: "GET", handler: () => "ok" });
  */
-export function buildEndpointDefinition(input: object): EndpointDefinition {
+export function parseEndpointDefinition(input: object): EndpointDefinition {
   const def = requireObject(input, { at: "" });
 
   if (def.handler !== undefined) {

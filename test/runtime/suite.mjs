@@ -50,7 +50,7 @@ export const cases = {
   ],
   "json OUTPUT, raw text, readBody untransformed": [
     "/issues",
-    createJsonInit(rawIssue),
+    createJSONInit(rawIssue),
     async (response, assertEqual) => {
       assertEqual(await response.json(), {
         dueIsDate: true,
@@ -64,7 +64,7 @@ export const cases = {
   ],
   "invalid body is a 400": [
     "/issues",
-    createJsonInit({ title: "" }),
+    createJSONInit({ title: "" }),
     async (response, assertEqual) => assertEqual(response.status, 400),
   ],
   "undeclared media type is a 415": [
@@ -106,7 +106,7 @@ export const cases = {
   ],
   "webhook text is byte-identical": [
     "/webhook",
-    createJsonInit(rawEvent),
+    createJSONInit(rawEvent),
     async (response, assertEqual) => {
       assertEqual(await response.json(), {
         hash: createHash("sha256").update(rawEvent).digest("hex"),
@@ -116,23 +116,23 @@ export const cases = {
   ],
   "clone is validated like the request": [
     "/clone",
-    createJsonInit(rawIssue),
+    createJSONInit(rawIssue),
     async (response, assertEqual) =>
       assertEqual(await response.json(), { dueIsDate: true, text: rawIssue }),
   ],
   "invalid body read from a clone is a 400": [
     "/clone",
-    createJsonInit({ title: "" }),
+    createJSONInit({ title: "" }),
     async (response, assertEqual) => assertEqual(response.status, 400),
   ],
   "arrayBuffer is raw and unvalidated": [
     "/raw",
-    createJsonInit("{"),
+    createJSONInit("{"),
     async (response, assertEqual) => assertEqual(await response.json(), 1),
   ],
   "bodyLimit middleware still applies": [
     "/limited",
-    createJsonInit({ a: "more than eight bytes" }),
+    createJSONInit({ a: "more than eight bytes" }),
     async (response, assertEqual) => assertEqual(response.status, 413),
   ],
   "stream media types pass through": [
@@ -213,7 +213,7 @@ export async function runSuite(baseURL) {
   return failures;
 }
 
-function createJsonInit(body) {
+function createJSONInit(body) {
   return {
     method: "POST",
     headers: { "content-type": "application/json" },

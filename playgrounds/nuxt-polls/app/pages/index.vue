@@ -13,7 +13,7 @@ function showStatus(selected: PollStatus | undefined) {
 }
 
 // The schema the endpoint validates the new poll with, rendered and checked here before sending it
-const NewPoll = useEndpointSchemas("/api/polls").POST.json;
+const NewPoll = getEndpointSchemas("/api/polls").POST.json;
 const autoForm = useTemplateRef("autoForm");
 const addPoll: SubmitHandler<typeof NewPoll> = async (poll) => {
   const previousPolls = polls.value;

@@ -6,7 +6,7 @@ export default defineEndpoint({
   validate: {
     params: PollParams,
     body: v.object({ option: v.pipe(v.number(), v.integer(), v.minValue(0)) }),
-    response: { 200: Poll, 404: ApiError, 409: ApiError, 422: ApiError },
+    response: { 200: Poll, 404: APIError, 409: APIError, 422: APIError },
   },
 
   handler: async (event) => {

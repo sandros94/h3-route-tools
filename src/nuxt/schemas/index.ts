@@ -40,12 +40,12 @@ export interface Generation {
 }
 
 /**
- * Generates the client schemas, a module per route path of each endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `useEndpointSchemas`.
- * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `useEndpointSchemas` call of its route.
+ * Generates the client schemas, a module per route path of each endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `getEndpointSchemas`.
+ * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `getEndpointSchemas` call of its route.
  * The schemas are generated with the app's first templates, then again after each nitro build during dev, which regenerates their templates when their contents changed.
  *
  * @example
- * setupClientSchemas(nuxt, { routes: () => typedRoutes(useNitro()), records: () => registeredRecords(useNitro()), runtime, autoImported: true });
+ * setupClientSchemas(nuxt, { routes: () => getTypedRoutes(useNitro()), records: () => resolveRegisteredRecords(useNitro()), runtime, autoImported: ["getEndpointSchemas"] });
  */
 export function setupClientSchemas(
   nuxt: Nuxt,
@@ -58,7 +58,7 @@ export function setupClientSchemas(
     routes: () => ServedRoute[];
     records: () => RegisteredRecord[];
     runtime: string;
-    autoImported: boolean;
+    autoImported: readonly string[];
   },
 ): void {
   const logger = useLogger("route-tools");
@@ -247,7 +247,7 @@ interface CachedFile {
  *
  * @internal
  * @example
- * const generation = generateClientSchemas(nuxt, { routes: typedRoutes(nitro), records: registeredRecords(nitro), previous });
+ * const generation = generateClientSchemas(nuxt, { routes: getTypedRoutes(nitro), records: resolveRegisteredRecords(nitro), previous });
  */
 export function generateClientSchemas(
   nuxt: Nuxt,

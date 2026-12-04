@@ -31,7 +31,7 @@ import * as v from "valibot";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
-import { buildEndpointDefinition } from "../src/definition.ts";
+import { parseEndpointDefinition } from "../src/definition.ts";
 import {
   defineEndpoint,
   defineEndpoints,
@@ -45,7 +45,7 @@ import type {
   EndpointEvent,
   EndpointWire,
   InvalidBodyErrorWire,
-  MultiEndpointDef,
+  MultiEndpointDefinition,
   OpenAPIOperationOverride,
   ResponseWire,
   TypedFormData,
@@ -338,7 +338,7 @@ describe("defineEndpoint", () => {
 
         handler: async (event) => (await event.req.json()).title,
       });
-      const init = toJsonInit(
+      const init = toJSONInit(
         { title: "a", due: "2026-01-01" },
         { headers: { "content-type": "Application/JSON; charset=utf-8" } },
       );
@@ -365,7 +365,7 @@ describe("defineEndpoint", () => {
             : { text: await event.req.text(), type };
         },
       });
-      const patch = toJsonInit(
+      const patch = toJSONInit(
         { title: "a" },
         { headers: { "content-type": "application/merge-patch+json" } },
       );
@@ -505,7 +505,7 @@ describe("defineEndpoint", () => {
     it("leaves requests alone without a body schema", async () => {
       const endpoint = defineEndpoint({ method: "POST", handler: (event) => readBody(event) });
 
-      const response = await endpoint.fetch(toRequest("/", toJsonInit({ anything: true })));
+      const response = await endpoint.fetch(toRequest("/", toJSONInit({ anything: true })));
 
       expect(await response.json()).toEqual({ anything: true });
     });
@@ -840,7 +840,7 @@ describe("defineEndpoint", () => {
 
       expect(
         await (
-          await endpoint.fetch(toRequest("/", toJsonInit({ title: "a", due: DUE_DATE })))
+          await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })))
         ).json(),
       ).toEqual({
         first: true,
@@ -880,9 +880,9 @@ describe("defineEndpoint", () => {
 
       expect(await (await optional.fetch(toRequest("/a", { method: "POST" }))).text()).toBe("/a");
       expect(
-        await (await optional.fetch(toRequest("/a", { ...toJsonInit(null), body: "" }))).text(),
+        await (await optional.fetch(toRequest("/a", { ...toJSONInit(null), body: "" }))).text(),
       ).toBe("/a");
-      expect(await (await nullable.fetch(toRequest("/b", toJsonInit(null)))).text()).toBe("/b");
+      expect(await (await nullable.fetch(toRequest("/b", toJSONInit(null)))).text()).toBe("/b");
     });
 
     it("refuses an invalid body with the same 400 as h3's validated handler", async () => {
@@ -898,8 +898,8 @@ describe("defineEndpoint", () => {
       });
 
       const [ours, theirs] = await Promise.all([
-        endpoint.fetch(toRequest("/", toJsonInit({ title: 1 }))),
-        h3Handler.fetch(toRequest("/", toJsonInit({ title: 1 }))),
+        endpoint.fetch(toRequest("/", toJSONInit({ title: 1 }))),
+        h3Handler.fetch(toRequest("/", toJSONInit({ title: 1 }))),
       ]);
 
       expect(ours.status).toBe(400);
@@ -917,7 +917,7 @@ describe("defineEndpoint", () => {
         handler: (event) => event.req.json(),
       });
 
-      const response = await endpoint.fetch(toRequest("/", toJsonInit({ title: 1 })));
+      const response = await endpoint.fetch(toRequest("/", toJSONInit({ title: 1 })));
 
       expect(response.status).toBe(422);
       expect(await response.json()).toMatchObject({ message: "body" });
@@ -931,7 +931,7 @@ describe("defineEndpoint", () => {
         handler: (event) => event.req.json(),
       });
 
-      const response = await endpoint.fetch(toRequest("/", { ...toJsonInit(null), body: "{" }));
+      const response = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: "{" }));
 
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({
@@ -949,7 +949,7 @@ describe("defineEndpoint", () => {
         handler: async (event) => ({ text: await event.req.text(), json: await event.req.json() }),
       });
 
-      const response = await endpoint.fetch(toRequest("/", { ...toJsonInit(null), body: raw }));
+      const response = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: raw }));
 
       expect(await response.json()).toEqual({
         text: raw,
@@ -957,7 +957,7 @@ describe("defineEndpoint", () => {
       });
 
       const invalid = await endpoint.fetch(
-        toRequest("/", { ...toJsonInit(null), body: `{ "title": 1 }` }),
+        toRequest("/", { ...toJSONInit(null), body: `{ "title": 1 }` }),
       );
 
       expect(invalid.status).toBe(400);
@@ -981,13 +981,13 @@ describe("defineEndpoint", () => {
 
       expect(
         await (
-          await endpoint.fetch(toRequest("/", toJsonInit({ title: "a", due: DUE_DATE })))
+          await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })))
         ).json(),
       ).toEqual({
         title: "a",
         due: DUE_DATE,
       });
-      expect((await endpoint.fetch(toRequest("/", toJsonInit({ title: "a" })))).status).toBe(400);
+      expect((await endpoint.fetch(toRequest("/", toJSONInit({ title: "a" })))).status).toBe(400);
     });
 
     it("validates multipart bodies as h3 parses them and returns the FormData", async () => {
@@ -1320,7 +1320,7 @@ describe("defineEndpoint", () => {
         ],
       });
 
-      const response = await endpoint.fetch(toRequest("/", { ...toJsonInit(null), body: "{}" }));
+      const response = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: "{}" }));
 
       expect(await response.json()).toEqual([2, 2, 2]);
     });
@@ -1342,7 +1342,7 @@ describe("defineEndpoint", () => {
         },
       });
 
-      const sent = await endpoint.fetch(toRequest("/", { ...toJsonInit(null), body: "{}" }));
+      const sent = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: "{}" }));
       const empty = await endpoint.fetch(toRequest("/", { method: "POST" }));
 
       expect(await sent.json()).toEqual({
@@ -1367,7 +1367,7 @@ describe("defineEndpoint", () => {
         handler: async (event) => [...(await event.req.formData()).keys()],
       });
 
-      const fromJson = await json.fetch(toRequest("/", toJsonInit({ title: "a" })));
+      const fromJSON = await json.fetch(toRequest("/", toJSONInit({ title: "a" })));
       const malformed = await form.fetch(
         toRequest("/", {
           method: "POST",
@@ -1376,7 +1376,7 @@ describe("defineEndpoint", () => {
         }),
       );
 
-      for (const response of [fromJson, malformed]) {
+      for (const response of [fromJSON, malformed]) {
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({
           statusText: "Bad Request",
@@ -1411,7 +1411,7 @@ describe("defineEndpoint", () => {
       });
 
       const response = await endpoint.fetch(
-        toRequest("/x", toJsonInit({ title: "a", due: DUE_DATE })),
+        toRequest("/x", toJSONInit({ title: "a", due: DUE_DATE })),
       );
 
       expect(response.status).toBe(200);
@@ -1481,11 +1481,11 @@ describe("defineEndpoint", () => {
     });
 
     it("keeps validating the body behind h3's assertBodySize", async () => {
-      const valid = await limited.fetch(toRequest("/", toJsonInit({ n: 1 })));
+      const valid = await limited.fetch(toRequest("/", toJSONInit({ n: 1 })));
 
       expect(await valid.json()).toEqual({ n: 1 });
 
-      const invalid = await limited.fetch(toRequest("/", toJsonInit({ n: "evil", admin: true })));
+      const invalid = await limited.fetch(toRequest("/", toJSONInit({ n: "evil", admin: true })));
 
       expect(invalid.status).toBe(400);
       expect(await invalid.json()).toMatchObject({ message: "Validation failed" });
@@ -1494,7 +1494,7 @@ describe("defineEndpoint", () => {
     it("keeps h3's body size limit", async () => {
       const padded = `{"n":1${" ".repeat(100)}}`;
 
-      const response = await limited.fetch(toRequest("/", { ...toJsonInit(null), body: padded }));
+      const response = await limited.fetch(toRequest("/", { ...toJSONInit(null), body: padded }));
 
       expect(response.status).toBe(413);
     });
@@ -1513,7 +1513,7 @@ describe("defineEndpoint", () => {
         },
       });
 
-      const response = await endpoint.fetch(toRequest("/", toJsonInit({ n: 1 })));
+      const response = await endpoint.fetch(toRequest("/", toJSONInit({ n: 1 })));
 
       expect(response.status).toBe(400);
     });
@@ -1533,11 +1533,11 @@ describe("defineEndpoint", () => {
         },
       });
 
-      const valid = await endpoint.fetch(toRequest("/", toJsonInit({ title: "a", due: DUE_DATE })));
+      const valid = await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })));
 
       expect(await valid.json()).toEqual({ due: true, original: "a" });
 
-      const invalid = await endpoint.fetch(toRequest("/", toJsonInit({ title: 1, due: DUE_DATE })));
+      const invalid = await endpoint.fetch(toRequest("/", toJSONInit({ title: 1, due: DUE_DATE })));
 
       expect(invalid.status).toBe(400);
     });
@@ -1551,7 +1551,7 @@ describe("defineEndpoint", () => {
       });
 
       const response = await endpoint.fetch(
-        toRequest("/", toJsonInit({ title: 1, due: DUE_DATE })),
+        toRequest("/", toJSONInit({ title: 1, due: DUE_DATE })),
       );
 
       expect(response.status).toBe(400);
@@ -1845,12 +1845,12 @@ describe("defineEndpoint", () => {
       const put = await fetchApp(
         app,
         "/issues/7",
-        toJsonInit({ title: "a", due: DUE_DATE }, { method: "PUT" }),
+        toJSONInit({ title: "a", due: DUE_DATE }, { method: "PUT" }),
       );
 
       expect(await put.json()).toEqual({ params: { id: 7 }, due: true });
 
-      const invalid = await fetchApp(app, "/issues/7", toJsonInit({ title: 1 }, { method: "PUT" }));
+      const invalid = await fetchApp(app, "/issues/7", toJSONInit({ title: 1 }, { method: "PUT" }));
 
       expect(invalid.status).toBe(422);
     });
@@ -2749,7 +2749,7 @@ describe("defineEndpoint", () => {
       fetchApp(
         app,
         path,
-        toJsonInit({ title }, { headers: { "content-type": "application/json", "x-tag": tag } }),
+        toJSONInit({ title }, { headers: { "content-type": "application/json", "x-tag": tag } }),
       );
 
     it("passes every part that resolves valid", async () => {
@@ -2801,10 +2801,10 @@ describe("defineEndpoint", () => {
       expect((await fetchApp(multi, "/items/ok?q=bad")).status).toBe(400);
       expect((await fetchApp(multi, "/items/bad?q=ok")).status).toBe(400);
 
-      const post = await fetchApp(multi, "/items/ok", toJsonInit({ title: "ok" }));
+      const post = await fetchApp(multi, "/items/ok", toJSONInit({ title: "ok" }));
 
       expect(await post.json()).toEqual({ title: "ok" });
-      expect((await fetchApp(multi, "/items/ok", toJsonInit({ title: "bad" }))).status).toBe(400);
+      expect((await fetchApp(multi, "/items/ok", toJSONInit({ title: "bad" }))).status).toBe(400);
     });
   });
 
@@ -3259,7 +3259,7 @@ describe("defineEndpoint", () => {
 
       expect([image.status, await image.json()]).toEqual([201, { size: 3 }]);
       expect(
-        (await endpoint.fetch(toRequest("/", { ...toJsonInit({}), method: "PUT" }))).status,
+        (await endpoint.fetch(toRequest("/", { ...toJSONInit({}), method: "PUT" }))).status,
       ).toBe(415);
     });
 
@@ -3654,7 +3654,7 @@ describe("defineEndpoint", () => {
       const response = await fetchApp(
         new H3().post("/issues/:id", endpoint),
         "/issues/7",
-        toJsonInit({ title: "a", due: DUE_DATE }),
+        toJSONInit({ title: "a", due: DUE_DATE }),
       );
 
       expect(await response.text()).toBe("/issues/7");
@@ -3779,7 +3779,7 @@ describe("defineEndpoint", () => {
         writable: false,
         configurable: false,
       });
-      expect(endpoint["~endpoint"]).toEqual(buildEndpointDefinition({ handler }));
+      expect(endpoint["~endpoint"]).toEqual(parseEndpointDefinition({ handler }));
       expect(endpoint["~endpoint"]).toBe(getEndpointDefinition(endpoint));
       expect(endpoint.fetch).toBeTypeOf("function");
       expect(defineHandler(endpoint)).toBe(endpoint);
@@ -4316,7 +4316,7 @@ describe("getEndpointInput", () => {
       });
 
       const response = await endpoint.fetch(
-        toRequest("/", toJsonInit({ title: "a", due: DUE_DATE })),
+        toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })),
       );
 
       expect(await response.json()).toEqual({ isDate: true });
@@ -4324,7 +4324,7 @@ describe("getEndpointInput", () => {
 
       validate.mockRestore();
 
-      expect((await endpoint.fetch(toRequest("/", toJsonInit({ title: 1 })))).status).toBe(400);
+      expect((await endpoint.fetch(toRequest("/", toJSONInit({ title: 1 })))).status).toBe(400);
     });
 
     it("resolves to the OUTPUT of any media type, whatever its shape, typed as their union", async () => {
@@ -4463,12 +4463,12 @@ describe("getEndpointInput", () => {
       });
 
       expect(
-        await (await endpoint.fetch(toRequest("/", toJsonInit({ title: "a" })))).json(),
+        await (await endpoint.fetch(toRequest("/", toJSONInit({ title: "a" })))).json(),
       ).toEqual({
         title: "a",
       });
       expect(
-        (await endpoint.fetch(toRequest("/", toJsonInit({ title: "a".repeat(100) })))).status,
+        (await endpoint.fetch(toRequest("/", toJSONInit({ title: "a".repeat(100) })))).status,
       ).toBe(413);
     });
 
@@ -4485,7 +4485,7 @@ describe("getEndpointInput", () => {
         handler: async (event) => ({ early: event.context.early }),
       });
 
-      const response = await endpoint.fetch(toRequest("/", toJsonInit({ due: DUE_DATE })));
+      const response = await endpoint.fetch(toRequest("/", toJSONInit({ due: DUE_DATE })));
 
       expect(await response.json()).toEqual({ early: { due: DUE_DATE } });
     });
@@ -4493,7 +4493,7 @@ describe("getEndpointInput", () => {
     it("reads as h3's readBody in a plain h3 handler", async () => {
       const app = new H3().post("/", (event) => getEndpointInput(event).body());
 
-      const response = await fetchApp(app, "/", toJsonInit({ due: DUE_DATE }));
+      const response = await fetchApp(app, "/", toJSONInit({ due: DUE_DATE }));
 
       expect(await response.json()).toEqual({ due: DUE_DATE });
     });
@@ -4521,11 +4521,11 @@ describe("getEndpointInput", () => {
       });
       const app = new H3().register(defineEndpoints({ "/r": inner }, { middleware: [tap] }));
 
-      const response = await fetchApp(app, "/r/own", toJsonInit({ title: "a", due: DUE_DATE }));
+      const response = await fetchApp(app, "/r/own", toJSONInit({ title: "a", due: DUE_DATE }));
 
       expect(await response.text()).toBe("a");
 
-      await fetchApp(app, "/r/multi", toJsonInit({ title: "a", due: DUE_DATE }));
+      await fetchApp(app, "/r/multi", toJSONInit({ title: "a", due: DUE_DATE }));
 
       expect(errors).toHaveLength(3);
       for (const error of errors) {
@@ -4535,7 +4535,7 @@ describe("getEndpointInput", () => {
 
       errors.length = 0;
 
-      await fetchApp(app, "/r/multi", toJsonInit({ title: "a" }, { method: "PUT" }));
+      await fetchApp(app, "/r/multi", toJSONInit({ title: "a" }, { method: "PUT" }));
 
       expect(errors).toEqual([]);
     });
@@ -4740,7 +4740,7 @@ describe("EndpointEvent", () => {
     const response = await fetchApp(
       new H3().put("/issues/:id", endpoint),
       "/issues/7",
-      toJsonInit({ title: "a", due: DUE_DATE }, { method: "PUT" }),
+      toJSONInit({ title: "a", due: DUE_DATE }, { method: "PUT" }),
     );
 
     expect(await response.json()).toEqual({ id: 7, title: "a" });
@@ -4772,9 +4772,9 @@ describe("EndpointClientRequest", () => {
   });
 });
 
-describe("MultiEndpointDef", () => {
+describe("MultiEndpointDefinition", () => {
   it("has one slot per h3 method", () => {
-    type Slots = Extract<keyof MultiEndpointDef, Lowercase<HTTPMethod>>;
+    type Slots = Extract<keyof MultiEndpointDefinition, Lowercase<HTTPMethod>>;
 
     expectTypeOf<Slots>().toEqualTypeOf<Lowercase<HTTPMethod>>();
   });
@@ -4784,7 +4784,7 @@ function toRequest(path: string, init?: RequestInit): Request {
   return new Request(new URL(path, URL_BASE), init);
 }
 
-function toJsonInit(body: unknown, init?: RequestInit): RequestInit {
+function toJSONInit(body: unknown, init?: RequestInit): RequestInit {
   return {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -4838,6 +4838,6 @@ function createParamsProbe(): { params: () => unknown; read: (event: H3Event) =>
   };
 }
 
-function passAsAnyEndpoint<E extends AnyEndpoint>(endpoint: E): E {
+function passAsAnyEndpoint<TEndpoint extends AnyEndpoint>(endpoint: TEndpoint): TEndpoint {
   return endpoint;
 }

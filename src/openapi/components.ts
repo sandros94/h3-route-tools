@@ -27,12 +27,12 @@ const MAP_KEYWORDS = new Set([
  * @example
  * const claim: ComponentClaim<string> = { name: "User", direction: "input", body: { type: "object" }, refs: new Set(), origin: "/users" };
  */
-export interface ComponentClaim<O> {
+export interface ComponentClaim<TOrigin> {
   readonly name: string;
   readonly direction: SchemaDirection;
   readonly body: SchemaObject;
   readonly refs: ReadonlySet<string>;
-  readonly origin: O;
+  readonly origin: TOrigin;
 }
 
 /**
@@ -54,8 +54,8 @@ export interface ComponentReference {
  * @example
  * const collection: ComponentCollection<string> = { claims: [], references: [] };
  */
-export interface ComponentCollection<O> {
-  readonly claims: ComponentClaim<O>[];
+export interface ComponentCollection<TOrigin> {
+  readonly claims: ComponentClaim<TOrigin>[];
   readonly references: ComponentReference[];
 }
 
@@ -65,10 +65,10 @@ export interface ComponentCollection<O> {
  * @example
  * const options: ExtractComponentsOptions<string> = { collection, direction: "input", origin: "/users", at: "/paths/~1users/post/requestBody/content/application~1json/schema" };
  */
-export interface ExtractComponentsOptions<O> {
-  readonly collection: ComponentCollection<O>;
+export interface ExtractComponentsOptions<TOrigin> {
+  readonly collection: ComponentCollection<TOrigin>;
   readonly direction: SchemaDirection;
-  readonly origin: O;
+  readonly origin: TOrigin;
   readonly at?: string;
   readonly root?: SchemaObject;
 }
@@ -92,10 +92,10 @@ export interface ExtractedSchema {
  * @example
  * const conflict: ComponentConflict<string> = { name: "User", origin: "/b", first: "/a" };
  */
-export interface ComponentConflict<O> {
+export interface ComponentConflict<TOrigin> {
   readonly name: string;
-  readonly origin: O;
-  readonly first?: O;
+  readonly origin: TOrigin;
+  readonly first?: TOrigin;
   readonly split?: {
     readonly name: string;
     readonly direction: SchemaDirection;
@@ -109,9 +109,9 @@ export interface ComponentConflict<O> {
  * @example
  * const { schemas, conflicts }: ResolvedComponents<string> = resolveComponents(collection, { manual: [] });
  */
-export interface ResolvedComponents<O> {
+export interface ResolvedComponents<TOrigin> {
   readonly schemas: ReadonlyMap<string, SchemaObject>;
-  readonly conflicts: readonly ComponentConflict<O>[];
+  readonly conflicts: readonly ComponentConflict<TOrigin>[];
 }
 
 /**
@@ -147,9 +147,9 @@ export const COMPONENT_REF_PREFIX = "#/components/schemas/";
  * @example
  * const { schema } = extractComponents(json, { collection, direction: "input", origin, at: "/paths/~1users/post/requestBody/content/application~1json/schema" });
  */
-export function extractComponents<O>(
+export function extractComponents<TOrigin>(
   schema: SchemaObject,
-  { collection, direction, origin, at, root = schema }: ExtractComponentsOptions<O>,
+  { collection, direction, origin, at, root = schema }: ExtractComponentsOptions<TOrigin>,
 ): ExtractedSchema {
   const markedNodes: [JSONSchemaDocument, string][] = [];
   const visit = (node: unknown): void => {
@@ -184,7 +184,7 @@ export function extractComponents<O>(
     if (isPlainObject(target) && !marks.has(target)) marks.set(target, name);
   }
 
-  const extraction: Extraction<O> = {
+  const extraction: Extraction<TOrigin> = {
     collection,
     direction,
     origin,
@@ -215,13 +215,13 @@ export function extractComponents<O>(
  * @example
  * const { schemas, conflicts } = resolveComponents(collection, { manual: Object.keys(base.components?.schemas ?? {}) });
  */
-export function resolveComponents<O>(
-  collection: ComponentCollection<O>,
+export function resolveComponents<TOrigin>(
+  collection: ComponentCollection<TOrigin>,
   { manual }: { manual: readonly string[] },
-): ResolvedComponents<O> {
+): ResolvedComponents<TOrigin> {
   const manualNames = new Set(manual);
 
-  const claimsByName = new Map<string, ComponentClaim<O>[]>();
+  const claimsByName = new Map<string, ComponentClaim<TOrigin>[]>();
   for (const claim of collection.claims) {
     const group = claimsByName.get(claim.name);
     if (group) group.push(claim);
@@ -248,16 +248,16 @@ export function resolveComponents<O>(
   const toComponentName = (name: string, direction: SchemaDirection) =>
     splitNames.has(name) ? `${name}${DIRECTION_SUFFIXES[direction]}` : name;
 
-  const winners = new Map<string, ComponentClaim<O>>();
-  const conflicts: ComponentConflict<O>[] = [];
-  const addConflict = (conflict: ComponentConflict<O>) => {
+  const winners = new Map<string, ComponentClaim<TOrigin>>();
+  const conflicts: ComponentConflict<TOrigin>[] = [];
+  const addConflict = (conflict: ComponentConflict<TOrigin>) => {
     if (!conflicts.some((c) => c.name === conflict.name && c.origin === conflict.origin)) {
       conflicts.push(conflict);
     }
   };
   for (const claim of collection.claims) {
     const name = toComponentName(claim.name, claim.direction);
-    const toSplit = (splitClaim: ComponentClaim<O>, role: "origin" | "first") =>
+    const toSplit = (splitClaim: ComponentClaim<TOrigin>, role: "origin" | "first") =>
       splitClaim.name === name
         ? {}
         : { split: { name: splitClaim.name, direction: splitClaim.direction, claim: role } };
@@ -305,10 +305,10 @@ type Placement =
     }
   | { readonly kind: "inline"; readonly resolving: readonly string[] };
 
-interface Extraction<O> {
-  readonly collection: ComponentCollection<O>;
+interface Extraction<TOrigin> {
+  readonly collection: ComponentCollection<TOrigin>;
   readonly direction: SchemaDirection;
-  readonly origin: O;
+  readonly origin: TOrigin;
   readonly root: unknown;
   readonly marks: ReadonlyMap<unknown, string>;
   readonly claimed: Set<unknown>;
@@ -318,9 +318,9 @@ interface Extraction<O> {
   unresolved: boolean;
 }
 
-interface WalkOptions<O> {
+interface WalkOptions<TOrigin> {
   readonly placement: Placement;
-  readonly extraction: Extraction<O>;
+  readonly extraction: Extraction<TOrigin>;
 }
 
 interface RefLocation {
@@ -333,9 +333,9 @@ interface RefLocation {
 }
 
 /** Copies a subschema, or with `body` the body of the component the subschema is marked as. */
-function copySchema<O>(
+function copySchema<TOrigin>(
   node: unknown,
-  { placement, extraction, body = false }: WalkOptions<O> & { body?: boolean },
+  { placement, extraction, body = false }: WalkOptions<TOrigin> & { body?: boolean },
 ): unknown {
   if (Array.isArray(node)) return node.map((entry) => copySchema(entry, { placement, extraction }));
   if (!isPlainObject(node) || typeof node.$id === "string") return node;
@@ -493,7 +493,7 @@ function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation |
   return { definition, path, chain };
 }
 
-function carryDefinition<O>(
+function carryDefinition<TOrigin>(
   node: unknown,
   {
     preferred,
@@ -502,7 +502,7 @@ function carryDefinition<O>(
   }: {
     preferred: string;
     placement: Exclude<Placement, { kind: "inline" }>;
-    extraction: Extraction<O>;
+    extraction: Extraction<TOrigin>;
   },
 ): string {
   const { names, bodies } = placement.definitions;
@@ -519,9 +519,9 @@ function carryDefinition<O>(
   return name;
 }
 
-function claimComponent<O>(
+function claimComponent<TOrigin>(
   node: unknown,
-  { name, extraction }: { name: string; extraction: Extraction<O> },
+  { name, extraction }: { name: string; extraction: Extraction<TOrigin> },
 ): void {
   if (extraction.claimed.has(node)) return;
   extraction.claimed.add(node);
@@ -538,14 +538,14 @@ function claimComponent<O>(
   extraction.collection.claims.push({ name, direction, body, refs: placement.refs, origin });
 }
 
-function referenceComponent<O>(
+function referenceComponent<TOrigin>(
   name: string,
   {
     segments,
     placement,
     extraction,
     siblings = {},
-  }: WalkOptions<O> & { segments: readonly string[]; siblings?: JSONSchemaDocument },
+  }: WalkOptions<TOrigin> & { segments: readonly string[]; siblings?: JSONSchemaDocument },
 ): JSONSchemaDocument {
   const suffix = encodeURI(toPointer(segments));
   const reference = { $ref: `${COMPONENT_REF_PREFIX}${name}${suffix}`, ...siblings };

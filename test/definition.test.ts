@@ -4,7 +4,7 @@ import type { HTTPMethod, Middleware } from "h3";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ENDPOINT_KEY, buildEndpointDefinition, getEndpointDefinition } from "../src/definition.ts";
+import { ENDPOINT_KEY, parseEndpointDefinition, getEndpointDefinition } from "../src/definition.ts";
 import { defineEndpoint } from "../src/endpoint.ts";
 import type { AnyEndpoint, EndpointDefinition, OperationDefinition } from "../src/endpoint.ts";
 import { Params, ping } from "./fixtures/issue-api.ts";
@@ -128,12 +128,12 @@ describe("getEndpointDefinition", () => {
   });
 });
 
-describe("buildEndpointDefinition", () => {
+describe("parseEndpointDefinition", () => {
   describe("single form", () => {
     it("builds one operation answering every method without a method", () => {
       const handler = () => "ok";
 
-      const definition = buildEndpointDefinition({ handler });
+      const definition = parseEndpointDefinition({ handler });
 
       expect(definition).toEqual({
         version: 1,
@@ -144,14 +144,14 @@ describe("buildEndpointDefinition", () => {
     });
 
     it("normalizes the method to an uppercase list", () => {
-      const definition = buildEndpointDefinition({ method: "get", handler: () => 1 });
+      const definition = parseEndpointDefinition({ method: "get", handler: () => 1 });
 
       expect(definition.method).toEqual(["GET"]);
       expect(Object.keys(definition.operations)).toEqual(["GET"]);
     });
 
     it("shares one operation across every method of a list", () => {
-      const definition = buildEndpointDefinition({ method: ["GET", "query"], handler: () => 1 });
+      const definition = parseEndpointDefinition({ method: ["GET", "query"], handler: () => 1 });
 
       expect(definition.method).toEqual(["GET", "QUERY"]);
       expect(definition.operations.GET).toBe(definition.operations.QUERY);
@@ -163,7 +163,7 @@ describe("buildEndpointDefinition", () => {
       const raw = { response: { 200: { "text/event-stream": true } } } as const;
       const openapi = { operationId: "createIssue" };
 
-      const operation = buildEndpointDefinition({
+      const operation = parseEndpointDefinition({
         method: "POST",
         openapi,
         validate: { params: Params, query: Query, headers: Headers, body: Body, onError },
@@ -190,7 +190,7 @@ describe("buildEndpointDefinition", () => {
     });
 
     it("takes a bare body as JSON and a bare response as status 200", () => {
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { body: Body, response: Issue },
 
         handler: () => ({ id: 1, title: "" }),
@@ -204,7 +204,7 @@ describe("buildEndpointDefinition", () => {
       const body = { "application/json": Body, "multipart/form-data": Body };
       const response = { 200: Issue, 404: NotFound };
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { body, response },
 
         handler: () => ({ message: "Not found" }),
@@ -220,7 +220,7 @@ describe("buildEndpointDefinition", () => {
     it("splits a `{ headers, body }` response into its body and headers schemas", () => {
       const Location = z.object({ location: z.string() });
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: {
           response: { 201: { headers: Location, body: Issue }, 204: { headers: Location } },
         },
@@ -235,7 +235,7 @@ describe("buildEndpointDefinition", () => {
     it("freezes everything it builds and nothing it was given", () => {
       const openapi = { tags: ["issues"] };
 
-      const definition = buildEndpointDefinition({
+      const definition = parseEndpointDefinition({
         method: "POST",
         openapi,
         validate: { body: Body, response: { 201: Issue } },
@@ -269,7 +269,7 @@ describe("buildEndpointDefinition", () => {
 
   describe("multi form", () => {
     it("keys operations by method slot, in declaration order", () => {
-      const definition = buildEndpointDefinition({
+      const definition = parseEndpointDefinition({
         delete: { handler: () => null },
         get: { handler: () => 1 },
       });
@@ -282,7 +282,7 @@ describe("buildEndpointDefinition", () => {
     it("copies the shared params into every operation", () => {
       const get = () => 1;
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { params: Params },
 
         get: { validate: { query: Query }, handler: get },
@@ -305,7 +305,7 @@ describe("buildEndpointDefinition", () => {
       const get = () => 1;
       const remove = () => null;
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         openapi: top,
 
         middleware: [auth],
@@ -332,7 +332,7 @@ describe("buildEndpointDefinition", () => {
       const onError = () => ({ status: 422 });
       const get = () => 1;
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { params: Params, query: Query, headers: Headers, onError },
 
         get: { handler: get },
@@ -353,7 +353,7 @@ describe("buildEndpointDefinition", () => {
       const shared = () => ({ status: 422 });
       const own = () => ({ status: 400 });
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { query: Query, headers: Headers, onError: shared },
 
         get: { handler: () => 1 },
@@ -373,7 +373,7 @@ describe("buildEndpointDefinition", () => {
     });
 
     it("merges the response per status, the method's schema winning on the same status", () => {
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { response: { 200: Issue, 404: NotFound } },
 
         get: { handler: () => ({ id: 1, title: "" }) },
@@ -389,7 +389,7 @@ describe("buildEndpointDefinition", () => {
     });
 
     it("takes a bare response as status 200 on either side", () => {
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { response: Issue },
 
         get: { validate: { response: { 404: NotFound } }, handler: () => ({ id: 1, title: "" }) },
@@ -401,7 +401,7 @@ describe("buildEndpointDefinition", () => {
     });
 
     it("merges a string status key with the same numeric one", () => {
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { response: { "404": NotFound } },
 
         get: { validate: { response: { 404: Issue } }, handler: () => ({ id: 1, title: "" }) },
@@ -414,7 +414,7 @@ describe("buildEndpointDefinition", () => {
       const shared = { 404: NotFound };
       const own = { 201: Issue };
 
-      const { operations } = buildEndpointDefinition({
+      const { operations } = parseEndpointDefinition({
         validate: { response: shared },
 
         post: { validate: { response: own }, handler: () => ({ id: 1, title: "" }) },
@@ -431,18 +431,18 @@ describe("buildEndpointDefinition", () => {
     const handler = () => 1;
 
     it("is left out of every operation when unset", () => {
-      expect(buildEndpointDefinition({ handler }).operations["*"]).not.toHaveProperty(
+      expect(parseEndpointDefinition({ handler }).operations["*"]).not.toHaveProperty(
         "decodeParams",
       );
     });
 
     it("is kept on every operation of either form when set", () => {
-      const single = buildEndpointDefinition({
+      const single = parseEndpointDefinition({
         method: ["GET", "PUT"],
         decodeParams: false,
         handler,
       });
-      const multi = buildEndpointDefinition({
+      const multi = parseEndpointDefinition({
         decodeParams: false,
 
         get: { handler },
@@ -709,23 +709,23 @@ describe("buildEndpointDefinition", () => {
     ])("refuses %s", (_, input, reason) => {
       const message = `defineEndpoint: ${reason}`;
 
-      expect(() => buildEndpointDefinition(input)).toThrow(TypeError);
-      expect(() => buildEndpointDefinition(input)).toThrow(new TypeError(message));
+      expect(() => parseEndpointDefinition(input)).toThrow(TypeError);
+      expect(() => parseEndpointDefinition(input)).toThrow(new TypeError(message));
     });
 
     it("keeps a body on an operation answering another method too, or every method", () => {
       expect(() =>
-        buildEndpointDefinition({ method: ["GET", "POST"], validate: { body: Body }, handler }),
+        parseEndpointDefinition({ method: ["GET", "POST"], validate: { body: Body }, handler }),
       ).not.toThrow();
-      expect(() => buildEndpointDefinition({ validate: { body: Body }, handler })).not.toThrow();
+      expect(() => parseEndpointDefinition({ validate: { body: Body }, handler })).not.toThrow();
       expect(() =>
-        buildEndpointDefinition({ method: "DELETE", validate: { body: Body }, handler }),
+        parseEndpointDefinition({ method: "DELETE", validate: { body: Body }, handler }),
       ).not.toThrow();
     });
 
     it("ignores keys set to undefined", () => {
       expect(() =>
-        buildEndpointDefinition({ method: undefined, get: undefined, handler }),
+        parseEndpointDefinition({ method: undefined, get: undefined, handler }),
       ).not.toThrow();
     });
   });

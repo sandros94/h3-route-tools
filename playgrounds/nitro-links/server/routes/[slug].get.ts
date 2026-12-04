@@ -3,7 +3,7 @@ import { useDatabase } from "nitro/database";
 import { redirect } from "nitro/h3";
 import { z } from "zod";
 
-import { ApiError } from "../utils/errors.ts";
+import { APIError } from "../utils/errors.ts";
 import { requireLink } from "../utils/links.ts";
 
 export default defineEndpoint({
@@ -16,7 +16,7 @@ export default defineEndpoint({
     params: z.object({ slug: z.string() }),
     response: {
       302: { headers: z.object({ location: z.url() }), body: z.null() },
-      404: ApiError,
+      404: APIError,
     },
   },
 

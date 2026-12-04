@@ -9,12 +9,12 @@ import type { UnhandledErrorWire } from "../wire.ts";
 import type {
   FilledPath,
   IsResolved,
-  Matches,
+  MatchingRoutes,
   OpaqueRoutes,
   NodeRoutes,
   PathTree,
   RedirectStatus,
-  Registered,
+  RegisteredMethods,
   ResponseBody,
   RouteNodePaths,
   Segments,
@@ -43,8 +43,8 @@ export type FetchMethodName = Exclude<MethodName, ForbiddenMethod | Lowercase<Fo
  * @example
  * const res: EndpointFetchResponse<201, Issue> = await $fetch.raw("/issues", { method: "POST", body });
  */
-export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
-  readonly status: Status extends number ? Status : number;
+export type EndpointFetchResponse<TStatus, TData> = FetchResponse<TData> & {
+  readonly status: TStatus extends number ? TStatus : number;
 };
 
 /**
@@ -62,27 +62,41 @@ export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
  * const issue = await $fetch("/projects/:id/issues", { method: "POST", routerParams: { id: "web" }, body });
  * const list = await $fetch("/projects/web/issues", { query: { limit: 10 } });
  */
-export interface EndpointFetch<Routes> {
+export interface EndpointFetch<TRoutes> {
   <
-    Path extends string,
-    M extends FetchMethodName = "GET",
-    R extends ResponseType = "json",
-    E extends boolean = false,
-    const P extends EndpointRouterParams = {},
+    TPath extends string,
+    TMethod extends FetchMethodName = "GET",
+    TResponseType extends ResponseType = "json",
+    TIgnoreResponseError extends boolean = false,
+    const TParams extends EndpointRouterParams = {},
   >(
-    path: PathInput<Routes, Path, M>,
-    ...options: CallArgs<Routes, Path, M, R, E, P>
-  ): Promise<CallBody<ReachedOperation<Routes, SentPath<Routes, Path, M, P>, M>, M, R, E>>;
+    path: PathInput<TRoutes, TPath, TMethod>,
+    ...options: CallArgs<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>
+  ): Promise<
+    CallBody<
+      ReachedOperation<TRoutes, SentPath<TRoutes, TPath, TMethod, TParams>, TMethod>,
+      TMethod,
+      TResponseType,
+      TIgnoreResponseError
+    >
+  >;
   raw<
-    Path extends string,
-    M extends FetchMethodName = "GET",
-    R extends ResponseType = "json",
-    E extends boolean = false,
-    const P extends EndpointRouterParams = {},
+    TPath extends string,
+    TMethod extends FetchMethodName = "GET",
+    TResponseType extends ResponseType = "json",
+    TIgnoreResponseError extends boolean = false,
+    const TParams extends EndpointRouterParams = {},
   >(
-    path: PathInput<Routes, Path, M>,
-    ...options: CallArgs<Routes, Path, M, R, E, P>
-  ): Promise<CallResponse<ReachedOperation<Routes, SentPath<Routes, Path, M, P>, M>, M, R, E>>;
+    path: PathInput<TRoutes, TPath, TMethod>,
+    ...options: CallArgs<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>
+  ): Promise<
+    CallResponse<
+      ReachedOperation<TRoutes, SentPath<TRoutes, TPath, TMethod, TParams>, TMethod>,
+      TMethod,
+      TResponseType,
+      TIgnoreResponseError
+    >
+  >;
   native: typeof fetch;
 }
 
@@ -151,9 +165,9 @@ export type EndpointRouterParams = Readonly<Record<string, Stringable | undefine
  * const issues = await $fetch("/projects/:id/issues", { routerParams: { id: "web" } });
  * const registered = createEndpointFetch({ $fetch: useRequestFetch() });
  */
-export function createEndpointFetch<Routes = EndpointRoutes>(
+export function createEndpointFetch<TRoutes = EndpointRoutes>(
   options: EndpointFetchOptions = {},
-): EndpointFetch<Routes> {
+): EndpointFetch<TRoutes> {
   const { fetch: transport, $fetch: instance, ...defaults } = options;
   if (transport !== undefined && instance !== undefined) {
     throw new TypeError("createEndpointFetch takes either `fetch` or `$fetch`, not both");
@@ -317,7 +331,7 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
     baseFetch.raw(...resolveCall(path, init));
   endpointFetch.native = baseFetch.native;
 
-  return endpointFetch as unknown as EndpointFetch<Routes>;
+  return endpointFetch as unknown as EndpointFetch<TRoutes>;
 }
 
 /**
@@ -344,53 +358,60 @@ export interface Stringable {
 // #region internal
 
 /**
- * The path of a call: a route path, or a concrete path some route matches, refused with a message when it holds a query or a fragment, or when the route a `M` request reaches may or may not match it.
+ * The path of a call: a route path, or a concrete path some route matches, refused with a message when it holds a query or a fragment, or when the route a `TMethod` request reaches may or may not match it.
  */
-type PathInput<Routes, Path extends string, M> = Path extends keyof Routes
-  ? Path
-  : Path extends `${string}${"?" | "#"}${string}`
-    ? `${Path} holds a query or a fragment: pass the query as \`query\``
-    : [MatchedVariants<Routes, Path>] extends [never]
-      ? keyof Routes & string
-      : BlockedRoutes<Routes, Path, M> extends infer Route extends string
+type PathInput<TRoutes, TPath extends string, TMethod> = TPath extends keyof TRoutes
+  ? TPath
+  : TPath extends `${string}${"?" | "#"}${string}`
+    ? `${TPath} holds a query or a fragment: pass the query as \`query\``
+    : [MatchedVariants<TRoutes, TPath>] extends [never]
+      ? keyof TRoutes & string
+      : BlockedRoutes<TRoutes, TPath, TMethod> extends infer Route extends string
         ? [Route] extends [never]
-          ? Path
-          : `'${Path}' may or may not match '${Route}': call the route with routerParams`
-        : Path;
+          ? TPath
+          : `'${TPath}' may or may not match '${Route}': call the route with routerParams`
+        : TPath;
 
-type CallArgs<Routes, Path extends string, M, R, E, P> =
-  {} extends CallOptions<Routes, Path, M, R, E, {}>
-    ? [options?: CallOptions<Routes, Path, M, R, E, P>]
-    : [options: CallOptions<Routes, Path, M, R, E, P>];
+type CallArgs<
+  TRoutes,
+  TPath extends string,
+  TMethod,
+  TResponseType,
+  TIgnoreResponseError,
+  TParams,
+> =
+  {} extends CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, {}>
+    ? [options?: CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>]
+    : [options: CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>];
 
 type CallOptions<
-  Routes,
-  Path extends string,
-  M,
-  R,
-  E,
-  P,
-  Sent extends string = SentPath<Routes, Path, M, P>,
-  Reached = ReachedRoutes<Routes, Sent, Upper<M>>,
+  TRoutes,
+  TPath extends string,
+  TMethod,
+  TResponseType,
+  TIgnoreResponseError,
+  TParams,
+  TSent extends string = SentPath<TRoutes, TPath, TMethod, TParams>,
+  TReached = ReachedRoutes<TRoutes, TSent, Upper<TMethod>>,
 > = Omit<FetchOptions, "method" | "params" | "query" | "headers" | "body" | Typing> &
-  ParamsOption<Routes, Path, M, P> &
-  ([Reached] extends [never]
-    ? UnmatchedOptions<Routes, Sent, M>
-    : (Upper<M> extends "GET" ? { method?: M } : { method: M }) &
-        Flat<ReachedOptions<Routes, Reached, M>>) & {
-    responseType?: R;
-    ignoreResponseError?: E;
+  ParamsOption<TRoutes, TPath, TMethod, TParams> &
+  ([TReached] extends [never]
+    ? UnmatchedOptions<TRoutes, TSent, TMethod>
+    : (Upper<TMethod> extends "GET" ? { method?: TMethod } : { method: TMethod }) &
+        Flat<ReachedOptions<TRoutes, TReached, TMethod>>) & {
+    responseType?: TResponseType;
+    ignoreResponseError?: TIgnoreResponseError;
   };
 
 /**
  * The options of a call reaching no operation: ofetch's own for a path no route matches or one a route may or may not match, which {@link PathInput} refuses, else a `method` the path answers.
  */
-type UnmatchedOptions<Routes, Path extends string, M> = [MatchedVariants<Routes, Path>] extends [
-  never,
-]
+type UnmatchedOptions<TRoutes, TPath extends string, TMethod> = [
+  MatchedVariants<TRoutes, TPath>,
+] extends [never]
   ? LooseOptions
-  : [BlockedRoutes<Routes, Path, M>] extends [never]
-    ? MethodsAt<Routes, Path> extends infer Answered extends string
+  : [BlockedRoutes<TRoutes, TPath, TMethod>] extends [never]
+    ? MethodsAt<TRoutes, TPath> extends infer Answered extends string
       ? { method: Answered | Lowercase<Answered> }
       : never
     : LooseOptions;
@@ -398,38 +419,40 @@ type UnmatchedOptions<Routes, Path extends string, M> = [MatchedVariants<Routes,
 type LooseOptions = Pick<FetchOptions, "method" | "query" | "params" | "headers" | "body">;
 
 /**
- * The `routerParams` of a call: those of the route a pattern call names when it answers `M`, none for a concrete path. `P`, the params the call passes, fills the path it sends.
+ * The `routerParams` of a call: those of the route a pattern call names when it answers `TMethod`, none for a concrete path. `TParams`, the params the call passes, fills the path it sends.
  */
-type ParamsOption<Routes, Path, M, P> = [OperationAt<Routes, Path, M>] extends [never]
+type ParamsOption<TRoutes, TPath, TMethod, TParams> = [
+  OperationAt<TRoutes, TPath, TMethod>,
+] extends [never]
   ? { routerParams?: never }
-  : [keyof RouteParams<Routes, Path, M>] extends [never]
+  : [keyof RouteParams<TRoutes, TPath, TMethod>] extends [never]
     ? // a route path rou3 reads syntax from, which a call fills with `routerParams`, an empty one included
-      Path extends `${string}${":" | "*" | "(" | "{" | "\\"}${string}`
+      TPath extends `${string}${":" | "*" | "(" | "{" | "\\"}${string}`
       ? { routerParams: {} }
       : { routerParams?: never }
     : {
-        routerParams: P &
-          RouteParams<Routes, Path, M> &
-          UnknownParams<NoInfer<P>, RouteParams<Routes, Path, M>>;
+        routerParams: TParams &
+          RouteParams<TRoutes, TPath, TMethod> &
+          UnknownParams<NoInfer<TParams>, RouteParams<TRoutes, TPath, TMethod>>;
       };
 
-type RouteParams<Routes, Path, M> = Part<OperationAt<Routes, Path, M>, "params">;
+type RouteParams<TRoutes, TPath, TMethod> = Part<OperationAt<TRoutes, TPath, TMethod>, "params">;
 
 /** The params a call passes that the route does not take, `never` each. A numeric key is the same param as its text. */
-type UnknownParams<P, Params> = {
+type UnknownParams<TPassed, TParams> = {
   [
-    K in keyof P as `${K & (string | number)}` extends `${keyof Params & (string | number)}`
+    K in keyof TPassed as `${K & (string | number)}` extends `${keyof TParams & (string | number)}`
       ? never
       : K
   ]: never;
 };
 
 /** The `query`, `body` and `headers` of a call, which satisfy every route it may reach. */
-type ReachedOptions<Routes, Reached, M> = (
-  Reached extends unknown
+type ReachedOptions<TRoutes, TReached, TMethod> = (
+  TReached extends unknown
     ? (
-        options: QueryOption<Part<OperationAt<Routes, Reached, M>, "query">> &
-          BodyOption<OperationAt<Routes, Reached, M>, M>,
+        options: QueryOption<Part<OperationAt<TRoutes, TReached, TMethod>, "query">> &
+          BodyOption<OperationAt<TRoutes, TReached, TMethod>, TMethod>,
       ) => void
     : never
 ) extends (options: infer Options) => void
@@ -437,44 +460,48 @@ type ReachedOptions<Routes, Reached, M> = (
   : never;
 
 /** The `query` of a call, and ofetch's `params`, its alias, typed alike but optional. */
-type QueryOption<V> = (unknown extends V
+type QueryOption<TQuery> = (unknown extends TQuery
   ? { query?: FetchOptions["query"] }
-  : {} extends V
-    ? { query?: V }
-    : { query: V }) & {
-  params?: unknown extends V ? FetchOptions["query"] : V;
+  : {} extends TQuery
+    ? { query?: TQuery }
+    : { query: TQuery }) & {
+  params?: unknown extends TQuery ? FetchOptions["query"] : TQuery;
 };
 
-type BodyOption<Op, M> =
-  Upper<M> extends "GET" | "HEAD"
-    ? { body?: never } & HeadersOption<Part<Op, "headers">, {}>
-    : unknown extends Part<Op, "body">
-      ? { body?: FetchOptions["body"] } & HeadersOption<Part<Op, "headers">, {}>
-      : Part<Op, "body"> extends infer Bodies
-        ? { [K in keyof Bodies]: MediaOption<K, Bodies[K], Part<Op, "headers">> }[keyof Bodies]
+type BodyOption<TOperation, TMethod> =
+  Upper<TMethod> extends "GET" | "HEAD"
+    ? { body?: never } & HeadersOption<Part<TOperation, "headers">, {}>
+    : unknown extends Part<TOperation, "body">
+      ? { body?: FetchOptions["body"] } & HeadersOption<Part<TOperation, "headers">, {}>
+      : Part<TOperation, "body"> extends infer Bodies
+        ? {
+            [K in keyof Bodies]: MediaOption<K, Bodies[K], Part<TOperation, "headers">>;
+          }[keyof Bodies]
         : never;
 
 /**
- * The `body` and `headers` of a call sending `B` as the media type `K`: a JSON value is sent as ofetch sends it, a form class sets its own content type, any other media type needs its `content-type`.
+ * The `body` and `headers` of a call sending `TBody` as the media type `K`: a JSON value is sent as ofetch sends it, a form class sets its own content type, any other media type needs its `content-type`.
  */
-type MediaOption<K, B, Declared> = (undefined extends B ? { body?: B } : { body: B }) &
+type MediaOption<K, TBody, TDeclared> = (undefined extends TBody
+  ? { body?: TBody }
+  : { body: TBody }) &
   // the media types ofetch sends a JSON value body as, or that take it
   (K extends "application/json" | "application/*" | "*/*"
-    ? HeadersOption<Declared, { "content-type"?: ContentType<"application/json"> }>
+    ? HeadersOption<TDeclared, { "content-type"?: ContentType<"application/json"> }>
     : // the media types a body value kind sets on its own: `FormData` and `URLSearchParams`
       K extends "multipart/form-data" | "application/x-www-form-urlencoded"
-      ? HeadersOption<Declared, { "content-type"?: never }>
-      : HeadersOption<Declared, { "content-type": ContentType<K> }>);
+      ? HeadersOption<TDeclared, { "content-type"?: never }>
+      : HeadersOption<TDeclared, { "content-type": ContentType<K> }>);
 
 /**
- * The `headers` of a call: an open record typing the declared headers and `Extra`, required when either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types any header).
+ * The `headers` of a call: an open record typing the declared headers and `TExtra`, required when either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types any header).
  */
-type HeadersOption<Declared, Extra> = (
-  unknown extends Declared ? Extra : Declared & Extra
+type HeadersOption<TDeclared, TExtra> = (
+  unknown extends TDeclared ? TExtra : TDeclared & TExtra
 ) extends infer Merged
   ? {} extends Merged
-    ? unknown extends Declared
-      ? [keyof Extra] extends [never]
+    ? unknown extends TDeclared
+      ? [keyof TExtra] extends [never]
         ? { headers?: HeadersInit }
         : { headers?: (Flat<Merged> & OpenHeaders<Merged>) | Headers }
       : { headers?: (Flat<Merged> & OpenHeaders<Merged>) | Headers }
@@ -484,90 +511,137 @@ type HeadersOption<Declared, Extra> = (
 /**
  * Headers a route does not declare, which reach it as sent: any value but `null` and `undefined` (sent as their text), `null` too when a declared literal takes it.
  */
-type OpenHeaders<H> = { readonly [name: string]: {} | Extract<H[keyof H], null> };
+type OpenHeaders<THeaders> = {
+  readonly [name: string]: {} | Extract<THeaders[keyof THeaders], null>;
+};
 
 type ContentType<K> = K extends `${infer Type}/*`
   ? `${Type}/${string}`
   : (K & string) | `${K & string};${string}`;
 
-type Part<Op, K extends string> = Op extends { readonly [P in K]: infer V } ? V : unknown;
+type Part<TOperation, K extends string> = TOperation extends { readonly [P in K]: infer V }
+  ? V
+  : unknown;
 
-type OperationAt<Routes, Route, M> = Route extends keyof Routes
-  ? AnsweringOperation<Routes[Route], Upper<M>>
+type OperationAt<TRoutes, TRoute, TMethod> = TRoute extends keyof TRoutes
+  ? AnsweringOperation<TRoutes[TRoute], Upper<TMethod>>
   : never;
 
-type ReachedOperation<Routes, Path extends string, M> = OperationAt<
-  Routes,
-  ReachedRoutes<Routes, Path, Upper<M>>,
-  M
+type ReachedOperation<TRoutes, TPath extends string, TMethod> = OperationAt<
+  TRoutes,
+  ReachedRoutes<TRoutes, TPath, Upper<TMethod>>,
+  TMethod
 >;
 
-type Upper<M> = Uppercase<M & string>;
+type Upper<TMethod> = Uppercase<TMethod & string>;
 
 /** The body of each received status of every operation a call may reach, `unknown` for one declaring no success. */
-type CallBody<Op, M, R extends ResponseType, E> = [Op] extends [never]
-  ? OperationBody<Op, M, R, E>
-  : Op extends unknown
-    ? OperationBody<Op, M, R, E>
+type CallBody<TOperation, TMethod, TResponseType extends ResponseType, TIgnoreResponseError> = [
+  TOperation,
+] extends [never]
+  ? OperationBody<TOperation, TMethod, TResponseType, TIgnoreResponseError>
+  : TOperation extends unknown
+    ? OperationBody<TOperation, TMethod, TResponseType, TIgnoreResponseError>
     : never;
 
-type OperationBody<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extends [never]
-  ? Upper<M> extends "HEAD"
+type OperationBody<
+  TOperation,
+  TMethod,
+  TResponseType extends ResponseType,
+  TIgnoreResponseError,
+> = [ReceivedStatus<TOperation, TIgnoreResponseError>] extends [never]
+  ? Upper<TMethod> extends "HEAD"
     ? undefined
     : unknown
   : {
-      [S in ReceivedStatus<Op, E>]: StatusBody<S, Responses<Op, E>[S], M, R>;
-    }[ReceivedStatus<Op, E>];
+      [S in ReceivedStatus<TOperation, TIgnoreResponseError>]: StatusBody<
+        S,
+        Responses<TOperation, TIgnoreResponseError>[S],
+        TMethod,
+        TResponseType
+      >;
+    }[ReceivedStatus<TOperation, TIgnoreResponseError>];
 
-type CallResponse<Op, M, R extends ResponseType, E> = [Op] extends [never]
-  ? OperationResponse<Op, M, R, E>
-  : Op extends unknown
-    ? OperationResponse<Op, M, R, E>
+type CallResponse<TOperation, TMethod, TResponseType extends ResponseType, TIgnoreResponseError> = [
+  TOperation,
+] extends [never]
+  ? OperationResponse<TOperation, TMethod, TResponseType, TIgnoreResponseError>
+  : TOperation extends unknown
+    ? OperationResponse<TOperation, TMethod, TResponseType, TIgnoreResponseError>
     : never;
 
-type OperationResponse<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extends [never]
-  ? EndpointFetchResponse<number, OperationBody<Op, M, R, E>>
-  : [Extract<keyof Responses<Op, E>, RedirectStatus>] extends [never]
+type OperationResponse<
+  TOperation,
+  TMethod,
+  TResponseType extends ResponseType,
+  TIgnoreResponseError,
+> = [ReceivedStatus<TOperation, TIgnoreResponseError>] extends [never]
+  ? EndpointFetchResponse<
+      number,
+      OperationBody<TOperation, TMethod, TResponseType, TIgnoreResponseError>
+    >
+  : [Extract<keyof Responses<TOperation, TIgnoreResponseError>, RedirectStatus>] extends [never]
     ? {
-        [S in ReceivedStatus<Op, E>]: EndpointFetchResponse<
+        [S in ReceivedStatus<TOperation, TIgnoreResponseError>]: EndpointFetchResponse<
           S,
-          StatusBody<S, Responses<Op, E>[S], M, R>
+          StatusBody<S, Responses<TOperation, TIgnoreResponseError>[S], TMethod, TResponseType>
         >;
-      }[ReceivedStatus<Op, E>]
-    : RedirectingResponse<Op, M, R, E, Extract<keyof Responses<Op, E>, RedirectStatus>>;
+      }[ReceivedStatus<TOperation, TIgnoreResponseError>]
+    : RedirectingResponse<
+        TOperation,
+        TMethod,
+        TResponseType,
+        TIgnoreResponseError,
+        Extract<keyof Responses<TOperation, TIgnoreResponseError>, RedirectStatus>
+      >;
 
 /**
  * The responses of an operation declaring a redirect status, told apart by Fetch's `redirected`. One not redirected is the operation's own: a declared status, or the redirect itself where the transport does not follow it (`0` for a browser's opaque redirect). A redirected one is the target's, of any status and body.
  */
-type RedirectingResponse<Op, M, R extends ResponseType, E, Rd> =
+type RedirectingResponse<
+  TOperation,
+  TMethod,
+  TResponseType extends ResponseType,
+  TIgnoreResponseError,
+  TRedirect,
+> =
   | {
-      [S in Exclude<ReceivedStatus<Op, E>, RedirectStatus>]: EndpointFetchResponse<
+      [
+        S in Exclude<ReceivedStatus<TOperation, TIgnoreResponseError>, RedirectStatus>
+      ]: EndpointFetchResponse<
         S,
-        StatusBody<S, Responses<Op, E>[S], M, R>
+        StatusBody<S, Responses<TOperation, TIgnoreResponseError>[S], TMethod, TResponseType>
       > &
         Unredirected;
-    }[Exclude<ReceivedStatus<Op, E>, RedirectStatus>]
-  | (EndpointFetchResponse<Rd | 0, unknown> & Unredirected)
+    }[Exclude<ReceivedStatus<TOperation, TIgnoreResponseError>, RedirectStatus>]
+  | (EndpointFetchResponse<TRedirect | 0, unknown> & Unredirected)
   | (EndpointFetchResponse<number, unknown> & { readonly redirected: true });
 
 type Unredirected = { readonly redirected: false };
 
-type StatusBody<Status, B, M, R extends ResponseType> = ResponseBody<
-  Status,
-  R extends "json" ? B : MappedResponseType<R>,
-  Upper<M>
+type StatusBody<TStatus, TBody, TMethod, TResponseType extends ResponseType> = ResponseBody<
+  TStatus,
+  TResponseType extends "json" ? TBody : MappedResponseType<TResponseType>,
+  Upper<TMethod>
 >;
 
-type ReceivedStatus<Op, E> = {
-  [S in keyof Responses<Op, E>]: E extends true ? S : IsResolved<S> extends true ? S : never;
-}[keyof Responses<Op, E>];
+type ReceivedStatus<TOperation, TIgnoreResponseError> = {
+  [S in keyof Responses<TOperation, TIgnoreResponseError>]: TIgnoreResponseError extends true
+    ? S
+    : IsResolved<S> extends true
+      ? S
+      : never;
+}[keyof Responses<TOperation, TIgnoreResponseError>];
 
-/** The responses a call receives: the declared ones, and with `E` the implicit ones they leave. */
-type Responses<Op, E> = E extends true
-  ? DeclaredResponses<Op> & Omit<ImplicitResponses<Op>, keyof DeclaredResponses<Op>>
-  : DeclaredResponses<Op>;
+/** The responses a call receives: the declared ones, and with `TIgnoreResponseError` the implicit ones they leave. */
+type Responses<TOperation, TIgnoreResponseError> = TIgnoreResponseError extends true
+  ? DeclaredResponses<TOperation> &
+      Omit<ImplicitResponses<TOperation>, keyof DeclaredResponses<TOperation>>
+  : DeclaredResponses<TOperation>;
 
-type DeclaredResponses<Op> = Op extends { readonly response: infer Declared } ? Declared : never;
+type DeclaredResponses<TOperation> = TOperation extends { readonly response: infer Declared }
+  ? Declared
+  : never;
 
 /**
  * The error bodies a route answers with on its own: its operation's `errors`, and the `500` a throwing handler gets.
@@ -576,174 +650,174 @@ type DeclaredResponses<Op> = Op extends { readonly response: infer Declared } ? 
  * @example
  * type Errors = ImplicitResponses<Operations["POST"]>; // { 400: ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 500: UnhandledErrorWire }
  */
-export type ImplicitResponses<Op> = (Op extends { readonly errors?: infer Errors }
+export type ImplicitResponses<TOperation> = (TOperation extends { readonly errors?: infer Errors }
   ? NonNullable<Errors>
   : {}) & {
   500: UnhandledErrorWire;
 };
 
 /**
- * The route path a call reaches: the path itself when it is a route answering `Method` (and reached by a HEAD call for HEAD), else the route the matching list leads to, `never` when the node reached declares no operation for `Method` (a `405`).
+ * The route path a call reaches: the path itself when it is a route answering `TMethod` (and reached by a HEAD call for HEAD), else the route the matching list leads to, `never` when the node reached declares no operation for `TMethod` (a `405`).
  */
-type ReachedRoute<Routes, Path extends string, Method> = [
+type ReachedRoute<TRoutes, TPath extends string, TMethod> = [
   AnsweringRoutes<
-    Routes,
-    [Method] extends ["HEAD"] ? ReachingRoutes<Routes, Path, LookupMethods<Method>> : Path,
-    Method
+    TRoutes,
+    [TMethod] extends ["HEAD"] ? ReachingRoutes<TRoutes, TPath, LookupMethods<TMethod>> : TPath,
+    TMethod
   >,
 ] extends [never]
   ? AnsweringRoutes<
-      Routes,
-      FirstReachingRoutes<Routes, PathMatches<Routes, Path>, LookupMethods<Method>>,
-      Method
+      TRoutes,
+      FirstReachingRoutes<TRoutes, PathMatches<TRoutes, TPath>, LookupMethods<TMethod>>,
+      TMethod
     >
-  : Path;
+  : TPath;
 
-type AnsweringRoutes<Routes, Paths, Method> = Paths extends keyof Routes
-  ? [AnsweringOperation<Routes[Paths], Method>] extends [never]
+type AnsweringRoutes<TRoutes, TPaths, TMethod> = TPaths extends keyof TRoutes
+  ? [AnsweringOperation<TRoutes[TPaths], TMethod>] extends [never]
     ? never
-    : Paths
+    : TPaths
   : never;
 
 /**
- * The operation a route answers `Method` with: its own, the GET one for a HEAD it declares no operation for (none when the route is registered for HEAD, which a HEAD handler answers), else its method-less one.
+ * The operation a route answers `TMethod` with: its own, the GET one for a HEAD it declares no operation for (none when the route is registered for HEAD, which a HEAD handler answers), else its method-less one.
  */
-type AnsweringOperation<Methods, Method> = Method extends keyof Methods
-  ? Methods[Method]
-  : Method extends "HEAD"
-    ? "HEAD" extends Registered<Methods>
+type AnsweringOperation<TMethods, TMethod> = TMethod extends keyof TMethods
+  ? TMethods[TMethod]
+  : TMethod extends "HEAD"
+    ? "HEAD" extends RegisteredMethods<TMethods>
       ? never
-      : AnsweringOperation<Methods, "GET">
-    : "*" extends keyof Methods
-      ? Methods["*" & keyof Methods]
+      : AnsweringOperation<TMethods, "GET">
+    : "*" extends keyof TMethods
+      ? TMethods["*" & keyof TMethods]
       : never;
 
 /**
- * The routes of the first node in the matching list a request for one of `Methods` reaches, `never` when that node holds a route the path may or may not match.
+ * The routes of the first node in the matching list a request for one of `TMethods` reaches, `never` when that node holds a route the path may or may not match.
  */
-type FirstReachingRoutes<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
-  ? ReachingRoutes<Routes, Head, Methods> extends infer Found
+type FirstReachingRoutes<TRoutes, TList, TMethods> = TList extends [infer Head, ...infer Rest]
+  ? ReachingRoutes<TRoutes, Head, TMethods> extends infer Found
     ? [Found] extends [never]
-      ? FirstReachingRoutes<Routes, Rest, Methods>
-      : [Extract<Found, OpaqueRoutes<Routes>>] extends [never]
+      ? FirstReachingRoutes<TRoutes, Rest, TMethods>
+      : [Extract<Found, OpaqueRoutes<TRoutes>>] extends [never]
         ? Found
         : never
     : never
   : never;
 
 /**
- * The routes the path may or may not match in the first node of the matching list a request for one of `Methods` reaches, `never` when that node holds none.
+ * The routes the path may or may not match in the first node of the matching list a request for one of `TMethods` reaches, `never` when that node holds none.
  */
-type BlockingRoutes<Routes, List, Methods> = List extends [infer Head, ...infer Rest]
-  ? ReachingRoutes<Routes, Head, Methods> extends infer Found
+type BlockingRoutes<TRoutes, TList, TMethods> = TList extends [infer Head, ...infer Rest]
+  ? ReachingRoutes<TRoutes, Head, TMethods> extends infer Found
     ? [Found] extends [never]
-      ? BlockingRoutes<Routes, Rest, Methods>
-      : Extract<Found, OpaqueRoutes<Routes>>
+      ? BlockingRoutes<TRoutes, Rest, TMethods>
+      : Extract<Found, OpaqueRoutes<TRoutes>>
     : never
   : never;
 
 /**
- * The routes of one rou3 node a request reaches: those registered for one of `Methods`, else those registered for every method.
+ * The routes of one rou3 node a request reaches: those registered for one of `TMethods`, else those registered for every method.
  */
-type ReachingRoutes<Routes, Paths, Methods> =
-  RegisteredFor<Routes, Paths, Methods> extends infer Found
+type ReachingRoutes<TRoutes, TPaths, TMethods> =
+  RegisteredFor<TRoutes, TPaths, TMethods> extends infer Found
     ? [Found] extends [never]
-      ? RegisteredForAll<Routes, Paths>
+      ? RegisteredForAll<TRoutes, TPaths>
       : Found
     : never;
 
-type RegisteredFor<Routes, Paths, Method> = Paths extends keyof Routes
-  ? Method extends Registered<Routes[Paths]>
-    ? Paths
+type RegisteredFor<TRoutes, TPaths, TMethod> = TPaths extends keyof TRoutes
+  ? TMethod extends RegisteredMethods<TRoutes[TPaths]>
+    ? TPaths
     : never
   : never;
 
-type RegisteredForAll<Routes, Paths> = Paths extends keyof Routes
-  ? "*" extends Registered<Routes[Paths]>
-    ? Paths
+type RegisteredForAll<TRoutes, TPaths> = TPaths extends keyof TRoutes
+  ? "*" extends RegisteredMethods<TRoutes[TPaths]>
+    ? TPaths
     : never
   : never;
 
-/** The methods whose routes a `Method` request reaches: GET's too for HEAD. */
-type LookupMethods<Method> = [Method] extends ["HEAD"] ? "HEAD" | "GET" : Method;
+/** The methods whose routes a `TMethod` request reaches: GET's too for HEAD. */
+type LookupMethods<TMethod> = [TMethod] extends ["HEAD"] ? "HEAD" | "GET" : TMethod;
 
-type PathMatches<Routes, Path extends string> = Originals<
-  Routes,
-  Matches<ClientTree<Routes>, Segments<Path>, ClientKeys>
+type PathMatches<TRoutes, TPath extends string> = Originals<
+  TRoutes,
+  MatchingRoutes<ClientTree<TRoutes>, Segments<TPath>, ClientKeys>
 >;
 
-type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> };
+type Originals<TRoutes, TList> = { [I in keyof TList]: NodeRoutes<TRoutes, TList[I]> };
 
 /**
  * The path a call sends: a pattern call's route filled with its params, see {@link FilledPath}, else the path itself. A pattern call keeps its route when the filled path may or may not match another one.
  */
-type SentPath<Routes, Path extends string, M, P> = Path extends keyof Routes
-  ? FilledPath<Path, P> extends infer Filled extends string
-    ? [BlockedRoutes<Routes, Filled, M>] extends [never]
+type SentPath<TRoutes, TPath extends string, TMethod, TParams> = TPath extends keyof TRoutes
+  ? FilledPath<TPath, TParams> extends infer Filled extends string
+    ? [BlockedRoutes<TRoutes, Filled, TMethod>] extends [never]
       ? Filled
-      : Path
-    : Path
-  : Path;
+      : TPath
+    : TPath
+  : TPath;
 
-/** The routes a `Method` request for any concrete path `Path` stands for reaches, see {@link PathVariants}. */
-type ReachedRoutes<Routes, Path extends string, Method> = Path extends keyof Routes
-  ? ReachedRoute<Routes, Path, Method>
-  : PathVariants<Routes, Path> extends infer Variants
+/** The routes a `TMethod` request for any concrete path `TPath` stands for reaches, see {@link PathVariants}. */
+type ReachedRoutes<TRoutes, TPath extends string, TMethod> = TPath extends keyof TRoutes
+  ? ReachedRoute<TRoutes, TPath, TMethod>
+  : PathVariants<TRoutes, TPath> extends infer Variants
     ? Variants extends [infer Variant extends string]
-      ? ReachedRoute<Routes, Variant, Method>
+      ? ReachedRoute<TRoutes, Variant, TMethod>
       : never
     : never;
 
 /** The variants of {@link PathVariants} some route matches. */
-type MatchedVariants<Routes, Path extends string> =
-  PathVariants<Routes, Path> extends infer Variants
+type MatchedVariants<TRoutes, TPath extends string> =
+  PathVariants<TRoutes, TPath> extends infer Variants
     ? Variants extends [infer Variant extends string]
-      ? PathMatches<Routes, Variant> extends []
+      ? PathMatches<TRoutes, Variant> extends []
         ? never
         : Variant
       : never
     : never;
 
 /** The routes some variant of {@link PathVariants} may or may not match, see {@link BlockingRoutes}. */
-type BlockedRoutes<Routes, Path extends string, M> =
-  PathVariants<Routes, Path> extends infer Variants
+type BlockedRoutes<TRoutes, TPath extends string, TMethod> =
+  PathVariants<TRoutes, TPath> extends infer Variants
     ? Variants extends [infer Variant extends string]
-      ? BlockingRoutes<Routes, PathMatches<Routes, Variant>, LookupMethods<Upper<M>>>
+      ? BlockingRoutes<TRoutes, PathMatches<TRoutes, Variant>, LookupMethods<Upper<TMethod>>>
       : never
     : never;
 
 /**
  * The paths rou3 tells apart for a path with holes (`${string}`), each in a tuple, since a union would fold a static path into the one with the hole: the path itself, for a hole no static segment is, and the path with a hole as each static segment it may be, which rou3 tries before the dynamic one.
  */
-type PathVariants<Routes, Path extends string> = Path extends unknown
-  ? [Path] | HoleFills<ClientTree<Routes>, Segments<Path>, "">
+type PathVariants<TRoutes, TPath extends string> = TPath extends unknown
+  ? [TPath] | HoleFills<ClientTree<TRoutes>, Segments<TPath>, "">
   : never;
 
-type HoleFills<Node, Segs, Prefix extends string> = Segs extends [
+type HoleFills<TNode, TSegments, TPrefix extends string> = TSegments extends [
   infer Head extends string,
   ...infer Rest,
 ]
   ? | ({} extends Record<Head, 1>
         ? {
-            [K in keyof Node]: K extends `/${infer Segment}`
+            [K in keyof TNode]: K extends `/${infer Segment}`
               ? Segment extends Head
-                ? HoleFills<Node[K], Rest, `${Prefix}/${Segment}`>
+                ? HoleFills<TNode[K], Rest, `${TPrefix}/${Segment}`>
                 : never
               : never;
-          }[keyof Node]
-        : `/${Head}` extends keyof Node
-          ? HoleFills<Node[`/${Head}`], Rest, `${Prefix}/${Head}`>
+          }[keyof TNode]
+        : `/${Head}` extends keyof TNode
+          ? HoleFills<TNode[`/${Head}`], Rest, `${TPrefix}/${Head}`>
           : never)
-    | (":" extends keyof Node ? HoleFills<Node[":"], Rest, `${Prefix}/${Head}`> : never)
-  : [Prefix extends "" ? "/" : Prefix];
+    | (":" extends keyof TNode ? HoleFills<TNode[":"], Rest, `${TPrefix}/${Head}`> : never)
+  : [TPrefix extends "" ? "/" : TPrefix];
 
-type MethodsAt<Routes, Path extends string> = {
-  [M in Exclude<HTTPMethod, ForbiddenMethod>]: [ReachedRoutes<Routes, Path, M>] extends [never]
+type MethodsAt<TRoutes, TPath extends string> = {
+  [M in Exclude<HTTPMethod, ForbiddenMethod>]: [ReachedRoutes<TRoutes, TPath, M>] extends [never]
     ? never
     : M;
 }[Exclude<HTTPMethod, ForbiddenMethod>];
 
-type ClientTree<Routes> = PathTree<RouteNodePaths<Routes>, ClientKeys>;
+type ClientTree<TRoutes> = PathTree<RouteNodePaths<TRoutes>, ClientKeys>;
 
 interface ClientKeys {
   readonly leaf: "";

@@ -16,7 +16,7 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "The comments of an issue, oldest first" },
-    validate: { response: { 200: z.array(Comment), 401: ApiError, 404: ApiError } },
+    validate: { response: { 200: z.array(Comment), 401: APIError, 404: APIError } },
     handler: async (event) => {
       const { key, number } = getEndpointInput(event).params;
       const issue = await requireIssue(key, number);
@@ -28,7 +28,7 @@ export default defineEndpoint({
     openapi: { summary: "Comment on an issue, in plain text" },
     validate: {
       body: { "text/plain": z.string().trim().min(1, "Write a comment").max(10_000) },
-      response: { 201: Comment, 401: ApiError, 404: ApiError },
+      response: { 201: Comment, 401: APIError, 404: APIError },
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);

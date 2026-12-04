@@ -10,7 +10,7 @@ import {
   withoutDefaultDialect,
 } from "../../src/openapi/json-schema.ts";
 import type { VendorJSONSchemaConverters } from "../../src/openapi/json-schema.ts";
-import { toValibotJsonSchema } from "./valibot.ts";
+import { toValibotJSONSchema } from "./valibot.ts";
 
 describe("hasJSONSchema", () => {
   it("tells native Standard JSON Schema support apart", () => {
@@ -58,10 +58,10 @@ describe("convertSchema", () => {
 
     expect(convertSchema(schema, { direction: "input" })).toEqual({ error: "unsupported" });
     expect(
-      convertSchema(schema, { direction: "input", converters: { zod: toValibotJsonSchema } }),
+      convertSchema(schema, { direction: "input", converters: { zod: toValibotJSONSchema } }),
     ).toEqual({ error: "unsupported" });
     expect(
-      convertSchema(schema, { direction: "input", converters: { valibot: toValibotJsonSchema } }),
+      convertSchema(schema, { direction: "input", converters: { valibot: toValibotJSONSchema } }),
     ).toEqual({
       schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     });
@@ -148,7 +148,7 @@ describe("convertSchema", () => {
 
     const valibot = convertSchema(v.date(), {
       direction: "input",
-      converters: { valibot: toValibotJsonSchema },
+      converters: { valibot: toValibotJSONSchema },
       libraryOptions,
     });
     const zod = convertSchema(z.date(), {

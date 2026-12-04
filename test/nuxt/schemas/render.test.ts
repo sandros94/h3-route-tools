@@ -30,7 +30,7 @@ describe("renderSchemaModule", () => {
     ]);
     expect(code).toContain("z.enum(products)");
     expect(code).toContain(
-      'if (import.meta.dev && typeof products === "undefined") console.warn("useEndpointSchemas: `products`, used in server/api/x.ts, is not available in the app. If you need it in both the app and the server, move it to `shared/utils/`.");',
+      'if (import.meta.dev && typeof products === "undefined") console.warn("getEndpointSchemas: `products`, used in server/api/x.ts, is not available in the app. If you need it in both the app and the server, move it to `shared/utils/`.");',
     );
     expect(code).toContain('if (import.meta.dev && typeof Date === "undefined")');
     // Without a global the module throws where it runs, as any code using it would

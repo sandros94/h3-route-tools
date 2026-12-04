@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { POST: order } = useEndpointSchemas("/api/orders");
+const { POST: order } = getEndpointSchemas("/api/orders");
 const invalid = await order.body["application/json"]["~standard"].validate({
   sku: "",
   quantity: 0,
@@ -9,7 +9,7 @@ const valid = await order.body["application/json"]["~standard"].validate({
   quantity: 1,
 });
 
-const { POST: notes } = useEndpointSchemas("/api/notes");
+const { POST: notes } = getEndpointSchemas("/api/notes");
 const invalidNote = await notes.body["application/json"]["~standard"].validate({ note: "" });
 </script>
 

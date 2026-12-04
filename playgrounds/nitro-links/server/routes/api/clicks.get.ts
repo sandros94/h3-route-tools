@@ -2,7 +2,7 @@ import { defineEndpoint, getEndpointInput } from "h3-route-tools";
 import { useDatabase } from "nitro/database";
 import { z } from "zod";
 
-import { ApiError } from "../../utils/errors.ts";
+import { APIError } from "../../utils/errors.ts";
 import { requireOwnLink } from "../../utils/links.ts";
 import { requireUserSession, signedIn } from "../../utils/session.ts";
 
@@ -25,7 +25,7 @@ export default defineEndpoint({
   },
   validate: {
     query: z.object({ slug: z.string().optional() }),
-    response: { 401: ApiError, 403: ApiError, 404: ApiError },
+    response: { 401: APIError, 403: APIError, 404: APIError },
   },
   raw: {
     response: { 200: { "application/x-ndjson": z.toJSONSchema(Click, { io: "output" }) } },

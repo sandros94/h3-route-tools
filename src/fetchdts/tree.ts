@@ -26,10 +26,10 @@ import type {
  * type Tree = ToFetchdts<InferRoutes<typeof endpoints>>;
  * type Issue = TypedFetchResponseBody<Tree, "/projects/web/issues/7", "GET">;
  */
-export type ToFetchdts<Routes> = FetchdtsTree<
-  Routes,
+export type ToFetchdts<TRoutes> = FetchdtsTree<
+  TRoutes,
   PathTree<
-    RouteNodePaths<Routes>,
+    RouteNodePaths<TRoutes>,
     {
       readonly leaf: typeof Endpoint;
       readonly dynamic: typeof DynamicParam;
@@ -39,51 +39,56 @@ export type ToFetchdts<Routes> = FetchdtsTree<
   >
 >;
 
-type FetchdtsTree<Routes, Tree> = {
-  [K in keyof Tree]: K extends typeof Endpoint
-    ? EndpointsAt<Routes, NodeRoutes<Routes, Tree[K]>>
-    : FetchdtsTree<Routes, Tree[K]>;
+type FetchdtsTree<TRoutes, TTree> = {
+  [K in keyof TTree]: K extends typeof Endpoint
+    ? EndpointsAt<TRoutes, NodeRoutes<TRoutes, TTree[K]>>
+    : FetchdtsTree<TRoutes, TTree[K]>;
 };
 
-type EndpointsAt<Routes, Paths> = UnionToIntersection<
-  Paths extends keyof Routes ? FetchdtsMethods<Routes[Paths]> : never
+type EndpointsAt<TRoutes, TPaths> = UnionToIntersection<
+  TPaths extends keyof TRoutes ? FetchdtsMethods<TRoutes[TPaths]> : never
 >;
 
 // HEAD without its own operation is left to fetchdts, which answers it by GET
-type FetchdtsMethods<Methods> = {
+type FetchdtsMethods<TMethods> = {
   [
-    M in keyof Methods as M extends "*"
-      ? Exclude<SentMethod, keyof Methods | "HEAD">
+    M in keyof TMethods as M extends "*"
+      ? Exclude<SentMethod, keyof TMethods | "HEAD">
       : M extends SentMethod
         ? M
         : never
-  ]: FetchdtsEndpoint<Methods[M], M>;
+  ]: FetchdtsEndpoint<TMethods[M], M>;
 };
 
 type SentMethod = Exclude<HTTPMethod, ForbiddenMethod>;
 
-type FetchdtsEndpoint<Op, Method> = DeclaredParts<Op, "query" | "headers"> &
-  (Op extends { body: infer B } ? (unknown extends B ? {} : { body: B[keyof B] }) : {}) &
-  (Op extends { response: infer R }
-    ? Responses<R & Omit<ImplicitResponses<Op>, keyof R>, Method>
+type FetchdtsEndpoint<TOperation, TMethod> = DeclaredParts<TOperation, "query" | "headers"> &
+  (TOperation extends { body: infer B } ? (unknown extends B ? {} : { body: B[keyof B] }) : {}) &
+  (TOperation extends { response: infer R }
+    ? Responses<R & Omit<ImplicitResponses<TOperation>, keyof R>, TMethod>
     : {});
 
-type DeclaredParts<Op, Parts extends string> = {
-  [K in Parts as K extends keyof Op ? (unknown extends Op[K] ? never : K) : never]: Op[K &
-    keyof Op];
+type DeclaredParts<TOperation, TParts extends string> = {
+  [
+    K in TParts as K extends keyof TOperation ? (unknown extends TOperation[K] ? never : K) : never
+  ]: TOperation[K & keyof TOperation];
 };
 
-type Responses<R, Method> = ([Bodies<R, true, Method>] extends [never]
+type Responses<TResponses, TMethod> = ([Bodies<TResponses, true, TMethod>] extends [never]
   ? {}
-  : { response: Bodies<R, true, Method> }) &
-  ([ErrorBodies<R, Method>] extends [never] ? {} : { errorResponse: ErrorBodies<R, Method> });
+  : { response: Bodies<TResponses, true, TMethod> }) &
+  ([ErrorBodies<TResponses, TMethod>] extends [never]
+    ? {}
+    : { errorResponse: ErrorBodies<TResponses, TMethod> });
 
 /** The body ofetch resolves a status to: none for a null-body status or a HEAD request. */
-type Bodies<R, Success extends boolean, Method> = {
-  [S in keyof R]: IsResolved<S> extends Success ? ResponseBody<S, R[S], Method> : never;
-}[keyof R];
+type Bodies<TResponses, TSuccess extends boolean, TMethod> = {
+  [S in keyof TResponses]: IsResolved<S> extends TSuccess
+    ? ResponseBody<S, TResponses[S], TMethod>
+    : never;
+}[keyof TResponses];
 
 // A followed redirect fails with the error of its target, of any body
-type ErrorBodies<R, Method> = [Extract<keyof R, RedirectStatus>] extends [never]
-  ? Bodies<R, false, Method>
+type ErrorBodies<TResponses, TMethod> = [Extract<keyof TResponses, RedirectStatus>] extends [never]
+  ? Bodies<TResponses, false, TMethod>
   : unknown;

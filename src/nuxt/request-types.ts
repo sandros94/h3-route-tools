@@ -17,9 +17,9 @@ import type { EndpointOf } from "h3-route-tools/nitro";
  * @example
  * type Body = RequestBodyOf<typeof import("./server/api/upload.post.ts").default>;
  */
-export type RequestBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
-  ? StockBodyOf<Handler>
-  : OperationPart<Handler, "body">;
+export type RequestBodyOf<THandler> = [EndpointOf<THandler>] extends [never]
+  ? StockBodyOf<THandler>
+  : OperationPart<THandler, "body">;
 
 /**
  * The query a handler accepts: an endpoint's query as its client sends it, numbers and booleans included. For any other handler, it is what Nuxt reads from it.
@@ -29,9 +29,9 @@ export type RequestBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
  * @example
  * type Query = RequestQueryOf<typeof import("./server/api/search.get.ts").default>;
  */
-export type RequestQueryOf<Handler> = [EndpointOf<Handler>] extends [never]
-  ? StockQueryOf<Handler>
-  : OperationPart<Handler, "query">;
+export type RequestQueryOf<THandler> = [EndpointOf<THandler>] extends [never]
+  ? StockQueryOf<THandler>
+  : OperationPart<THandler, "query">;
 
 /**
  * The headers a handler accepts: an endpoint's headers as its client sends them. For any other handler, it is what Nuxt reads from it.
@@ -41,9 +41,9 @@ export type RequestQueryOf<Handler> = [EndpointOf<Handler>] extends [never]
  * @example
  * type Headers = RequestHeadersOf<typeof import("./server/api/me.get.ts").default>;
  */
-export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
-  ? StockHeadersOf<Handler>
-  : OperationPart<Handler, "headers">;
+export type RequestHeadersOf<THandler> = [EndpointOf<THandler>] extends [never]
+  ? StockHeadersOf<THandler>
+  : OperationPart<THandler, "headers">;
 
 /**
  * The body of a handler's resolved response: an endpoint's response bodies below status 400, as its client receives them. It is `unknown` for an endpoint declaring a redirect. For any other handler, it is what Nuxt reads from it.
@@ -53,20 +53,20 @@ export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
  * @example
  * type Issue = ResponseBodyOf<typeof import("./server/api/issues.post.ts").default>;
  */
-export type ResponseBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
-  ? StockResponseOf<Handler>
-  : OperationPart<Handler, "response">;
+export type ResponseBodyOf<THandler> = [EndpointOf<THandler>] extends [never]
+  ? StockResponseOf<THandler>
+  : OperationPart<THandler, "response">;
 
 // #region internal
 
-type Operations<Handler> = ToFetchdts<{ "/": EndpointRoute<Handler, "/"> }>[typeof Endpoint];
+type Operations<THandler> = ToFetchdts<{ "/": EndpointRoute<THandler, "/"> }>[typeof Endpoint];
 
-type Operation<Handler> = Operations<Handler>[Exclude<
-  keyof Operations<Handler>,
-  "GET" extends keyof Operations<Handler> ? "HEAD" : never
+type Operation<THandler> = Operations<THandler>[Exclude<
+  keyof Operations<THandler>,
+  "GET" extends keyof Operations<THandler> ? "HEAD" : never
 >];
 
-type OperationPart<Handler, K extends string> =
-  Operation<Handler> extends infer Op ? (Op extends { [P in K]: infer V } ? V : never) : never;
+type OperationPart<THandler, K extends string> =
+  Operation<THandler> extends infer Op ? (Op extends { [P in K]: infer V } ? V : never) : never;
 
 // #endregion

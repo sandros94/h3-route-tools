@@ -3,7 +3,7 @@ import { useDatabase } from "nitro/database";
 import { noContent, onRequest } from "nitro/h3";
 import { z } from "zod";
 
-import { ApiError } from "../../../utils/errors.ts";
+import { APIError } from "../../../utils/errors.ts";
 import { Link, Target, requireLink, requireOwnLink } from "../../../utils/links.ts";
 import { signedIn } from "../../../utils/session.ts";
 
@@ -21,14 +21,14 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "A link of the signed-in user" },
-    validate: { response: { 200: Link, 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 200: Link, 401: APIError, 403: APIError, 404: APIError } },
     handler: (event) => requireOwnLink(event, getEndpointInput(event).params.slug),
   },
   patch: {
     openapi: { summary: "Point a link of the signed-in user to another URL" },
     validate: {
       body: z.object({ target: Target }),
-      response: { 200: Link, 401: ApiError, 403: ApiError, 404: ApiError },
+      response: { 200: Link, 401: APIError, 403: APIError, 404: APIError },
     },
     handler: async (event) => {
       const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
@@ -41,7 +41,7 @@ export default defineEndpoint({
   },
   delete: {
     openapi: { summary: "Delete a link of the signed-in user and its clicks" },
-    validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 204: z.null(), 401: APIError, 403: APIError, 404: APIError } },
     handler: async (event) => {
       const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
       await deleteLink(link.id);

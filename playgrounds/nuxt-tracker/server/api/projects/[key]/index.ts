@@ -16,14 +16,14 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "A project" },
-    validate: { response: { 200: Project, 401: ApiError, 404: ApiError } },
+    validate: { response: { 200: Project, 401: APIError, 404: APIError } },
     handler: (event) => requireProject(getEndpointInput(event).params.key),
   },
   patch: {
     openapi: { summary: "Rename or describe a project, as its owner" },
     validate: {
       body: ProjectPatch,
-      response: { 200: Project, 401: ApiError, 403: ApiError, 404: ApiError },
+      response: { 200: Project, 401: APIError, 403: APIError, 404: APIError },
     },
     handler: async (event) => {
       const project = await requireOwnProject(event, getEndpointInput(event).params.key);
@@ -35,7 +35,7 @@ export default defineEndpoint({
   },
   delete: {
     openapi: { summary: "Delete a project and its issues, as its owner" },
-    validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
+    validate: { response: { 204: z.null(), 401: APIError, 403: APIError, 404: APIError } },
     handler: async (event) => {
       const project = await requireOwnProject(event, getEndpointInput(event).params.key);
       await useDatabase().sql`DELETE FROM projects WHERE id = ${project.id}`;

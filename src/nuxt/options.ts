@@ -1,16 +1,17 @@
-import { resolveOptions } from "h3-route-tools/nitro";
 import type {
   OpenAPIMode,
   ResolvedOptions,
   RouteToolsOpenAPIOptions,
   RouteToolsOptions,
 } from "h3-route-tools/nitro";
+import { resolveOptions } from "h3-route-tools/nitro/internal";
 
 const APP_IMPORT_NAMES = [
   "$endpointFetch",
   "useRequestEndpointFetch",
   "useEndpointFetch",
   "endpointClient",
+  "getEndpointSchemas",
   "useEndpointSchemas",
 ] as const;
 /**
@@ -81,7 +82,7 @@ export interface ModuleOptions extends Omit<RouteToolsOptions, "openapi"> {
   autoImports?: boolean | AutoImportName[];
   experimental?: {
     /**
-     * Makes the endpoints' input schemas available in the app through `useEndpointSchemas`, to validate forms before sending them. Defaults to `true`.
+     * Makes the endpoints' input schemas available in the app through `getEndpointSchemas`, to validate forms before sending them. Defaults to `true`.
      * A schema the module cannot read is left out with a build warning naming the file and the reason.
      */
     clientSchemas?: boolean;

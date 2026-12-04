@@ -4,17 +4,20 @@ import type { EventHandler, H3Core, H3Event } from "h3";
 import { formatDiagnostics } from "./diagnostics.ts";
 import type { Diagnostic } from "./diagnostics.ts";
 import { generateOpenAPIDocument } from "./generate.ts";
-import type { OpenAPIGeneratorConfig, OpenAPIRouteEntry } from "./generate.ts";
+import type { OpenAPIGeneratorOptions, OpenAPIRouteEntry } from "./generate.ts";
 
 /**
  * The options of {@link defineOpenAPIHandler}: the generator options, plus `onDiagnostics`. `onDiagnostics` receives the diagnostics of each build, instead of the handler logging warnings and errors with `console.warn`.
  *
  * @example
- * const config: OpenAPIHandlerConfig = { document: { info: { title: "Tracker", version: "1.0.0" } }, onDiagnostics: (diagnostics) => logger.warn(diagnostics) };
+ * const options: OpenAPIHandlerOptions = { document: { info: { title: "Tracker", version: "1.0.0" } }, onDiagnostics: (diagnostics) => logger.warn(diagnostics) };
  */
-export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
+export interface OpenAPIHandlerOptions extends OpenAPIGeneratorOptions {
   onDiagnostics?: (diagnostics: Diagnostic[]) => void;
 }
+
+/** @deprecated Use {@link OpenAPIHandlerOptions}. */
+export type OpenAPIHandlerConfig = OpenAPIHandlerOptions;
 
 /**
  * Creates an h3 handler serving the OpenAPI document of the app it is registered on, as JSON. It sends `cache-control: no-cache`, unless a middleware sets another.
@@ -27,8 +30,8 @@ export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
  *   html`<script id="api-reference" data-url="/_openapi.json"></script><script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>`,
  * );
  */
-export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler {
-  const { onDiagnostics, ...generatorConfig } = config;
+export function defineOpenAPIHandler(options: OpenAPIHandlerOptions): EventHandler {
+  const { onDiagnostics, ...generatorOptions } = options;
   const cacheByApp = new WeakMap<H3Core, DocumentCache>();
 
   return defineHandler((event) => {
@@ -39,7 +42,7 @@ export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler
     cacheByApp.set(app, cache);
     const path = event.url.pathname;
     const body = cache(getRouteEntries(app), async (entries) => {
-      const { document, diagnostics } = await generateOpenAPIDocument(entries, generatorConfig);
+      const { document, diagnostics } = await generateOpenAPIDocument(entries, generatorOptions);
       if (onDiagnostics) onDiagnostics(diagnostics);
       else {
         const logged = diagnostics.filter(({ severity }) => severity !== "info");
@@ -119,7 +122,7 @@ export function setDocumentHeaders(event: H3Event): void {
  *
  * @example
  * // openapi.build.ts, run before bundling the server that serves the file
- * const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), config);
+ * const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(app), options);
  * if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
  * if (diagnostics.some(({ severity }) => severity === "error")) process.exit(1);
  * await writeFile(".output/openapi.json", JSON.stringify(document));

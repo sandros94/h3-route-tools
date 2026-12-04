@@ -19,44 +19,46 @@ import type { Serialize } from "./_internal/serialize.ts";
 export type ClientChannel = "json" | "query" | "form-data" | "urlencoded" | "headers" | "path";
 
 /**
- * The client values `I` accepts once sent on `Channel` and parsed back by h3. `I` is a schema's INPUT type.
+ * The client values `TInput` accepts once sent on `TChannel` and parsed back by h3. `TInput` is a schema's INPUT type.
  *
  * @example
  * type Query = ClientInput<{ limit: string; tags?: string[] }, "query">;
  * const query: Query = { limit: 10, tags: ["a", "b"] };
  */
-export type ClientInput<I, Channel extends ClientChannel> = unknown extends I
+export type ClientInput<TInput, TChannel extends ClientChannel> = unknown extends TInput
   ? unknown
-  : Channel extends "json"
-    ? ClientJSON<I>
-    : Channel extends "query"
-      ? { [K in keyof I]: QueryValue<I[K]> }
-      : Channel extends "form-data"
-        ? { [K in keyof I]: FormValue<I[K]> }
-        : Channel extends "headers"
-          ? { [K in keyof I]: K extends Lowercase<K & string> ? HeaderValue<I[K]> : never }
-          : Channel extends "path"
-            ? { [K in keyof I]: PathValue<I[K]> }
-            : { [K in keyof I]: TextValue<I[K]> };
+  : TChannel extends "json"
+    ? ClientJSON<TInput>
+    : TChannel extends "query"
+      ? { [K in keyof TInput]: QueryValue<TInput[K]> }
+      : TChannel extends "form-data"
+        ? { [K in keyof TInput]: FormValue<TInput[K]> }
+        : TChannel extends "headers"
+          ? {
+              [K in keyof TInput]: K extends Lowercase<K & string> ? HeaderValue<TInput[K]> : never;
+            }
+          : TChannel extends "path"
+            ? { [K in keyof TInput]: PathValue<TInput[K]> }
+            : { [K in keyof TInput]: TextValue<TInput[K]> };
 
 /**
- * A `FormData` typed by its `Entries`. A plain `FormData` is accepted too, unchecked.
+ * A `FormData` typed by its `TEntries`. A plain `FormData` is accepted too, unchecked.
  *
  * @example
  * const body: TypedFormData<{ file: Blob }> = new FormData();
  */
-export interface TypedFormData<Entries> extends FormData {
-  readonly "~entries"?: Entries;
+export interface TypedFormData<TEntries> extends FormData {
+  readonly "~entries"?: TEntries;
 }
 
 /**
- * A `URLSearchParams` typed by its `Entries`. A plain `URLSearchParams` is accepted too, unchecked.
+ * A `URLSearchParams` typed by its `TEntries`. A plain `URLSearchParams` is accepted too, unchecked.
  *
  * @example
  * const body: TypedSearchParams<{ q: string }> = new URLSearchParams({ q: "h3" });
  */
-export interface TypedSearchParams<Entries> extends URLSearchParams {
-  readonly "~entries"?: Entries;
+export interface TypedSearchParams<TEntries> extends URLSearchParams {
+  readonly "~entries"?: TEntries;
 }
 
 /**
@@ -126,32 +128,32 @@ export type UnhandledErrorWire = Omit<ErrorWire, "message"> & { message?: string
  * @example
  * type Query = StringQuery<{ limit?: unknown }, { limit: number }>; // { limit?: `${number}` }
  */
-export type StringQuery<I, O> = unknown extends I
+export type StringQuery<TInput, TOutput> = unknown extends TInput
   ? EventHandlerRequest["query"]
-  : StringQueryOf<ClientInput<I, "query">, O>;
+  : StringQueryOf<ClientInput<TInput, "query">, TOutput>;
 
 // #region internal
 
 type PlainObject = { readonly [key: string]: unknown };
 
-type ToJSON<R> = { toJSON(key: string): R };
+type ToJSON<TJSON> = { toJSON(key: string): TJSON };
 
 type StringIn<T> = unknown extends T ? string : Extract<T, string>;
 
-type NumberOrBooleanOf<S> =
-  | (`${number}` extends S ? number : S extends `${infer N extends number}` ? N : never)
-  | ("true" extends S ? true : never)
-  | ("false" extends S ? false : never);
+type NumberOrBooleanOf<TString> =
+  | (`${number}` extends TString ? number : TString extends `${infer N extends number}` ? N : never)
+  | ("true" extends TString ? true : never)
+  | ("false" extends TString ? false : never);
 
-type Stringified<S> =
-  | S
-  | NumberOrBooleanOf<S>
-  | (`${bigint}` extends S ? bigint : S extends `${infer B extends bigint}` ? B : never)
-  | ("null" extends S ? null : never);
+type Stringified<TString> =
+  | TString
+  | NumberOrBooleanOf<TString>
+  | (`${bigint}` extends TString ? bigint : TString extends `${infer B extends bigint}` ? B : never)
+  | ("null" extends TString ? null : never);
 
 type ClientJSON<T> = unknown extends T ? unknown : JSONOrToJSON<JSONNode<T>>;
 
-type JSONOrToJSON<N> = [N] extends [never] ? never : N | ToJSON<N>;
+type JSONOrToJSON<TNode> = [TNode] extends [never] ? never : TNode | ToJSON<TNode>;
 
 type JSONNode<T> = T extends string | number | boolean | null | undefined
   ? T
@@ -163,7 +165,9 @@ type JSONNode<T> = T extends string | number | boolean | null | undefined
         : { [K in keyof T]: ClientJSON<T[K]> }
       : never;
 
-type JSONElement<E> = Exclude<ClientJSON<E>, undefined> | (null extends E ? undefined : never);
+type JSONElement<TElement> =
+  | Exclude<ClientJSON<TElement>, undefined>
+  | (null extends TElement ? undefined : never);
 
 type HasMethods<T> = [
   {
@@ -183,24 +187,24 @@ type Repeated<T, V> = [V] extends [never]
 /**
  * Any number of values, for an optional input that takes a scalar and an array. TS never assigns a `V[]` to the union of the empty, single and repeated tuples, so the scalar-or-array case needs its own member.
  */
-type AnyLength<Scalar, V> = [Scalar] extends [never]
+type AnyLength<TScalar, V> = [TScalar] extends [never]
   ? never
   : [V] extends [never]
     ? never
     : readonly V[];
 
-type QueryScalar<S> =
-  | S
-  | NumberOrBooleanOf<S>
-  | ("" extends S ? null : never)
-  | (string extends S ? PlainObject | ToJSON<unknown> : never);
+type QueryScalar<TString> =
+  | TString
+  | NumberOrBooleanOf<TString>
+  | ("" extends TString ? null : never)
+  | (string extends TString ? PlainObject | ToJSON<unknown> : never);
 
-type QueryElement<S> =
-  | S
-  | NumberOrBooleanOf<S>
-  | ("null" extends S ? null : never)
-  | ("undefined" extends S ? undefined : never)
-  | (string extends S ? PlainObject | ToJSON<unknown> | readonly unknown[] : never);
+type QueryElement<TString> =
+  | TString
+  | NumberOrBooleanOf<TString>
+  | ("null" extends TString ? null : never)
+  | ("undefined" extends TString ? undefined : never)
+  | (string extends TString ? PlainObject | ToJSON<unknown> | readonly unknown[] : never);
 
 type QueryElementOf<T> = T extends readonly (infer E)[] ? QueryElement<StringIn<E>> : never;
 
@@ -233,12 +237,12 @@ type FormValue<T> = unknown extends T
         ? undefined | readonly [] | AnyLength<FormScalar<T>, FormElementOf<T>>
         : never);
 
-type TextScalar<S> =
-  | Stringified<S>
-  | ("undefined" extends S ? undefined : never)
-  | readonly [Exclude<Stringified<S>, null>]
-  | ("" extends S ? readonly [] : never)
-  | (string extends S ? object : never);
+type TextScalar<TString> =
+  | Stringified<TString>
+  | ("undefined" extends TString ? undefined : never)
+  | readonly [Exclude<Stringified<TString>, null>]
+  | ("" extends TString ? readonly [] : never)
+  | (string extends TString ? object : never);
 
 type PathValue<T> =
   | Exclude<TextValue<T>, null | undefined>
@@ -262,26 +266,26 @@ type TextValue<T> = unknown extends T
     ? never
     : TextScalar<Extract<T, string>>;
 
-type StringQueryOf<Q, O> = {
-  [K in keyof Q]: StringQueryValue<Q[K], K extends keyof O ? O[K] : unknown>;
+type StringQueryOf<TQuery, TOutput> = {
+  [K in keyof TQuery]: StringQueryValue<TQuery[K], K extends keyof TOutput ? TOutput[K] : unknown>;
 };
 
-type StringQueryValue<V, O> = unknown extends V
-  ? CoercedString<NonNullable<O>>
+type StringQueryValue<V, TOutput> = unknown extends V
+  ? CoercedString<NonNullable<TOutput>>
   : Extract<V, string | undefined> | StringArray<Extract<V, readonly unknown[]>>;
 
-type CoercedString<O> = [O] extends [number]
+type CoercedString<TOutput> = [TOutput] extends [number]
   ? `${number}`
-  : [O] extends [bigint]
+  : [TOutput] extends [bigint]
     ? `${bigint}`
     : string;
 
-type StringArray<A> = A extends readonly [] | readonly [unknown]
+type StringArray<TArray> = TArray extends readonly [] | readonly [unknown]
   ? never
-  : A extends readonly [unknown, unknown, ...unknown[]]
-    ? [StringElementOf<A>, StringElementOf<A>, ...StringElementOf<A>[]]
-    : StringElementOf<A>[];
+  : TArray extends readonly [unknown, unknown, ...unknown[]]
+    ? [StringElementOf<TArray>, StringElementOf<TArray>, ...StringElementOf<TArray>[]]
+    : StringElementOf<TArray>[];
 
-type StringElementOf<A> = Extract<A extends readonly (infer E)[] ? E : never, string>;
+type StringElementOf<TArray> = Extract<TArray extends readonly (infer E)[] ? E : never, string>;
 
 // #endregion

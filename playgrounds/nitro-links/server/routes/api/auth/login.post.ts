@@ -3,7 +3,7 @@ import { useDatabase } from "nitro/database";
 import { HTTPError, bodyLimit } from "nitro/h3";
 import { z } from "zod";
 
-import { ApiError } from "../../../utils/errors.ts";
+import { APIError } from "../../../utils/errors.ts";
 import { hashPassword, verifyPassword } from "../../../utils/password.ts";
 import { User, useUserSession } from "../../../utils/session.ts";
 import type { UserRow } from "../../../utils/session.ts";
@@ -12,7 +12,7 @@ export default defineEndpoint({
   openapi: { tags: ["auth"], summary: "Sign in" },
   validate: {
     body: z.object({ username: z.string(), password: z.string() }),
-    response: { 200: User, 401: ApiError, 413: ApiError },
+    response: { 200: User, 401: APIError, 413: APIError },
   },
 
   middleware: [bodyLimit(1024)],

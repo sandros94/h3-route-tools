@@ -7,7 +7,7 @@ import type { Nitro } from "nitro/types";
 import { describe, expect, it } from "vitest";
 
 import {
-  registeredRecords,
+  resolveRegisteredRecords,
   renderRecordHandler,
   resolveRecords,
   setupRegister,
@@ -25,7 +25,7 @@ const apiRecord: RegisteredRecord = {
   module: "#route-tools/register/0",
 };
 
-describe("registeredRecords", () => {
+describe("resolveRegisteredRecords", () => {
   it("resolves the records of the routeTools option of nitro", () => {
     const nitro = {
       options: {
@@ -34,7 +34,7 @@ describe("registeredRecords", () => {
       },
     } as unknown as Nitro;
 
-    expect(registeredRecords(nitro)).toEqual([
+    expect(resolveRegisteredRecords(nitro)).toEqual([
       {
         route: "/api",
         handler: "./lib/api.ts",

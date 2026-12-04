@@ -19,7 +19,7 @@ import type {
   ResponseObject,
 } from "../../src/openapi/types.ts";
 import { createGenerator, info } from "./generator.ts";
-import { toValibotJsonSchema } from "./valibot.ts";
+import { toValibotJSONSchema } from "./valibot.ts";
 
 declare global {
   interface ArkEnv {
@@ -1839,7 +1839,7 @@ describe("generateOpenAPIDocument", () => {
 
       const unsupported = await generate([{ route: "/issues", handler: endpoint }]);
       const converted = await generate([{ route: "/issues", handler: endpoint }], {
-        jsonSchema: { valibot: toValibotJsonSchema },
+        jsonSchema: { valibot: toValibotJSONSchema },
       });
 
       expect(unsupported.document.paths!["/issues"]!.post!.requestBody).toMatchObject({
@@ -1920,7 +1920,7 @@ describe("generateOpenAPIDocument", () => {
           { route: "/ark", handler: arktypeEndpoint },
           { route: "/val", handler: valibotEndpoint },
         ],
-        { jsonSchema: { valibot: toValibotJsonSchema } },
+        { jsonSchema: { valibot: toValibotJSONSchema } },
       );
 
       for (const path of ["/ark", "/val"]) {
@@ -2445,7 +2445,7 @@ describe("generateOpenAPIDocument", () => {
             handler: definePost(type({ id: "string" }).configure({ openapiRef: "User" })),
           },
         ],
-        { jsonSchema: { valibot: toValibotJsonSchema } },
+        { jsonSchema: { valibot: toValibotJSONSchema } },
       );
 
       for (const path of ["/zod", "/valibot", "/arktype"]) {
@@ -2585,7 +2585,7 @@ describe("generateOpenAPIDocument", () => {
 
         const { document, diagnostics } = await generate(
           [{ route: "/nested", handler: definePost(v.object({ tree: Node })) }],
-          { jsonSchema: { valibot: toValibotJsonSchema } },
+          { jsonSchema: { valibot: toValibotJSONSchema } },
         );
 
         expect(document.paths!["/nested"]!.post!.requestBody).toEqual({
@@ -3111,7 +3111,7 @@ async function generateRequestBody(
   } as never);
 
   const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }], {
-    jsonSchema: { valibot: toValibotJsonSchema },
+    jsonSchema: { valibot: toValibotJSONSchema },
   });
 
   return { requestBody: document.paths!["/issues"]!.post!.requestBody, diagnostics };

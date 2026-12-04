@@ -1,11 +1,11 @@
 import { defineEndpoint } from "h3-route-tools";
 
-import { ApiError } from "../../utils/errors.ts";
+import { APIError } from "../../utils/errors.ts";
 import { User, requireUserSession, signedIn } from "../../utils/session.ts";
 
 export default defineEndpoint({
   openapi: { tags: ["auth"], summary: "The signed-in user" },
-  validate: { response: { 200: User, 401: ApiError } },
+  validate: { response: { 200: User, 401: APIError } },
 
   middleware: [signedIn],
 

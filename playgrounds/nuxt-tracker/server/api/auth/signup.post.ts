@@ -12,7 +12,7 @@ export default defineEndpoint({
         if (username) ctx.issues.push({ code: "custom", message: username, input: ctx.value });
       }),
     }),
-    response: { 201: User, 409: ApiError },
+    response: { 201: User, 409: APIError },
   },
 
   handler: async (event) => {

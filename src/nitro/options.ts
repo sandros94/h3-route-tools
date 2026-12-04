@@ -121,6 +121,7 @@ export interface ResolvedOpenAPIOptions {
 /**
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`. A `null` option is an unset one, as nitro and Nuxt merge their options.
  *
+ * @internal
  * @example
  * const options = resolveOptions({ openapi: { mode: "jit" } });
  */

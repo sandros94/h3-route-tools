@@ -86,7 +86,7 @@ async function removeIssue() {
 }
 
 // A comment is plain text, checked with the endpoint's own schema before sending it
-const commentSchemas = useEndpointSchemas("/api/projects/:key/issues/:number/comments");
+const commentSchemas = getEndpointSchemas("/api/projects/:key/issues/:number/comments");
 const commentError = ref<string>();
 async function addComment(event: SubmitEvent) {
   const form = event.currentTarget;

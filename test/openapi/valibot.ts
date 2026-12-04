@@ -7,8 +7,8 @@ import type { GenericSchema } from "valibot";
  * `@valibot/to-json-schema`.
  *
  * @example
- * await generate(entries, { jsonSchema: { valibot: toValibotJsonSchema } });
+ * await generate(entries, { jsonSchema: { valibot: toValibotJSONSchema } });
  */
-export function toValibotJsonSchema(schema: StandardTypedV1): StandardJSONSchemaV1 {
+export function toValibotJSONSchema(schema: StandardTypedV1): StandardJSONSchemaV1 {
   return toStandardJsonSchema(schema as GenericSchema);
 }

@@ -16,7 +16,7 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "Every project" },
-    validate: { response: { 200: z.array(Project), 401: ApiError } },
+    validate: { response: { 200: z.array(Project), 401: APIError } },
     handler: async () => {
       const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `
         SELECT * FROM projectDetails ORDER BY createdAt DESC
@@ -29,7 +29,7 @@ export default defineEndpoint({
     openapi: { summary: "Create a project owned by the signed-in user" },
     validate: {
       body: NewProject,
-      response: { 201: Project, 401: ApiError, 409: ApiError },
+      response: { 201: Project, 401: APIError, 409: APIError },
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);

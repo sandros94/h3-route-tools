@@ -14,7 +14,7 @@ export default defineEndpoint({
           .max(64 * 1024, "Choose a file of 64 KiB at most"),
       }),
     },
-    response: { 201: z.array(Issue), 401: ApiError, 404: ApiError, 422: ApiError },
+    response: { 201: z.array(Issue), 401: APIError, 404: APIError, 422: APIError },
   },
 
   middleware: [signedIn],

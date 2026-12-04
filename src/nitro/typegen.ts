@@ -1,12 +1,57 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
+import type { Nitro } from "nitro/types";
 import { dirname, extname, isAbsolute, join, relative } from "pathe";
 
+import { getDocumentHandlers } from "./openapi.ts";
+import { resolveRegisteredRecords } from "./register.ts";
 import type { RegisteredRecord } from "./register.ts";
+import { getServedRoutes } from "./routes.ts";
 import type { ServedRoute } from "./routes.ts";
 
 const TYPES_MODULE = "h3-route-tools/nitro";
 const TS_EXTENSIONS = new Set([".ts", ".mts", ".cts", ".tsx"]);
+
+/**
+ * The handlers this module serves: the OpenAPI document handlers and the virtual modules of the registered records.
+ *
+ * @internal
+ * @example
+ * const own = new Set(getModuleHandlers(nitro));
+ */
+export function getModuleHandlers(nitro: Nitro): string[] {
+  return [
+    ...Object.values(getDocumentHandlers()),
+    ...resolveRegisteredRecords(nitro).map(({ module }) => module),
+  ];
+}
+
+/**
+ * The routes nitro serves that the generated types cover, the handlers of this module left out.
+ *
+ * @internal
+ * @example
+ * const source = renderDeclarations(getTypedRoutes(nitro), { from });
+ */
+export function getTypedRoutes(nitro: Nitro): ServedRoute[] {
+  return getServedRoutes(nitro, { exclude: getModuleHandlers(nitro) });
+}
+
+/**
+ * Writes the generated types of the routes nitro serves and the records it registers to `types/` in nitro's build dir. Resolves to the files it changed.
+ *
+ * @internal
+ * @example
+ * const nitro = await createNitro({ rootDir, dev: false });
+ * await writeRouteTypes(nitro);
+ * await nitro.close();
+ */
+export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
+  return writeTypes(getTypedRoutes(nitro), {
+    buildDir: nitro.options.buildDir,
+    records: resolveRegisteredRecords(nitro),
+  });
+}
 
 /**
  * Writes the generated types for the routes and the registered records, rewriting a file only when its content changes and removing a file that is no longer generated. Resolves to the files it changed.
@@ -62,6 +107,7 @@ export function resolveTypesFiles({ buildDir }: { buildDir: string }): {
 /**
  * The declarations registering the routes and the registered records with `EndpointRoutes`, imported relative to `from`. `typesModule` is the module exporting `NitroRoutes` and `RegisteredRoutes` as `h3-route-tools/nitro` does, itself by default, which the header names as the generator.
  *
+ * @internal
  * @example
  * const source = renderDeclarations(routes, { from: dirname(file), records });
  */
@@ -75,7 +121,7 @@ export function renderDeclarations(
 ): string {
   const registeredTypes = records.map(
     ({ route, specifier }) =>
-      `RegisteredRoutes<${JSON.stringify(route)}, ${moduleType(specifier, { from })}>`,
+      `RegisteredRoutes<${JSON.stringify(route)}, ${renderModuleType(specifier, { from })}>`,
   );
   const importedTypes = [
     "NitroRoutes",
@@ -101,6 +147,7 @@ export function renderDeclarations(
  *
  * Each module is imported once, as a type alias. TypeScript types the import of a non-TypeScript module, or leaves it untyped as in a declaration file, its import errors ignored. `typesModule` exports `ParamsIssues`, `MethodIssues`, `RecordIssues` and `ShadowIssues`, as `h3-route-tools/nitro` does, which is the default. The header names it as the generator.
  *
+ * @internal
  * @example
  * const source = renderChecks(routes, { from: dirname(file), records });
  */
@@ -157,7 +204,7 @@ export function renderChecks(
       ? ""
       : "// @ts-ignore TypeScript decides whether it resolves types for this module\n";
 
-    return `${ignore}type ${name} = ${moduleType(specifier, { from })};`;
+    return `${ignore}type ${name} = ${renderModuleType(specifier, { from })};`;
   });
 
   // The registered methods of each route, `""` for every method
@@ -183,6 +230,7 @@ export function renderChecks(
 /**
  * The `RouteFiles` type literal of the routes, each handler module imported relative to `from`, the first file of a path and method winning. A handler module TypeScript resolves no types for registers its route without an operation.
  *
+ * @internal
  * @example
  * const files = renderRouteFiles(routes, { from: dirname(file) }); // `{ "/notes": { "GET": typeof import("../notes.get.ts"); }; }`
  */
@@ -200,7 +248,8 @@ export function renderRouteFiles(
 
   const pathLines = [...handlersByPath].map(([route, handlerByMethod]) => {
     const methodLines = [...handlerByMethod].map(
-      ([method, handler]) => `    ${JSON.stringify(method)}: ${moduleType(handler, { from })};`,
+      ([method, handler]) =>
+        `    ${JSON.stringify(method)}: ${renderModuleType(handler, { from })};`,
     );
 
     return `  ${JSON.stringify(route)}: {\n${methodLines.join("\n")}\n  };`;
@@ -212,10 +261,11 @@ export function renderRouteFiles(
 /**
  * The type of a module by its specifier, an absolute path imported relative to `from`.
  *
+ * @internal
  * @example
- * moduleType("/app/server/lib/api.ts", { from: "/app/.nitro/types" }); // 'typeof import("../../server/lib/api.ts")'
+ * renderModuleType("/app/server/lib/api.ts", { from: "/app/.nitro/types" }); // 'typeof import("../../server/lib/api.ts")'
  */
-export function moduleType(specifier: string, { from }: { from: string }): string {
+export function renderModuleType(specifier: string, { from }: { from: string }): string {
   if (!isAbsolute(specifier)) return `typeof import(${JSON.stringify(specifier)})`;
   const path = relative(from, specifier);
 
