@@ -13,72 +13,6 @@ export type Segments<Path extends string> = Path extends `/${infer Head}/${infer
       : [Last]
     : [];
 
-type Special = ":" | "*" | "(" | ")" | "{" | "}" | "\\" | "?" | "+";
-
-type NonName = Special | "." | "-" | "~" | "@" | "!" | "$" | "," | ";" | "=" | "'" | "%" | "&";
-
-type IsName<N extends string> = N extends "" | `${string}${NonName}${string}` ? false : true;
-
-/** The route with every `{...}` group expanded, an optional one with and without its text. */
-type ExpandGroups<Path extends string> = Path extends `${infer Head}{${infer Body}}${infer Tail}`
-  ? Tail extends `?${infer Rest}`
-    ? ExpandGroups<`${Head}${Body}${Rest}`> | ExpandGroups<`${Head}${Rest}`>
-    : ExpandGroups<`${Head}${Body}${Tail}`>
-  : Path;
-
-type CatchAll<Segment extends string> = Segment extends "*" | "**" | `**:${string}`
-  ? true
-  : Segment extends `:${infer N}${"+" | "*" | "(.*)"}`
-    ? IsName<N>
-    : false;
-
-type PlainSegment<Segment extends string> = Segment extends `:${infer N}${"?" | "+" | "*" | "(.*)"}`
-  ? IsName<N>
-  : Segment extends `**:${infer N}`
-    ? IsName<N>
-    : Segment extends `:${infer N}`
-      ? IsName<N>
-      : Segment extends "*" | "**"
-        ? true
-        : Segment extends `${string}${Special}${string}`
-          ? false
-          : true;
-
-/** The variants of one segment, each with its leading `/`, `""` for a segment left out. */
-type SegmentVariants<Segment extends string> = Segment extends `:${infer N}?`
-  ? `/:${N}` | ""
-  : Segment extends `:${infer N}+`
-    ? `/**:${N}`
-    : Segment extends `:${infer N}*`
-      ? `/**:${N}` | ""
-      : Segment extends "*" | `:${string}(.*)`
-        ? "/**"
-        : `/${Segment}`;
-
-type JoinVariants<Segs> = Segs extends [infer Head extends string, ...infer Rest]
-  ? PlainSegment<Head> extends false
-    ? Head extends `${string}*${string}`
-      ? "/**"
-      : `/${Head}${JoinVariants<Rest>}`
-    : CatchAll<Head> extends true
-      ? Rest extends []
-        ? SegmentVariants<Head>
-        : "/**"
-      : `${SegmentVariants<Head>}${JoinVariants<Rest>}`
-  : "";
-
-type OpaqueSegments<Segs> = Segs extends [infer Head extends string, ...infer Rest]
-  ? PlainSegment<Head> extends false
-    ? true
-    : CatchAll<Head> extends true
-      ? Rest extends []
-        ? false
-        : true
-      : OpaqueSegments<Rest>
-  : false;
-
-type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
-
 /**
  * The paths of the rou3 nodes a route lands on, in rou3 syntax: a `{...}?` group with and without its text, `:name?` with and without its segment, `:name+` as `**:name`, `:name*` as `**:name` and without its segment, and `*` and `:name(.*)` (nitro's `[...name]`) as `**`. A segment matched from the end of the path, after a catch-all, or one rou3 matches by a regex (a constraint, an unnamed capture, several captures or a `*` in one segment) leaves the rest of the route a catch-all.
  *
@@ -86,7 +20,7 @@ type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
  * @example
  * type Nodes = RouteNodes<"/a/:id?">; // "/a" | "/a/:id"
  */
-export type RouteNodes<Path extends string> = Path extends `${string}${Special}${string}`
+export type RouteNodes<Path extends string> = Path extends `${string}${SyntaxChar}${string}`
   ? ExpandGroups<Path> extends infer Variant extends string
     ? Variant extends unknown
       ? Rooted<JoinVariants<Segments<Variant>>>
@@ -101,38 +35,17 @@ export type RouteNodes<Path extends string> = Path extends `${string}${Special}$
  * @example
  * type Opaque = IsOpaqueRoute<"/u/:id(\\d+)">; // true
  */
-export type IsOpaqueRoute<Path extends string> = Path extends `${string}${Special}${string}`
+export type IsOpaqueRoute<Path extends string> = Path extends `${string}${SyntaxChar}${string}`
   ? true extends (
       ExpandGroups<Path> extends infer Variant extends string
         ? Variant extends unknown
-          ? OpaqueSegments<Segments<Variant>>
+          ? HasOpaqueSegment<Segments<Variant>>
           : never
         : never
     )
     ? true
     : false
   : false;
-
-/** `true` for a route {@link RouteNodes} may change, `false` for one it keeps as it is. */
-type MayExpand<Path extends string> = Path extends `${string}${"?" | "+" | "{"}${string}`
-  ? true
-  : Path extends `${string}*${string}`
-    ? Path extends `${infer Before}**${infer After}`
-      ? Before extends `${string}*${string}`
-        ? true
-        : After extends ""
-          ? false
-          : After extends `:${infer Name}`
-            ? Name extends `${string}${"/" | "*"}${string}`
-              ? true
-              : false
-            : true
-      : true
-    : false;
-
-type Expanding<Routes> = {
-  [Path in keyof Routes & string]: MayExpand<Path> extends true ? Path : never;
-}[keyof Routes & string];
 
 /**
  * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those nodes, see {@link RouteNodes}. Routes sharing a node share its key.
@@ -141,7 +54,7 @@ type Expanding<Routes> = {
  * type Nodes = RouteNodeMap<{ "/a/:id?": R; "/b": R }>; // { "/a": "/a/:id?"; "/a/:id": "/a/:id?" }
  */
 export type RouteNodeMap<Routes> = {
-  [Path in Expanding<Routes> as RouteNodes<Path>]: Path;
+  [Path in ExpandingRoutes<Routes> as RouteNodes<Path>]: Path;
 };
 
 /**
@@ -151,7 +64,7 @@ export type RouteNodeMap<Routes> = {
  * type Paths = RouteNodePaths<{ "/a/:id?": R; "/b": R }>; // "/a" | "/a/:id" | "/b"
  */
 export type RouteNodePaths<Routes> =
-  | Exclude<keyof Routes & string, Expanding<Routes>>
+  | Exclude<keyof Routes & string, ExpandingRoutes<Routes>>
   | (keyof RouteNodeMap<Routes> & string);
 
 /**
@@ -161,7 +74,7 @@ export type RouteNodePaths<Routes> =
  * type Routes = NodeRoutes<{ "/a/:id?": R; "/a": R }, "/a">; // "/a/:id?" | "/a"
  */
 export type NodeRoutes<Routes, Node> =
-  | Extract<Node, Exclude<keyof Routes, Expanding<Routes>>>
+  | Extract<Node, Exclude<keyof Routes, ExpandingRoutes<Routes>>>
   | RouteNodeMap<Routes>[Node & keyof RouteNodeMap<Routes>];
 
 /**
@@ -187,24 +100,6 @@ export interface PathTreeKeys {
   readonly namedWildcard: PropertyKey;
 }
 
-type SegmentKey<Segment, Keys extends PathTreeKeys> = Segment extends "**"
-  ? Keys["wildcard"]
-  : Segment extends `**:${string}`
-    ? Keys["namedWildcard"]
-    : Segment extends `${string}${":" | "*" | "(" | "{"}${string}`
-      ? Keys["dynamic"]
-      : `/${Segment & string}`;
-
-type ChildKey<Path extends string, Depth extends unknown[], Keys extends PathTreeKeys> =
-  Segments<Path> extends { length: Depth["length"] }
-    ? Keys["leaf"]
-    : SegmentKey<Segments<Path>[Depth["length"]], Keys>;
-
-/** Groups paths by their child key at `Depth`: paths sharing a key become one union value. */
-type Group<Paths extends string, Depth extends unknown[], Keys extends PathTreeKeys> = {
-  [Path in Paths as ChildKey<Path, Depth, Keys>]: Path;
-};
-
 /**
  * The rou3 paths of a route map as a tree of segments: a static segment is keyed `/segment`, the others by `Keys`, and a leaf holds the paths ending there.
  *
@@ -216,17 +111,20 @@ export type PathTree<
   Keys extends PathTreeKeys,
   Depth extends unknown[] = [],
 > =
-  Group<Paths, Depth, Keys> extends infer G
+  // paths sharing a child key at `Depth` become one union value
+  {
+    [
+      Path in Paths as Segments<Path> extends { length: Depth["length"] }
+        ? Keys["leaf"]
+        : SegmentKey<Segments<Path>[Depth["length"]], Keys>
+    ]: Path;
+  } extends infer Groups
     ? {
-        [K in keyof G]: K extends Keys["leaf"]
-          ? G[K]
-          : PathTree<G[K] & string, Keys, [...Depth, unknown]>;
+        [K in keyof Groups]: K extends Keys["leaf"]
+          ? Groups[K]
+          : PathTree<Groups[K] & string, Keys, [...Depth, unknown]>;
       }
     : never;
-
-type LeafOf<Node, Keys extends PathTreeKeys> = Keys["leaf"] extends keyof Node
-  ? Node[Keys["leaf"]]
-  : never;
 
 /**
  * The route paths of a {@link PathTree} matching concrete segments, one entry per tree node in the order rou3 tries them: static before dynamic before wildcard, segment by segment, deeper nodes of a branch before the next branch.
@@ -277,6 +175,20 @@ export type NullBodyStatus = 204 | 205 | 304;
 export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
 
 /**
+ * The body a response of `Status` to a `Method` request resolves to: none for a {@link NullBodyStatus} or a HEAD request, `unknown` for a {@link RedirectStatus}, which may resolve to the redirect itself or to its target's response, else `Body`.
+ *
+ * @example
+ * type None = ResponseBody<204, Issue, "GET">; // undefined
+ */
+export type ResponseBody<Status, Body, Method> = Status extends NullBodyStatus
+  ? undefined
+  : [Method] extends ["HEAD"]
+    ? undefined
+    : Status extends RedirectStatus
+      ? unknown
+      : Body;
+
+/**
  * `true` for `default` and a status below 400, which ofetch resolves a call with instead of throwing.
  *
  * @internal
@@ -288,3 +200,107 @@ export type IsResolved<Status> = Status extends "default"
   : `${Status & number}` extends `${1 | 2 | 3}${string}`
     ? true
     : false;
+
+// #region internal
+
+type SyntaxChar = ":" | "*" | "(" | ")" | "{" | "}" | "\\" | "?" | "+";
+
+type IsName<N extends string> = N extends
+  | ""
+  | `${string}${SyntaxChar | "." | "-" | "~" | "@" | "!" | "$" | "," | ";" | "=" | "'" | "%" | "&"}${string}`
+  ? false
+  : true;
+
+/** The route with every `{...}` group expanded, an optional one with and without its text. */
+type ExpandGroups<Path extends string> = Path extends `${infer Head}{${infer Body}}${infer Tail}`
+  ? Tail extends `?${infer Rest}`
+    ? ExpandGroups<`${Head}${Body}${Rest}`> | ExpandGroups<`${Head}${Rest}`>
+    : ExpandGroups<`${Head}${Body}${Tail}`>
+  : Path;
+
+type IsCatchAll<Segment extends string> = Segment extends "*" | "**" | `**:${string}`
+  ? true
+  : Segment extends `:${infer N}${"+" | "*" | "(.*)"}`
+    ? IsName<N>
+    : false;
+
+type IsPlainSegment<Segment extends string> =
+  Segment extends `:${infer N}${"?" | "+" | "*" | "(.*)"}`
+    ? IsName<N>
+    : Segment extends `**:${infer N}`
+      ? IsName<N>
+      : Segment extends `:${infer N}`
+        ? IsName<N>
+        : Segment extends "*" | "**"
+          ? true
+          : Segment extends `${string}${SyntaxChar}${string}`
+            ? false
+            : true;
+
+/** The variants of one segment, each with its leading `/`, `""` for a segment left out. */
+type SegmentVariants<Segment extends string> = Segment extends `:${infer N}?`
+  ? `/:${N}` | ""
+  : Segment extends `:${infer N}+`
+    ? `/**:${N}`
+    : Segment extends `:${infer N}*`
+      ? `/**:${N}` | ""
+      : Segment extends "*" | `:${string}(.*)`
+        ? "/**"
+        : `/${Segment}`;
+
+type JoinVariants<Segs> = Segs extends [infer Head extends string, ...infer Rest]
+  ? IsPlainSegment<Head> extends false
+    ? Head extends `${string}*${string}`
+      ? "/**"
+      : `/${Head}${JoinVariants<Rest>}`
+    : IsCatchAll<Head> extends true
+      ? Rest extends []
+        ? SegmentVariants<Head>
+        : "/**"
+      : `${SegmentVariants<Head>}${JoinVariants<Rest>}`
+  : "";
+
+type HasOpaqueSegment<Segs> = Segs extends [infer Head extends string, ...infer Rest]
+  ? IsPlainSegment<Head> extends false
+    ? true
+    : IsCatchAll<Head> extends true
+      ? Rest extends []
+        ? false
+        : true
+      : HasOpaqueSegment<Rest>
+  : false;
+
+type Rooted<Variant extends string> = Variant extends "" ? "/" : Variant;
+
+/** The routes of a route map whose rou3 nodes {@link RouteNodes} may change from their path. */
+type ExpandingRoutes<Routes> = {
+  [Path in keyof Routes & string]: Path extends `${string}${"?" | "+" | "{"}${string}`
+    ? Path
+    : Path extends `${string}*${string}`
+      ? Path extends `${infer Before}**${infer After}`
+        ? Before extends `${string}*${string}`
+          ? Path
+          : After extends ""
+            ? never
+            : After extends `:${infer Name}`
+              ? Name extends `${string}${"/" | "*"}${string}`
+                ? Path
+                : never
+              : Path
+        : Path
+      : never;
+}[keyof Routes & string];
+
+type SegmentKey<Segment, Keys extends PathTreeKeys> = Segment extends "**"
+  ? Keys["wildcard"]
+  : Segment extends `**:${string}`
+    ? Keys["namedWildcard"]
+    : Segment extends `${string}${":" | "*" | "(" | "{"}${string}`
+      ? Keys["dynamic"]
+      : `/${Segment & string}`;
+
+type LeafOf<Node, Keys extends PathTreeKeys> = Keys["leaf"] extends keyof Node
+  ? Node[Keys["leaf"]]
+  : never;
+
+// #endregion
