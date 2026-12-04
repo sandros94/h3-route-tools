@@ -15,6 +15,7 @@ import type {
 
 import { createEndpointHandler } from "./_internal/dispatch.ts";
 import { createRecord } from "./_internal/object.ts";
+import type { REFUSALS } from "./_internal/refusals.ts";
 import { isBodyValidated, shouldDecodeParams } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
@@ -505,7 +506,9 @@ export interface MultiEndpointDef<
    * Passes every method's params schema the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
    */
   decodeParams?: boolean;
-  validate?: VS & CheckValidate<VS, SharedValidate> & Pick<SharedValidate, "onError">;
+  validate?: VS &
+    CheckValidate<VS, SharedValidate, Refusal<"sharedValidateKey">> &
+    Pick<SharedValidate, "onError">;
   /**
    * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
    */
@@ -763,16 +766,18 @@ type Unmatchable<K> = K extends "*/*"
       ? K
       : never;
 
-type CheckMediaTypes<T> = UnknownKeys<T, MediaType, "is not a media type"> &
+type Refusal<K extends keyof typeof REFUSALS> = (typeof REFUSALS)[K];
+
+type CheckMediaTypes<T> = UnknownKeys<T, MediaType, Refusal<"mediaType">> &
   UnknownKeys<
     T,
     Exclude<keyof T, Parameterized<keyof T>>,
-    "is not a media type: declare it without parameters or whitespace"
+    `${Refusal<"mediaType">}: ${Refusal<"mediaTypeParameters">}`
   > &
   UnknownKeys<
     T,
     Exclude<keyof T, Unmatchable<keyof T>>,
-    "is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)"
+    `${Refusal<"mediaType">}: ${Refusal<"mediaTypeWildcard">}`
   >;
 
 type CanTake<V, Item> = unknown extends V
@@ -812,27 +817,31 @@ type CheckHeaders<H> = H extends Schema
 type CheckDescriptor<D> = D extends Schema
   ? {}
   : [keyof D] extends [never]
-    ? { "declares neither headers nor body": never }
-    : UnknownKeys<D, keyof ResponseDescriptor, "is not a response key"> &
+    ? { [M in Refusal<"emptyDescriptor">]: never }
+    : UnknownKeys<D, keyof ResponseDescriptor, Refusal<"responseKey">> &
         (D extends { headers: infer H } ? { headers: CheckHeaders<H> } : {});
 
-type CheckValidate<V, Known> = UnknownKeys<V, keyof Known, "is not a validate key"> &
+type CheckValidate<V, Known, Message extends string = Refusal<"validateKey">> = UnknownKeys<
+  V,
+  keyof Known,
+  Message
+> &
   (V extends { body: infer B } ? { body: B extends Schema ? {} : CheckMediaTypes<B> } : {}) &
   (V extends { response: infer Rs }
     ? {
         response: Rs extends Schema
           ? {}
-          : UnknownKeys<Rs, number | `${number}`, "is not a status code"> & {
+          : UnknownKeys<Rs, number | `${number}`, Refusal<"statusCode">> & {
               [S in keyof Rs]: CheckDescriptor<Rs[S]>;
             };
       }
     : {});
 
-type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, "is not a raw key"> &
+type CheckRaw<St> = UnknownKeys<St, keyof EndpointRaw, Refusal<"rawKey">> &
   (St extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
   (St extends { response: infer R }
     ? {
-        response: UnknownKeys<R, number | `${number}`, "is not a status code"> & {
+        response: UnknownKeys<R, number | `${number}`, Refusal<"statusCode">> & {
           [S in keyof R]: CheckMediaTypes<R[S]>;
         };
       }
@@ -844,11 +853,7 @@ type IsBodylessOnly<M> = [M] extends [undefined]
     ? true
     : false;
 
-type RefusedBody<T> = UnknownKeys<
-  T,
-  Exclude<keyof T, "body">,
-  "is never sent: Fetch sends no body with GET or HEAD"
->;
+type RefusedBody<T> = UnknownKeys<T, Exclude<keyof T, "body">, Refusal<"bodyless">>;
 
 type CheckBodyless<T, M> = IsBodylessOnly<M> extends true ? RefusedBody<T> : {};
 

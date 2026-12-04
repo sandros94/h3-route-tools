@@ -580,12 +580,12 @@ describe("buildEndpointDefinition", () => {
       [
         "a body media type with parameters",
         { validate: { body: { "application/json;charset=utf-8": Body } }, handler },
-        "validate.body: 'application/json;charset=utf-8' is not a media type: declare it without parameters",
+        "validate.body: 'application/json;charset=utf-8' is not a media type: declare it without parameters or whitespace",
       ],
       [
         "a body media type with whitespace",
         { validate: { body: { "application/json ": Body } }, handler },
-        "validate.body: 'application/json ' is not a media type",
+        "validate.body: 'application/json ' is not a media type: declare it without parameters or whitespace",
       ],
       [
         "a body media range with a wildcard subtype suffix",
@@ -605,7 +605,7 @@ describe("buildEndpointDefinition", () => {
       [
         "a raw body media type with parameters",
         { raw: { body: { "text/plain; charset=utf-8": true } }, handler },
-        "raw.body: 'text/plain; charset=utf-8' is not a media type: declare it without parameters",
+        "raw.body: 'text/plain; charset=utf-8' is not a media type: declare it without parameters or whitespace",
       ],
       ["a raw that is no object", { raw: "text/plain", handler }, "raw: is not an object"],
       [

@@ -289,7 +289,7 @@ describe("renderSchemaModule", () => {
       `);
 
       expect(reasons).toEqual([
-        "`body` has a key that is not a media type: declare it without parameters",
+        "`body` has a key that is not a media type: declare it without parameters or whitespace",
       ]);
       expect(code).toContain('  "POST": { body: { "*/*": __schema0 } },');
     });

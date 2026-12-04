@@ -183,7 +183,10 @@ describe("isMediaTypeKey", () => {
 
 describe("explainMediaTypeKey", () => {
   it("explains parameters before a misplaced wildcard", () => {
-    expect(explainMediaTypeKey("text/*;q=1")).toBe("declare it without parameters");
+    expect(explainMediaTypeKey("text/*;q=1")).toBe("declare it without parameters or whitespace");
+    expect(explainMediaTypeKey("text/plain charset")).toBe(
+      "declare it without parameters or whitespace",
+    );
     expect(explainMediaTypeKey("*/json")).toBe(
       "`*` stands only for a whole subtype (type/*) or for both (*/*)",
     );

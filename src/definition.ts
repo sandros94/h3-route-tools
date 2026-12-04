@@ -4,6 +4,7 @@ import type { HTTPMethod, Middleware } from "h3";
 import { METHOD_BY_KEY } from "./_internal/http-method.ts";
 import { explainMediaTypeKey, isMediaTypeKey } from "./_internal/media-type.ts";
 import { withoutUndefined } from "./_internal/object.ts";
+import { REFUSALS } from "./_internal/refusals.ts";
 import type {
   AnyEndpoint,
   EndpointDefinition,
@@ -109,7 +110,7 @@ export function buildEndpointDefinition(input: object): EndpointDefinition {
   const def = requireObject(input, { at: "" });
 
   if (def.handler !== undefined) {
-    assertKnownKeys(def, { at: "", isKnownKey: isSingleKey, expected: "an endpoint key" });
+    assertKnownKeys(def, { at: "", isKnownKey: isSingleKey, reason: "is not an endpoint key" });
 
     const names =
       typeof def.method === "string"
@@ -165,7 +166,7 @@ export function buildEndpointDefinition(input: object): EndpointDefinition {
   assertKnownKeys(def, {
     at: "",
     isKnownKey: (key) => isSharedKey(key) || Object.hasOwn(METHOD_BY_KEY, key),
-    expected: "an endpoint key",
+    reason: "is not an endpoint key",
   });
 
   const validate =
@@ -173,7 +174,7 @@ export function buildEndpointDefinition(input: object): EndpointDefinition {
   assertKnownKeys(validate, {
     at: "validate.",
     isKnownKey: isSharedValidateKey,
-    expected: "a shared validate key",
+    reason: REFUSALS.sharedValidateKey,
   });
   const topLevel: TopLevel = {
     params: parseOptionalSchema(validate.params, { at: "validate.params." }),
@@ -192,7 +193,11 @@ export function buildEndpointDefinition(input: object): EndpointDefinition {
     const method = METHOD_BY_KEY[key as keyof typeof METHOD_BY_KEY];
     const at = `${key}.`;
     const methodDef = requireObject(entry, { at });
-    assertKnownKeys(methodDef, { at, isKnownKey: isMethodDefKey, expected: "an endpoint key" });
+    assertKnownKeys(methodDef, {
+      at,
+      isKnownKey: isMethodDefKey,
+      reason: "is not an endpoint key",
+    });
 
     operations[method] = parseOperation(methodDef, {
       at,
@@ -240,7 +245,8 @@ interface ParseOptions {
 
 interface KnownKeysOptions extends ParseOptions {
   readonly isKnownKey: (key: string) => boolean;
-  readonly expected: string;
+  /** Why a key is refused, after the quoted key. */
+  readonly reason: string;
   readonly explain?: (key: string) => string | undefined;
 }
 
@@ -264,7 +270,7 @@ function parseOperation(
   const validateAt = `${at}validate.`;
   const validate =
     def.validate === undefined ? {} : requireObject(def.validate, { at: validateAt });
-  assertKnownKeys(validate, { at: validateAt, isKnownKey, expected: "a validate key" });
+  assertKnownKeys(validate, { at: validateAt, isKnownKey, reason: REFUSALS.validateKey });
 
   const params =
     parseOptionalSchema(validate.params, { at: `${validateAt}params.` }) ?? topLevel.params;
@@ -280,7 +286,7 @@ function parseOperation(
         : parseRecord(validate.body, {
             at: `${validateAt}body.`,
             isKnownKey: isMediaTypeKey,
-            expected: "a media type",
+            reason: REFUSALS.mediaType,
             explain: explainMediaTypeKey,
             parseEntry: requireSchema,
           });
@@ -300,7 +306,7 @@ function parseOperation(
 
   const rawAt = `${at}raw.`;
   const rawDef = def.raw === undefined ? undefined : requireObject(def.raw, { at: rawAt });
-  if (rawDef) assertKnownKeys(rawDef, { at: rawAt, isKnownKey: isRawKey, expected: "a raw key" });
+  if (rawDef) assertKnownKeys(rawDef, { at: rawAt, isKnownKey: isRawKey, reason: REFUSALS.rawKey });
   const raw =
     rawDef &&
     Object.freeze(
@@ -315,7 +321,7 @@ function parseOperation(
             : parseRecord(rawDef.response, {
                 at: `${rawAt}response.`,
                 isKnownKey: isStatusKey,
-                expected: "a status code",
+                reason: REFUSALS.statusCode,
                 parseEntry: parseRawMediaTypes,
               }),
       }),
@@ -349,9 +355,8 @@ function parseOperation(
 
 /** Refuses a body on an operation answering only methods Fetch sends no body with. */
 function assertBodyless({ body, raw }: OperationDefinition, { at }: ParseOptions): void {
-  const reason = "is never sent: Fetch sends no body with GET or HEAD";
-  if (body) refuse({ at: `${at}validate.body.`, reason });
-  if (raw?.body) refuse({ at: `${at}raw.body.`, reason });
+  if (body) refuse({ at: `${at}validate.body.`, reason: REFUSALS.bodyless });
+  if (raw?.body) refuse({ at: `${at}raw.body.`, reason: REFUSALS.bodyless });
 }
 
 /**
@@ -364,7 +369,7 @@ function parseResponses(value: unknown, { at }: ParseOptions): ResponseSchemas {
   const statuses = parseRecord(value, {
     at,
     isKnownKey: isStatusKey,
-    expected: "a status code",
+    reason: REFUSALS.statusCode,
     parseEntry: (entry, { at: statusAt }): ResponseDescriptor => {
       if (isSchema(entry)) return { body: entry };
       if (!isObject(entry))
@@ -372,12 +377,12 @@ function parseResponses(value: unknown, { at }: ParseOptions): ResponseSchemas {
       assertKnownKeys(entry, {
         at: statusAt,
         isKnownKey: isResponseKey,
-        expected: "a response key",
+        reason: REFUSALS.responseKey,
       });
 
       const headers = parseOptionalSchema(entry.headers, { at: `${statusAt}headers.` });
       const body = parseOptionalSchema(entry.body, { at: `${statusAt}body.` });
-      if (!headers && !body) refuse({ at: statusAt, reason: "declares neither headers nor body" });
+      if (!headers && !body) refuse({ at: statusAt, reason: REFUSALS.emptyDescriptor });
 
       return withoutUndefined({ headers, body });
     },
@@ -401,7 +406,7 @@ function parseRawMediaTypes(value: unknown, { at }: ParseOptions): RawMediaTypes
   return parseRecord(value, {
     at,
     isKnownKey: isMediaTypeKey,
-    expected: "a media type",
+    reason: REFUSALS.mediaType,
     explain: explainMediaTypeKey,
     parseEntry: (entry, { at: entryAt }) =>
       entry === true || isObject(entry)
@@ -465,14 +470,14 @@ function parseMiddleware(value: unknown, { at }: ParseOptions): readonly Middlew
 
 function assertKnownKeys(
   value: UnknownRecord,
-  { at, isKnownKey, expected, explain }: KnownKeysOptions,
+  { at, isKnownKey, reason, explain }: KnownKeysOptions,
 ): void {
   for (const [key] of toDefinedEntries(value)) {
     if (isKnownKey(key)) continue;
     const explanation = explain?.(key);
     const detail = explanation ? `: ${explanation}` : "";
 
-    refuse({ at, reason: `'${key}' is not ${expected}${detail}` });
+    refuse({ at, reason: `'${key}' ${reason}${detail}` });
   }
 }
 

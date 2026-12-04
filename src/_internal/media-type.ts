@@ -1,4 +1,5 @@
 import type { MediaType, MediaTypeSchemas } from "../endpoint.ts";
+import { REFUSALS } from "./refusals.ts";
 
 /**
  * How a body of some media type is read for validation.
@@ -97,13 +98,13 @@ export function isMediaTypeKey(key: string): boolean {
 }
 
 /**
- * Why a key {@link isMediaTypeKey} refuses is not a media type, when it looks like one: it has parameters, or a `*` in the wrong place.
+ * Why a key {@link isMediaTypeKey} refuses is not a media type, when it looks like one: it has parameters or whitespace, or a `*` in the wrong place.
  *
  * @example
- * explainMediaTypeKey("application/json;charset=utf-8"); // "declare it without parameters"
+ * explainMediaTypeKey("application/json;charset=utf-8"); // "declare it without parameters or whitespace"
  */
 export function explainMediaTypeKey(key: string): string | undefined {
-  if (key.includes(";")) return "declare it without parameters";
-  if (key.includes("*")) return "`*` stands only for a whole subtype (type/*) or for both (*/*)";
+  if (/[;\s]/.test(key)) return REFUSALS.mediaTypeParameters;
+  if (key.includes("*")) return REFUSALS.mediaTypeWildcard;
   return undefined;
 }
