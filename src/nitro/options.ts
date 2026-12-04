@@ -2,14 +2,23 @@ import type { DiagnosticConfig, DiagnosticSeverity } from "h3-route-tools/openap
 
 import type { OpenAPIDocumentPatch } from "./config.ts";
 
+const SEVERITIES: readonly NonNullable<DiagnosticConfig[keyof DiagnosticConfig]>[] = [
+  "error",
+  "warning",
+  "info",
+  "off",
+];
+
+const FAIL_ON_VALUES = ["error", "warn", "never"] as const;
 /**
  * Which diagnostics fail a `nitro build` that writes a static document. `error` fails on error diagnostics, `warn` on warnings too, and `never` on none. Handlers that fail to load count as errors.
  *
  * @example
  * const failOn: FailOn = "warn";
  */
-export type FailOn = "error" | "warn" | "never";
+export type FailOn = (typeof FAIL_ON_VALUES)[number];
 
+const MODES = ["auto", "build", "jit"] as const;
 /**
  * Where the OpenAPI document is generated outside `nitro dev`, which always generates it on request:
  *
@@ -20,7 +29,7 @@ export type FailOn = "error" | "warn" | "never";
  * @example
  * const mode: OpenAPIMode = "jit";
  */
-export type OpenAPIMode = "auto" | "build" | "jit";
+export type OpenAPIMode = (typeof MODES)[number];
 
 /**
  * The OpenAPI options of the `routeTools` config key.
@@ -109,97 +118,110 @@ export interface ResolvedOpenAPIOptions {
   readonly failOn: FailOn;
 }
 
-const MODES: readonly OpenAPIMode[] = ["auto", "build", "jit"];
-const FAIL_ON: readonly FailOn[] = ["error", "warn", "never"];
-const SEVERITIES: readonly NonNullable<DiagnosticConfig[keyof DiagnosticConfig]>[] = [
-  "error",
-  "warning",
-  "info",
-  "off",
-];
-
 /**
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`. A `null` option is an unset one, as nitro and Nuxt merge their options.
  *
+ * @internal
  * @example
  * const options = resolveOptions({ openapi: { mode: "jit" } });
  */
 export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions {
   const openapi = options.openapi ?? false;
-  return {
-    openapi: openapi === false ? false : resolveOpenAPI(openapi),
-    register: resolveRegister(options.register ?? []),
-  };
-}
+  const register = options.register ?? [];
 
-function resolveRegister(register: readonly Partial<RegisterEntry>[]): RegisterEntry[] {
-  const routes = new Map<string, number>();
-  return register.map(({ route, handler }, i) => {
-    const at = `register[${i}]`;
+  let resolvedOpenAPI: ResolvedOpenAPIOptions | false = false;
+  if (openapi !== false) {
+    const route = openapi.route ?? "/_openapi.json";
+    if (!route.startsWith("/")) refuse({ at: "openapi.route", reason: `'${route}' is not a path` });
+    const mode = requireOneOf(openapi.mode ?? "auto", { allowed: MODES, at: "openapi.mode" });
+
+    const diagnostics = openapi.diagnostics ?? {};
+
+    if (typeof diagnostics !== "object" || Array.isArray(diagnostics)) {
+      refuse({
+        at: "openapi.diagnostics",
+        reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
+      });
+    }
+
+    const severities: Record<string, DiagnosticSeverity | "off"> = {};
+    for (const [code, severity] of Object.entries(diagnostics)) {
+      if (severity === undefined || severity === null) continue;
+      severities[code] = requireOneOf(String(severity), {
+        allowed: SEVERITIES,
+        at: `openapi.diagnostics[${JSON.stringify(code)}]`,
+      });
+    }
+
+    resolvedOpenAPI = {
+      route,
+      mode,
+      document: openapi.document ?? {},
+      diagnostics: severities,
+      failOn: requireOneOf(openapi.failOn ?? "error", {
+        allowed: FAIL_ON_VALUES,
+        at: "openapi.failOn",
+      }),
+    };
+  }
+
+  const indexByPrefix = new Map<string, number>();
+  const records = register.map(({ route, handler }: Partial<RegisterEntry>, index) => {
+    const at = `register[${index}]`;
+
     if (typeof route !== "string" || route === "") {
       refuse({
         at: `${at}.route`,
         reason: "is required, the route prefix the record is served under",
       });
     }
+
     if (!route.startsWith("/")) refuse({ at: `${at}.route`, reason: `'${route}' is not a path` });
+
     if (route.split("/").some((segment) => segment.startsWith("*"))) {
       refuse({
         at: `${at}.route`,
         reason: `'${route}' holds a wildcard, the record is served under every path of its prefix`,
       });
     }
+
     if (typeof handler !== "string" || handler === "") {
       refuse({
         at: `${at}.handler`,
         reason: "is required, the module whose default export is the defineEndpoints record",
       });
     }
+
     const prefix = route.replace(/\/+$/, "") || "/";
-    const first = routes.get(prefix);
-    if (first !== undefined) {
-      refuse({ at: `${at}.route`, reason: `'${route}' is the route of register[${first}] too` });
+    const firstIndex = indexByPrefix.get(prefix);
+
+    if (firstIndex !== undefined) {
+      refuse({
+        at: `${at}.route`,
+        reason: `'${route}' is the route of register[${firstIndex}] too`,
+      });
     }
-    routes.set(prefix, i);
+
+    indexByPrefix.set(prefix, index);
+
     return { route: prefix, handler };
   });
+
+  return { openapi: resolvedOpenAPI, register: records };
 }
 
-function resolveOpenAPI(openapi: RouteToolsOpenAPIOptions): ResolvedOpenAPIOptions {
-  const route = openapi.route ?? "/_openapi.json";
-  if (!route.startsWith("/")) refuse({ at: "openapi.route", reason: `'${route}' is not a path` });
-  return {
-    route,
-    mode: oneOf(openapi.mode ?? "auto", { of: MODES, at: "openapi.mode" }),
-    document: openapi.document ?? {},
-    diagnostics: resolveDiagnostics(openapi.diagnostics ?? {}),
-    failOn: oneOf(openapi.failOn ?? "error", { of: FAIL_ON, at: "openapi.failOn" }),
-  };
-}
+// #region internal
 
-function resolveDiagnostics(diagnostics: DiagnosticConfig): DiagnosticConfig {
-  if (typeof diagnostics !== "object" || Array.isArray(diagnostics)) {
-    refuse({
-      at: "openapi.diagnostics",
-      reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
-    });
-  }
-  const resolved: Record<string, DiagnosticSeverity | "off"> = {};
-  for (const [code, severity] of Object.entries(diagnostics)) {
-    if (severity === undefined || severity === null) continue;
-    resolved[code] = oneOf(String(severity), {
-      of: SEVERITIES,
-      at: `openapi.diagnostics[${JSON.stringify(code)}]`,
-    });
-  }
-  return resolved;
-}
-
-function oneOf<T extends string>(value: string, { of, at }: { of: readonly T[]; at: string }): T {
-  if ((of as readonly string[]).includes(value)) return value as T;
-  refuse({ at, reason: `'${value}' is not one of ${of.join(", ")}` });
+function requireOneOf<T extends string>(
+  value: string,
+  { allowed, at }: { allowed: readonly T[]; at: string },
+): T {
+  if ((allowed as readonly string[]).includes(value)) return value as T;
+  refuse({ at, reason: `'${value}' is not one of ${allowed.join(", ")}` });
 }
 
 function refuse({ at, reason }: { at: string; reason: string }): never {
   throw new TypeError(`routeTools.${at}: ${reason}`);
 }
+
+// #endregion

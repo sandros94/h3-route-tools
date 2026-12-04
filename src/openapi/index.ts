@@ -2,6 +2,7 @@ export { generateOpenAPIDocument } from "./generate.ts";
 export type {
   GeneratedOpenAPIDocument,
   OpenAPIBaseDocument,
+  OpenAPIGeneratorOptions,
   OpenAPIGeneratorConfig,
   OpenAPIHooks,
   OpenAPIRouteEntry,
@@ -13,7 +14,7 @@ export type {
 export { OPENAPI_REF_KEY } from "./components.ts";
 
 export { defineOpenAPIHandler, getRouteEntries } from "./h3.ts";
-export type { OpenAPIHandlerConfig } from "./h3.ts";
+export type { OpenAPIHandlerOptions, OpenAPIHandlerConfig } from "./h3.ts";
 
 export { DIAGNOSTIC_SEVERITY, formatDiagnostics } from "./diagnostics.ts";
 export type {
@@ -38,6 +39,7 @@ export type {
   JSONSchemaConverter,
   JSONSchemaDocument,
   SchemaConversion,
+  SchemaDirection,
   VendorJSONSchemaConverters,
   VendorLibraryOptions,
 } from "./json-schema.ts";

@@ -3,18 +3,6 @@ import { DurableObject } from "cloudflare:workers";
 import { app } from "./app.ts";
 import type { Bookmark, BookmarkFilter, BookmarkPatch, NewBookmark } from "./app.ts";
 
-interface BookmarkRow extends Record<string, SqlStorageValue> {
-  id: number;
-  url: string;
-  title: string;
-  tags: string;
-  createdAt: string;
-}
-
-function toBookmark({ tags, ...row }: BookmarkRow): Bookmark {
-  return { ...row, tags: JSON.parse(tags) as string[] };
-}
-
 /** The bookmarks, stored in the SQLite database of the Durable Object. */
 export class Bookmarks extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -34,10 +22,13 @@ export class Bookmarks extends DurableObject<Env> {
     return this.ctx.storage.sql
       .exec<BookmarkRow>(
         `SELECT * FROM bookmarks
-         WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?1))
+         WHERE NOT EXISTS (
+             SELECT 1 FROM json_each(?1) AS wanted
+             WHERE wanted.value NOT IN (SELECT value FROM json_each(bookmarks.tags))
+           )
            AND (?2 IS NULL OR url LIKE '%' || ?2 || '%' OR title LIKE '%' || ?2 || '%')
          ORDER BY id DESC LIMIT ?3`,
-        tag ?? null,
+        JSON.stringify(tag ?? []),
         q ?? null,
         limit,
       )
@@ -85,3 +76,19 @@ export class Bookmarks extends DurableObject<Env> {
 }
 
 export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+
+// #region internal
+
+interface BookmarkRow extends Record<string, SqlStorageValue> {
+  id: number;
+  url: string;
+  title: string;
+  tags: string;
+  createdAt: string;
+}
+
+function toBookmark({ tags, ...row }: BookmarkRow): Bookmark {
+  return { ...row, tags: JSON.parse(tags) as string[] };
+}
+
+// #endregion

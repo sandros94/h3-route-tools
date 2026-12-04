@@ -1,10 +1,15 @@
 import { ScopeTracker, isReferenceIdentifier, parseAndWalk, walk } from "oxc-walker";
 
-import { isMediaTypeKey, mediaTypeKeyHint } from "../../_internal/media-type.ts";
-import { recordBase, recordPath } from "../../_internal/record-path.ts";
+import { METHOD_BY_KEY } from "../../_internal/http-method.ts";
+import { explainMediaTypeKey, isMediaTypeKey } from "../../_internal/media-type.ts";
+import { resolveRecordPath, toRecordBase } from "../../_internal/record-path.ts";
+import type { ValidationSource } from "../../_internal/validation.ts";
 
-/** An input part of an endpoint whose schema the client can validate with. */
-export type InputPart = "params" | "query" | "headers" | "body";
+const FUNCTION_NODE = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
+// The nodes writing to an existing binding: assignments, updates and the heads of `for…in` and `for…of`
+const WRITE_NODE = /^(?:AssignmentExpression|UpdateExpression|ForInStatement|ForOfStatement)$/;
+// The global object's constants, never undefined (ECMA-262, 19.1)
+const GLOBAL_CONSTANTS = new Set(["globalThis", "Infinity", "NaN", "undefined"]);
 
 /**
  * An import of the endpoint file that an extracted schema needs. `type` is true when only types use it.
@@ -22,7 +27,7 @@ export interface SchemaImport {
  * Or `refused`, with the reason and `at`, its offset in the file.
  */
 export type SchemaSlot = {
-  readonly part: InputPart;
+  readonly part: ValidationSource;
   readonly mediaType?: string;
 } & (
   | {
@@ -66,54 +71,13 @@ export interface SchemaExtraction {
   readonly unread: readonly UnreadEndpoint[];
 }
 
-const METHOD_KEYS: Readonly<Record<string, string>> = {
-  get: "GET",
-  head: "HEAD",
-  post: "POST",
-  put: "PUT",
-  patch: "PATCH",
-  delete: "DELETE",
-  connect: "CONNECT",
-  options: "OPTIONS",
-  trace: "TRACE",
-  query: "QUERY",
-};
-
-const FUNCTION = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
-// The nodes writing to an existing binding: assignments, updates and the heads of `for…in` and `for…of`
-const WRITES = /^(?:AssignmentExpression|UpdateExpression|ForInStatement|ForOfStatement)$/;
-
 // oxc-walker yields ESTree nodes, read here by their fields
-type AnyNode = {
+export type AnyNode = {
   readonly type: string;
   readonly start: number;
   readonly end: number;
   readonly [key: string]: any;
 };
-
-type Binding =
-  | { readonly kind: "import"; readonly source: string; readonly imported: string }
-  | {
-      readonly kind: "unit";
-      readonly start: number;
-      readonly end: number;
-      readonly refused?: string;
-    };
-
-interface Reference {
-  readonly at: number;
-  readonly name: string;
-  readonly mode: "value" | "type";
-}
-
-// The global object's constants, never undefined (ECMA-262, 19.1)
-const CONSTANTS = new Set(["globalThis", "Infinity", "NaN", "undefined"]);
-
-interface Needs {
-  readonly units: Set<number>;
-  readonly imports: Map<string, SchemaImport>;
-  readonly globals: Map<string, number>;
-}
 
 /**
  * Reads the input schemas of a file's default export: a `defineEndpoint` endpoint served at `route`, or with `record` a `defineEndpoints` record mounted at `route`.
@@ -135,18 +99,21 @@ export function extractInputSchemas(
   };
   scope.freeze();
 
+  // 1. The top-level bindings, the source of each declaration, and the default export
   // A name may bind several declarations, such as a merged interface or an overloaded function
-  const values = new Map<string, Binding[]>();
-  const types = new Map<string, Binding[]>();
-  const bind = (map: Map<string, Binding[]>, name: string, binding: Binding) =>
-    map.set(name, [...(map.get(name) ?? []), binding]);
+  const valueBindings = new Map<string, Binding[]>();
+  const typeBindings = new Map<string, Binding[]>();
+  const addBinding = (bindings: Map<string, Binding[]>, name: string, binding: Binding) =>
+    bindings.set(name, [...(bindings.get(name) ?? []), binding]);
   const units = new Map<number, string>();
-  const declarators = new Map<number, AnyNode>();
-  const source = (node: AnyNode) => code.slice(node.start, node.end);
-  const unit = (node: AnyNode, text: string, refused?: string): Binding => {
+  const constDeclarators = new Map<number, AnyNode>();
+  const getSource = (node: AnyNode) => code.slice(node.start, node.end);
+
+  const addUnit = (node: AnyNode, text: string, refused?: string): Binding => {
     if (!refused) units.set(node.start, text);
     return { kind: "unit", start: node.start, end: node.end, ...(refused && { refused }) };
   };
+
   let defaultExport: AnyNode | undefined;
   for (const statement of program.body as AnyNode[]) {
     if (statement.type === "ImportDeclaration") {
@@ -161,127 +128,165 @@ export function extractInputSchemas(
                 ? "*"
                 : (specifier.imported.name ?? specifier.imported.value),
         };
-        bind(types, specifier.local.name, binding);
+        addBinding(typeBindings, specifier.local.name, binding);
+
         if (statement.importKind !== "type" && specifier.importKind !== "type") {
-          bind(values, specifier.local.name, binding);
+          addBinding(valueBindings, specifier.local.name, binding);
         }
       }
+
       continue;
     }
+
     if (statement.type === "ExportDefaultDeclaration") {
       defaultExport = statement.declaration;
       continue;
     }
+
     const declaration =
       statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
     if (!declaration || declaration.declare) continue;
+
     switch (declaration.type) {
       case "VariableDeclaration":
-        for (const item of declaration.declarations as AnyNode[]) {
-          const binding = unit(item, `${declaration.kind} ${source(item)};`);
-          if (declaration.kind === "const") declarators.set(item.start, item);
-          for (const name of patternNames(item.id)) bind(values, name, binding);
+        for (const declarator of declaration.declarations as AnyNode[]) {
+          const binding = addUnit(declarator, `${declaration.kind} ${getSource(declarator)};`);
+          if (declaration.kind === "const") constDeclarators.set(declarator.start, declarator);
+
+          for (const name of getPatternNames(declarator.id)) {
+            addBinding(valueBindings, name, binding);
+          }
         }
+
         break;
       case "FunctionDeclaration":
       case "TSDeclareFunction":
-        bind(values, declaration.id.name, unit(declaration, source(declaration)));
+        addBinding(
+          valueBindings,
+          declaration.id.name,
+          addUnit(declaration, getSource(declaration)),
+        );
         break;
       case "TSTypeAliasDeclaration":
       case "TSInterfaceDeclaration":
-        bind(types, declaration.id.name, unit(declaration, source(declaration)));
+        addBinding(typeBindings, declaration.id.name, addUnit(declaration, getSource(declaration)));
         break;
       case "TSEnumDeclaration": {
-        const binding = unit(declaration, source(declaration));
-        bind(values, declaration.id.name, binding);
-        bind(types, declaration.id.name, binding);
+        const binding = addUnit(declaration, getSource(declaration));
+        addBinding(valueBindings, declaration.id.name, binding);
+        addBinding(typeBindings, declaration.id.name, binding);
         break;
       }
       default: {
         const name = declaration.id?.name ?? declaration.id?.value;
         if (typeof name !== "string") break;
         const what = declaration.type === "ClassDeclaration" ? "a class" : "a declaration";
-        const binding = unit(
+        const binding = addUnit(
           declaration,
           "",
           `\`${name}\` is ${what} the extraction cannot follow`,
         );
-        bind(values, name, binding);
-        bind(types, name, binding);
+        addBinding(valueBindings, name, binding);
+        addBinding(typeBindings, name, binding);
       }
     }
   }
 
-  // Every reference to a top-level or free name, the awaits outside functions, the dynamic imports and the reassigned top-level names
+  // 2. Every reference to a top-level or free name, the awaits outside functions, the dynamic imports and the reassigned top-level names
   const references: Reference[] = [];
-  const awaits: number[] = [];
-  const dynamicImports: number[] = [];
-  const reassigned = new Set<string>();
+  const awaitOffsets: number[] = [];
+  const dynamicImportOffsets: number[] = [];
+  const reassignedNames = new Set<string>();
   // The names the file reads with `typeof`, knowing they may be undefined
-  const guarded = new Set<string>();
-  const topLevel = (name: string, mode: "value" | "type") => {
+  const guardedNames = new Set<string>();
+
+  const isTopLevel = (name: string, mode: "value" | "type") => {
     const declaration = scope.getDeclaration(name, { mode });
     return declaration === null || declaration.scope === "";
   };
-  let depth = 0;
-  let typeQueries = 0;
+
+  let functionDepth = 0;
+  let typeQueryDepth = 0;
   walk(program as never, {
     scopeTracker: scope,
     enter(node: AnyNode, parent: AnyNode | null) {
-      if (FUNCTION.test(node.type)) depth++;
-      if (node.type === "TSTypeQuery") typeQueries++;
-      if (node.type === "AwaitExpression" && depth === 0) awaits.push(node.start);
+      if (FUNCTION_NODE.test(node.type)) functionDepth++;
+      if (node.type === "TSTypeQuery") typeQueryDepth++;
+      if (node.type === "AwaitExpression" && functionDepth === 0) awaitOffsets.push(node.start);
+
       if (node.type === "ImportExpression" || node.type === "TSImportType") {
-        dynamicImports.push(node.start);
+        dynamicImportOffsets.push(node.start);
       }
-      // TODO: revisit this
-      if (WRITES.test(node.type) && node.left?.type !== "VariableDeclaration") {
+
+      // A top-level binding written after its declaration is refused: its copy would only carry the initial value
+      if (WRITE_NODE.test(node.type) && node.left?.type !== "VariableDeclaration") {
         const target = node.type === "UpdateExpression" ? node.argument : node.left;
-        for (const name of patternNames(target)) {
-          if (topLevel(name, "value")) reassigned.add(name);
+
+        for (const name of getPatternNames(target)) {
+          if (isTopLevel(name, "value")) reassignedNames.add(name);
         }
       }
+
       if (node.type !== "Identifier") return;
-      if (typeQueries > 0 && parent?.type === "TSQualifiedName" && parent.left === node) {
-        if (topLevel(node.name, "value")) {
+
+      if (typeQueryDepth > 0 && parent?.type === "TSQualifiedName" && parent.left === node) {
+        if (isTopLevel(node.name, "value")) {
           references.push({ at: node.start, name: node.name, mode: "value" });
         }
+
         return;
       }
+
       for (const mode of ["value", "type"] as const) {
         if (!isReferenceIdentifier(node as never, parent as never, { mode })) continue;
-        if (topLevel(node.name, mode)) references.push({ at: node.start, name: node.name, mode });
+
+        if (isTopLevel(node.name, mode)) {
+          references.push({ at: node.start, name: node.name, mode });
+        }
       }
+
       if (
         parent?.type === "UnaryExpression" &&
         parent.operator === "typeof" &&
-        topLevel(node.name, "value")
+        isTopLevel(node.name, "value")
       ) {
-        guarded.add(node.name);
+        guardedNames.add(node.name);
       }
     },
     leave(node: AnyNode) {
-      if (FUNCTION.test(node.type)) depth--;
-      if (node.type === "TSTypeQuery") typeQueries--;
+      if (FUNCTION_NODE.test(node.type)) functionDepth--;
+      if (node.type === "TSTypeQuery") typeQueryDepth--;
     },
   });
 
-  const inside = (at: number, { start, end }: { start: number; end: number }) =>
+  // 3. The slot of a schema expression, with what it needs or why it is refused
+  const isInside = (at: number, { start, end }: { start: number; end: number }) =>
     at >= start && at < end;
-  const need = (range: { start: number; end: number }, needs: Needs): string | undefined => {
-    if (awaits.some((at) => inside(at, range))) return "it awaits at the top level";
-    if (dynamicImports.some((at) => inside(at, range))) return "it imports with `import()`";
+
+  // Returns why the range cannot be kept, else adds what it needs to `needs`
+  const addNeeds = (range: { start: number; end: number }, needs: Needs): string | undefined => {
+    if (awaitOffsets.some((at) => isInside(at, range))) return "it awaits at the top level";
+
+    if (dynamicImportOffsets.some((at) => isInside(at, range))) {
+      return "it imports with `import()`";
+    }
+
     for (const { at, name, mode } of references) {
-      if (!inside(at, range)) continue;
+      if (!isInside(at, range)) continue;
       // `typeof` of a type-only import reads the import in a type position
       const bindings =
-        (mode === "value" ? values : types).get(name) ??
-        (mode === "value" ? types.get(name)?.filter(({ kind }) => kind === "import") : undefined);
+        (mode === "value" ? valueBindings : typeBindings).get(name) ??
+        (mode === "value"
+          ? typeBindings.get(name)?.filter(({ kind }) => kind === "import")
+          : undefined);
+
       if (!bindings?.length) {
-        const known = needs.globals.has(name) || guarded.has(name) || CONSTANTS.has(name);
-        if (mode === "value" && !known) needs.globals.set(name, at);
+        const isKnown =
+          needs.globals.has(name) || guardedNames.has(name) || GLOBAL_CONSTANTS.has(name);
+        if (mode === "value" && !isKnown) needs.globals.set(name, at);
         continue;
       }
+
       for (const binding of bindings) {
         if (binding.kind === "import") {
           const known = needs.imports.get(name);
@@ -289,201 +294,277 @@ export function extractInputSchemas(
             source: binding.source,
             imported: binding.imported,
             local: name,
-            type: (mode === "type" || !values.has(name)) && (known?.type ?? true),
+            type: (mode === "type" || !valueBindings.has(name)) && (known?.type ?? true),
           });
           continue;
         }
+
         if (binding.refused) return binding.refused;
-        if (mode === "value" && reassigned.has(name)) {
+
+        if (mode === "value" && reassignedNames.has(name)) {
           return `\`${name}\` is reassigned at the top level`;
         }
+
         if (needs.units.has(binding.start)) continue;
         needs.units.add(binding.start);
-        const refused = need(binding, needs);
+        const refused = addNeeds(binding, needs);
         if (refused) return refused;
       }
     }
+
     return undefined;
   };
-  const slotOf = (
+
+  const toSlot = (
     expressions: readonly AnyNode[],
-    render: (sources: readonly string[]) => string,
-    where: { part: InputPart; mediaType?: string },
+    renderExpression: (sources: readonly string[]) => string,
+    placement: { part: ValidationSource; mediaType?: string },
   ): SchemaSlot => {
     const needs: Needs = { units: new Set(), imports: new Map(), globals: new Map() };
+
     for (const expression of expressions) {
-      const refused = need(expression, needs);
-      if (refused) return { ...where, refused, at: expression.start };
+      const refused = addNeeds(expression, needs);
+      if (refused) return { ...placement, refused, at: expression.start };
     }
+
     return {
-      ...where,
-      expression: render(expressions.map((expression) => `(${source(expression)})`)),
+      ...placement,
+      expression: renderExpression(expressions.map((expression) => `(${getSource(expression)})`)),
       units: needs.units,
       imports: [...needs.imports.values()],
       globals: [...needs.globals].map(([name, at]) => ({ name, at })),
     };
   };
-  const single = (expression: AnyNode, where: { part: InputPart; mediaType?: string }) =>
-    slotOf([expression], ([text]) => text!, where);
 
+  const toSingleSlot = (
+    expression: AnyNode,
+    placement: { part: ValidationSource; mediaType?: string },
+  ) => toSlot([expression], ([source]) => source!, placement);
+
+  // 4. The operations and the unread endpoints of the default export
   const unread: UnreadEndpoint[] = [];
   const operations: SchemaOperation[] = [];
+
   // The properties of an object literal by key, the last of a repeated key as at runtime
-  const entries = (object: AnyNode): Map<string, AnyNode> => {
-    const map = new Map<string, AnyNode>();
-    for (const item of object.properties as AnyNode[]) {
-      if (item.type === "Property" && !item.computed) {
-        map.set(String(item.key.name ?? item.key.value), item);
+  const getProperties = (object: AnyNode): Map<string, AnyNode> => {
+    const properties = new Map<string, AnyNode>();
+    for (const property of object.properties as AnyNode[]) {
+      if (property.type === "Property" && !property.computed) {
+        properties.set(String(property.key.name ?? property.key.value), property);
       }
     }
-    return map;
+
+    return properties;
   };
-  const property = (object: AnyNode, key: string): AnyNode | undefined =>
-    entries(object).get(key)?.value;
+
+  const getPropertyValue = (object: AnyNode, key: string): AnyNode | undefined =>
+    getProperties(object).get(key)?.value;
+
   // Follows a never-reassigned top-level const to its initializer, else returns the node
-  const follow = (node: AnyNode): AnyNode => {
+  const resolveNode = (node: AnyNode): AnyNode => {
     const value = unwrap(node);
-    if (value.type !== "Identifier" || reassigned.has(value.name)) return value;
-    const [binding, ...more] = values.get(value.name) ?? [];
+    if (value.type !== "Identifier" || reassignedNames.has(value.name)) return value;
+
+    const [binding, ...more] = valueBindings.get(value.name) ?? [];
     const declarator =
-      binding?.kind === "unit" && more.length === 0 ? declarators.get(binding.start) : undefined;
+      binding?.kind === "unit" && more.length === 0
+        ? constDeclarators.get(binding.start)
+        : undefined;
+
     return declarator?.init && declarator.id.type === "Identifier"
-      ? follow(declarator.init)
+      ? resolveNode(declarator.init)
       : value;
   };
+
   // An object literal, followed through consts, `undefined` when absent, or why it cannot be read
-  const literal = (node: AnyNode | undefined, what: string): AnyNode | string | undefined => {
+  const resolveObjectLiteral = (
+    node: AnyNode | undefined,
+    subject: string,
+  ): AnyNode | string | undefined => {
     if (node === undefined) return undefined;
-    const value = follow(node);
-    if (value.type !== "ObjectExpression") return `${what} is not an object literal`;
-    if ((value.properties as AnyNode[]).some((item) => item.type !== "Property" || item.computed)) {
-      return `${what} has a spread or a computed key`;
+    const value = resolveNode(node);
+    if (value.type !== "ObjectExpression") return `${subject} is not an object literal`;
+
+    if (
+      (value.properties as AnyNode[]).some(
+        (property) => property.type !== "Property" || property.computed,
+      )
+    ) {
+      return `${subject} has a spread or a computed key`;
     }
+
     return value;
   };
 
-  const bodySlots = (value: AnyNode): SchemaSlot[] => {
-    if (follow(value).type !== "ObjectExpression") return [single(value, { part: "body" })];
-    const map = literal(value, "`body`");
-    if (typeof map !== "object") return [{ part: "body", refused: map!, at: value.start }];
-    return [...entries(map)].flatMap(([mediaType, item]): SchemaSlot[] => {
+  const toBodySlots = (body: AnyNode): SchemaSlot[] => {
+    if (resolveNode(body).type !== "ObjectExpression")
+      return [toSingleSlot(body, { part: "body" })];
+    const mediaTypes = resolveObjectLiteral(body, "`body`");
+
+    if (typeof mediaTypes !== "object") {
+      return [{ part: "body", refused: mediaTypes!, at: body.start }];
+    }
+
+    return [...getProperties(mediaTypes)].flatMap(([mediaType, property]): SchemaSlot[] => {
       if (!isMediaTypeKey(mediaType)) {
-        const hint = mediaTypeKeyHint(mediaType);
+        const hint = explainMediaTypeKey(mediaType);
         return [
           {
             part: "body",
             refused: `\`body\` has a key that is not a media type${hint ? `: ${hint}` : ""}`,
-            at: item.key.start,
+            at: property.key.start,
           },
         ];
       }
-      if (isUndefined(item.value)) return [];
-      return [single(item.value, { part: "body", mediaType })];
+
+      const schema = unwrap(property.value);
+      if (schema.type === "Identifier" && schema.name === "undefined") return [];
+
+      return [toSingleSlot(property.value, { part: "body", mediaType })];
     });
   };
+
   // An operation's own query or headers fall back to the shared ones, as the runtime layers them
-  const layered = (
+  const toLayeredSlot = (
     part: "params" | "query" | "headers",
     own: AnyNode | undefined,
     shared: AnyNode | string | undefined,
     sharedAt: number,
   ): SchemaSlot | undefined => {
     if (typeof shared === "string") return { part, refused: shared, at: sharedAt };
-    const base = shared && property(shared, part);
+
+    const base = shared && getPropertyValue(shared, part);
+
     if (own && base) {
-      return slotOf([own, base], ([first, second]) => `${first} ?? ${second}`, { part });
+      return toSlot([own, base], ([first, second]) => `${first} ?? ${second}`, { part });
     }
-    const value = own ?? base;
-    return value ? single(value, { part }) : undefined;
+
+    const schema = own ?? base;
+
+    return schema ? toSingleSlot(schema, { part }) : undefined;
   };
 
-  const endpoint = (call: AnyNode, path: string) => {
-    const definition = literal(call.arguments[0], "the endpoint definition");
+  const addEndpoint = (call: AnyNode, path: string) => {
+    const definition = resolveObjectLiteral(call.arguments[0], "the endpoint definition");
+
     if (typeof definition !== "object") {
       if (definition)
         unread.push({ path, reason: definition, at: (call.arguments[0] ?? call).start });
       return;
     }
-    if (property(definition, "handler")) {
-      const methods = methodsOf(property(definition, "method"));
-      if (!methods) {
+
+    if (getPropertyValue(definition, "handler")) {
+      // `ALL` without a `method`, else the string literals it lists
+      const methodNode = getPropertyValue(definition, "method");
+      const methodValue = methodNode && unwrap(methodNode);
+      const elements =
+        methodValue?.type === "ArrayExpression"
+          ? (methodValue.elements as AnyNode[])
+          : [methodValue];
+
+      if (
+        methodNode &&
+        !elements.every(
+          (element) => element?.type === "Literal" && typeof element.value === "string",
+        )
+      ) {
         unread.push({
           path,
           reason: "`method` is not a string literal or a list of them",
-          at: (property(definition, "method") ?? definition).start,
+          at: methodNode.start,
         });
         return;
       }
-      const validate = literal(property(definition, "validate"), "`validate`");
+
+      const methods = methodNode
+        ? elements.map((element) => (element!.value as string).toUpperCase())
+        : ["ALL"];
+
+      const validate = resolveObjectLiteral(getPropertyValue(definition, "validate"), "`validate`");
+
       const slots: SchemaSlot[] = [];
       if (typeof validate === "string") {
-        const at = property(definition, "validate")!.start;
+        const at = getPropertyValue(definition, "validate")!.start;
+
         for (const part of ["params", "query", "headers", "body"] as const) {
           slots.push({ part, refused: validate, at });
         }
       } else if (validate) {
         for (const part of ["params", "query", "headers"] as const) {
-          const value = property(validate, part);
-          if (value) slots.push(single(value, { part }));
+          const schema = getPropertyValue(validate, part);
+          if (schema) slots.push(toSingleSlot(schema, { part }));
         }
-        const body = property(validate, "body");
-        if (body) slots.push(...bodySlots(body));
+
+        const body = getPropertyValue(validate, "body");
+        if (body) slots.push(...toBodySlots(body));
       }
+
       for (const method of methods) operations.push({ path, method, slots });
+
       return;
     }
-    const shared = literal(property(definition, "validate"), "`validate`");
-    const sharedAt = (property(definition, "validate") ?? definition).start;
+
+    const shared = resolveObjectLiteral(getPropertyValue(definition, "validate"), "`validate`");
+    const sharedAt = (getPropertyValue(definition, "validate") ?? definition).start;
+
     // The schemas the methods share, under ALL
     if (typeof shared === "object") {
       const slots = (["params", "query", "headers"] as const).flatMap(
-        (part) => layered(part, undefined, shared, sharedAt) ?? [],
+        (part) => toLayeredSlot(part, undefined, shared, sharedAt) ?? [],
       );
       if (slots.length > 0) operations.push({ path, method: "ALL", shared: true, slots });
     }
-    for (const [key, item] of entries(definition)) {
-      if (!Object.hasOwn(METHOD_KEYS, key)) continue;
-      const operation = literal(item.value, `\`${key}\``);
+
+    for (const [key, property] of getProperties(definition)) {
+      if (!Object.hasOwn(METHOD_BY_KEY, key)) continue;
+      const operation = resolveObjectLiteral(property.value, `\`${key}\``);
       const own =
         typeof operation === "object"
-          ? literal(property(operation, "validate"), `\`${key}.validate\``)
+          ? resolveObjectLiteral(getPropertyValue(operation, "validate"), `\`${key}.validate\``)
           : operation;
       const ownAt = (
-        (typeof operation === "object" && property(operation, "validate")) ||
-        item.value
+        (typeof operation === "object" && getPropertyValue(operation, "validate")) ||
+        property.value
       ).start;
+
       const slots: SchemaSlot[] = [];
-      const params = layered("params", undefined, shared, sharedAt);
+      const params = toLayeredSlot("params", undefined, shared, sharedAt);
       if (params) slots.push(params);
+
       for (const part of ["query", "headers"] as const) {
         const slot =
           typeof own === "string"
             ? { part, refused: own, at: ownAt }
-            : layered(part, own && property(own, part), shared, sharedAt);
+            : toLayeredSlot(part, own && getPropertyValue(own, part), shared, sharedAt);
         if (slot) slots.push(slot);
       }
+
       if (typeof own === "string") slots.push({ part: "body", refused: own, at: ownAt });
       else if (own) {
-        const body = property(own, "body");
-        if (body) slots.push(...bodySlots(body));
+        const body = getPropertyValue(own, "body");
+        if (body) slots.push(...toBodySlots(body));
       }
-      operations.push({ path, method: METHOD_KEYS[key]!, slots });
+
+      operations.push({ path, method: METHOD_BY_KEY[key as keyof typeof METHOD_BY_KEY], slots });
     }
   };
 
   // A call of a named function, and the function's name, the imported one for an import
-  const callOf = (node: AnyNode): { call: AnyNode; name: string } | undefined => {
-    const value = follow(node);
+  const resolveCall = (node: AnyNode): { call: AnyNode; name: string } | undefined => {
+    const value = resolveNode(node);
     if (value.type !== "CallExpression" || value.callee.type !== "Identifier") return undefined;
-    const [binding, ...more] = values.get(value.callee.name) ?? [];
+
+    const [binding, ...more] = valueBindings.get(value.callee.name) ?? [];
     const name =
       binding?.kind === "import" && more.length === 0 ? binding.imported : value.callee.name;
+
     return { call: value, name };
   };
 
   // A record mounted at `base`, its paths read, else it stands unread for every path under it
-  const records = (call: AnyNode, base: string) => {
-    const routes = literal(call.arguments[0], "the record");
+  const addRecord = (call: AnyNode, base: string) => {
+    const routes = resolveObjectLiteral(call.arguments[0], "the record");
+
     if (typeof routes !== "object") {
       if (routes) {
         unread.push({
@@ -493,43 +574,67 @@ export function extractInputSchemas(
           at: (call.arguments[0] ?? call).start,
         });
       }
+
       return;
     }
-    for (const [key, item] of entries(routes)) {
-      const path = recordPath(base, key);
-      const inner = callOf(item.value);
-      if (inner?.name === "defineEndpoints") records(inner.call, recordBase(path));
-      else if (inner?.name === "defineEndpoint") endpoint(inner.call, path);
+
+    for (const [key, property] of getProperties(routes)) {
+      const path = resolveRecordPath(base, key);
+      const inner = resolveCall(property.value);
+
+      if (inner?.name === "defineEndpoints") addRecord(inner.call, toRecordBase(path));
+      else if (inner?.name === "defineEndpoint") addEndpoint(inner.call, path);
       else {
         // An endpoint or a record: either way, it may serve the path and any under it
         unread.push({
-          path: recordBase(path) || "/",
+          path: toRecordBase(path) || "/",
           record: true,
           reason: `\`${key}\` is not a \`defineEndpoint\` or \`defineEndpoints\` call of this file`,
-          at: item.value.start,
+          at: property.value.start,
         });
       }
     }
   };
 
-  const call = defaultExport && callOf(defaultExport);
+  const exportedCall = defaultExport && resolveCall(defaultExport);
+
   if (record) {
-    if (call?.name === "defineEndpoints") records(call.call, recordBase(route));
-    else {
+    if (exportedCall?.name === "defineEndpoints") {
+      addRecord(exportedCall.call, toRecordBase(route));
+    } else {
       unread.push({
-        path: recordBase(route) || "/",
+        path: toRecordBase(route) || "/",
         record: true,
         reason: "the default export is not a `defineEndpoints` call of this file",
         at: defaultExport?.start ?? 0,
       });
     }
-  } else if (call?.name === "defineEndpoint") endpoint(call.call, route);
+  } else if (exportedCall?.name === "defineEndpoint") addEndpoint(exportedCall.call, route);
+
   return { operations, units, unread };
 }
 
-function isUndefined(node: AnyNode): boolean {
-  const value = unwrap(node);
-  return value.type === "Identifier" && value.name === "undefined";
+// #region internal
+
+type Binding =
+  | { readonly kind: "import"; readonly source: string; readonly imported: string }
+  | {
+      readonly kind: "unit";
+      readonly start: number;
+      readonly end: number;
+      readonly refused?: string;
+    };
+
+interface Reference {
+  readonly at: number;
+  readonly name: string;
+  readonly mode: "value" | "type";
+}
+
+interface Needs {
+  readonly units: Set<number>;
+  readonly imports: Map<string, SchemaImport>;
+  readonly globals: Map<string, number>;
 }
 
 function unwrap(node: AnyNode): AnyNode {
@@ -540,35 +645,29 @@ function unwrap(node: AnyNode): AnyNode {
   ) {
     value = value.expression;
   }
+
   return value;
 }
 
-function methodsOf(node: AnyNode | undefined): string[] | undefined {
-  if (node === undefined) return ["ALL"];
-  const value = unwrap(node);
-  const items = value.type === "ArrayExpression" ? (value.elements as AnyNode[]) : [value];
-  if (!items.every((item) => item?.type === "Literal" && typeof item.value === "string")) {
-    return undefined;
-  }
-  return items.map((item) => (item.value as string).toUpperCase());
-}
-
-function patternNames(pattern: AnyNode | null | undefined): string[] {
+function getPatternNames(pattern: AnyNode | null | undefined): string[] {
   if (!pattern) return [];
+
   switch (pattern.type) {
     case "Identifier":
       return [pattern.name];
     case "ObjectPattern":
-      return (pattern.properties as AnyNode[]).flatMap((item) =>
-        patternNames(item.type === "RestElement" ? item.argument : item.value),
+      return (pattern.properties as AnyNode[]).flatMap((property) =>
+        getPatternNames(property.type === "RestElement" ? property.argument : property.value),
       );
     case "ArrayPattern":
-      return (pattern.elements as AnyNode[]).flatMap(patternNames);
+      return (pattern.elements as AnyNode[]).flatMap(getPatternNames);
     case "AssignmentPattern":
-      return patternNames(pattern.left);
+      return getPatternNames(pattern.left);
     case "RestElement":
-      return patternNames(pattern.argument);
+      return getPatternNames(pattern.argument);
     default:
       return [];
   }
 }
+
+// #endregion

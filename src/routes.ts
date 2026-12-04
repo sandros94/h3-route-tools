@@ -1,14 +1,16 @@
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
-import { recordBase, recordPath } from "./_internal/record-path.ts";
-import { operationsMeta } from "./_internal/route-meta.ts";
-import type { UnionToIntersection } from "./_internal/types.ts";
+import { resolveRecordPath, toRecordBase } from "./_internal/record-path.ts";
+import { toOperationsMeta } from "./_internal/route-meta.ts";
+import type { Flat, UnionToIntersection } from "./_internal/types.ts";
 import { getEndpointDefinition } from "./definition.ts";
 import type { AnyEndpoint } from "./endpoint.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
 
 const ENDPOINTS_KEY = "~endpoints";
+
+declare const NEEDS: unique symbol;
 
 /**
  * A route path in rou3 syntax. `:name` matches one segment, `**` the rest of the path, and `**:name` the rest of the path as a named param. nitro file names map `[id]` to `:id`, `[...slug]` to `:slug(.*)`, which also matches the bare prefix, and `[...]` to `**`.
@@ -68,92 +70,52 @@ export type RouteMap = { readonly [path: RoutePath]: RouteMethods };
  * @example
  * type Params = RouteParams<"/projects/:id/files/**:path">; // { id: string; path: string }
  */
-export type RouteParams<Path extends string> =
-  InferRouteParams<Path> extends infer P
+export type RouteParams<TPath extends string> =
+  InferRouteParams<TPath> extends infer P
     ? { [K in keyof P as K extends `${number}` | "_" ? never : K]: P[K] }
     : never;
 
-type HandlerWire<H> = H extends (...args: never[]) => infer R
-  ? {
-      "*": {
-        [K in keyof RouteOperation]-?: K extends "response"
-          ? { default: ResponseWire<Awaited<R>> }
-          : K extends "errors"
-            ? {}
-            : unknown;
-      };
-    }
-  : never;
-
-type WireOf<H> = H extends {
-  readonly "~endpoint": { readonly "~types"?: { readonly wire: infer W } };
-}
-  ? W
-  : HandlerWire<H>;
-
-type Flat<T> = { [K in keyof T]: T[K] };
-
-/** The params rou3 reads from a route path, each one that may be absent optional. */
-type PathParams<Path extends string> =
-  InferRouteParams<Path> extends infer P
-    ? Flat<
-        { [K in keyof P as undefined extends P[K] ? K : never]?: P[K] } & {
-          [K in keyof P as undefined extends P[K] ? never : K]: P[K];
-        }
-      >
-    : never;
-
-type ClientParams<Declared, Path extends string> = unknown extends Declared
-  ? ClientInput<PathParams<Path>, "path">
-  : [Exclude<keyof InferRouteParams<Path>, keyof Declared>] extends [never]
-    ? Declared
-    : Flat<Omit<ClientInput<PathParams<Path>, "path">, keyof Declared> & Declared>;
-
-type OnPath<Op, Path extends string> = {
-  [K in keyof Op]: K extends "params" ? ClientParams<Op[K], Path> : Op[K];
-};
-
 /**
- * The operations of an endpoint, or a plain h3 handler, registered on `Path`. Each takes the params rou3 reads from `Path`, unnamed captures included, typed by the endpoint's params schema where it declares them.
+ * The operations of an endpoint, or a plain h3 handler, registered on `TPath`. Each takes the params rou3 reads from `TPath`, unnamed captures included, typed by the endpoint's params schema where it declares them.
  *
  * @example
  * type Issues = EndpointRoute<typeof import("./server/api/issues").default, "/api/issues">;
  */
-export type EndpointRoute<E, Path extends string> = {
-  [M in keyof WireOf<E>]: OnPath<WireOf<E>[M], Path>;
+export type EndpointRoute<TEndpoint, TPath extends string> = {
+  [M in keyof WireOf<TEndpoint>]: OnPath<WireOf<TEndpoint>[M], TPath>;
 };
 
 /**
- * The key of the operation that answers `Method` among the keys `Operations`, as an endpoint dispatches a request. That is the method's own, GET for a HEAD without its own, else `"*"`, and `never` when none answers.
+ * The key of the operation that answers `TMethod` among the keys `TOperations`, as an endpoint dispatches a request. That is the method's own, GET for a HEAD without its own, else `"*"`, and `never` when none answers.
  *
  * @internal
  * @example
  * type Key = OperationKey<"GET" | "POST", "HEAD">; // "GET"
  */
-export type OperationKey<Operations, Method> = Method extends Operations
-  ? Method
-  : Method extends "HEAD"
-    ? "GET" extends Operations
+export type OperationKey<TOperations, TMethod> = TMethod extends TOperations
+  ? TMethod
+  : TMethod extends "HEAD"
+    ? "GET" extends TOperations
       ? "GET"
-      : "*" extends Operations
+      : "*" extends TOperations
         ? "*"
         : never
-    : "*" extends Operations
+    : "*" extends TOperations
       ? "*"
       : never;
 
 /**
- * The operation an endpoint, or a plain h3 handler, answers for `Method` on `Path`, by its {@link OperationKey}. `never` when it answers none.
+ * The operation an endpoint, or a plain h3 handler, answers for `TMethod` on `TPath`, by its {@link OperationKey}. `never` when it answers none.
  *
  * @example
  * type GetIssue = EndpointOperation<typeof import("./server/api/issues/[id].get").default, "/api/issues/:id", "GET">;
  */
-export type EndpointOperation<E, Path extends string, Method extends HTTPMethod> =
-  WireOf<E> extends infer W
-    ? OperationKey<keyof W, Method> extends infer K extends keyof W
+export type EndpointOperation<TEndpoint, TPath extends string, TMethod extends HTTPMethod> =
+  WireOf<TEndpoint> extends infer W
+    ? OperationKey<keyof W, TMethod> extends infer K extends keyof W
       ? [K] extends [never]
         ? never
-        : OnPath<W[K], Path>
+        : OnPath<W[K], TPath>
       : never
     : never;
 
@@ -186,8 +148,8 @@ export interface EndpointsOptions {
  * @example
  * const { routes, middleware } = adminEndpoints["~endpoints"];
  */
-export interface EndpointsDefinition<R extends EndpointRecord = EndpointRecord> {
-  readonly routes: R;
+export interface EndpointsDefinition<TRecord extends EndpointRecord = EndpointRecord> {
+  readonly routes: TRecord;
   readonly middleware: readonly Middleware[];
 }
 
@@ -197,128 +159,50 @@ export interface EndpointsDefinition<R extends EndpointRecord = EndpointRecord> 
  * @example
  * type Routes = InferRoutes<EndpointsPlugin<{ "/issues": typeof listIssues }>>;
  */
-export interface EndpointsPlugin<R extends EndpointRecord = EndpointRecord> extends H3Plugin {
-  readonly "~endpoints": EndpointsDefinition<R>;
+export interface EndpointsPlugin<TRecord extends EndpointRecord = EndpointRecord> extends H3Plugin {
+  readonly "~endpoints": EndpointsDefinition<TRecord>;
 }
 
-declare const NEEDS: unique symbol;
-
 /**
- * A `defineEndpoints` record whose params schemas require `Needs`, keys no path of the record captures. A record nested under a param prefix receives the params of its full path, which can capture them. h3's `register()` refuses it: nest it in a record under a prefix capturing those keys.
+ * A `defineEndpoints` record whose params schemas require `TNeeds`, keys no path of the record captures. A record nested under a param prefix receives the params of its full path, which can capture them. h3's `register()` refuses it: nest it in a record under a prefix capturing those keys.
  *
- * @internal
  * @example
  * const tenant = defineEndpoints({ "/x/:id": byTenantAndId }); // OpenEndpoints<..., "tenant">
  * const app = new H3().register(defineEndpoints({ "/p/:tenant": tenant }));
  */
 export interface OpenEndpoints<
-  R extends EndpointRecord = EndpointRecord,
-  Needs extends string = string,
+  TRecord extends EndpointRecord = EndpointRecord,
+  TNeeds extends string = string,
 > {
   (
-    h3: `params schema key '${Needs}' is never captured: nest this record under a prefix capturing it`,
+    h3: `params schema key '${TNeeds}' is never captured: nest this record under a prefix capturing it`,
   ): void;
-  readonly "~endpoints": EndpointsDefinition<R>;
-  readonly [NEEDS]?: Needs;
+  readonly "~endpoints": EndpointsDefinition<TRecord>;
+  readonly [NEEDS]?: TNeeds;
 }
-
-type MountBase<Prefix extends string> = Prefix extends "" | "/"
-  ? ""
-  : Prefix extends `${infer Base}/`
-    ? Base
-    : Prefix;
-
-type Mounted<Base extends string, Path> = Path extends "/"
-  ? Base extends ""
-    ? "/"
-    : Base
-  : `${Base}${Path & string}`;
-
-type Unmounted<Base extends string, Path> = Path extends Base
-  ? "/"
-  : Path extends `${Base}${infer Rest}`
-    ? Rest
-    : never;
-
-type NestedOf<V> = V extends { readonly "~endpoints": EndpointsDefinition<infer Nested> }
-  ? Nested
-  : never;
-
-type RecordOf<T> = [NestedOf<T>] extends [never] ? T : NestedOf<T>;
-
-type NestedRoutes<R, Base extends string> = UnionToIntersection<
-  {
-    [K in keyof R & string]: [NestedOf<R[K]>] extends [never]
-      ? never
-      : FlatRoutes<NestedOf<R[K]>, MountBase<Mounted<Base, K>>>;
-  }[keyof R & string]
->;
-
-type LeafKeys<R> = {
-  [K in keyof R & string]: [NestedOf<R[K]>] extends [never] ? K : never;
-}[keyof R & string];
-
-type Leaves<R, Base extends string> = {
-  [P in Mounted<Base, LeafKeys<R>>]: EndpointRoute<R[Unmounted<Base, P> & keyof R], P>;
-};
-
-type FlatRoutes<R, Base extends string> = Leaves<R, Base> & NestedRoutes<R, Base>;
 
 /**
  * The route map of a `defineEndpoints` plugin or record, nested records keyed by their full path. Maps of several plugins compose with `&`.
  *
  * @example
  * type Routes = InferRoutes<typeof endpoints>; // { "/issues": ...; "/admin/stats": ... }
- * type Mounted = InferRoutes<typeof endpoints> & PrefixRoutes<"/v2", InferRoutes<typeof v2>>;
+ * type Mounted = InferRoutes<typeof endpoints> & PrefixedRoutes<"/v2", InferRoutes<typeof v2>>;
  */
 export type InferRoutes<T> = FlatRoutes<RecordOf<T>, "">;
 
 /**
- * A route map under `Prefix`, as a `defineEndpoints` record nests a plugin under its path. A trailing `/` of the prefix is dropped, and the nested `/` path becomes the prefix itself.
+ * A route map under `TPrefix`, as a `defineEndpoints` record nests a plugin under its path. A trailing `/` of the prefix is dropped, and the nested `/` path becomes the prefix itself.
  *
  * @example
- * type Routes = PrefixRoutes<"/api", InferRoutes<typeof api>>; // { "/api/issues": ...; "/api": ... }
+ * type Routes = PrefixedRoutes<"/api", InferRoutes<typeof api>>; // { "/api/issues": ...; "/api": ... }
  */
-export type PrefixRoutes<Prefix extends RoutePath | "", Map> = {
-  [P in Mounted<MountBase<Prefix>, keyof Map>]: Map[Unmounted<MountBase<Prefix>, P> & keyof Map];
+export type PrefixedRoutes<TPrefix extends RoutePath | "", TMap> = {
+  [P in Mounted<MountBase<TPrefix>, keyof TMap>]: TMap[Unmounted<MountBase<TPrefix>, P> &
+    keyof TMap];
 };
 
-type RequiredKeys<P> = { [K in keyof P]-?: {} extends Pick<P, K> ? never : K }[keyof P];
-
-type ExtraKeys<Path extends string, P> = unknown extends P
-  ? never
-  : string extends keyof P
-    ? never
-    : Exclude<RequiredKeys<P>, keyof InferRouteParams<Path>> & string;
-
-type ParamsIssue<Path extends string, P> = unknown extends P
-  ? never
-  : string extends keyof P
-    ? never
-    : | {
-          [
-            K in Exclude<keyof RouteParams<Path>, keyof P>
-          ]: `param '${K & string}' of '${Path}' is missing from the params schema`;
-        }[Exclude<keyof RouteParams<Path>, keyof P>]
-      | {
-          [K in keyof P & string]: [P[K]] extends [never]
-            ? `params schema key '${K}' accepts no string (path segments are strings)`
-            : never;
-        }[keyof P & string];
-
-type EndpointIssue<Path extends string, E> = {
-  [M in keyof WireOf<E>]: WireOf<E>[M] extends { params: infer P } ? ParamsIssue<Path, P> : never;
-}[keyof WireOf<E>];
-
-type Issues<I> = [I] extends [never] ? unknown : { [Message in I & string]: never };
-
-type NestedIssue<R, Base extends string> = RoutePath extends keyof R
-  ? never
-  : {
-      [K in keyof R & string]: [NestedOf<R[K]>] extends [never]
-        ? EndpointIssue<Mounted<Base, K>, R[K]>
-        : NestedIssue<NestedOf<R[K]>, MountBase<Mounted<Base, K>>>;
-    }[keyof R & string];
+/** @deprecated Use {@link PrefixedRoutes}. */
+export type PrefixRoutes<TPrefix extends RoutePath | "", TMap> = PrefixedRoutes<TPrefix, TMap>;
 
 /**
  * `unknown` for each path whose endpoints' params schemas fit the params of their path in the record. Otherwise, an object whose required keys name each mismatch: a param missing from the schema, or a schema key that accepts no string.
@@ -329,17 +213,13 @@ type NestedIssue<R, Base extends string> = RoutePath extends keyof R
  * @example
  * type Issues = RouteIssues<{ "/issues/:id": typeof getIssue }>; // { "/issues/:id": unknown }
  */
-export type RouteIssues<R> = {
-  [K in keyof R]: K extends string
-    ? [NestedOf<R[K]>] extends [never]
-      ? Issues<EndpointIssue<K, R[K]>>
-      : Issues<NestedIssue<NestedOf<R[K]>, MountBase<K>>>
+export type RouteIssues<TRecord> = {
+  [K in keyof TRecord]: K extends string
+    ? [NestedOf<TRecord[K]>] extends [never]
+      ? Issues<EndpointIssue<K, TRecord[K]>>
+      : Issues<NestedIssue<NestedOf<TRecord[K]>, MountBase<K>>>
     : unknown;
 };
-
-type EndpointNeeds<Path extends string, E> = {
-  [M in keyof WireOf<E>]: WireOf<E>[M] extends { params: infer P } ? ExtraKeys<Path, P> : never;
-}[keyof WireOf<E>];
 
 /**
  * The params schema keys a record's endpoints require, nested records included, that their full path in the record does not capture. `never` for a record whose paths capture every required key.
@@ -349,13 +229,13 @@ type EndpointNeeds<Path extends string, E> = {
  * type Needs = RecordNeeds<{ "/x/:id": typeof byTenantAndId }>; // "tenant"
  * type None = RecordNeeds<{ "/p/:tenant/x/:id": typeof byTenantAndId }>; // never
  */
-export type RecordNeeds<R, Base extends string = ""> = RoutePath extends keyof R
+export type RecordNeeds<TRecord, TBase extends string = ""> = RoutePath extends keyof TRecord
   ? never
   : {
-      [K in keyof R & string]: [NestedOf<R[K]>] extends [never]
-        ? EndpointNeeds<Mounted<Base, K>, R[K]>
-        : RecordNeeds<NestedOf<R[K]>, MountBase<Mounted<Base, K>>>;
-    }[keyof R & string];
+      [K in keyof TRecord & string]: [NestedOf<TRecord[K]>] extends [never]
+        ? EndpointNeeds<Mounted<TBase, K>, TRecord[K]>
+        : RecordNeeds<NestedOf<TRecord[K]>, MountBase<Mounted<TBase, K>>>;
+    }[keyof TRecord & string];
 
 /**
  * Registers a `{ "/path": endpoint }` record on an h3 app, each path checked against its endpoint's params schema. Every method of a path reaches its endpoint, which answers undeclared methods with `405`.
@@ -368,46 +248,181 @@ export type RecordNeeds<R, Base extends string = ""> = RoutePath extends keyof R
  *   defineEndpoints({ "/projects/:id/issues": issues, "/projects/:id": project, "/admin": admin }),
  * );
  */
-export function defineEndpoints<const R extends EndpointRecord>(
-  routes: R & RouteIssues<R>,
+export function defineEndpoints<const TRecord extends EndpointRecord>(
+  routes: TRecord & RouteIssues<TRecord>,
   { middleware = [] }: EndpointsOptions = {},
-): [RecordNeeds<R>] extends [never] ? EndpointsPlugin<R> : OpenEndpoints<R, RecordNeeds<R>> {
-  const definition: EndpointsDefinition<R> = Object.freeze({
+): [RecordNeeds<TRecord>] extends [never]
+  ? EndpointsPlugin<TRecord>
+  : OpenEndpoints<TRecord, RecordNeeds<TRecord>> {
+  const definition: EndpointsDefinition<TRecord> = Object.freeze({
     routes: Object.freeze({ ...routes }),
     middleware: Object.freeze([...middleware]),
   });
+
   const plugin = (app: H3) => {
-    for (const route of flatRoutes(definition, { base: "", middleware: [] })) {
+    for (const route of flattenRoutes(definition, { base: "", middleware: [] })) {
       app.all(route.path, route.endpoint, {
         middleware: route.middleware,
-        meta: operationsMeta(getEndpointDefinition(route.endpoint)),
+        meta: toOperationsMeta(getEndpointDefinition(route.endpoint)),
       });
     }
   };
+
   return Object.defineProperty(plugin, ENDPOINTS_KEY, {
     value: definition,
     enumerable: true,
-  }) as EndpointsPlugin<R> as never;
+  }) as EndpointsPlugin<TRecord> as never;
 }
 
-interface FlatRoute {
-  readonly path: string;
-  readonly endpoint: AnyEndpoint;
-  readonly middleware: Middleware[];
-}
+// #region internal
 
-function flatRoutes(
+type HandlerWire<THandler> = THandler extends (...args: never[]) => infer R
+  ? {
+      "*": {
+        [K in keyof RouteOperation]-?: K extends "response"
+          ? { default: ResponseWire<Awaited<R>> }
+          : K extends "errors"
+            ? {}
+            : unknown;
+      };
+    }
+  : never;
+
+type WireOf<THandler> = THandler extends {
+  readonly "~endpoint": { readonly "~types"?: { readonly wire: infer W } };
+}
+  ? W
+  : HandlerWire<THandler>;
+
+/** The params rou3 reads from a route path, each one that may be absent optional. */
+type PathParams<TPath extends string> =
+  InferRouteParams<TPath> extends infer P
+    ? Flat<
+        { [K in keyof P as undefined extends P[K] ? K : never]?: P[K] } & {
+          [K in keyof P as undefined extends P[K] ? never : K]: P[K];
+        }
+      >
+    : never;
+
+type ClientParams<TDeclared, TPath extends string> = unknown extends TDeclared
+  ? ClientInput<PathParams<TPath>, "path">
+  : [Exclude<keyof InferRouteParams<TPath>, keyof TDeclared>] extends [never]
+    ? TDeclared
+    : Flat<Omit<ClientInput<PathParams<TPath>, "path">, keyof TDeclared> & TDeclared>;
+
+type OnPath<TOperation, TPath extends string> = {
+  [K in keyof TOperation]: K extends "params" ? ClientParams<TOperation[K], TPath> : TOperation[K];
+};
+
+type MountBase<TPrefix extends string> = TPrefix extends "" | "/"
+  ? ""
+  : TPrefix extends `${infer Base}/`
+    ? Base
+    : TPrefix;
+
+type Mounted<TBase extends string, TPath> = TPath extends "/"
+  ? TBase extends ""
+    ? "/"
+    : TBase
+  : `${TBase}${TPath & string}`;
+
+type Unmounted<TBase extends string, TPath> = TPath extends TBase
+  ? "/"
+  : TPath extends `${TBase}${infer Rest}`
+    ? Rest
+    : never;
+
+type NestedOf<V> = V extends { readonly "~endpoints": EndpointsDefinition<infer Nested> }
+  ? Nested
+  : never;
+
+type RecordOf<T> = [NestedOf<T>] extends [never] ? T : NestedOf<T>;
+
+type NestedRoutes<TRecord, TBase extends string> = UnionToIntersection<
+  {
+    [K in keyof TRecord & string]: [NestedOf<TRecord[K]>] extends [never]
+      ? never
+      : FlatRoutes<NestedOf<TRecord[K]>, MountBase<Mounted<TBase, K>>>;
+  }[keyof TRecord & string]
+>;
+
+type LeafKeys<TRecord> = {
+  [K in keyof TRecord & string]: [NestedOf<TRecord[K]>] extends [never] ? K : never;
+}[keyof TRecord & string];
+
+type Leaves<TRecord, TBase extends string> = {
+  [P in Mounted<TBase, LeafKeys<TRecord>>]: EndpointRoute<
+    TRecord[Unmounted<TBase, P> & keyof TRecord],
+    P
+  >;
+};
+
+type FlatRoutes<TRecord, TBase extends string> = Leaves<TRecord, TBase> &
+  NestedRoutes<TRecord, TBase>;
+
+type RequiredKeys<TParams> = {
+  [K in keyof TParams]-?: {} extends Pick<TParams, K> ? never : K;
+}[keyof TParams];
+
+type ExtraKeys<TPath extends string, TParams> = unknown extends TParams
+  ? never
+  : string extends keyof TParams
+    ? never
+    : Exclude<RequiredKeys<TParams>, keyof InferRouteParams<TPath>> & string;
+
+type ParamsIssue<TPath extends string, TParams> = unknown extends TParams
+  ? never
+  : string extends keyof TParams
+    ? never
+    : | {
+          [
+            K in Exclude<keyof RouteParams<TPath>, keyof TParams>
+          ]: `param '${K & string}' of '${TPath}' is missing from the params schema`;
+        }[Exclude<keyof RouteParams<TPath>, keyof TParams>]
+      | {
+          [K in keyof TParams & string]: [TParams[K]] extends [never]
+            ? `params schema key '${K}' accepts no string (path segments are strings)`
+            : never;
+        }[keyof TParams & string];
+
+type EndpointIssue<TPath extends string, TEndpoint> = {
+  [M in keyof WireOf<TEndpoint>]: WireOf<TEndpoint>[M] extends { params: infer P }
+    ? ParamsIssue<TPath, P>
+    : never;
+}[keyof WireOf<TEndpoint>];
+
+type Issues<TIssues> = [TIssues] extends [never]
+  ? unknown
+  : { [Message in TIssues & string]: never };
+
+type NestedIssue<TRecord, TBase extends string> = RoutePath extends keyof TRecord
+  ? never
+  : {
+      [K in keyof TRecord & string]: [NestedOf<TRecord[K]>] extends [never]
+        ? EndpointIssue<Mounted<TBase, K>, TRecord[K]>
+        : NestedIssue<NestedOf<TRecord[K]>, MountBase<Mounted<TBase, K>>>;
+    }[keyof TRecord & string];
+
+type EndpointNeeds<TPath extends string, TEndpoint> = {
+  [M in keyof WireOf<TEndpoint>]: WireOf<TEndpoint>[M] extends { params: infer P }
+    ? ExtraKeys<TPath, P>
+    : never;
+}[keyof WireOf<TEndpoint>];
+
+function flattenRoutes(
   definition: EndpointsDefinition,
-  { base, middleware }: { base: string; middleware: readonly Middleware[] },
-): FlatRoute[] {
-  const layers = [...middleware, ...definition.middleware];
-  return Object.entries(definition.routes).flatMap(([key, value]) => {
-    const path = recordPath(base, key);
-    return Object.hasOwn(value, ENDPOINTS_KEY)
-      ? flatRoutes((value as EndpointsPlugin)[ENDPOINTS_KEY], {
-          base: recordBase(path),
-          middleware: layers,
+  { base, middleware: outerMiddleware }: { base: string; middleware: readonly Middleware[] },
+): { readonly path: string; readonly endpoint: AnyEndpoint; readonly middleware: Middleware[] }[] {
+  const middleware = [...outerMiddleware, ...definition.middleware];
+  return Object.entries(definition.routes).flatMap(([key, target]) => {
+    const path = resolveRecordPath(base, key);
+    return Object.hasOwn(target, ENDPOINTS_KEY)
+      ? flattenRoutes((target as EndpointsPlugin)[ENDPOINTS_KEY], {
+          base: toRecordBase(path),
+          middleware,
         })
-      : [{ path, endpoint: value as AnyEndpoint, middleware: layers }];
+      : [{ path, endpoint: target as AnyEndpoint, middleware }];
   });
 }
+
+// #endregion

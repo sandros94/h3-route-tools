@@ -1,5 +1,7 @@
 import type { StandardJSONSchemaV1, StandardTypedV1 } from "@standard-schema/spec";
 
+const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
+
 /**
  * A JSON Schema document body, as produced by `StandardJSONSchemaV1.Converter`.
  *
@@ -33,13 +35,21 @@ export type VendorJSONSchemaConverters = { readonly [vendor: string]: JSONSchema
 export type VendorLibraryOptions = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 /**
+ * Which side of the validation a schema documents.
+ *
+ * @example
+ * const direction: SchemaDirection = "output";
+ */
+export type SchemaDirection = "input" | "output";
+
+/**
  * Options of {@link convertSchema}.
  *
  * @example
  * const options: ConvertSchemaOptions = { direction: "input", libraryOptions: { zod: { unrepresentable: "any" } } };
  */
 export interface ConvertSchemaOptions {
-  direction: "input" | "output";
+  direction: SchemaDirection;
   converters?: VendorJSONSchemaConverters;
   libraryOptions?: VendorLibraryOptions;
 }
@@ -56,17 +66,32 @@ export type SchemaConversion =
   | { readonly error: "unsupported" }
   | { readonly error: "failed"; readonly cause: unknown };
 
-const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
-
 /**
- * A JSON Schema without the top-level `$schema` of the 2020-12 dialect, the default of OpenAPI 3.2. A `$schema` of another dialect is kept.
+ * Converts a schema to a JSON Schema 2020-12 of the given direction, through the converter of its vendor in `converters`, else through its native Standard JSON Schema support, without the `$schema` of the 2020-12 dialect (see {@link withoutDefaultDialect}).
  *
  * @example
- * withoutDefaultDialect({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "string" }); // { type: "string" }
+ * const result = convertSchema(Issue, { direction: "output", libraryOptions: { zod: { unrepresentable: "any" } } });
  */
-export function withoutDefaultDialect(schema: JSONSchemaDocument): JSONSchemaDocument {
-  const { $schema, ...rest } = schema;
-  return $schema === undefined || $schema === DRAFT_2020_12 ? rest : { $schema, ...rest };
+export function convertSchema(
+  schema: StandardTypedV1,
+  { direction, converters, libraryOptions }: ConvertSchemaOptions,
+): SchemaConversion {
+  const { vendor } = schema["~standard"];
+  const converter =
+    converters && Object.hasOwn(converters, vendor) ? converters[vendor] : undefined;
+  const options = libraryOptions?.[vendor];
+
+  try {
+    const standard = converter?.(schema) ?? (hasJSONSchema(schema) ? schema : undefined);
+    if (!standard) return { error: "unsupported" };
+    const converted = standard["~standard"].jsonSchema[direction]({
+      target: "draft-2020-12",
+      ...(options && { libraryOptions: options }),
+    });
+    return { schema: withoutDefaultDialect(converted) };
+  } catch (cause) {
+    return { error: "failed", cause };
+  }
 }
 
 /**
@@ -82,28 +107,12 @@ export function hasJSONSchema<T extends StandardTypedV1>(
 }
 
 /**
- * Converts a schema to a JSON Schema 2020-12 of the given direction, through the converter of its vendor in `converters`, else through its native Standard JSON Schema support, without the `$schema` of the 2020-12 dialect (see {@link withoutDefaultDialect}).
+ * A JSON Schema without the top-level `$schema` of the 2020-12 dialect, the default of OpenAPI 3.2. A `$schema` of another dialect is kept.
  *
  * @example
- * const result = convertSchema(Issue, { direction: "output", libraryOptions: { zod: { unrepresentable: "any" } } });
+ * withoutDefaultDialect({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "string" }); // { type: "string" }
  */
-export function convertSchema(
-  schema: StandardTypedV1,
-  { direction, converters, libraryOptions }: ConvertSchemaOptions,
-): SchemaConversion {
-  const { vendor } = schema["~standard"];
-  const converter =
-    converters && Object.hasOwn(converters, vendor) ? converters[vendor] : undefined;
-  const options = libraryOptions?.[vendor];
-  try {
-    const standard = converter?.(schema) ?? (hasJSONSchema(schema) ? schema : undefined);
-    if (!standard) return { error: "unsupported" };
-    const converted = standard["~standard"].jsonSchema[direction]({
-      target: "draft-2020-12",
-      ...(options && { libraryOptions: options }),
-    });
-    return { schema: withoutDefaultDialect(converted) };
-  } catch (cause) {
-    return { error: "failed", cause };
-  }
+export function withoutDefaultDialect(schema: JSONSchemaDocument): JSONSchemaDocument {
+  const { $schema, ...rest } = schema;
+  return $schema === undefined || $schema === DRAFT_2020_12 ? rest : { $schema, ...rest };
 }

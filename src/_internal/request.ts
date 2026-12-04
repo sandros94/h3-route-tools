@@ -4,15 +4,24 @@ import type { H3Event } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
 import type { BodyKind } from "./media-type.ts";
-import { createRecord } from "./object.ts";
-import { invalidBody, missingContentType, unsupportedMediaType, validate } from "./validate.ts";
+import { createRecord, isPlainObject } from "./object.ts";
+import {
+  createInvalidBodyError,
+  createMissingContentTypeError,
+  createUnsupportedMediaTypeError,
+  validate,
+} from "./validation.ts";
 
 type ServerRequest = H3Event["req"];
+
+const utf8Decoder = new TextDecoder();
+
+const bodyOutputs = new WeakMap<ServerRequest, () => Promise<unknown>>();
 
 /**
  * How a request body is validated, one of:
  *
- * - a schema gate: the schema of the matched media type, its {@link BodyKind} (`undefined` for a request without `Content-Type`) and the declared media types, which a `415` lists
+ * - a schema gate: the schema of the matched media type (none for a request without `Content-Type` to an operation declaring only raw media types), its {@link BodyKind} (`undefined` for a request without `Content-Type`) and the declared media types, which a `415` lists
  * - a raw gate (`kind: "raw"`) for a media type declared under `raw.body`: the request media type and the media types with a schema, which the `415` of a parsing reader lists
  *
  * @example
@@ -22,220 +31,260 @@ type ServerRequest = H3Event["req"];
 export type BodyGate =
   | {
       readonly kind: BodyKind | undefined;
-      readonly schema: StandardSchemaV1;
+      readonly schema: StandardSchemaV1 | undefined;
       readonly declared: readonly string[];
       readonly onError: ValidationErrorHook | undefined;
     }
   | { readonly kind: "raw"; readonly type: string; readonly declared: readonly string[] };
 
-type Readers = {
-  [K in "json" | "text" | "formData" | "arrayBuffer" | "bytes" | "blob"]: () => Promise<unknown>;
-};
-
-type ParsingReaders = Pick<Readers, "json" | "text" | "formData">;
-
-type GatedReaders = { readers: ParsingReaders; output: () => Promise<unknown> };
-
-const decoder = new TextDecoder();
-
-const outputs = new WeakMap<ServerRequest, () => Promise<unknown>>();
-
 /**
- * Makes `event.req` validate its body by `gate`: the request and every request later assigned to `event.req` (as h3's `assertBodySize` assigns its size-limited one) are wrapped by {@link validatedRequest}.
+ * Makes `event.req` validate its body by `gate`: the request and every request later assigned to `event.req` (as h3's `assertBodySize` assigns its size-limited one) are wrapped by {@link withValidatedBody}.
  *
  * @example
  * gateRequest(event, { schema: Issue, kind: "json", declared, onError });
  */
 export function gateRequest(event: H3Event, gate: BodyGate): void {
-  let req = validatedRequest(event.req, gate);
+  let req = withValidatedBody(event.req, gate);
   Object.defineProperty(event, "req", {
     configurable: true,
     enumerable: true,
     get: () => req,
     set: (value: ServerRequest) => {
-      req = validatedRequest(value, gate);
+      req = withValidatedBody(value, gate);
     },
   });
 }
 
 /**
+ * Reads the body OUTPUT of a request wrapped by {@link withValidatedBody}, validated once with its readers: the OUTPUT of the schema of the matched media type, a `415` for a media type declared under `raw.body`.
+ *
+ * @example
+ * const issue = await readBodyOutput(event.req);
+ */
+export function readBodyOutput(req: ServerRequest): Promise<unknown> {
+  const readOutput = bodyOutputs.get(req);
+  return readOutput ? readOutput() : Promise.reject(new TypeError("The request validates no body"));
+}
+
+// #region internal
+
+/** A stream reading `source` on demand, which errors with a `415` on its first non-empty chunk. */
+function refuseBytes(
+  source: ReadableStream<Uint8Array>,
+  declared: readonly string[],
+): ReadableStream<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        reader ??= source.getReader();
+        const { done, value } = await reader.read();
+
+        if (done) {
+          controller.close();
+        } else if (value.byteLength > 0) {
+          const refusal = createMissingContentTypeError(declared);
+          controller.error(refusal);
+          await reader.cancel(refusal);
+        } else {
+          controller.enqueue(value);
+        }
+      },
+      cancel: (reason) => (reader ? reader.cancel(reason) : source.cancel(reason)),
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+type Readers = {
+  [K in "json" | "text" | "formData" | "arrayBuffer" | "bytes" | "blob"]: () => Promise<unknown>;
+};
+
+/**
  * Wraps a request so that its body is validated when read, once, whatever the reader:
  *
- * - `json()` resolves to the schema OUTPUT of a JSON body
+ * - `json()` resolves to the schema OUTPUT of a JSON body, or of a request without a body, which it rejects with a `400` when no schema validates it
  * - `text()` resolves to the schema OUTPUT of a text body, `formData()` to a `FormData` of the schema OUTPUT of a form body, and both refuse an OUTPUT of another shape
  * - `text()` resolves to the original text of a body of another kind, once it is valid, and `formData()` rejects such a body with a `400`, as h3's `readBody` does
  * - `arrayBuffer()`, `bytes()` and `blob()` resolve to the raw, unvalidated body
  * - `clone()` is a copy wrapped alike
- * - `body` is the raw stream, which bypasses every reader above
+ * - `body` is the raw stream, which bypasses every reader above, and refuses the bytes it reads alike for a request without `Content-Type`
  *
- * Under a raw gate, `json()`, `text()` and `formData()` reject with a `415`.
+ * Under a raw gate, `json()`, `text()` and `formData()` reject with a `415`. A request without `Content-Type` holds no body: every reader rejects the bytes it reads with a `415`, as a request announcing them with `Content-Length` or `Transfer-Encoding` is refused before its handler runs.
  *
  * @example
- * event.req = validatedRequest(event.req, { schema: Issue, kind: "json", declared, onError });
+ * event.req = withValidatedBody(event.req, { schema: Issue, kind: "json", declared, onError });
  */
-export function validatedRequest(req: ServerRequest, gate: BodyGate): ServerRequest {
+function withValidatedBody(req: ServerRequest, gate: BodyGate): ServerRequest {
   const contentType = req.headers.get("content-type") ?? "";
   let bytes: Promise<ArrayBuffer> | undefined;
-  const readBytes = () => (bytes ??= req.arrayBuffer());
+  // A request without `Content-Type` holds no body: bytes read from it are refused, by every reader
+  const readBytes = () =>
+    (bytes ??= req.arrayBuffer().then((buffer) => {
+      if (gate.kind === undefined && buffer.byteLength > 0) {
+        throw createMissingContentTypeError(gate.declared);
+      }
 
-  const gated =
-    gate.kind === "raw" ? rawReaders(gate) : schemaReaders(gate, { contentType, readBytes });
+      return buffer;
+    }));
+
+  let parsingReaders: Pick<Readers, "json" | "text" | "formData">;
+  let readOutput: () => Promise<unknown>;
+  if (gate.kind === "raw") {
+    const refuse = () =>
+      Promise.reject(createUnsupportedMediaTypeError(gate.type, { declared: gate.declared }));
+    parsingReaders = { json: refuse, text: refuse, formData: refuse };
+    readOutput = refuse;
+  } else {
+    let text: Promise<string> | undefined;
+    let form: Promise<FormData> | undefined;
+    let output: Promise<unknown> | undefined;
+    const readText = () => (text ??= readBytes().then((buffer) => utf8Decoder.decode(buffer)));
+    const readForm = () =>
+      (form ??= readBytes()
+        .then((buffer) =>
+          new Response(buffer, { headers: { "content-type": contentType } }).formData(),
+        )
+        .catch((error: unknown) => {
+          throw HTTPError.isError(error) ? error : createInvalidBodyError("Invalid form data body");
+        }));
+
+    const readParsedBody = async (): Promise<unknown> => {
+      switch (gate.kind) {
+        case undefined: {
+          await readBytes();
+          return undefined;
+        }
+        case "json": {
+          const bodyText = await readText();
+          if (!bodyText) return undefined;
+
+          try {
+            return JSON.parse(bodyText);
+          } catch {
+            throw createInvalidBodyError("Invalid JSON body");
+          }
+        }
+        case "urlencoded": {
+          const bodyText = await readText();
+          return bodyText ? collectEntries(new URLSearchParams(bodyText)) : undefined;
+        }
+        case "form-data": {
+          return collectEntries(await readForm());
+        }
+        case "text": {
+          return readText();
+        }
+      }
+    };
+
+    readOutput = () =>
+      (output ??= readParsedBody().then((data) =>
+        gate.schema ? validate(gate.schema, { data, source: "body", onError: gate.onError }) : data,
+      ));
+
+    parsingReaders = {
+      json: () => {
+        if (gate.kind === "json" || (gate.kind === undefined && gate.schema)) return readOutput();
+
+        // Without a schema, a request without a body rejects as Fetch's `json()` rejects an empty one, unannounced bytes with their `415` first
+        const refusal = createInvalidBodyError("Invalid JSON body");
+        return gate.kind === undefined
+          ? readBytes().then(() => Promise.reject(refusal))
+          : Promise.reject(refusal);
+      },
+      // A text body resolves to its OUTPUT when a string, any other body to its original text once valid
+      text: () =>
+        readOutput().then((data) => {
+          if (gate.kind !== "text") return readText();
+          if (typeof data === "string") return data;
+
+          throw new TypeError(
+            "req.text(): the body OUTPUT is not a string: read it with getEndpointInput(event).body()",
+          );
+        }),
+      // A form body resolves to a new `FormData` of its OUTPUT fields, a list as a repeated field
+      formData: () =>
+        readOutput().then((data) => {
+          if (gate.kind !== "form-data" && gate.kind !== "urlencoded") return readForm();
+          const refusal = new TypeError(
+            "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
+          );
+          const fields = new FormData();
+          if (data === undefined) return fields;
+          if (!isPlainObject(data)) throw refusal;
+
+          for (const [name, field] of Object.entries(data)) {
+            if (field === undefined) continue;
+
+            for (const value of Array.isArray(field) ? field : [field]) {
+              if (typeof value === "string") fields.append(name, value);
+              else if (value instanceof Blob) fields.append(name, value);
+              else throw refusal;
+            }
+          }
+
+          return fields;
+        }),
+    };
+  }
+
   const readers: Readers = {
-    ...gated.readers,
+    ...parsingReaders,
     arrayBuffer: () => readBytes().then((buffer) => buffer.slice(0)),
     bytes: () => readBytes().then((buffer) => new Uint8Array(buffer.slice(0))),
     blob: () => readBytes().then((buffer) => new Blob([buffer], { type: contentType })),
   };
 
-  const clone = () => validatedRequest(req.clone(), gate);
-  const bound = new WeakMap<Function, Function>();
+  // Without `Content-Type`, the stream refuses the first bytes it reads, keeping the source unlocked until then
+  let guardedBody: ReadableStream<Uint8Array> | null | undefined;
+  const readBody = () =>
+    gate.kind === undefined
+      ? (guardedBody ??= req.body && refuseBytes(req.body, gate.declared))
+      : req.body;
+
+  const clone = () => withValidatedBody(req.clone(), gate);
+  const boundMethods = new WeakMap<Function, Function>();
   const proxy = new Proxy(req, {
     get(target, prop) {
       if (typeof prop === "string" && Object.hasOwn(readers, prop)) {
         return readers[prop as keyof Readers];
       }
+
       if (prop === "clone") return clone;
-      const value: unknown = Reflect.get(target, prop, target);
-      if (typeof value !== "function") return value;
-      let method = bound.get(value);
-      if (method === undefined) {
-        method = value.bind(target) as Function;
-        bound.set(value, method);
+      if (prop === "body") return readBody();
+
+      const property: unknown = Reflect.get(target, prop, target);
+      if (typeof property !== "function") return property;
+
+      let boundMethod = boundMethods.get(property);
+      if (boundMethod === undefined) {
+        boundMethod = property.bind(target) as Function;
+        boundMethods.set(property, boundMethod);
       }
-      return method;
+
+      return boundMethod;
     },
     set(target, prop, value) {
       return Reflect.set(target, prop, value, target);
     },
   });
-  outputs.set(proxy, gated.output);
+  bodyOutputs.set(proxy, readOutput);
+
   return proxy;
-}
-
-/**
- * Reads the body OUTPUT of a request wrapped by {@link validatedRequest}, validated once with its readers: the OUTPUT of the schema of the matched media type, a `415` for a media type declared under `raw.body`.
- *
- * @example
- * const issue = await bodyOutput(event.req);
- */
-export function bodyOutput(req: ServerRequest): Promise<unknown> {
-  const output = outputs.get(req);
-  return output ? output() : Promise.reject(new TypeError("The request validates no body"));
-}
-
-function rawReaders({ type, declared }: Extract<BodyGate, { kind: "raw" }>): GatedReaders {
-  const refuse = () => Promise.reject(unsupportedMediaType(type, { declared }));
-  return { readers: { json: refuse, text: refuse, formData: refuse }, output: refuse };
-}
-
-function schemaReaders(
-  gate: Exclude<BodyGate, { kind: "raw" }>,
-  { contentType, readBytes }: { contentType: string; readBytes: () => Promise<ArrayBuffer> },
-): GatedReaders {
-  let text: Promise<string> | undefined;
-  let form: Promise<FormData> | undefined;
-  let output: Promise<unknown> | undefined;
-
-  const readText = () => (text ??= readBytes().then((buffer) => decoder.decode(buffer)));
-  const readForm = () =>
-    (form ??= readBytes()
-      .then((buffer) =>
-        new Response(buffer, { headers: { "content-type": contentType } }).formData(),
-      )
-      .catch((error: unknown) => {
-        throw HTTPError.isError(error) ? error : invalidBody("Invalid form data body");
-      }));
-
-  const parse = async (): Promise<unknown> => {
-    switch (gate.kind) {
-      case undefined: {
-        if ((await readBytes()).byteLength > 0) throw missingContentType(gate.declared);
-        return undefined;
-      }
-      case "json": {
-        const body = await readText();
-        if (!body) return undefined;
-        try {
-          return JSON.parse(body);
-        } catch {
-          throw invalidBody("Invalid JSON body");
-        }
-      }
-      case "urlencoded": {
-        const body = await readText();
-        return body ? collectEntries(new URLSearchParams(body)) : undefined;
-      }
-      case "form-data": {
-        return collectEntries(await readForm());
-      }
-      case "text": {
-        return readText();
-      }
-    }
-  };
-  const validated = () =>
-    (output ??= parse().then((data) =>
-      validate(gate.schema, { data, source: "body", onError: gate.onError }),
-    ));
-
-  return {
-    readers: {
-      json: () =>
-        gate.kind === "json" || gate.kind === undefined
-          ? validated()
-          : Promise.reject(invalidBody("Invalid JSON body")),
-      text: () => validated().then(gate.kind === "text" ? textOutput : readText),
-      formData: () =>
-        validated().then(
-          gate.kind === "form-data" || gate.kind === "urlencoded" ? formOutput : readForm,
-        ),
-    },
-    output: validated,
-  };
-}
-
-/** The OUTPUT of a text body schema as `text()` resolves to it: a string, else the reader refuses. */
-function textOutput(output: unknown): string {
-  if (typeof output === "string") return output;
-  throw new TypeError(
-    "req.text(): the body OUTPUT is not a string: read it with getEndpointInput(event).body()",
-  );
-}
-
-/** The OUTPUT of a form body schema as `formData()` resolves to it: a new `FormData` of its fields, else the reader refuses. */
-function formOutput(output: unknown): FormData {
-  const form = output === undefined ? new FormData() : formOf(output);
-  if (form) return form;
-  throw new TypeError(
-    "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
-  );
-}
-
-/** A `FormData` of a plain object's fields: a list as a repeated field, an `undefined` field left out. `undefined` when a value is no string or `Blob`. */
-function formOf(output: unknown): FormData | undefined {
-  if (typeof output !== "object" || output === null) return undefined;
-  const prototype: unknown = Object.getPrototypeOf(output);
-  if (prototype !== Object.prototype && prototype !== null) return undefined;
-  const form = new FormData();
-  for (const [name, field] of Object.entries(output)) {
-    if (field === undefined) continue;
-    for (const value of Array.isArray(field) ? field : [field]) {
-      if (typeof value === "string") form.append(name, value);
-      else if (value instanceof Blob) form.append(name, value);
-      else return undefined;
-    }
-  }
-  return form;
 }
 
 /** Collects entries like h3's body parsers: a repeated key becomes an array of its values. */
 function collectEntries(entries: Iterable<[string, unknown]>): Record<string, unknown> {
-  const parsed = createRecord<unknown>();
+  const collected = createRecord<unknown>();
   for (const [key, value] of entries) {
-    const previous = parsed[key];
-    if (!Object.hasOwn(parsed, key)) parsed[key] = value;
+    const previous = collected[key];
+    if (!Object.hasOwn(collected, key)) collected[key] = value;
     else if (Array.isArray(previous)) previous.push(value);
-    else parsed[key] = [previous, value];
+    else collected[key] = [previous, value];
   }
-  return parsed;
+
+  return collected;
 }
+
+// #endregion

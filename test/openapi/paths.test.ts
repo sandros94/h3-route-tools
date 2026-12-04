@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { scanRoute, toOpenAPIPath, toOpenAPIPaths } from "../../src/openapi/paths.ts";
+import { defineEndpoint } from "../../src/index.ts";
+import {
+  scanRoute,
+  toOpenAPIPath,
+  toOpenAPIPaths,
+  toTemplateKey,
+} from "../../src/openapi/paths.ts";
+import { createGenerator } from "./generator.ts";
+
+const generate = createGenerator();
 
 describe("toOpenAPIPath", () => {
   it.each([
@@ -57,6 +66,7 @@ describe("toOpenAPIPath", () => {
       losses: [{ kind: "optional", param: "x" }],
     });
     expect(toOpenAPIPath("/book{s}?")).toEqual({ path: "/books", params: [], losses: [] });
+    expect(toOpenAPIPath("/a/:id{/:x}?").losses).toEqual([{ kind: "optional", param: "x" }]);
   });
 
   it("drops a trailing slash, which rou3 ignores", () => {
@@ -88,21 +98,6 @@ describe("toOpenAPIPath", () => {
         { kind: "catch-all", param: "0" },
       ],
     });
-  });
-
-  it("reads an optional lone param after text as an optional param, as rou3 does", () => {
-    expect(scanRoute("/a/*-{:x}?").templates).toEqual([
-      {
-        path: "/a/{0}-{x}",
-        route: "/a/*-{:x}?",
-        params: ["0", "x"],
-        losses: [
-          { kind: "unnamed", param: "0" },
-          { kind: "catch-all", param: "0" },
-          { kind: "optional", param: "x" },
-        ],
-      },
-    ]);
   });
 
   it("percent-encodes literal text as rou3 matches it, as a path literal takes only pchar", () => {
@@ -141,11 +136,25 @@ describe("toOpenAPIPaths", () => {
     ]);
     expect(toOpenAPIPaths("/book{s}?").map(({ path }) => path)).toEqual(["/books", "/book"]);
   });
+
+  it("lists the templates the generator documents a route at, each once", async () => {
+    const listIssues = defineEndpoint({ method: "GET", handler: () => [] });
+
+    const { document, diagnostics } = await generate([
+      { route: "/two/:a?/:b?", handler: listIssues },
+    ]);
+
+    expect(Object.keys(document.paths!)).toEqual(["/two", "/two/{a}", "/two/{a}/{b}"]);
+    expect(Object.keys(document.paths!).sort()).toEqual(
+      toOpenAPIPaths("/two/:a?/:b?")
+        .map(({ path }) => path)
+        .sort(),
+    );
+    expect(diagnostics.filter(({ code }) => code !== "missing-response")).toEqual([]);
+  });
 });
 
 describe("scanRoute", () => {
-  const paths = (route: string) => scanRoute(route).templates.map(({ path }) => path);
-
   it("templates a route without optional syntax once, as toOpenAPIPath does", () => {
     expect(scanRoute("/files/**:path")).toEqual({
       templates: [{ ...toOpenAPIPath("/files/**:path"), route: "/files/**:path" }],
@@ -161,9 +170,9 @@ describe("scanRoute", () => {
       ],
       captures: ["x"],
     });
-    expect(paths("/book{s}?")).toEqual(["/books", "/book"]);
-    expect(paths("/grp{/:x}?")).toEqual(["/grp/{x}", "/grp"]);
-    expect(paths("/a.b{.:ext}?")).toEqual(["/a.b.{ext}", "/a.b"]);
+    expect(toTemplatePaths("/book{s}?")).toEqual(["/books", "/book"]);
+    expect(toTemplatePaths("/grp{/:x}?")).toEqual(["/grp/{x}", "/grp"]);
+    expect(toTemplatePaths("/a.b{.:ext}?")).toEqual(["/a.b.{ext}", "/a.b"]);
     expect(scanRoute("/mul/:rest*").templates).toEqual([
       {
         path: "/mul/{rest}",
@@ -175,10 +184,26 @@ describe("scanRoute", () => {
     ]);
   });
 
+  it("reads an optional lone param after text as an optional param, as rou3 does", () => {
+    expect(scanRoute("/a/*-{:x}?").templates).toEqual([
+      {
+        path: "/a/{0}-{x}",
+        route: "/a/*-{:x}?",
+        params: ["0", "x"],
+        losses: [
+          { kind: "unnamed", param: "0" },
+          { kind: "catch-all", param: "0" },
+          { kind: "optional", param: "x" },
+        ],
+      },
+    ]);
+  });
+
   it("gives each expansion as a route rou3 reads back as it, an unnamed `(.*)` group included", () => {
     const { templates } = scanRoute("/x/:id(\\d+)(.*){/y}?");
+
     expect(templates.map(({ route }) => route)).toEqual(["/x/:id(\\d+)(.*)/y", "/x/:id(\\d+)(.*)"]);
-    for (const { path, route } of templates) expect(paths(route)).toEqual([path]);
+    for (const { path, route } of templates) expect(toTemplatePaths(route)).toEqual([path]);
   });
 
   it("keeps the first of the expansions sharing a template, as rou3 matches it", () => {
@@ -193,7 +218,7 @@ describe("scanRoute", () => {
   });
 
   it("reports a zero-width match within one rou3 node as a loss of its only template", () => {
-    expect(paths("/wild/**")).toEqual(["/wild/{_}"]);
+    expect(toTemplatePaths("/wild/**")).toEqual(["/wild/{_}"]);
     expect(
       scanRoute("/files/:path(.*)").templates.map(({ path, losses }) => [path, losses]),
     ).toEqual([["/files/{path}", [{ kind: "catch-all", param: "path" }]]]);
@@ -203,3 +228,15 @@ describe("scanRoute", () => {
     ]);
   });
 });
+
+describe("toTemplateKey", () => {
+  it("leaves the param names out of a template, so templates of the same paths share it", () => {
+    expect(toTemplateKey("/issues/{id}")).toBe("/issues/{}");
+    expect(toTemplateKey("/a/{x}.{ext}/{y}")).toBe("/a/{}.{}/{}");
+    expect(toTemplateKey("/issues")).toBe("/issues");
+  });
+});
+
+function toTemplatePaths(route: string): string[] {
+  return scanRoute(route).templates.map(({ path }) => path);
+}

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export default defineEndpoint({
   openapi: { tags: ["users"], summary: "Every user, to assign issues to" },
-  validate: { response: { 200: z.array(User), 401: ApiError } },
+  validate: { response: { 200: z.array(User), 401: APIError } },
 
   middleware: [signedIn],
 

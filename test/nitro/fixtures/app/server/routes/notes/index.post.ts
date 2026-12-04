@@ -8,7 +8,9 @@ export default defineEndpoint({
 
   handler: async (event) => {
     const { title } = await event.req.json();
+
     event.res.status = 201;
+
     return { id: notes.length + 1, title };
   },
 });

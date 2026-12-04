@@ -2,7 +2,8 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { expectTypeOf } from "vitest";
 
 export function checkClientSchemas() {
-  const { POST } = useEndpointSchemas("/api/orders");
+  const { POST } = getEndpointSchemas("/api/orders");
+
   expectTypeOf<
     StandardSchemaV1.InferInput<(typeof POST.body)["application/json"]>
   >().toEqualTypeOf<{
@@ -11,7 +12,8 @@ export function checkClientSchemas() {
   }>();
 
   // the shared params under ALL and merged into each method, the method file's DELETE beside them
-  const product = useEndpointSchemas("/api/catalog/:sku");
+  const product = getEndpointSchemas("/api/catalog/:sku");
+
   expectTypeOf<keyof typeof product>().toEqualTypeOf<"ALL" | "GET" | "PUT" | "DELETE">();
   expectTypeOf<StandardSchemaV1.InferOutput<typeof product.ALL.params>>().toEqualTypeOf<{
     sku: string;
@@ -21,7 +23,8 @@ export function checkClientSchemas() {
   }>();
 
   // every media type, the one whose schema imports a server util too
-  const notes = useEndpointSchemas("/api/notes");
+  const notes = getEndpointSchemas("/api/notes");
+
   expectTypeOf<keyof (typeof notes)["POST"]["body"]>().toEqualTypeOf<
     "application/json" | "application/x-stocked+json"
   >();
@@ -35,7 +38,7 @@ export function checkClientSchemas() {
   expectTypeOf(notes.POST.json).toEqualTypeOf<(typeof notes.POST.body)["application/json"]>();
 
   // @ts-expect-error /api/orders has no client schemas for GET
-  void useEndpointSchemas("/api/orders").GET;
+  void getEndpointSchemas("/api/orders").GET;
   // @ts-expect-error no endpoint has client schemas for /api/nope
-  void useEndpointSchemas("/api/nope");
+  void getEndpointSchemas("/api/nope");
 }

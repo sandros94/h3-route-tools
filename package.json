@@ -35,9 +35,15 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
     },
+    "./internal": {
+      "types": "./dist/internal.d.mts"
+    },
     "./fetch": {
       "types": "./dist/fetch/index.d.mts",
       "import": "./dist/fetch/index.mjs"
+    },
+    "./fetch/internal": {
+      "types": "./dist/fetch/internal.d.mts"
     },
     "./fetchdts": {
       "types": "./dist/fetchdts/index.d.mts",
@@ -47,9 +53,17 @@
       "types": "./dist/openapi/index.d.mts",
       "import": "./dist/openapi/index.mjs"
     },
+    "./openapi/internal": {
+      "types": "./dist/openapi/internal.d.mts",
+      "import": "./dist/openapi/internal.mjs"
+    },
     "./nitro": {
       "types": "./dist/nitro/index.d.mts",
       "import": "./dist/nitro/index.mjs"
+    },
+    "./nitro/internal": {
+      "types": "./dist/nitro/internal.d.mts",
+      "import": "./dist/nitro/internal.mjs"
     },
     "./nuxt": {
       "types": "./dist/nuxt/index.d.mts",

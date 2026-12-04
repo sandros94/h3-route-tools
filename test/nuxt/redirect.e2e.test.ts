@@ -1,34 +1,28 @@
-import { fileURLToPath } from "node:url";
-
 import { $fetch, createPage, fetch, setup } from "@nuxt/test-utils/e2e";
 import { describe, expect, it } from "vitest";
 
-function rendered(html: string): Record<string, string | undefined> {
-  return Object.fromEntries(
-    [...html.matchAll(/<p id="([\w-]+)">([^<]*)<\/p>/g)].map(([, id, text]) => [
-      id,
-      text?.replaceAll("&quot;", '"'),
-    ]),
-  );
-}
+import { FIXTURE_DIR, toParagraphs } from "./harness.ts";
 
 const ME = '{"session":null,"network":true}';
 
 describe("a declared 302 through Nuxt's $fetch and useFetch", async () => {
-  await setup({
-    rootDir: fileURLToPath(new URL("./fixtures/app", import.meta.url)),
-    browser: true,
-  });
+  await setup({ rootDir: FIXTURE_DIR, browser: true });
 
   it("answers the redirect on the wire", async () => {
     const html = await fetch("/api/go?kind=html", { redirect: "manual" });
+
     expect([html.status, html.headers.get("location")]).toEqual([302, "/api/me"]);
+
     const bare = await fetch("/api/go?kind=bare", { redirect: "manual" });
+
     expect([bare.status, await bare.text()]).toEqual([302, ""]);
   });
 
   it("resolves the redirect itself during SSR, whatever the redirect option", async () => {
-    const page = rendered(await $fetch<string>("/go", { headers: { accept: "text/html" } }));
+    const page = toDecodedParagraphs(
+      await $fetch<string>("/go", { headers: { accept: "text/html" } }),
+    );
+
     expect(page).toMatchObject({
       "ssr-html": "html-note",
       "ssr-bare": "undefined",
@@ -45,8 +39,10 @@ describe("a declared 302 through Nuxt's $fetch and useFetch", async () => {
 
   it("follows it in the browser, refetching an SSR result of undefined on hydration", async () => {
     const page = await createPage("/go");
+
     await page.waitForFunction(() => document.querySelector("#client-error"));
-    expect(rendered(await page.content())).toMatchObject({
+
+    expect(toDecodedParagraphs(await page.content())).toMatchObject({
       "ssr-html": "html-note",
       "ssr-usefetch-html": "html-note|undefined",
       "ssr-usefetch-bare": `${ME}|undefined`,
@@ -60,6 +56,14 @@ describe("a declared 302 through Nuxt's $fetch and useFetch", async () => {
       "client-stay": 'string:200:false:{"stayed":true}',
       "client-error": "thrown:FetchError:undefined:undefined:undefined",
     });
+
     await page.close();
   });
 });
+
+/** The paragraphs of a page, as `toParagraphs` reads them, their `&quot;` decoded. */
+function toDecodedParagraphs(html: string): Record<string, string | undefined> {
+  return Object.fromEntries(
+    Object.entries(toParagraphs(html)).map(([id, text]) => [id, text?.replaceAll("&quot;", '"')]),
+  );
+}

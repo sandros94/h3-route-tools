@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { loggedIn, user, clear } = useUserSession();
 
-async function logout() {
+async function logOut() {
   await clear();
   await navigateTo("/login");
 }
@@ -12,7 +12,7 @@ async function logout() {
     <NuxtLink to="/"><strong>Tracker</strong></NuxtLink>
     <nav v-if="loggedIn">
       <span>{{ user?.username }}</span>
-      <button type="button" @click="logout">Log out</button>
+      <button type="button" @click="logOut">Log out</button>
     </nav>
     <nav v-else>
       <NuxtLink to="/login">Log in</NuxtLink>

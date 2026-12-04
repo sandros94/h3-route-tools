@@ -3,8 +3,8 @@ import { useDatabase } from "nitro/database";
 import { redirect } from "nitro/h3";
 import { z } from "zod";
 
-import { ApiError } from "../utils/errors.ts";
-import { requireLink } from "../utils/links.ts";
+import { APIError } from "../utils/errors.ts";
+import { createLinkNotFoundError } from "../utils/links.ts";
 
 export default defineEndpoint({
   openapi: {
@@ -16,17 +16,33 @@ export default defineEndpoint({
     params: z.object({ slug: z.string() }),
     response: {
       302: { headers: z.object({ location: z.url() }), body: z.null() },
-      404: ApiError,
+      404: APIError,
     },
   },
 
   handler: async (event) => {
-    const link = await requireLink(getEndpointInput(event).params.slug);
+    const { slug } = getEndpointInput(event).params;
     const { headers } = event.req;
-    await useDatabase().sql`
-      INSERT INTO clicks (linkId, referrer, userAgent)
-      VALUES (${link.id}, ${headers.get("referer")}, ${headers.get("user-agent")})
-    `;
-    return redirect(link.target);
+
+    const target = await tryAddClick(slug, {
+      referrer: headers.get("referer"),
+      userAgent: headers.get("user-agent"),
+    });
+    if (target === undefined) throw createLinkNotFoundError(slug);
+
+    return redirect(target);
   },
 });
+
+/** Records a click on the link of a slug, resolving to the link's target, or `undefined` when there is no such link. */
+async function tryAddClick(
+  slug: string,
+  { referrer, userAgent }: { referrer: string | null; userAgent: string | null },
+): Promise<string | undefined> {
+  const { rows } = await useDatabase().sql<{ rows: { target: string }[] }> /* sql */ `
+    INSERT INTO clicks (linkId, referrer, userAgent)
+    SELECT id, ${referrer}, ${userAgent} FROM links WHERE slug = ${slug}
+    RETURNING (SELECT target FROM links WHERE links.id = clicks.linkId) AS target
+  `;
+  return rows[0]?.target;
+}

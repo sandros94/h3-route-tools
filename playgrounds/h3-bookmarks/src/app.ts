@@ -13,10 +13,15 @@ const Bookmark = z.object({
 });
 export type Bookmark = z.infer<typeof Bookmark>;
 
-const Tags = z.array(z.string().trim().toLowerCase().min(1).max(32)).max(10);
+const Tag = z.string().trim().toLowerCase().min(1).max(32);
+const Tags = z.array(Tag).max(10);
 
+/** The filters of the list: the tags a bookmark holds every one of, a single one arriving as a string, a text and a page size. */
 const BookmarkFilter = z.object({
-  tag: z.string().optional(),
+  tag: z
+    .union([Tag, z.array(Tag)])
+    .transform((tag) => (typeof tag === "string" ? [tag] : tag))
+    .optional(),
   q: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -32,61 +37,80 @@ export type NewBookmark = z.infer<typeof NewBookmark>;
 const BookmarkPatch = z.object({ title: z.string().max(200), tags: Tags }).partial();
 export type BookmarkPatch = z.infer<typeof BookmarkPatch>;
 
-const bookmarks = () => env.BOOKMARKS.getByName("default");
-
-function found(bookmark: Bookmark | undefined, id: number): Bookmark {
-  if (!bookmark) throw HTTPError.status(404, "Not Found", { message: `No bookmark ${id}` });
-  return bookmark;
-}
-
-const collection = defineEndpoint({
-  get: {
-    validate: { query: BookmarkFilter, response: z.array(Bookmark) },
-    handler: (event) => bookmarks().list(getEndpointInput(event).query),
-  },
-  post: {
-    validate: { body: NewBookmark, response: { 201: Bookmark } },
-    handler: async (event) => {
-      const input = await event.req.json();
-      const bookmark = await bookmarks().add(input);
-      if (!bookmark) {
-        throw HTTPError.status(409, "Conflict", { message: `${input.url} is already bookmarked` });
-      }
-      event.res.status = 201;
-      return bookmark;
+const routes = defineEndpoints({
+  "/bookmarks": defineEndpoint({
+    get: {
+      validate: { query: BookmarkFilter, response: z.array(Bookmark) },
+      handler: (event) => getBookmarkStore().list(getEndpointInput(event).query),
     },
-  },
+    post: {
+      validate: { body: NewBookmark, response: { 201: Bookmark } },
+      handler: async (event) => {
+        const newBookmark = await event.req.json();
+
+        const bookmark = await getBookmarkStore().add(newBookmark);
+
+        if (!bookmark) {
+          const { url } = newBookmark;
+          throw HTTPError.status(409, "Conflict", { message: `${url} is already bookmarked` });
+        }
+
+        event.res.status = 201;
+
+        return bookmark;
+      },
+    },
+  }),
+  "/bookmarks/:id": defineEndpoint({
+    validate: { params: z.object({ id: z.coerce.number().int().positive() }) },
+
+    get: {
+      validate: { response: Bookmark },
+      handler: async (event) => {
+        const { id } = getEndpointInput(event).params;
+
+        const bookmark = await getBookmarkStore().get(id);
+        if (!bookmark) throw createNotFoundError(id);
+
+        return bookmark;
+      },
+    },
+    patch: {
+      validate: { body: BookmarkPatch, response: Bookmark },
+      handler: async (event) => {
+        const { id } = getEndpointInput(event).params;
+        const patch = await event.req.json();
+
+        const bookmark = await getBookmarkStore().update(id, patch);
+        if (!bookmark) throw createNotFoundError(id);
+
+        return bookmark;
+      },
+    },
+    delete: {
+      handler: async (event) => {
+        const { id } = getEndpointInput(event).params;
+
+        if (!(await getBookmarkStore().remove(id))) throw createNotFoundError(id);
+
+        return noContent();
+      },
+    },
+  }),
 });
-
-const item = defineEndpoint({
-  validate: { params: z.object({ id: z.coerce.number().int().positive() }) },
-
-  get: {
-    validate: { response: Bookmark },
-    handler: async (event) => {
-      const { id } = getEndpointInput(event).params;
-      return found(await bookmarks().get(id), id);
-    },
-  },
-  patch: {
-    validate: { body: BookmarkPatch, response: Bookmark },
-    handler: async (event) => {
-      const { id } = getEndpointInput(event).params;
-      return found(await bookmarks().update(id, await event.req.json()), id);
-    },
-  },
-  delete: {
-    handler: async (event) => {
-      const { id } = getEndpointInput(event).params;
-      if (!(await bookmarks().remove(id))) found(undefined, id);
-      return noContent();
-    },
-  },
-});
-
-const routes = defineEndpoints({ "/bookmarks": collection, "/bookmarks/:id": item });
+/** The routes of the app, for a typed client: `createEndpointFetch<AppRoutes>()`. */
+export type AppRoutes = InferRoutes<typeof routes>;
 
 export const app = new H3().register(routes);
 
-/** The routes of the app, for a typed client: `createEndpointFetch<AppRoutes>()`. */
-export type AppRoutes = InferRoutes<typeof routes>;
+// #region internal
+
+function getBookmarkStore() {
+  return env.BOOKMARKS.getByName("default");
+}
+
+function createNotFoundError(id: number): HTTPError {
+  return HTTPError.status(404, "Not Found", { message: `No bookmark ${id}` });
+}
+
+// #endregion

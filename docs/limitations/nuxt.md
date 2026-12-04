@@ -28,7 +28,7 @@ Nuxt's request type extractors receive no method, so they read a method file's e
 
 ## Error bodies of method files in Nuxt's route types
 
-Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file whose endpoint declares error responses (400 and up), a route holding only their bodies as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
+Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file, a route holding only its endpoint's error bodies (400 and up, declared and implicit) as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
 
 - `useFetch` types its `error` as `NuxtError<unknown>` in every one of Nuxt's `UseFetch` overloads, never by `TypedServerError`.
 - Nuxt's route types carry the error bodies of method files only through the module's augmentation, since the `server:routes` hook reports none.
@@ -71,9 +71,9 @@ With rspack, the modules of Nuxt's build dir live under `node_modules/.virtual/`
 - **Instead:** import the name explicitly in the endpoint file, such as `import { NoteText } from "~~/shared/utils/notes"`.
 - **Upstream:** Nuxt's auto-import transform reaching the modules of its build dir under rspack, as its default `imports.transform.include` does under Vite and webpack.
 
-## `useEndpointSchemas` in a `.vue` file with `>` in a `<script>` attribute
+## `getEndpointSchemas` in a `.vue` file with `>` in a `<script>` attribute
 
-The module finds the `<script>` blocks of a `.vue` file as Nuxt does, ending the opening tag at its first `>`. A `>` inside an attribute value, as in `generic="T extends Record<string, unknown>"`, cuts the tag short, so the block cannot be parsed and a `.vue` file using `useEndpointSchemas` fails the build.
+The module finds the `<script>` blocks of a `.vue` file as Nuxt does, ending the opening tag at its first `>`. A `>` inside an attribute value, as in `generic="T extends Record<string, unknown>"`, cuts the tag short, so the block cannot be parsed and a `.vue` file using `getEndpointSchemas` fails the build.
 
 - **Instead:** keep `>` out of the attribute, such as with a type alias: `generic="T extends Fields"`, with `type Fields = Record<string, unknown>` declared in a `<script lang="ts">` block.
 - **Upstream:** Nuxt's `SFC_SCRIPT_RE` reading quoted attribute values.

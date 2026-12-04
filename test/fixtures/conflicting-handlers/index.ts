@@ -10,10 +10,10 @@ import type { NitroEventHandler } from "nitro/types";
  * const nitro = await createNitro({ rootDir, handlers: conflictingHandlers });
  */
 export const conflictingHandlers: NitroEventHandler[] = [
-  { route: "/_conflict/:id", method: "GET", handler: fixture("./conflict-get.ts") },
-  { route: "/_conflict/:key", method: "POST", handler: fixture("./conflict-post.ts") },
+  { route: "/_conflict/:id", method: "GET", handler: resolveHandlerPath("./conflict-get.ts") },
+  { route: "/_conflict/:key", method: "POST", handler: resolveHandlerPath("./conflict-post.ts") },
 ];
 
-function fixture(path: string): string {
+function resolveHandlerPath(path: string): string {
   return fileURLToPath(new URL(path, import.meta.url));
 }

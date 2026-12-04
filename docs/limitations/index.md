@@ -54,6 +54,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 - [Our choices](#our-choices)
   - [Concrete paths that may or may not reach a route](#concrete-paths-that-may-or-may-not-reach-a-route)
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
+  - [Errors are the platform's](#errors-are-the-platforms)
   - [A validated body is read through the request](#a-validated-body-is-read-through-the-request)
   - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
   - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
@@ -71,7 +72,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 
 ### Concrete paths that may or may not reach a route
 
-Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing, with a message naming the route. It refuses as well a path whose type holds a hole (`` `/c/${id}` `` with `id: string`) that may also be a static segment of a route the request reaches first (`/c/search`). The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
+Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`), an unnamed capture (`/n/(\d+)`), several captures or text in one segment (`/f/:name.:ext`), an escape (`\:`), or segments after a catch-all (`/**/_payload.json`). The typed client refuses a concrete path that such a route may reach, instead of guessing, with a message naming the route. The refusal is type-level only: a call that bypasses the types still sends the request. Pattern calls still work, and a pattern call of a route with an escape and no params (`/a\:b`) takes `routerParams: {}`. The fetchdts projection lands such a route on its node and leaves the match to fetchdts.
 
 ```ts
 await $fetch("/u/:id(\\d+)", { routerParams: { id: 12 } }); // typed
@@ -81,6 +82,18 @@ await $fetch("/u/12"); // type error: '/u/12' may or may not match '/u/:id(\d+)'
 ### Bodies are decoded as UTF-8
 
 Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors h3 and the Fetch spec. A `charset` parameter in `content-type` is not used to decode.
+
+### Media type keys are lowercase
+
+Media types are case-insensitive, and h3 reads a request's `content-type` lowercase. A media type key of `validate.body`, `raw.body` or `raw.response` is declared lowercase, so the endpoint, its client, its OpenAPI document and the Nuxt client schemas spell it one way. `defineEndpoint` refuses another case, as a type error and a `TypeError`.
+
+- **Instead:** write `application/json`, not `Application/JSON`.
+
+### Errors are the platform's
+
+The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and Nuxt do: a `TypeError` for a misuse (an endpoint definition, a client call, an option), an `Error` for a failed build step, and h3's `HTTPError` for a refused request. There is no error class or code of the library's own. A misuse names what it found and the remedy in its message, and an error re-thrown from an upstream carries it as `cause`.
+
+- **Instead:** tell a failed request apart with `instanceof FetchError` (ofetch) or `HTTPError.isError` (h3).
 
 ### A validated body is read through the request
 
@@ -148,7 +161,7 @@ A `body` shortcut (`json`, `formData`, `text`) whose schema is left out is left 
 
 A type a schema references with a labelled tuple member (`[session: string]`) reads the label as a value reference, as oxc-walker does: the schema keeps the import or top-level declaration of the same name, or, without one, gets a dev check for it as a name the file does not import.
 
-An endpoint it cannot read at all still serves its route, with no schemas: `useEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.
+An endpoint it cannot read at all still serves its route, with no schemas: `getEndpointSchemas` warns at the call, and the methods it serves have none. A record whose paths it cannot read, such as one imported from another file, fails the build at a call for any path under it, as the extraction cannot know whether the record serves it.
 
 - **Instead:** write `validate` inline or in a top-level `const` of the endpoint file, declare the schemas it references at the top level of the file or in `shared/`, and import what they use explicitly. Define a record's endpoints and nested records in the record's own file.
 - **Instead:** name a tuple member's label apart from the file's imports and top-level declarations, or leave it unlabelled.
@@ -171,6 +184,6 @@ The client schemas modules are ordinary app code, which the builder and Nuxt bui
 - a package is the copy the app resolves
 - a `shared/utils` auto-import is the same module on both sides
 - a composable both sides auto-import, such as `useRuntimeConfig`, is the app's, so it reads only the public runtime config
-- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser. The schemas module throws when it loads, so a page using that route's schemas fails to load, as the same code would in a component. A server auto-import gets a build warning at each `useEndpointSchemas` call of the route, and during dev the console names any such name. `nuxi typecheck` does not catch it: Nuxt types the server auto-imports in the app too
+- a server-only auto-import or global, such as a `server/utils` export, `process` or `Buffer`, is not defined in the browser. The schemas module throws when it loads, so a page using that route's schemas fails to load, as the same code would in a component. A server auto-import gets a build warning at each `getEndpointSchemas` call of the route, and during dev the console names any such name. `nuxi typecheck` does not catch it: Nuxt types the server auto-imports in the app too
 
 - **Instead:** keep the input schemas to values the browser has, import what they use from `shared/`, and validate the rest in the handler.

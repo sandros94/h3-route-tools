@@ -166,7 +166,8 @@ const imports = defineEndpoint({
 
 What a request gets when it does not match:
 
-- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.
+- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues` (`ValidationErrorWire`), and when the body cannot be read as its media type, without `data` (`InvalidBodyErrorWire`).
+- The error `validate.onError` returns instead of a failed schema's `400`. Declare its status under `validate.response` to type it in the client and document it.
 - `415` for a body media type the endpoint does not declare, or a body without `content-type`.
 - `405` with an `Allow` header for a method the endpoint does not declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas reject, or a plain value for a status `validate.response` declares no body schema for. The issues stay on the server.
@@ -215,7 +216,7 @@ const issues = defineEndpoint({
 
 ## Typed client
 
-`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send. The request goes through ofetch as given.
+`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. A call is typed by the path it sends, a pattern's filled with its `routerParams`. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. A path with a hole (`` `/c/${id}` ``) is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, the options by all of them. `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send. The request goes through ofetch as given.
 
 ```ts
 import type { InferRoutes } from "h3-route-tools";
@@ -402,7 +403,7 @@ export default defineNuxtConfig({
 });
 ```
 
-It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared error bodies (400 and up) of every endpoint, method files (`orders.post.ts`) included.
+It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the error bodies (400 and up) of every endpoint, declared and implicit (the `400`, `415` and `500` it answers on its own), method files (`orders.post.ts`) included.
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus `autoImports`: `true` (default), `false`, or a list of names, and `experimental.clientSchemas`: `true` (default) or `false`.
 
@@ -452,7 +453,7 @@ Validate a form in the browser with the same schemas your endpoint validates on 
 
 ```vue
 <script setup lang="ts">
-const { POST } = useEndpointSchemas("/api/issues");
+const { POST } = getEndpointSchemas("/api/issues");
 const schema = POST.json;
 const form = reactive({ title: "", priority: 1 });
 const issues = ref<readonly { message: string }[]>([]);
@@ -465,11 +466,11 @@ async function submit() {
 </script>
 ```
 
-`useEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, ...), each with the `params`, `query`, `headers` and `body` its endpoint validates. `json`, `formData` and `text` are the body schemas for what you send: the one the endpoint validates a plain object sent by `$fetch`, a `FormData` or a string with. Each is the schema itself, so a library's own API, such as Formisch on a valibot schema, works on it. A shortcut is missing when the endpoint answers that kind of body with `415`, or when its schema cannot be shipped (see below).
+`getEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, ...), each with the `params`, `query`, `headers` and `body` its endpoint validates. `json`, `formData` and `text` are the body schemas for what you send: the one the endpoint validates a plain object sent by `$fetch`, a `FormData` or a string with. Each is the schema itself, so a library's own API, such as Formisch on a valibot schema, works on it. A shortcut is missing when the endpoint answers that kind of body with `415`, or when its schema cannot be shipped (see below).
 
 `body` holds every body schema, keyed by media type, for the media types the shortcuts don't cover, such as `application/merge-patch+json` or `application/x-www-form-urlencoded`. A body declared as a single schema is under `application/json`. `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method. Pass the route's pattern as a string literal, such as `"/api/polls/:id"`: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other use fails the build.
 
-The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import is not available in the browser: a page calling `useEndpointSchemas` on that route fails to load, and the build warns at the call. Importing from a server route file fails the build.
+The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import is not available in the browser: a page calling `getEndpointSchemas` on that route fails to load, and the build warns at the call. Importing from a server route file fails the build.
 
 A schema the module cannot read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](./docs/limitations/nuxt.md)). The feature is experimental: `experimental.clientSchemas: false` turns it off.
 

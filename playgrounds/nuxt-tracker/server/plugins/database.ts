@@ -15,7 +15,7 @@ export default definePlugin(async () => {
       id INTEGER PRIMARY KEY,
       key TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
       ownerId INTEGER NOT NULL REFERENCES users (id),
       createdAt TEXT NOT NULL DEFAULT ${NOW}
     );
@@ -24,10 +24,10 @@ export default definePlugin(async () => {
       projectId INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
       number INTEGER NOT NULL,
       title TEXT NOT NULL,
-      body TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'open',
-      priority TEXT NOT NULL DEFAULT 'medium',
-      labels TEXT NOT NULL DEFAULT '[]',
+      priority TEXT NOT NULL,
+      labels TEXT NOT NULL,
       assigneeId INTEGER REFERENCES users (id) ON DELETE SET NULL,
       authorId INTEGER NOT NULL REFERENCES users (id),
       createdAt TEXT NOT NULL DEFAULT ${NOW},

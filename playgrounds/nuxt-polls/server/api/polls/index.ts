@@ -1,8 +1,10 @@
+import type { DatabaseSync } from "node:sqlite";
+
 import { useDatabase } from "nitro/database";
 import * as v from "valibot";
 
-/** A new poll: its question, its options and when it closes, a time in the future. */
-const PollBody = v.object({
+/** A new poll: its question, its options and when it closes, a time in the future, none for never. */
+const NewPoll = v.object({
   question: v.pipe(
     v.string(),
     v.trim(),
@@ -18,8 +20,8 @@ const PollBody = v.object({
         v.maxLength(100, "Keep the option to 100 characters"),
       ),
     ),
-    v.minLength(POLL_OPTIONS.min, `Give at least ${POLL_OPTIONS.min} options`),
-    v.maxLength(POLL_OPTIONS.max, `Give at most ${POLL_OPTIONS.max} options`),
+    v.minLength(POLL_OPTION_COUNT.min, `Give at least ${POLL_OPTION_COUNT.min} options`),
+    v.maxLength(POLL_OPTION_COUNT.max, `Give at most ${POLL_OPTION_COUNT.max} options`),
   ),
   closesAt: v.optional(
     v.pipe(
@@ -38,23 +40,48 @@ export default defineEndpoint({
   },
   post: {
     validate: {
-      body: PollBody,
+      body: NewPoll,
       response: { 201: Poll },
     },
     handler: async (event) => {
-      const { question, options, closesAt } = await event.req.json();
-      const db = useDatabase();
-      const { rows } = await db.sql<{ rows: { id: number }[] }> /* sql */ `
-        INSERT INTO polls (question, closesAt) VALUES (${question}, ${closesAt ?? null})
-        RETURNING id
-      `;
-      const { id } = rows[0]!;
-      await db.sql`
-        INSERT INTO pollOptions (pollId, position, label)
-        SELECT ${id}, key, value FROM json_each(${JSON.stringify(options)})
-      `;
+      const poll = await addPoll(await event.req.json());
       event.res.status = 201;
-      return requirePoll(id);
+
+      return poll;
     },
   },
 });
+
+/** Adds a poll with its options, open until it closes. */
+async function addPoll({ question, options, closesAt }: v.InferOutput<typeof NewPoll>) {
+  // nitro's `sqlite` connector is db0's `node-sqlite`, whose instance is a `node:sqlite` database
+  const db = (await useDatabase().getInstance()) as DatabaseSync;
+
+  // A transaction with no `await` inside: no other request writes in between
+  db.exec("BEGIN");
+  try {
+    const { id, createdAt } = db
+      .prepare("INSERT INTO polls (question, closesAt) VALUES (?, ?) RETURNING id, createdAt")
+      .get(question, closesAt ?? null) as { id: number; createdAt: string };
+    const added = db
+      .prepare(
+        "INSERT INTO pollOptions (pollId, position, label) SELECT ?, key, value FROM json_each(?) RETURNING position, label, votes",
+      )
+      .all(id, JSON.stringify(options)) as { position: number; label: string; votes: number }[];
+    db.exec("COMMIT");
+
+    return {
+      id,
+      question,
+      options: added
+        .sort((a, b) => a.position - b.position)
+        .map(({ label, votes }) => ({ label, votes })),
+      status: "open" as const,
+      closesAt: closesAt ?? null,
+      createdAt,
+    };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}

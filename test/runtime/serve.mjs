@@ -1,3 +1,7 @@
+/*
+ * Serves the app of `app.mjs` on 127.0.0.1 at the port in `PORT` and prints `READY <url>` once
+ * it listens. `matrix.mjs` runs it on node, bun and deno: `PORT=3000 node test/runtime/serve.mjs`.
+ */
 import { serve } from "h3";
 
 import { app } from "./app.mjs";

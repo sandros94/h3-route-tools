@@ -1,22 +1,8 @@
 import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
 import { HTTPError } from "nitro/h3";
-import type { Middleware } from "nitro/h3";
+import type { H3Event, Middleware } from "nitro/h3";
 import { useRuntimeConfig } from "nitro/runtime-config";
 import * as v from "valibot";
-
-const tag =
-  (name: string): Middleware =>
-  (event) => {
-    event.res.headers.append("x-middleware", name);
-  };
-
-/** Admits the service calls carrying the API token the deployment sets in `NITRO_ADMIN_TOKEN`. */
-const requireAdmin: Middleware = (event) => {
-  const { adminToken } = useRuntimeConfig();
-  if (!adminToken || event.req.headers.get("authorization") !== `Bearer ${adminToken}`) {
-    throw HTTPError.status(401, "Unauthorized", { message: "Admin token required" });
-  }
-};
 
 export default defineEndpoints(
   {
@@ -40,8 +26,24 @@ export default defineEndpoints(
           handler: (event) => getEndpointInput(event).params.value,
         }),
       },
-      { middleware: [tag("admin"), requireAdmin] },
+      { middleware: [createTraceMiddleware("admin"), assertAdmin] },
     ),
   },
-  { middleware: [tag("api")] },
+  { middleware: [createTraceMiddleware("api")] },
 );
+
+/** Creates a middleware appending `name` to the `x-middleware` response header. */
+function createTraceMiddleware(name: string): Middleware {
+  return (event) => {
+    event.res.headers.append("x-middleware", name);
+  };
+}
+
+/** Admits the service calls carrying the API token the deployment sets in `NITRO_ADMIN_TOKEN`. */
+function assertAdmin(event: H3Event): void {
+  const { adminToken } = useRuntimeConfig();
+
+  if (!adminToken || event.req.headers.get("authorization") !== `Bearer ${adminToken}`) {
+    throw HTTPError.status(401, "Unauthorized", { message: "Admin token required" });
+  }
+}

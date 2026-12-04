@@ -14,53 +14,7 @@ import type {
 } from "nuxt/app";
 import type { MaybeRefOrGetter } from "vue";
 
-declare const client: EndpointFetch<EndpointRoutes>;
-
-type Args<P extends string, M extends FetchMethodName> = Parameters<typeof client<P, M>>;
-
-type Data<P extends string, M extends FetchMethodName> = Awaited<ReturnType<typeof client<P, M>>>;
-
-type Raw<P extends string, M extends FetchMethodName, E extends boolean> = Awaited<
-  ReturnType<typeof client.raw<P, M, "json", E>>
->;
-
-type Bodies<R> = R extends { readonly _data?: infer D } ? D : never;
-
-// A followed redirect fails with the error of its target, of any body
-type ErrorData<P extends string, M extends FetchMethodName> = [
-  Extract<Raw<P, M, false>, { readonly redirected: true }>,
-] extends [never]
-  ? Bodies<Exclude<Raw<P, M, true>, Raw<P, M, false>>> extends infer D
-    ? [D] extends [never]
-      ? unknown
-      : D
-    : never
-  : unknown;
-
-type Reactive<T> = {
-  [K in keyof T]: K extends "routerParams"
-    ? MaybeRefOrGetter<{ [N in keyof T[K]]: MaybeRefOrGetter<T[K][N]> }>
-    : T[K] extends (...args: never[]) => unknown
-      ? T[K]
-      : MaybeRefOrGetter<T[K]>;
-};
-
-type Tail<T> = T extends [unknown, ...infer Rest] ? Rest : never;
-
-type OptionArgs<Rest, Extra> = Rest extends [options: infer O]
-  ? [options: Reactive<O> & Extra]
-  : Rest extends [options?: infer O]
-    ? [options?: Reactive<NonNullable<O>> & Extra]
-    : never;
-
-type ComposableOptions<
-  P extends string,
-  M extends FetchMethodName,
-  DataT,
-  PickKeys extends KeysOf<DataT>,
-  DefaultT,
-> = Omit<AsyncDataOptions<Data<P, M>, DataT, PickKeys, DefaultT>, "watch"> &
-  Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: M; $fetch?: FetchInstance };
+declare const endpointFetch: EndpointFetch<EndpointRoutes>;
 
 /**
  * `useEndpointFetch` typed by the endpoint client. The path is a route pattern, which requires its `routerParams` and refuses unknown ones, or a concrete path, also as a ref or a getter. `QUERY` is accepted, and `error.value.data` is typed by the route's error responses. The options are the endpoint client's call options, each a value, a ref or a getter, with Nuxt's `useFetch` data options.
@@ -70,15 +24,23 @@ type ComposableOptions<
  */
 export interface EndpointUseFetch {
   <
-    const P extends string,
-    const M extends FetchMethodName = "GET",
-    DataT = Data<P, M>,
-    PickKeys extends KeysOf<DataT> = KeysOf<DataT>,
-    DefaultT = undefined,
+    const TPath extends string,
+    const TMethod extends FetchMethodName = "GET",
+    TData = ResponseData<TPath, TMethod>,
+    TPickKeys extends KeysOf<TData> = KeysOf<TData>,
+    TDefault = undefined,
   >(
-    path: MaybeRefOrGetter<P extends Args<P, M>[0] ? P : Args<P, M>[0]>,
-    ...options: OptionArgs<Tail<Args<P, M>>, ComposableOptions<P, M, DataT, PickKeys, DefaultT>>
-  ): AsyncData<PickFrom<DataT, PickKeys> | DefaultT, NuxtError<ErrorData<P, M>> | undefined>;
+    path: MaybeRefOrGetter<
+      TPath extends ClientArgs<TPath, TMethod>[0] ? TPath : ClientArgs<TPath, TMethod>[0]
+    >,
+    ...options: OptionArgs<
+      Tail<ClientArgs<TPath, TMethod>>,
+      ComposableOptions<TPath, TMethod, TData, TPickKeys, TDefault>
+    >
+  ): AsyncData<
+    PickFrom<TData, TPickKeys> | TDefault,
+    NuxtError<ErrorData<TPath, TMethod>> | undefined
+  >;
 }
 
 /**
@@ -88,3 +50,61 @@ export interface EndpointUseFetch {
  * const { data } = await useEndpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });
  */
 export declare const useEndpointFetch: EndpointUseFetch;
+
+// #region internal
+
+type ClientArgs<TPath extends string, TMethod extends FetchMethodName> = Parameters<
+  typeof endpointFetch<TPath, TMethod>
+>;
+
+type ResponseData<TPath extends string, TMethod extends FetchMethodName> = Awaited<
+  ReturnType<typeof endpointFetch<TPath, TMethod>>
+>;
+
+type RawResponse<
+  TPath extends string,
+  TMethod extends FetchMethodName,
+  TIgnoreResponseError extends boolean,
+> = Awaited<ReturnType<typeof endpointFetch.raw<TPath, TMethod, "json", TIgnoreResponseError>>>;
+
+type ResponseBodies<TResponses> = TResponses extends { readonly _data?: infer D } ? D : never;
+
+// A followed redirect fails with the error of its target, of any body
+type ErrorData<TPath extends string, TMethod extends FetchMethodName> = [
+  Extract<RawResponse<TPath, TMethod, false>, { readonly redirected: true }>,
+] extends [never]
+  ? ResponseBodies<
+      Exclude<RawResponse<TPath, TMethod, true>, RawResponse<TPath, TMethod, false>>
+    > extends infer D
+    ? [D] extends [never]
+      ? unknown
+      : D
+    : never
+  : unknown;
+
+type ReactiveOptions<T> = {
+  [K in keyof T]: K extends "routerParams"
+    ? MaybeRefOrGetter<{ [N in keyof T[K]]: MaybeRefOrGetter<T[K][N]> }>
+    : T[K] extends (...args: never[]) => unknown
+      ? T[K]
+      : MaybeRefOrGetter<T[K]>;
+};
+
+type Tail<T> = T extends [unknown, ...infer Rest] ? Rest : never;
+
+type OptionArgs<TRest, TExtra> = TRest extends [options: infer O]
+  ? [options: ReactiveOptions<O> & TExtra]
+  : TRest extends [options?: infer O]
+    ? [options?: ReactiveOptions<NonNullable<O>> & TExtra]
+    : never;
+
+type ComposableOptions<
+  TPath extends string,
+  TMethod extends FetchMethodName,
+  TData,
+  TPickKeys extends KeysOf<TData>,
+  TDefault,
+> = Omit<AsyncDataOptions<ResponseData<TPath, TMethod>, TData, TPickKeys, TDefault>, "watch"> &
+  Pick<UseFetchOptions<unknown>, "key" | "watch"> & { method?: TMethod; $fetch?: FetchInstance };
+
+// #endregion

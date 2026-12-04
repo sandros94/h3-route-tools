@@ -1,18 +1,20 @@
 <script setup lang="ts">
 const route = useRoute();
 const sku = ref(String(route.query.sku ?? "mug"));
+
 const requests = useState("product:requests", () => 0);
-const count = () => {
+
+function countRequest() {
   if (import.meta.client) requests.value++;
-};
+}
 
 const { data: product } = useEndpointFetch("/api/catalog/:sku", {
   routerParams: { sku },
-  onRequest: count,
+  onRequest: countRequest,
 });
 const { data: twin } = useEndpointFetch("/api/catalog/:sku", {
   routerParams: () => ({ sku: sku.value }),
-  onRequest: count,
+  onRequest: countRequest,
 });
 
 const nuxtApp = useNuxtApp();

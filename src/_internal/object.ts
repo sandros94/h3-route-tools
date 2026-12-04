@@ -15,10 +15,10 @@ export function createRecord<V>(entries: Iterable<readonly [string, V]> = []): R
  * A copy of an object without its `undefined` properties.
  *
  * @example
- * defined({ a: 1, b: undefined }); // { a: 1 }
+ * withoutUndefined({ a: 1, b: undefined }); // { a: 1 }
  */
-export function defined<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
+export function withoutUndefined<T extends object>(object: T): T {
+  return Object.fromEntries(Object.entries(object).filter(([, entry]) => entry !== undefined)) as T;
 }
 
 /**

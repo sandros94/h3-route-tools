@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { TypedFetchOptions } from "nuxt/app";
+
 const route = useRoute("projects-key-issues-number");
 const routerParams = computed(() => ({ key: route.params.key, number: route.params.number }));
 const { user } = useUserSession();
@@ -8,21 +10,28 @@ const { data: comments, refresh: refreshComments } = useEndpointFetch(
   "/api/projects/:key/issues/:number/comments",
   { routerParams },
 );
-const [{ data: project, error: projectFailed }, { data: issue, error: issueFailed }] =
+const [{ data: project, error: projectError }, { data: issue, error: issueError }] =
   await Promise.all([
     useEndpointFetch("/api/projects/:key", {
       routerParams: computed(() => ({ key: route.params.key })),
     }),
     useEndpointFetch("/api/projects/:key/issues/:number", { routerParams }),
   ]);
-const failed = projectFailed.value ?? issueFailed.value;
-if (failed)
-  throw createError({ status: failed.status, statusText: failed.statusText, fatal: true });
+const fetchError = projectError.value ?? issueError.value;
 
-const editing = ref(false);
-const edit = reactive({
+if (fetchError) {
+  throw createError({ status: fetchError.status, statusText: fetchError.statusText, fatal: true });
+}
+
+// The author edits the title and body and closes or reopens the issue, the owner of the project edits anything
+const isOwner = computed(() => project.value?.owner === user.value?.username);
+const isAuthor = computed(() => issue.value?.author === user.value?.username);
+
+const isEditing = ref(false);
+const draft = reactive({
   title: "",
   body: "",
+  status: "open" as IssueStatus,
   priority: "medium" as IssuePriority,
   labels: "",
   assignee: "",
@@ -31,50 +40,54 @@ const error = ref<string>();
 
 function startEditing() {
   if (!issue.value) return;
-  const { title, body, priority, labels, assignee } = issue.value;
-  Object.assign(edit, {
+  const { title, body, status, priority, labels, assignee } = issue.value;
+
+  Object.assign(draft, {
     title,
     body,
+    status,
     priority,
     labels: labels.join(", "),
     assignee: assignee ?? "",
   });
-  editing.value = true;
+  isEditing.value = true;
 }
 
-type Patch = NonNullable<
-  Parameters<typeof $endpointFetch<"/api/projects/:key/issues/:number", "PATCH">>[1]
->["body"];
+type IssuePatch = NonNullable<
+  TypedFetchOptions<"/api/projects/:key/issues/:number", "patch">["body"]
+>;
 
-async function save(patch: Patch) {
-  const res = await $endpointFetch.raw("/api/projects/:key/issues/:number", {
+async function save(patch: IssuePatch) {
+  const response = await $endpointFetch.raw("/api/projects/:key/issues/:number", {
     method: "PATCH",
     routerParams: routerParams.value,
     body: patch,
     ignoreResponseError: true,
   });
-  if (res.status !== 200) {
-    error.value = res._data?.message;
+
+  if (response.status !== 200) {
+    error.value = response._data?.message;
     return;
   }
-  issue.value = res._data!;
+
+  issue.value = response._data!;
   error.value = undefined;
-  editing.value = false;
+  isEditing.value = false;
 }
 
-function saveEdit() {
+function saveDraft() {
+  if (!isOwner.value) return save({ title: draft.title, body: draft.body });
+
   return save({
-    ...edit,
-    labels: edit.labels
-      .split(",")
-      .map((label) => label.trim())
-      .filter(Boolean),
-    assignee: edit.assignee || null,
+    ...draft,
+    labels: splitLabels(draft.labels),
+    assignee: draft.assignee || null,
   });
 }
 
-async function remove() {
+async function removeIssue() {
   if (!confirm("Delete this issue?")) return;
+
   await $endpointFetch("/api/projects/:key/issues/:number", {
     method: "DELETE",
     routerParams: routerParams.value,
@@ -83,25 +96,60 @@ async function remove() {
 }
 
 // A comment is plain text, checked with the endpoint's own schema before sending it
-const commentSchemas = useEndpointSchemas("/api/projects/:key/issues/:number/comments");
+const commentSchemas = getEndpointSchemas("/api/projects/:key/issues/:number/comments");
 const commentError = ref<string>();
+
+const editedComment = reactive({ id: 0, body: "" });
+const editedCommentSchemas = getEndpointSchemas("/api/projects/:key/issues/:number/comments/:id");
 
 async function addComment(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
 
-  const result = await commentSchemas.POST.text["~standard"].validate(
+  const validation = await commentSchemas.POST.text["~standard"].validate(
     String(new FormData(form).get("body")),
   );
-  commentError.value = result.issues?.[0]?.message;
-  if (result.issues) return;
+  commentError.value = validation.issues?.[0]?.message;
+  if (validation.issues) return;
+
   await $endpointFetch("/api/projects/:key/issues/:number/comments", {
     method: "POST",
     routerParams: routerParams.value,
     headers: { "content-type": "text/plain" },
-    body: result.value,
+    body: validation.value,
   });
   form.reset();
+  await refreshComments();
+}
+
+function editComment({ id, body }: { id: number; body: string }) {
+  Object.assign(editedComment, { id, body });
+}
+
+async function saveComment() {
+  const validation = await editedCommentSchemas.PATCH.text["~standard"].validate(
+    editedComment.body,
+  );
+  commentError.value = validation.issues?.[0]?.message;
+  if (validation.issues) return;
+
+  await $endpointFetch("/api/projects/:key/issues/:number/comments/:id", {
+    method: "PATCH",
+    routerParams: { ...routerParams.value, id: editedComment.id },
+    headers: { "content-type": "text/plain" },
+    body: validation.value,
+  });
+  editedComment.id = 0;
+  await refreshComments();
+}
+
+async function removeComment(id: number) {
+  if (!confirm("Delete this comment?")) return;
+
+  await $endpointFetch("/api/projects/:key/issues/:number/comments/:id", {
+    method: "DELETE",
+    routerParams: { ...routerParams.value, id },
+  });
   await refreshComments();
 }
 </script>
@@ -112,7 +160,7 @@ async function addComment(event: SubmitEvent) {
       <NuxtLink :to="`/projects/${project.key}`">{{ project.key }} · {{ project.name }}</NuxtLink>
     </p>
 
-    <template v-if="!editing">
+    <template v-if="!isEditing">
       <h1>{{ project.key }}-{{ issue.number }} {{ issue.title }}</h1>
       <p>
         {{ issue.status }} · {{ issue.priority }} · assigned to {{ issue.assignee ?? "nobody" }} ·
@@ -121,43 +169,71 @@ async function addComment(event: SubmitEvent) {
       </p>
       <p>{{ issue.body }}</p>
       <p>
-        <button type="button" @click="startEditing">Edit</button>
-        <button v-if="issue.status !== 'closed'" type="button" @click="save({ status: 'closed' })">
-          Close
-        </button>
-        <button v-else type="button" @click="save({ status: 'open' })">Reopen</button>
-        <button v-if="project.owner === user?.username" type="button" @click="remove">
-          Delete
-        </button>
+        <template v-if="isOwner || isAuthor">
+          <button type="button" @click="startEditing">Edit</button>
+          <button
+            v-if="issue.status !== 'closed'"
+            type="button"
+            @click="save({ status: 'closed' })"
+          >
+            Close
+          </button>
+          <button v-else type="button" @click="save({ status: 'open' })">Reopen</button>
+        </template>
+        <button v-if="isOwner" type="button" @click="removeIssue">Delete</button>
       </p>
     </template>
 
-    <form v-else @submit.prevent="saveEdit">
-      <input v-model="edit.title" placeholder="Title" required />
-      <textarea v-model="edit.body" placeholder="Description" />
-      <select v-model="edit.priority">
-        <option v-for="priority in ISSUE_PRIORITIES" :key="priority" :value="priority">
-          {{ priority }}
-        </option>
-      </select>
-      <select v-model="edit.assignee">
-        <option value="">nobody</option>
-        <option v-for="member in users" :key="member.id" :value="member.username">
-          {{ member.username }}
-        </option>
-      </select>
-      <input v-model="edit.labels" placeholder="Labels, comma separated" />
+    <form v-else @submit.prevent="saveDraft">
+      <input v-model="draft.title" placeholder="Title" required />
+      <textarea v-model="draft.body" placeholder="Description" />
+      <template v-if="isOwner">
+        <select v-model="draft.status">
+          <option v-for="status in ISSUE_STATUSES" :key="status" :value="status">
+            {{ status }}
+          </option>
+        </select>
+        <select v-model="draft.priority">
+          <option v-for="priority in ISSUE_PRIORITIES" :key="priority" :value="priority">
+            {{ priority }}
+          </option>
+        </select>
+        <select v-model="draft.assignee">
+          <option value="">nobody</option>
+          <option v-for="member in users" :key="member.id" :value="member.username">
+            {{ member.username }}
+          </option>
+        </select>
+        <input v-model="draft.labels" placeholder="Labels, comma separated" />
+      </template>
       <p>
         <button type="submit">Save</button>
-        <button type="button" @click="editing = false">Cancel</button>
+        <button type="button" @click="isEditing = false">Cancel</button>
       </p>
     </form>
     <p v-if="error" class="error">{{ error }}</p>
 
     <h2>Comments</h2>
     <article v-for="entry in comments" :key="entry.id">
-      <p><strong>{{ entry.author }}</strong> <small>{{ entry.createdAt }}</small></p>
-      <p>{{ entry.body }}</p>
+      <p>
+        <strong>{{ entry.author }}</strong> <small>{{ entry.createdAt }}</small>
+        <button v-if="entry.author === user?.username" type="button" @click="editComment(entry)">
+          Edit
+        </button>
+        <button
+          v-if="entry.author === user?.username || isOwner"
+          type="button"
+          @click="removeComment(entry.id)"
+        >
+          Delete
+        </button>
+      </p>
+      <form v-if="editedComment.id === entry.id" novalidate @submit.prevent="saveComment">
+        <textarea v-model="editedComment.body" />
+        <button type="submit">Save</button>
+        <button type="button" @click="editedComment.id = 0">Cancel</button>
+      </form>
+      <p v-else>{{ entry.body }}</p>
     </article>
     <form novalidate @submit.prevent="addComment">
       <textarea name="body" placeholder="Leave a comment" />

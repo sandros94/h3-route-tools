@@ -1,15 +1,13 @@
-import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { resolveModulePath } from "exsolve";
 import type { RoutePath } from "h3-route-tools";
 import type { Nitro } from "nitro/types";
+import { isAbsolute, resolve } from "pathe";
 import { resolveAlias } from "pathe/utils";
 
 import { resolveOptions } from "./options.ts";
 import type { RegisterEntry } from "./options.ts";
-
-const EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
 
 /**
  * A record of `routeTools.register` with its handler resolved: `specifier` is what the generated modules import, an absolute path or a package specifier, and `module` the virtual handler serving it.
@@ -30,8 +28,28 @@ export interface RegisteredRecord {
 }
 
 /**
+ * The extensions a module nitro loads may have, tried in order when a path names none.
+ *
+ * @example
+ * resolveModulePath(path, { extensions: MODULE_EXTENSIONS, try: true });
+ */
+export const MODULE_EXTENSIONS = [".ts", ".mts", ".js", ".mjs"];
+
+/**
+ * The records nitro registers, as its `routeTools.register` option lists them.
+ *
+ * @internal
+ * @example
+ * const records = resolveRegisteredRecords(nitro);
+ */
+export function resolveRegisteredRecords(nitro: Nitro): RegisteredRecord[] {
+  return resolveRecords(resolveOptions(nitro.options.routeTools).register, nitro.options);
+}
+
+/**
  * Resolves the handlers of `routeTools.register` entries, after nitro's `alias`: a path starting with `./` or `../` against `rootDir` and an absolute path as is, both with or without their extension, and anything else as a package specifier from `rootDir`. Throws when a handler does not resolve.
  *
+ * @internal
  * @example
  * const records = resolveRecords(register, { rootDir: nitro.options.rootDir, alias: nitro.options.alias });
  */
@@ -39,59 +57,54 @@ export function resolveRecords(
   register: readonly RegisterEntry[],
   { rootDir, alias = {} }: { rootDir: string; alias?: Record<string, string> },
 ): RegisteredRecord[] {
-  return register.map(({ route, handler }, i) => {
+  return register.map(({ route, handler }, index) => {
     const aliased = resolveAlias(handler, alias);
-    const path = isAbsolute(aliased) || /^\.\.?\//.test(aliased);
-    const resolved = resolveModulePath(path ? resolve(rootDir, aliased) : aliased, {
+    const isPath = isAbsolute(aliased) || /^\.\.?\//.test(aliased);
+
+    const resolved = resolveModulePath(isPath ? resolve(rootDir, aliased) : aliased, {
       from: pathToFileURL(`${rootDir}/`),
-      extensions: EXTENSIONS,
+      extensions: MODULE_EXTENSIONS,
       try: true,
     });
+
     if (!resolved) {
       const hint =
-        !path && resolveModulePath(resolve(rootDir, aliased), { extensions: EXTENSIONS, try: true })
+        !isPath &&
+        resolveModulePath(resolve(rootDir, aliased), { extensions: MODULE_EXTENSIONS, try: true })
           ? `: write a path as ./${aliased}`
           : "";
       throw new Error(
-        `routeTools.register[${i}].handler: '${handler}' does not resolve from ${rootDir}${hint}`,
+        `routeTools.register[${index}].handler: '${handler}' does not resolve from ${rootDir}${hint}`,
       );
     }
+
     return {
       route: route as RoutePath,
       handler,
-      specifier: path ? resolved : aliased,
-      module: `#route-tools/register/${i}`,
+      specifier: isPath ? resolved : aliased,
+      module: `#route-tools/register/${index}`,
     };
   });
-}
-
-/**
- * The records nitro registers, as its `routeTools.register` option lists them.
- *
- * @example
- * const records = registeredRecords(nitro);
- */
-export function registeredRecords(nitro: Nitro): RegisteredRecord[] {
-  return resolveRecords(resolveOptions(nitro.options.routeTools).register, nitro.options);
 }
 
 /**
  * The nitro route serving a record: every path under its prefix.
  *
  * @example
- * registerRoute({ route: "/api" }); // "/api/**"
+ * toRecordRoute({ route: "/api" }); // "/api/**"
  */
-export function registerRoute({ route }: Pick<RegisteredRecord, "route">): string {
+export function toRecordRoute({ route }: Pick<RegisteredRecord, "route">): string {
   return `${route === "/" ? "" : route}/**`;
 }
 
 /**
  * The module of the h3 app serving a record under its prefix, which throws when the module's default export is not a `defineEndpoints` record. Its `app` export holds the record under its prefix, as the generated types and the OpenAPI document describe it, and its default export mounts that app under nitro's `base` URL, where nitro's router serves the prefix.
  *
+ * @internal
  * @example
- * nitro.options.virtual[record.module] = () => registerHandler(record, { base: nitro.options.baseURL });
+ * nitro.options.virtual[record.module] = () => renderRecordHandler(record, { base: nitro.options.baseURL });
  */
-export function registerHandler(
+export function renderRecordHandler(
   { route, handler, specifier }: Pick<RegisteredRecord, "route" | "handler" | "specifier">,
   { base }: { base: string },
 ): string {
@@ -112,17 +125,17 @@ export default new H3().mount(${JSON.stringify(base)}, app);
 }
 
 /**
- * Serves each record on {@link registerRoute} from its virtual {@link registerHandler} module.
+ * Serves each record on {@link toRecordRoute} from its virtual {@link renderRecordHandler} module.
  *
  * @example
- * setupRegister(nitro, registeredRecords(nitro));
+ * setupRegister(nitro, resolveRegisteredRecords(nitro));
  */
 export function setupRegister(nitro: Nitro, records: readonly RegisteredRecord[]): void {
   for (const record of records) {
     nitro.options.virtual[record.module] = () =>
-      registerHandler(record, { base: nitro.options.baseURL });
+      renderRecordHandler(record, { base: nitro.options.baseURL });
     nitro.options.handlers.push({
-      route: registerRoute(record),
+      route: toRecordRoute(record),
       handler: record.module,
       lazy: true,
     });

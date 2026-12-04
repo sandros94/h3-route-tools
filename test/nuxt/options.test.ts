@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { nitroOptions, resolveModuleOptions } from "../../src/nuxt/options.ts";
+import { resolveModuleOptions, toNitroOptions } from "../../src/nuxt/options.ts";
+import type { AutoImportName, ModuleOptions } from "../../src/nuxt/options.ts";
 
 describe("resolveModuleOptions", () => {
   it("applies the defaults, building the document with `nuxt build`", () => {
     const options = resolveModuleOptions();
+
     expect(options.openapi).toBe(false);
     expect(options).not.toHaveProperty("types");
     expect(options).not.toHaveProperty("checks");
@@ -14,6 +16,7 @@ describe("resolveModuleOptions", () => {
         "useRequestEndpointFetch",
         "useEndpointFetch",
         "endpointClient",
+        "getEndpointSchemas",
         "useEndpointSchemas",
       ],
       server: ["defineEndpoint", "defineEndpoints", "getEndpointInput"],
@@ -68,32 +71,38 @@ describe("resolveModuleOptions", () => {
       "routeTools.openapi.failOn: 'warning' is not one of error, warn, never",
     );
   });
-});
 
-describe("autoImports", () => {
-  it("keeps the listed names, none for `false`", () => {
-    expect(
-      resolveModuleOptions({ autoImports: ["endpointClient", "defineEndpoint"] }).autoImports,
-    ).toEqual({ app: ["endpointClient"], server: ["defineEndpoint"] });
-    expect(resolveModuleOptions({ autoImports: false }).autoImports).toEqual({
-      app: [],
-      server: [],
+  it("refuses a registered record without a handler", () => {
+    expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
+      "routeTools.register[0].handler: is required",
+    );
+  });
+
+  describe("autoImports", () => {
+    it("keeps the listed names, none for `false`", () => {
+      expect(
+        resolveModuleOptions({ autoImports: ["endpointClient", "defineEndpoint"] }).autoImports,
+      ).toEqual({ app: ["endpointClient"], server: ["defineEndpoint"] });
+      expect(resolveModuleOptions({ autoImports: false }).autoImports).toEqual({
+        app: [],
+        server: [],
+      });
+    });
+
+    it("refuses unknown names and other values", () => {
+      expect(() =>
+        resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
+      ).toThrow(
+        "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, getEndpointSchemas, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
+      );
+      expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
+        "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
+      );
     });
   });
-
-  it("refuses unknown names and other values", () => {
-    expect(() =>
-      resolveModuleOptions({ autoImports: ["$endpointFetch", "useFetch" as "endpointClient"] }),
-    ).toThrow(
-      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
-    );
-    expect(() => resolveModuleOptions({ autoImports: "all" as unknown as boolean })).toThrow(
-      "routeTools.autoImports: 'all' is neither a boolean nor a list of names",
-    );
-  });
 });
 
-describe("nitroOptions", () => {
+describe("toNitroOptions", () => {
   it("passes the OpenAPI options and the registered records on", () => {
     const options = resolveModuleOptions({
       openapi: {
@@ -103,7 +112,8 @@ describe("nitroOptions", () => {
         failOn: "warn",
       },
     });
-    expect(nitroOptions(options)).toEqual({
+
+    expect(toNitroOptions(options)).toEqual({
       openapi: {
         route: "/docs.json",
         mode: "jit",
@@ -113,14 +123,37 @@ describe("nitroOptions", () => {
       },
       register: [],
     });
-    expect(nitroOptions(resolveModuleOptions()).openapi).toBe(false);
+    expect(toNitroOptions(resolveModuleOptions()).openapi).toBe(false);
   });
 
   it("passes the registered records on", () => {
     const register = [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }];
-    expect(nitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
-    expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
-      "routeTools.register[0].handler: is required",
-    );
+
+    expect(toNitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
+  });
+});
+
+describe("AutoImportName", () => {
+  it("lists every auto-imported name as a literal", () => {
+    expectTypeOf<AutoImportName>().toEqualTypeOf<
+      | "$endpointFetch"
+      | "useRequestEndpointFetch"
+      | "useEndpointFetch"
+      | "endpointClient"
+      | "getEndpointSchemas"
+      | "useEndpointSchemas"
+      | "defineEndpoint"
+      | "defineEndpoints"
+      | "getEndpointInput"
+    >();
+  });
+
+  it("types `autoImports` as a boolean or a list of the names", () => {
+    type AutoImports = NonNullable<ModuleOptions["autoImports"]>;
+
+    expectTypeOf<AutoImports>().toEqualTypeOf<boolean | AutoImportName[]>();
+    expectTypeOf<["useEndpointFetch", "defineEndpoint"]>().toExtend<AutoImports>();
+    expectTypeOf<["useFetch"]>().not.toExtend<AutoImports>();
+    expectTypeOf<string[]>().not.toExtend<AutoImports>();
   });
 });

@@ -12,44 +12,38 @@ export const Project = z.object({
   openIssues: z.number(),
   createdAt: z.iso.datetime(),
 });
-
-/** A row of the `projectDetails` view: a project with its owner's username and open issues. */
-export interface ProjectRow extends z.infer<typeof Project> {
-  id: number;
-  ownerId: number;
-}
-
-/** The project of a key, or `undefined`. */
-export async function findProject(key: string): Promise<ProjectRow | undefined> {
-  const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `
-    SELECT * FROM projectDetails WHERE key = ${key}
-  `;
-  return rows[0];
-}
+type Project = z.infer<typeof Project>;
 
 /** The project of a key, answering `404` when there is none. */
-export async function requireProject(key: string): Promise<ProjectRow> {
-  const project = await findProject(key);
-  if (!project) throw HTTPError.status(404, "Not Found", { message: `No project ${key}` });
+export async function requireProject(key: string): Promise<Project> {
+  const { rows } = await useDatabase().sql<{ rows: Project[] }> /* sql */ `
+    SELECT key, name, description, owner, openIssues, createdAt FROM projectDetails WHERE key = ${key}
+  `;
+  const project = rows[0];
+  if (!project) throw createProjectNotFoundError(key);
+
   return project;
 }
 
-/** The columns of a project its owner check reads. */
-type OwnedProject = Pick<ProjectRow, "id" | "key" | "ownerId">;
-
-/**
- * The id, key and owner of the project of a key, answering `401` without a signed-in session,
- * `404` when there is none and `403` unless the user owns it.
- */
-export async function requireOwnProject(event: H3Event, key: string): Promise<OwnedProject> {
+/** Answers `401` without a signed-in session, `404` when no project has the key and `403` unless the user owns it. */
+export async function requireOwnProject(event: H3Event, key: string): Promise<void> {
   const { user } = await requireUserSession(event);
-  const { rows } = await useDatabase().sql<{ rows: OwnedProject[] }> /* sql */ `
-    SELECT id, key, ownerId FROM projects WHERE key = ${key}
+
+  const { rows } = await useDatabase().sql<{ rows: { ownerId: number }[] }> /* sql */ `
+    SELECT ownerId FROM projects WHERE key = ${key}
   `;
   const project = rows[0];
-  if (!project) throw HTTPError.status(404, "Not Found", { message: `No project ${key}` });
+  if (!project) throw createProjectNotFoundError(key);
+
   if (project.ownerId !== user.id) {
     throw HTTPError.status(403, "Forbidden", { message: `Only the owner of ${key} can do this` });
   }
-  return project;
 }
+
+// #region internal
+
+function createProjectNotFoundError(key: string): HTTPError {
+  return HTTPError.status(404, "Not Found", { message: `No project ${key}` });
+}
+
+// #endregion

@@ -5,19 +5,13 @@ import { useDatabase } from "nitro/database";
 import { HTTPError, redirect } from "nitro/h3";
 import { z } from "zod";
 
-import { ApiError } from "../../../utils/errors.ts";
-import { Link, Slug, Target, requireLink } from "../../../utils/links.ts";
-import type { LinkRow } from "../../../utils/links.ts";
+import { APIError } from "../../../utils/errors.ts";
+import { Link, Slug, Target } from "../../../utils/links.ts";
 import { requireUserSession, signedIn } from "../../../utils/session.ts";
-
-interface StoredLink {
-  slug?: string | undefined;
-  target: string;
-  ownerId: number;
-}
 
 /** A new link: its target, and a custom slug, or none for a generated one. */
 const NewLink = z.object({ target: Target, slug: Slug.optional() });
+type NewLink = z.infer<typeof NewLink>;
 
 /** A new link from an HTML form, which sends an empty field as `""`: an empty slug asks for a generated one. */
 const NewLinkForm = z
@@ -39,13 +33,10 @@ export default defineEndpoint({
 
   get: {
     openapi: { summary: "The links of the signed-in user, newest first" },
-    validate: { response: { 200: z.array(Link), 401: ApiError } },
+    validate: { response: { 200: z.array(Link), 401: APIError } },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
-      const { rows } = await useDatabase().sql<{ rows: LinkRow[] }> /* sql */ `
-        SELECT * FROM linkDetails WHERE ownerId = ${user.id} ORDER BY id DESC
-      `;
-      return rows;
+      return loadLinks(user.id);
     },
   },
   post: {
@@ -63,33 +54,49 @@ export default defineEndpoint({
       response: {
         201: Link,
         303: { headers: z.object({ location: z.string() }), body: z.null() },
-        401: ApiError,
-        409: ApiError,
+        401: APIError,
+        409: APIError,
       },
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
-      const { target, slug } = await getEndpointInput(event).body();
-      const stored = await storeLink({ slug, target, ownerId: user.id });
-      if (!stored) throw HTTPError.status(409, "Conflict", { message: `/${slug} is taken` });
+      const link = await getEndpointInput(event).body();
+
+      const added = await tryAddLink(user.id, link);
+      if (!added) throw HTTPError.status(409, "Conflict", { message: `/${link.slug} is taken` });
+
       // A browser navigating asks for a page, where fetch() takes any answer
       if (event.req.headers.get("accept")?.includes("text/html")) return redirect("/admin", 303);
+
       event.res.status = 201;
-      return requireLink(stored);
+
+      return added;
     },
   },
 });
 
-/**
- * Stores a link under its slug, or under a generated one when it has none, resolving to the slug
- * it was stored under, or `undefined` when its own slug is taken.
- */
-async function storeLink({ slug, target, ownerId }: StoredLink): Promise<string | undefined> {
-  const stored = slug ?? randomBytes(6).toString("base64url");
-  const { changes } = await useDatabase().sql`
-    INSERT INTO links (slug, target, ownerId) VALUES (${stored}, ${target}, ${ownerId})
-    ON CONFLICT (slug) DO NOTHING
+/** The links of an owner, newest first. */
+async function loadLinks(ownerId: number) {
+  const { rows } = await useDatabase().sql<{ rows: Link[] }> /* sql */ `
+    SELECT slug, target, clicks, createdAt, updatedAt FROM linkDetails
+    WHERE ownerId = ${ownerId} ORDER BY id DESC
   `;
-  if (changes) return stored;
-  return slug === undefined ? storeLink({ target, ownerId }) : undefined;
+  return rows;
+}
+
+/**
+ * Adds a link of an owner under its slug, or under a generated one when it has none, resolving to
+ * the added link, or `undefined` when its own slug is taken.
+ */
+async function tryAddLink(ownerId: number, { target, slug }: NewLink): Promise<Link | undefined> {
+  const { rows } = await useDatabase().sql<{ rows: Link[] }> /* sql */ `
+    INSERT INTO links (slug, target, ownerId)
+    VALUES (${slug ?? randomBytes(6).toString("base64url")}, ${target}, ${ownerId})
+    ON CONFLICT (slug) DO NOTHING
+    RETURNING slug, target, 0 AS clicks, createdAt, updatedAt
+  `;
+  const [added] = rows;
+  if (added || slug !== undefined) return added;
+
+  return tryAddLink(ownerId, { target });
 }
