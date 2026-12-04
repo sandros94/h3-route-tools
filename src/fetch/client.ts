@@ -679,21 +679,43 @@ export type ImplicitResponses<TOperation> = (TOperation extends { readonly error
 };
 
 /**
- * The route path a call reaches: the path itself when it is a route answering `TMethod` (and reached by a HEAD call for HEAD), else the route the matching list leads to, `never` when the node reached declares no operation for `TMethod` (a `405`).
+ * The route path a call reaches: the path itself when it is a route answering `TMethod` (registered for HEAD or every method, for HEAD), else the route the matching list leads to (see {@link HeadReachingRoutes} for HEAD), `never` when the node reached declares no operation for `TMethod` (a `405`).
  */
-type ReachedRoute<TRoutes, TPath extends string, TMethod> = [
-  AnsweringRoutes<
-    TRoutes,
-    [TMethod] extends ["HEAD"] ? ReachingRoutes<TRoutes, TPath, LookupMethods<TMethod>> : TPath,
-    TMethod
-  >,
-] extends [never]
+type ReachedRoute<TRoutes, TPath extends string, TMethod> = [TMethod] extends ["HEAD"]
   ? AnsweringRoutes<
       TRoutes,
-      FirstReachingRoutes<TRoutes, PathMatches<TRoutes, TPath>, LookupMethods<TMethod>>,
-      TMethod
+      [ReachingRoutes<TRoutes, TPath, "HEAD">] extends [never]
+        ? HeadReachingRoutes<TRoutes, PathMatches<TRoutes, TPath>>
+        : TPath,
+      "HEAD"
     >
-  : TPath;
+  : [AnsweringRoutes<TRoutes, TPath, TMethod>] extends [never]
+    ? AnsweringRoutes<
+        TRoutes,
+        FirstReachingRoutes<TRoutes, PathMatches<TRoutes, TPath>, TMethod>,
+        TMethod
+      >
+    : TPath;
+
+/**
+ * The routes of the node a HEAD request reaches, as h3 and nitro both look it up: the first node registered for HEAD or every method, else the node a GET request reaches. `never` when that first node is registered for every method while a GET request reaches another node, as h3 stops there and nitro serves the GET node, or when it holds a route the path may or may not match.
+ */
+type HeadReachingRoutes<TRoutes, TList> =
+  FirstReachingRoutes<TRoutes, TList, "HEAD"> extends infer Head
+    ? FirstReachingRoutes<TRoutes, TList, "GET"> extends infer Get
+      ? [Head] extends [never]
+        ? [BlockingRoutes<TRoutes, TList, "HEAD">] extends [never]
+          ? Get
+          : never
+        : [RegisteredFor<TRoutes, Head, "HEAD">] extends [never]
+          ? [Head] extends [Get]
+            ? [Get] extends [Head]
+              ? Head
+              : never
+            : never
+          : Head
+      : never
+    : never;
 
 type AnsweringRoutes<TRoutes, TPaths, TMethod> = TPaths extends keyof TRoutes
   ? [AnsweringOperation<TRoutes[TPaths], TMethod>] extends [never]
@@ -760,7 +782,7 @@ type RegisteredForAll<TRoutes, TPaths> = TPaths extends keyof TRoutes
     : never
   : never;
 
-/** The methods whose routes a `TMethod` request reaches: GET's too for HEAD. */
+/** The methods whose lookups a `TMethod` request runs: GET's too for HEAD. */
 type LookupMethods<TMethod> = [TMethod] extends ["HEAD"] ? "HEAD" | "GET" : TMethod;
 
 type PathMatches<TRoutes, TPath extends string> = Originals<
@@ -804,7 +826,11 @@ type MatchedVariants<TRoutes, TPath extends string> =
 type BlockedRoutes<TRoutes, TPath extends string, TMethod> =
   PathVariants<TRoutes, TPath> extends infer Variants
     ? Variants extends [infer Variant extends string]
-      ? BlockingRoutes<TRoutes, PathMatches<TRoutes, Variant>, LookupMethods<Upper<TMethod>>>
+      ? LookupMethods<Upper<TMethod>> extends infer TLookup
+        ? TLookup extends unknown
+          ? BlockingRoutes<TRoutes, PathMatches<TRoutes, Variant>, TLookup>
+          : never
+        : never
       : never
     : never;
 

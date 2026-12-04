@@ -326,7 +326,8 @@ describe("NitroRoutes", () => {
       "stops at a plain method file for its method and falls through it for the others",
       typecheck(async () => {
         expectTypeOf(await $fetch("/g/search")).toEqualTypeOf<"plain">();
-        expectTypeOf(await $fetch("/g/search", { method: "HEAD" })).toEqualTypeOf<undefined>();
+        // @ts-expect-error nitro serves it by `/g/search`, h3 by `/g/:sku`
+        await $fetch("/g/search", { method: "HEAD" });
         expectTypeOf(await $fetch("/g/search", { method: "POST" })).toEqualTypeOf<{ any: true }>();
       }),
     );
