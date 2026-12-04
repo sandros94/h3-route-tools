@@ -233,7 +233,7 @@ describe("parseRoute", () => {
           if (segments.some((pieces) => pieces.length === 0)) continue;
 
           for (const skipOptional of [false, true]) {
-            const { path } = fillVariant(segments, { skipOptional });
+            const path = fillVariant(segments, { skipOptional });
             const match = rou3.findRoute(router, "GET", path);
             if (!match) {
               disagreements.push(`${pattern}: ${path} matches no route`);
@@ -294,12 +294,11 @@ function* generateCorpus(): Generator<string> {
   }
 }
 
-/** A path filling every capture of a variant, and the params it fills, optional ones left out on request. */
+/** A path filling every capture of a variant, optional ones left out on request. */
 function fillVariant(
   segments: readonly RouteSegment[],
   { skipOptional }: { skipOptional: boolean },
-) {
-  const expected: Record<string, string> = {};
+): string {
   const filledSegments: string[] = [];
   let captureIndex = 0;
   for (const pieces of segments) {
@@ -315,18 +314,15 @@ function fillVariant(
         continue;
       }
 
-      const fill =
+      segment +=
         piece.pattern !== undefined
           ? (SAMPLE_BY_REGEXP[piece.pattern] ?? "7")
           : piece.multi
             ? `M${captureIndex}/N${captureIndex++}`
             : `V${captureIndex++}`;
-      expected[piece.key] = fill;
-      if (piece.alias) expected[piece.alias] = fill;
-      segment += fill;
     }
     if (!isDropped) filledSegments.push(segment);
   }
 
-  return { path: `/${filledSegments.join("/")}`, expected };
+  return `/${filledSegments.join("/")}`;
 }

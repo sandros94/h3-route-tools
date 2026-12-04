@@ -15,7 +15,7 @@ import type {
   OpenAPIGeneratorConfig,
 } from "../../src/openapi/index.ts";
 import { info } from "./generator.ts";
-import { openAPIErrors } from "./oas-validator.ts";
+import { findOpenAPIErrors } from "./oas-validator.ts";
 
 const config: OpenAPIGeneratorConfig = { document: { info } };
 
@@ -90,7 +90,7 @@ describe("defineOpenAPIHandler", () => {
     const body = await response.text();
     const { document } = await generateOpenAPIDocument(getRouteEntries(app), config);
     expect(body).toBe(JSON.stringify(document));
-    expect(openAPIErrors(JSON.parse(body))).toEqual([]);
+    expect(findOpenAPIErrors(JSON.parse(body))).toEqual([]);
   });
 
   it("keeps a cache-control header set before it", async () => {

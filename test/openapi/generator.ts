@@ -6,7 +6,7 @@ import type {
   OpenAPIGeneratorConfig,
   OpenAPIRouteEntry,
 } from "../../src/openapi/index.ts";
-import { openAPIErrors } from "./oas-validator.ts";
+import { findOpenAPIErrors } from "./oas-validator.ts";
 
 export const info = { title: "Tracker", version: "1.0.0" };
 
@@ -28,7 +28,7 @@ export function createGenerator(defaults: Partial<OpenAPIGeneratorConfig> = {}) 
       ...defaults,
       ...config,
     });
-    expect(openAPIErrors(generated.document)).toEqual([]);
+    expect(findOpenAPIErrors(generated.document)).toEqual([]);
 
     return generated;
   };

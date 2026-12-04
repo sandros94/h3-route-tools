@@ -36,9 +36,9 @@ const PATH_TEMPLATE = new RegExp(String.raw`^/(?:${SEGMENT}/)*(?:${SEGMENT})?$`,
  * uniqueness of each `operationId`. Empty for a valid document.
  *
  * @example
- * expect(openAPIErrors(document)).toEqual([]);
+ * expect(findOpenAPIErrors(document)).toEqual([]);
  */
-export function openAPIErrors(document: unknown): string[] {
+export function findOpenAPIErrors(document: unknown): string[] {
   const output = validator(document as Parameters<typeof validator>[0], BASIC);
   if (!output.valid) {
     const schemaErrors = (output.errors ?? []).map(
@@ -66,9 +66,9 @@ export function openAPIErrors(document: unknown): string[] {
  * The `operationId` of every operation under the `paths` of a document, in document order.
  *
  * @example
- * expect(operationIds(document)).toEqual(["getNote", "updateNote"]);
+ * expect(getOperationIds(document)).toEqual(["getNote", "updateNote"]);
  */
-export function operationIds(document: unknown): string[] {
+export function getOperationIds(document: unknown): string[] {
   return getOperations(document).map(({ operationId }) => operationId);
 }
 

@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import { info } from "./generator.ts";
-import { openAPIErrors } from "./oas-validator.ts";
+import { findOpenAPIErrors } from "./oas-validator.ts";
 
-describe("openAPIErrors", () => {
+describe("findOpenAPIErrors", () => {
   it("accepts a valid document", () => {
-    expect(openAPIErrors(createSchemaDocument({ type: "string" }))).toEqual([]);
+    expect(findOpenAPIErrors(createSchemaDocument({ type: "string" }))).toEqual([]);
   });
 
   it("rejects invalid documents and Schema Objects", () => {
-    expect(openAPIErrors({ openapi: "3.2.0", paths: {} })).not.toEqual([]);
-    expect(openAPIErrors(createSchemaDocument({ type: 12 }))).not.toEqual([]);
+    expect(findOpenAPIErrors({ openapi: "3.2.0", paths: {} })).not.toEqual([]);
+    expect(findOpenAPIErrors(createSchemaDocument({ type: 12 }))).not.toEqual([]);
     expect(
-      openAPIErrors(
+      findOpenAPIErrors(
         createSchemaDocument({ $schema: "https://json-schema.org/draft/2020-12/schema" }),
       ),
     ).not.toEqual([]);
@@ -20,9 +20,11 @@ describe("openAPIErrors", () => {
 
   it("rejects a path outside the path-template ABNF, which the schema leaves out", () => {
     expect(
-      openAPIErrors(createPathsDocument("/", "/a/%7Bx%7D/{id}", "/caf%C3%A9/{a}.{b}", "/a/")),
+      findOpenAPIErrors(createPathsDocument("/", "/a/%7Bx%7D/{id}", "/caf%C3%A9/{a}.{b}", "/a/")),
     ).toEqual([]);
-    expect(openAPIErrors(createPathsDocument("/a/{x}}", "/a b", "/café", "//a", "/a/{}"))).toEqual([
+    expect(
+      findOpenAPIErrors(createPathsDocument("/a/{x}}", "/a b", "/café", "//a", "/a/{}")),
+    ).toEqual([
       "#/paths/~1a~1{x}} path-template",
       "#/paths/~1a b path-template",
       "#/paths/~1café path-template",
@@ -33,7 +35,7 @@ describe("openAPIErrors", () => {
 
   it("rejects an operationId used twice, which the schema leaves out", () => {
     expect(
-      openAPIErrors(
+      findOpenAPIErrors(
         createDocument({
           "/a": { get: createOperation("a"), post: createOperation("b") },
           "/b": {
