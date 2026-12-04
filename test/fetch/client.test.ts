@@ -665,8 +665,63 @@ describe("createEndpointFetch", () => {
     const named: TypedFormData<{ file: string }> = new FormData();
     named.append("file", "hello.txt");
 
+    const repeated: TypedSearchParams<{ url: string[] }> = new URLSearchParams([
+      ["url", "a"],
+      ["url", "b"],
+    ]);
+
     // @ts-expect-error a file field takes a Blob
     expect(await readStatus($fetch("/uploads", { method: "POST", body: named }))).toBe(400);
+    // @ts-expect-error a repeated key arrives as an array, which `url` refuses
+    expect(await readStatus($fetch("/uploads", { method: "POST", body: repeated }))).toBe(400);
+  });
+
+  it("sends a repeated form field as an array, refusing a file in a urlencoded body", async () => {
+    const forms = defineEndpoints({
+      "/tags": defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "multipart/form-data": z.object({ tags: z.array(z.string()) }),
+            "application/x-www-form-urlencoded": z.object({
+              tags: z.array(z.string()),
+              file: z.file().optional(),
+            }),
+          },
+        },
+
+        handler: async (event) => (await getEndpointInput(event).body()).tags,
+      }),
+    });
+    const formsFetch = createEndpointFetch<InferRoutes<typeof forms>>({
+      fetch: new H3().register(forms).request,
+      retry: 0,
+    });
+    const tags = [
+      ["tags", "a"],
+      ["tags", "b"],
+    ];
+    const form: TypedFormData<{ tags: [string, string] }> = new FormData();
+    for (const [name, value] of tags) form.append(name!, value!);
+    const searchParams: TypedSearchParams<{ tags: [string, string] }> = new URLSearchParams(tags);
+    const withFile: TypedSearchParams<{ tags: [string, string]; file: Blob }> = new URLSearchParams(
+      [...tags, ["file", "a.txt"]],
+    );
+
+    const calls = [
+      await formsFetch("/tags", { method: "POST", body: form }),
+      await formsFetch("/tags", { method: "POST", body: searchParams }),
+    ];
+
+    expect(calls).toEqual([
+      ["a", "b"],
+      ["a", "b"],
+    ]);
+    expectTypeOf(calls).toEqualTypeOf<string[][]>();
+    expect(
+      // @ts-expect-error a urlencoded body carries no file, so the file field arrives as text
+      await readStatus(formsFetch("/tags", { method: "POST", body: withFile })),
+    ).toBe(400);
   });
 
   it.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
