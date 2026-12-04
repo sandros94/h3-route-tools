@@ -104,18 +104,16 @@ export interface ResolvedModuleOptions extends ResolvedOptions {
 const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
 
 /**
- * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`.
+ * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`. A `null` option is an unset one, as Nuxt merges its options.
  *
  * @example
  * const options = resolveModuleOptions({ openapi: { mode: "jit" }, autoImports: ["useEndpointFetch"] });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
-  const {
-    openapi = false,
-    autoImports = true,
-    experimental: { clientSchemas = true, ...unknownExperimental } = {},
-    ...rest
-  } = options;
+  const { autoImports, experimental, ...rest } = options;
+  const openapi = options.openapi ?? false;
+  const { clientSchemas: clientSchemasOption, ...unknownExperimental } = experimental ?? {};
+  const clientSchemas = clientSchemasOption ?? true;
   for (const key of Object.keys(unknownExperimental)) {
     throw new TypeError(`routeTools.experimental: '${key}' is not an experimental option`);
   }
@@ -128,7 +126,7 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
   if (!MODES.includes(mode)) {
     throw new TypeError(`routeTools.openapi.mode: '${mode}' is not one of ${MODES.join(", ")}`);
   }
-  const imports = resolveAutoImports(autoImports);
+  const imports = resolveAutoImports(autoImports ?? true);
   const resolved = resolveOptions({ ...rest, openapi: openapi && { ...openapi, mode } });
   return {
     ...resolved,

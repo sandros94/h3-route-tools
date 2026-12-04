@@ -33,6 +33,33 @@ describe("resolveOptions", () => {
     );
   });
 
+  it("reads a null option as an unset one, as nitro and Nuxt merge their options", () => {
+    const unset = null as never;
+
+    const top = resolveOptions({ openapi: unset, register: unset });
+    const nested = resolveOptions({
+      openapi: {
+        route: unset,
+        mode: unset,
+        document: unset,
+        diagnostics: { "missing-response": unset, "undocumented-route": "warning" },
+        failOn: unset,
+      },
+    });
+
+    expect(top).toEqual({ openapi: false, register: [] });
+    expect(nested.openapi).toEqual({
+      route: "/_openapi.json",
+      mode: "auto",
+      document: {},
+      diagnostics: { "undocumented-route": "warning" },
+      failOn: "error",
+    });
+    expect(resolveOptions({ openapi: { diagnostics: unset } }).openapi).toMatchObject({
+      diagnostics: {},
+    });
+  });
+
   it("refuses unknown values", () => {
     expect(() => resolveOptions({ openapi: { mode: "static" as "jit" } })).toThrow(
       "routeTools.openapi.mode: 'static' is not one of auto, build, jit",

@@ -26,6 +26,26 @@ describe("resolveModuleOptions", () => {
     });
   });
 
+  it("reads a null option as an unset one, as Nuxt merges its options", () => {
+    const unset = null as never;
+    const defaults = resolveModuleOptions();
+
+    const top = resolveModuleOptions({
+      openapi: unset,
+      register: unset,
+      autoImports: unset,
+      experimental: unset,
+    });
+    const nested = resolveModuleOptions({
+      openapi: { mode: unset },
+      experimental: { clientSchemas: unset },
+    });
+
+    expect(top).toEqual(defaults);
+    expect(nested.openapi).toMatchObject({ mode: "build" });
+    expect(nested.experimental).toEqual({ clientSchemas: true });
+  });
+
   it("refuses unknown experimental options and other values", () => {
     expect(resolveModuleOptions({ experimental: { clientSchemas: false } }).experimental).toEqual({
       clientSchemas: false,

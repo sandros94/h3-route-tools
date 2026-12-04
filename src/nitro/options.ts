@@ -1,4 +1,4 @@
-import type { DiagnosticConfig } from "h3-route-tools/openapi";
+import type { DiagnosticConfig, DiagnosticSeverity } from "h3-route-tools/openapi";
 
 import type { OpenAPIDocumentPatch } from "./config.ts";
 
@@ -119,16 +119,16 @@ const SEVERITIES: readonly NonNullable<DiagnosticConfig[keyof DiagnosticConfig]>
 ];
 
 /**
- * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`.
+ * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`. A `null` option is an unset one, as nitro and Nuxt merge their options.
  *
  * @example
  * const options = resolveOptions({ openapi: { mode: "jit" } });
  */
 export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions {
-  const { openapi = false, register = [] } = options;
+  const openapi = options.openapi ?? false;
   return {
     openapi: openapi === false ? false : resolveOpenAPI(openapi),
-    register: resolveRegister(register),
+    register: resolveRegister(options.register ?? []),
   };
 }
 
@@ -178,17 +178,21 @@ function resolveOpenAPI(openapi: RouteToolsOpenAPIOptions): ResolvedOpenAPIOptio
 }
 
 function resolveDiagnostics(diagnostics: DiagnosticConfig): DiagnosticConfig {
-  if (typeof diagnostics !== "object" || diagnostics === null || Array.isArray(diagnostics)) {
+  if (typeof diagnostics !== "object" || Array.isArray(diagnostics)) {
     refuse({
       at: "openapi.diagnostics",
       reason: `'${String(diagnostics)}' is not a map of diagnostic codes to severities`,
     });
   }
+  const resolved: Record<string, DiagnosticSeverity | "off"> = {};
   for (const [code, severity] of Object.entries(diagnostics)) {
-    if (severity === undefined) continue;
-    oneOf(String(severity), { of: SEVERITIES, at: `openapi.diagnostics[${JSON.stringify(code)}]` });
+    if (severity === undefined || severity === null) continue;
+    resolved[code] = oneOf(String(severity), {
+      of: SEVERITIES,
+      at: `openapi.diagnostics[${JSON.stringify(code)}]`,
+    });
   }
-  return diagnostics;
+  return resolved;
 }
 
 function oneOf<T extends string>(value: string, { of, at }: { of: readonly T[]; at: string }): T {
