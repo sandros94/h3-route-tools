@@ -9,16 +9,6 @@ import type { EndpointRoute } from "h3-route-tools";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import type { EndpointOf } from "h3-route-tools/nitro";
 
-type Operations<Handler> = ToFetchdts<{ "/": EndpointRoute<Handler, "/"> }>[typeof Endpoint];
-
-type Operation<Handler> = Operations<Handler>[Exclude<
-  keyof Operations<Handler>,
-  "GET" extends keyof Operations<Handler> ? "HEAD" : never
->];
-
-type Part<Handler, K extends string> =
-  Operation<Handler> extends infer Op ? (Op extends { [P in K]: infer V } ? V : never) : never;
-
 /**
  * The body a handler accepts: an endpoint's request body as its client sends it, as JSON, form data or a stream. For any other handler, it is what Nuxt reads from it.
  *
@@ -29,7 +19,7 @@ type Part<Handler, K extends string> =
  */
 export type RequestBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
   ? StockBodyOf<Handler>
-  : Part<Handler, "body">;
+  : OperationPart<Handler, "body">;
 
 /**
  * The query a handler accepts: an endpoint's query as its client sends it, numbers and booleans included. For any other handler, it is what Nuxt reads from it.
@@ -41,7 +31,7 @@ export type RequestBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
  */
 export type RequestQueryOf<Handler> = [EndpointOf<Handler>] extends [never]
   ? StockQueryOf<Handler>
-  : Part<Handler, "query">;
+  : OperationPart<Handler, "query">;
 
 /**
  * The headers a handler accepts: an endpoint's headers as its client sends them. For any other handler, it is what Nuxt reads from it.
@@ -53,7 +43,7 @@ export type RequestQueryOf<Handler> = [EndpointOf<Handler>] extends [never]
  */
 export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
   ? StockHeadersOf<Handler>
-  : Part<Handler, "headers">;
+  : OperationPart<Handler, "headers">;
 
 /**
  * The body of a handler's resolved response: an endpoint's response bodies below status 400, as its client receives them. It is `unknown` for an endpoint declaring a redirect. For any other handler, it is what Nuxt reads from it.
@@ -65,4 +55,18 @@ export type RequestHeadersOf<Handler> = [EndpointOf<Handler>] extends [never]
  */
 export type ResponseBodyOf<Handler> = [EndpointOf<Handler>] extends [never]
   ? StockResponseOf<Handler>
-  : Part<Handler, "response">;
+  : OperationPart<Handler, "response">;
+
+// #region internal
+
+type Operations<Handler> = ToFetchdts<{ "/": EndpointRoute<Handler, "/"> }>[typeof Endpoint];
+
+type Operation<Handler> = Operations<Handler>[Exclude<
+  keyof Operations<Handler>,
+  "GET" extends keyof Operations<Handler> ? "HEAD" : never
+>];
+
+type OperationPart<Handler, K extends string> =
+  Operation<Handler> extends infer Op ? (Op extends { [P in K]: infer V } ? V : never) : never;
+
+// #endregion

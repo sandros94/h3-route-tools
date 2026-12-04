@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { keptServerRoutes } from "../../src/nuxt/nuxt-fetch.ts";
+import { withoutHandlers } from "../../src/nuxt/nuxt-fetch.ts";
 
-describe("keptServerRoutes", () => {
+describe("withoutHandlers", () => {
   const entry = (handler: string, extra: { method?: string; middleware?: boolean } = {}) => ({
     segments: [],
     route: "/x",
@@ -19,11 +19,11 @@ describe("keptServerRoutes", () => {
   const own = new Set(["/module/runtime/jit.ts", "#route-tools/register/0"]);
 
   it("drops the handlers of the module, which Nuxt cannot type", () => {
-    expect(keptServerRoutes(entries, { own, methodless: new Set() })).toEqual(entries.slice(2));
+    expect(withoutHandlers(entries, { own, methodless: new Set() })).toEqual(entries.slice(2));
   });
 
   it("drops the files without a method suffix the ServerRoutes augmentation types", () => {
     const methodless = new Set(["C:/app/server/api/items/[id].ts"]);
-    expect(keptServerRoutes(entries, { own, methodless })).toEqual(entries.slice(3));
+    expect(withoutHandlers(entries, { own, methodless })).toEqual(entries.slice(3));
   });
 });

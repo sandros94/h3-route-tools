@@ -6,6 +6,33 @@ import type {
   RouteToolsOptions,
 } from "h3-route-tools/nitro";
 
+const APP_IMPORT_NAMES = [
+  "$endpointFetch",
+  "useRequestEndpointFetch",
+  "useEndpointFetch",
+  "endpointClient",
+  "useEndpointSchemas",
+] as const;
+/**
+ * A name the module auto-imports in the app.
+ *
+ * @example
+ * const name: AppImportName = "useEndpointFetch";
+ */
+export type AppImportName = (typeof APP_IMPORT_NAMES)[number];
+
+const SERVER_IMPORT_NAMES = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
+/**
+ * A name the module auto-imports in the server.
+ *
+ * @example
+ * const name: ServerImportName = "defineEndpoint";
+ */
+export type ServerImportName = (typeof SERVER_IMPORT_NAMES)[number];
+
+const AUTO_IMPORT_NAMES: readonly AutoImportName[] = [...APP_IMPORT_NAMES, ...SERVER_IMPORT_NAMES];
+const OPENAPI_MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
+
 /**
  * Where `nuxt build` serves the OpenAPI document from. `nuxt dev` always generates it on request.
  *
@@ -27,32 +54,6 @@ export interface NuxtOpenAPIOptions extends Omit<RouteToolsOpenAPIOptions, "mode
   /** Defaults to `build`. */
   mode?: NuxtOpenAPIMode;
 }
-
-const APP_IMPORTS = [
-  "$endpointFetch",
-  "useRequestEndpointFetch",
-  "useEndpointFetch",
-  "endpointClient",
-  "useEndpointSchemas",
-] as const;
-const SERVER_IMPORTS = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
-const AUTO_IMPORTS: readonly AutoImportName[] = [...APP_IMPORTS, ...SERVER_IMPORTS];
-
-/**
- * A name the module auto-imports in the app.
- *
- * @example
- * const name: AppImportName = "useEndpointFetch";
- */
-export type AppImportName = (typeof APP_IMPORTS)[number];
-
-/**
- * A name the module auto-imports in the server.
- *
- * @example
- * const name: ServerImportName = "defineEndpoint";
- */
-export type ServerImportName = (typeof SERVER_IMPORTS)[number];
 
 /**
  * A name the module auto-imports: an endpoint client of the app or an endpoint helper of the server.
@@ -101,8 +102,6 @@ export interface ResolvedModuleOptions extends ResolvedOptions {
   readonly experimental: { readonly clientSchemas: boolean };
 }
 
-const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
-
 /**
  * Applies the defaults to the `routeTools` options, refusing unknown values with a `TypeError`. A `null` option is an unset one, as Nuxt merges its options.
  *
@@ -110,10 +109,12 @@ const MODES: readonly NuxtOpenAPIMode[] = ["build", "jit"];
  * const options = resolveModuleOptions({ openapi: { mode: "jit" }, autoImports: ["useEndpointFetch"] });
  */
 export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModuleOptions {
-  const { autoImports, experimental, ...rest } = options;
+  const { autoImports: autoImportsOption, experimental, ...nitroOptions } = options;
   const openapi = options.openapi ?? false;
+  const autoImports = autoImportsOption ?? true;
   const { clientSchemas: clientSchemasOption, ...unknownExperimental } = experimental ?? {};
   const clientSchemas = clientSchemasOption ?? true;
+
   for (const key of Object.keys(unknownExperimental)) {
     throw new TypeError(`routeTools.experimental: '${key}' is not an experimental option`);
   }
@@ -122,36 +123,35 @@ export function resolveModuleOptions(options: ModuleOptions = {}): ResolvedModul
       `routeTools.experimental.clientSchemas: '${String(clientSchemas)}' is not a boolean`,
     );
   }
-  const mode = openapi ? (openapi.mode ?? "build") : "build";
-  if (!MODES.includes(mode)) {
-    throw new TypeError(`routeTools.openapi.mode: '${mode}' is not one of ${MODES.join(", ")}`);
-  }
-  const imports = resolveAutoImports(autoImports ?? true);
-  const resolved = resolveOptions({ ...rest, openapi: openapi && { ...openapi, mode } });
-  return {
-    ...resolved,
-    autoImports: imports,
-    experimental: { clientSchemas },
-  };
-}
 
-function resolveAutoImports(autoImports: unknown): ResolvedModuleOptions["autoImports"] {
+  const mode = openapi ? (openapi.mode ?? "build") : "build";
+  if (!OPENAPI_MODES.includes(mode)) {
+    throw new TypeError(
+      `routeTools.openapi.mode: '${mode}' is not one of ${OPENAPI_MODES.join(", ")}`,
+    );
+  }
+
   if (typeof autoImports !== "boolean" && !Array.isArray(autoImports)) {
     throw new TypeError(
       `routeTools.autoImports: '${String(autoImports)}' is neither a boolean nor a list of names`,
     );
   }
-  const names: readonly unknown[] = autoImports === true ? AUTO_IMPORTS : autoImports || [];
+  const names: readonly unknown[] = autoImports === true ? AUTO_IMPORT_NAMES : autoImports || [];
   names.forEach((name, i) => {
-    if (!(AUTO_IMPORTS as readonly unknown[]).includes(name)) {
+    if (!(AUTO_IMPORT_NAMES as readonly unknown[]).includes(name)) {
       throw new TypeError(
-        `routeTools.autoImports[${i}]: '${String(name)}' is not one of ${AUTO_IMPORTS.join(", ")}`,
+        `routeTools.autoImports[${i}]: '${String(name)}' is not one of ${AUTO_IMPORT_NAMES.join(", ")}`,
       );
     }
   });
+
   return {
-    app: APP_IMPORTS.filter((name) => names.includes(name)),
-    server: SERVER_IMPORTS.filter((name) => names.includes(name)),
+    ...resolveOptions({ ...nitroOptions, openapi: openapi && { ...openapi, mode } }),
+    autoImports: {
+      app: APP_IMPORT_NAMES.filter((name) => names.includes(name)),
+      server: SERVER_IMPORT_NAMES.filter((name) => names.includes(name)),
+    },
+    experimental: { clientSchemas },
   };
 }
 
@@ -159,9 +159,9 @@ function resolveAutoImports(autoImports: unknown): ResolvedModuleOptions["autoIm
  * The `routeTools` options of the nitro module the Nuxt module installs for the registered records and the OpenAPI document.
  *
  * @example
- * nuxt.options.nitro.routeTools = nitroOptions(resolveModuleOptions(options));
+ * nuxt.options.nitro.routeTools = toNitroOptions(resolveModuleOptions(options));
  */
-export function nitroOptions({ openapi, register }: ResolvedModuleOptions): RouteToolsOptions {
+export function toNitroOptions({ openapi, register }: ResolvedModuleOptions): RouteToolsOptions {
   return {
     openapi: openapi && {
       route: openapi.route,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nitroOptions, resolveModuleOptions } from "../../src/nuxt/options.ts";
+import { resolveModuleOptions, toNitroOptions } from "../../src/nuxt/options.ts";
 
 describe("resolveModuleOptions", () => {
   it("applies the defaults, building the document with `nuxt build`", () => {
@@ -93,7 +93,7 @@ describe("autoImports", () => {
   });
 });
 
-describe("nitroOptions", () => {
+describe("toNitroOptions", () => {
   it("passes the OpenAPI options and the registered records on", () => {
     const options = resolveModuleOptions({
       openapi: {
@@ -103,7 +103,7 @@ describe("nitroOptions", () => {
         failOn: "warn",
       },
     });
-    expect(nitroOptions(options)).toEqual({
+    expect(toNitroOptions(options)).toEqual({
       openapi: {
         route: "/docs.json",
         mode: "jit",
@@ -113,12 +113,12 @@ describe("nitroOptions", () => {
       },
       register: [],
     });
-    expect(nitroOptions(resolveModuleOptions()).openapi).toBe(false);
+    expect(toNitroOptions(resolveModuleOptions()).openapi).toBe(false);
   });
 
   it("passes the registered records on", () => {
     const register = [{ route: "/api/catalog", handler: "#layers/base/server/reviews" }];
-    expect(nitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
+    expect(toNitroOptions(resolveModuleOptions({ register })).register).toEqual(register);
     expect(() => resolveModuleOptions({ register: [{ route: "/api", handler: "" }] })).toThrow(
       "routeTools.register[0].handler: is required",
     );

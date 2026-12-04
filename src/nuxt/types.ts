@@ -22,6 +22,34 @@ export type {
   ShadowIssues,
 } from "h3-route-tools/nitro";
 
+/**
+ * The routes of the handler files without a method suffix, each method of their handler on its own and behind the method files of the same path: an endpoint's operations, or a plain handler's response for every method. HEAD is left to GET unless the handler declares its own, and to a GET file of the path when there is one.
+ *
+ * @example
+ * type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof import("./server/api/items/[id].ts") } }>;
+ */
+export type MethodlessRoutes<Files extends RouteFiles> = {
+  [P in keyof Files & string as "" extends keyof Files[P] ? P : never]: MethodlessRoute<
+    P,
+    Files[P]
+  >;
+};
+
+/**
+ * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
+ *
+ * @example
+ * declare module "@nuxt/schema" {
+ *   interface ServerRoutes extends PreciseServerRoutes<Files, RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>> {}
+ * }
+ */
+export type PreciseServerRoutes<Files extends RouteFiles, Registered = {}> = ToFetchdts<
+  MethodlessRoutes<Files> & RecordRoutes<Files, UnshadowedRoutes<Files, Registered>>
+> &
+  ToFetchdts<MethodFileErrors<Files>>;
+
+// #region internal
+
 type HandlerRoute<Handler, Path extends string> = Handler extends (...args: never[]) => unknown
   ? EndpointRoute<Handler, Path>
   : { "*": {} };
@@ -37,19 +65,6 @@ type MethodlessRoute<Path extends string, Methods> = BehindFiles<
   HandlerRoute<HandlerOf<Methods["" & keyof Methods]>, Path>,
   Methods
 >;
-
-/**
- * The routes of the handler files without a method suffix, each method of their handler on its own and behind the method files of the same path: an endpoint's operations, or a plain handler's response for every method. HEAD is left to GET unless the handler declares its own, and to a GET file of the path when there is one.
- *
- * @example
- * type Routes = MethodlessRoutes<{ "/items/:id": { "": typeof import("./server/api/items/[id].ts") } }>;
- */
-export type MethodlessRoutes<Files extends RouteFiles> = {
-  [P in keyof Files & string as "" extends keyof Files[P] ? P : never]: MethodlessRoute<
-    P,
-    Files[P]
-  >;
-};
 
 type ErrorResponses<Op> = Op extends { readonly response: infer R }
   ? {
@@ -83,15 +98,4 @@ type RecordRoutes<Files extends RouteFiles, Unshadowed> = {
     : Unshadowed[P];
 };
 
-/**
- * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
- *
- * @example
- * declare module "@nuxt/schema" {
- *   interface ServerRoutes extends PreciseServerRoutes<Files, RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>> {}
- * }
- */
-export type PreciseServerRoutes<Files extends RouteFiles, Registered = {}> = ToFetchdts<
-  MethodlessRoutes<Files> & RecordRoutes<Files, UnshadowedRoutes<Files, Registered>>
-> &
-  ToFetchdts<MethodFileErrors<Files>>;
+// #endregion

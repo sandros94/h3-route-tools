@@ -9,10 +9,10 @@ import { extractInputSchemas } from "../../src/nuxt/schemas/extract.ts";
 import type { SchemaImport } from "../../src/nuxt/schemas/extract.ts";
 import { generateClientSchemas } from "../../src/nuxt/schemas/index.ts";
 import type { Generation } from "../../src/nuxt/schemas/index.ts";
-import { schemaMacro } from "../../src/nuxt/schemas/macro.ts";
+import { createSchemaMacro } from "../../src/nuxt/schemas/macro.ts";
 import type { RouteSchemas } from "../../src/nuxt/schemas/macro.ts";
 import {
-  refusedSchemas,
+  getRefusedSchemas,
   renderRouteModule,
   renderSchemaModule,
 } from "../../src/nuxt/schemas/render.ts";
@@ -33,7 +33,7 @@ function render(
 ) {
   const extraction = extractInputSchemas(code, "/app/server/api/x.ts", { route, record });
   const rendered = renderSchemaModule(extraction, { path, code, file: "server/api/x.ts", resolve });
-  const refused = refusedSchemas(extraction);
+  const refused = getRefusedSchemas(extraction);
   return { extraction, ...rendered, refused, reasons: refused.map(({ reason }) => reason) };
 }
 
@@ -711,7 +711,7 @@ describe("generateClientSchemas", () => {
   });
 });
 
-describe("schemaMacro", () => {
+describe("createSchemaMacro", () => {
   const routes: Record<string, RouteSchemas> = {
     "/api/x": { module: "#build/route-tools/schemas/routes/abc", unread: {}, serverOnly: [] },
     "/api/u": {
@@ -726,7 +726,7 @@ describe("schemaMacro", () => {
     },
   };
   const warnings: string[] = [];
-  const plugin = schemaMacro({
+  const plugin = createSchemaMacro({
     runtime: "/pkg/runtime/app/schemas.mjs",
     autoImported: true,
     name: (file, position) =>
@@ -917,7 +917,7 @@ describe("schemaMacro", () => {
       expect(transform(sfc("", template), "/app/pages/x.vue")).toBeUndefined();
     }
     // Nor one in a file not importing it, without the auto-import
-    const plain = schemaMacro({
+    const plain = createSchemaMacro({
       runtime: "/pkg/runtime/app/schemas.mjs",
       autoImported: false,
       name: (file) => file,
