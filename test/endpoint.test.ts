@@ -3677,6 +3677,18 @@ describe("defineEndpoint", () => {
         "validate.body: '*/json' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
       ],
       [
+        "an uppercase body media type",
+        // @ts-expect-error an uppercase body media type
+        () => defineEndpoint({ validate: { body: { "Application/JSON": Body } }, handler }),
+        "validate.body: 'Application/JSON' is not a media type: declare it lowercase",
+      ],
+      [
+        "an uppercase raw response media type",
+        // @ts-expect-error an uppercase raw response media type
+        () => defineEndpoint({ raw: { response: { 200: { "Text/CSV": true } } }, handler }),
+        "raw.response.200: 'Text/CSV' is not a media type: declare it lowercase",
+      ],
+      [
         "a raw media range with a partial wildcard",
         // @ts-expect-error a raw media range with a partial wildcard
         () => defineEndpoint({ raw: { response: { 200: { "text/event-*": true } } }, handler }),

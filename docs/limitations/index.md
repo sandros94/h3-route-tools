@@ -83,6 +83,12 @@ await $fetch("/u/12"); // type error: '/u/12' may or may not match '/u/:id(\d+)'
 
 Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors h3 and the Fetch spec. A `charset` parameter in `content-type` is not used to decode.
 
+### Media type keys are lowercase
+
+Media types are case-insensitive, and h3 reads a request's `content-type` lowercase. A media type key of `validate.body`, `raw.body` or `raw.response` is declared lowercase, so the endpoint, its client, its OpenAPI document and the Nuxt client schemas spell it one way. `defineEndpoint` refuses another case, as a type error and a `TypeError`.
+
+- **Instead:** write `application/json`, not `Application/JSON`.
+
 ### Errors are the platform's
 
 The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and Nuxt do: a `TypeError` for a misuse (an endpoint definition, a client call, an option), an `Error` for a failed build step, and h3's `HTTPError` for a refused request. There is no error class or code of the library's own. A misuse names what it found and the remedy in its message, and an error re-thrown from an upstream carries it as `cause`.

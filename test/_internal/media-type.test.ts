@@ -7,7 +7,7 @@ import { matchMediaType } from "../../src/_internal/media-type.ts";
 describe("matchMediaType", () => {
   const declaredLists = [
     ["application/json"],
-    ["Application/JSON", "text/plain"],
+    ["application/json", "text/plain"],
     ["application/*"],
     ["text/*", "application/merge-patch+json"],
     ["*/*"],

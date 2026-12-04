@@ -905,7 +905,8 @@ type CheckMediaTypes<T> = UnknownKeys<T, MediaType, Refusal<"mediaType">> &
     T,
     Exclude<keyof T, Unmatchable<keyof T>>,
     `${Refusal<"mediaType">}: ${Refusal<"mediaTypeWildcard">}`
-  >;
+  > &
+  UnknownKeys<T, LowercaseKeys<T>, `${Refusal<"mediaType">}: ${Refusal<"mediaTypeCase">}`>;
 
 type CanTake<TValidate, TItem> = unknown extends TValidate
   ? true

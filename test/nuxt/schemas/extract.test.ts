@@ -441,6 +441,7 @@ describe("extractInputSchemas", () => {
       `\`body\` has a key that is not a media type: ${wildcard}`,
       `\`body\` has a key that is not a media type: ${wildcard}`,
       "`body` has a key that is not a media type",
+      "`body` has a key that is not a media type: declare it lowercase",
     ]);
   });
 
