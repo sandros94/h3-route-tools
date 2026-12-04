@@ -11,6 +11,7 @@ export default defineEndpoint({
   handler: async (event) => {
     const session = await useUserSession(event);
     await session.clear();
+
     return noContent();
   },
 });

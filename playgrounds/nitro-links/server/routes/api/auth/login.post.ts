@@ -19,10 +19,8 @@ export default defineEndpoint({
 
   handler: async (event) => {
     const { username, password } = await event.req.json();
-    const { rows } = await useDatabase().sql<{ rows: UserRow[] }> /* sql */ `
-      SELECT * FROM users WHERE username = ${username}
-    `;
-    const user = rows[0];
+
+    const user = await tryLoadUser(username);
     // An unknown username still hashes the password, so its refusal takes as long as a wrong password's
     const isMatch = user
       ? await verifyPassword(password, user.passwordHash)
@@ -30,8 +28,19 @@ export default defineEndpoint({
     if (!user || !isMatch) {
       throw HTTPError.status(401, "Unauthorized", { message: "Wrong username or password" });
     }
+
     const session = await useUserSession(event);
     await session.update({ user: User.parse(user) });
+
     return user;
   },
 });
+
+/** Loads a user by username, or returns `undefined` when there is none. */
+async function tryLoadUser(username: string) {
+  const { rows } = await useDatabase().sql<{ rows: UserRow[] }> /* sql */ `
+    SELECT * FROM users WHERE username = ${username}
+  `;
+
+  return rows[0];
+}

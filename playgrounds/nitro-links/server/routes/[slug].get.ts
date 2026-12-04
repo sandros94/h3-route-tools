@@ -21,12 +21,25 @@ export default defineEndpoint({
   },
 
   handler: async (event) => {
-    const link = await requireLink(getEndpointInput(event).params.slug);
+    const { slug } = getEndpointInput(event).params;
     const { headers } = event.req;
-    await useDatabase().sql`
-      INSERT INTO clicks (linkId, referrer, userAgent)
-      VALUES (${link.id}, ${headers.get("referer")}, ${headers.get("user-agent")})
-    `;
+
+    const link = await requireLink(slug);
+    await addClick(link.id, {
+      referrer: headers.get("referer"),
+      userAgent: headers.get("user-agent"),
+    });
+
     return redirect(link.target);
   },
 });
+
+async function addClick(
+  linkId: number,
+  { referrer, userAgent }: { referrer: string | null; userAgent: string | null },
+) {
+  await useDatabase().sql`
+    INSERT INTO clicks (linkId, referrer, userAgent)
+    VALUES (${linkId}, ${referrer}, ${userAgent})
+  `;
+}

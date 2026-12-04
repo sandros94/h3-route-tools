@@ -15,11 +15,11 @@ import { FetchError } from "ofetch";
 
 import type { AppRoutes, Bookmark } from "./src/app.ts";
 
-const api = createEndpointFetch<AppRoutes>({
+const $fetch = createEndpointFetch<AppRoutes>({
   baseURL: process.env.BOOKMARKS_URL ?? "http://localhost:8787",
 });
 
-const { positionals, values } = parseArgs({
+const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
   options: {
     tag: { type: "string", multiple: true },
@@ -28,45 +28,43 @@ const { positionals, values } = parseArgs({
     limit: { type: "string" },
   },
 });
-const [command, arg] = positionals;
-
-function print(bookmark: Bookmark): void {
-  const tags = bookmark.tags.length > 0 ? ` [${bookmark.tags.join(", ")}]` : "";
-  console.log(`${bookmark.id}\t${bookmark.title || bookmark.url}${tags}\n\t${bookmark.url}`);
-}
+const [command, operand] = positionals;
 
 try {
   switch (command) {
     case "list": {
-      const query = { tag: values.tag?.[0], q: values.q, limit: values.limit };
-      for (const bookmark of await api("/bookmarks", { query })) print(bookmark);
+      const query = { tag: flags.tag?.[0], q: flags.q, limit: flags.limit };
+      for (const bookmark of await $fetch("/bookmarks", { query })) print(bookmark);
       break;
     }
     case "add": {
-      if (!arg) throw new Error("add needs a URL");
+      if (!operand) throw new Error("add needs a URL");
+
       print(
-        await api("/bookmarks", {
+        await $fetch("/bookmarks", {
           method: "POST",
-          body: { url: arg, title: values.title, tags: values.tag },
+          body: { url: operand, title: flags.title, tags: flags.tag },
         }),
       );
       break;
     }
     case "edit": {
-      if (!arg) throw new Error("edit needs an id");
+      if (!operand) throw new Error("edit needs an id");
+
       print(
-        await api("/bookmarks/:id", {
+        await $fetch("/bookmarks/:id", {
           method: "PATCH",
-          routerParams: { id: arg },
-          body: { title: values.title, tags: values.tag },
+          routerParams: { id: operand },
+          body: { title: flags.title, tags: flags.tag },
         }),
       );
       break;
     }
     case "remove": {
-      if (!arg) throw new Error("remove needs an id");
-      await api("/bookmarks/:id", { method: "DELETE", routerParams: { id: arg } });
-      console.log(`removed ${arg}`);
+      if (!operand) throw new Error("remove needs an id");
+
+      await $fetch("/bookmarks/:id", { method: "DELETE", routerParams: { id: operand } });
+      console.log(`removed ${operand}`);
       break;
     }
     default:
@@ -74,11 +72,18 @@ try {
   }
 } catch (error) {
   if (error instanceof FetchError) {
-    const issues: { path: string[]; message: string }[] = error.data?.data?.issues ?? [];
     console.error(error.data?.message ?? error.message);
+
+    const issues: { path: string[]; message: string }[] = error.data?.data?.issues ?? [];
     for (const issue of issues) console.error(`  ${issue.path.join(".")}: ${issue.message}`);
   } else {
     console.error(error instanceof Error ? error.message : error);
   }
+
   process.exitCode = 1;
+}
+
+function print(bookmark: Bookmark): void {
+  const tags = bookmark.tags.length > 0 ? ` [${bookmark.tags.join(", ")}]` : "";
+  console.log(`${bookmark.id}\t${bookmark.title || bookmark.url}${tags}\n\t${bookmark.url}`);
 }

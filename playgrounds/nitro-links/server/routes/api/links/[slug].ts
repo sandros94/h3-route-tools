@@ -33,10 +33,9 @@ export default defineEndpoint({
     handler: async (event) => {
       const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
       const { target } = await event.req.json();
-      await useDatabase().sql`
-        UPDATE links SET target = ${target}, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-        WHERE id = ${link.id}
-      `;
+
+      await retargetLink(link.id, target);
+
       return requireLink(link.slug);
     },
   },
@@ -45,8 +44,20 @@ export default defineEndpoint({
     validate: { response: { 204: z.null(), 401: ApiError, 403: ApiError, 404: ApiError } },
     handler: async (event) => {
       const link = await requireOwnLink(event, getEndpointInput(event).params.slug);
-      await useDatabase().sql`DELETE FROM links WHERE id = ${link.id}`;
+      await deleteLink(link.id);
+
       return noContent();
     },
   },
 });
+
+async function retargetLink(id: number, target: string) {
+  await useDatabase().sql`
+    UPDATE links SET target = ${target}, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE id = ${id}
+  `;
+}
+
+async function deleteLink(id: number) {
+  await useDatabase().sql`DELETE FROM links WHERE id = ${id}`;
+}

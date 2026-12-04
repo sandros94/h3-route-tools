@@ -9,13 +9,20 @@ export const User = z.object({
   username: z.string(),
   createdAt: z.iso.datetime(),
 });
-
 type User = z.infer<typeof User>;
 
 /** A user as stored. */
 export interface UserRow extends User {
   passwordHash: string;
 }
+
+/**
+ * Answers `401` without a signed-in session, before the endpoint validates its input. The session
+ * is unsealed once per request, so a handler's own `requireUserSession` reuses it.
+ */
+export const signedIn = onRequest(async (event) => {
+  await requireUserSession(event);
+});
 
 /**
  * The session of the request, sealed with the `sessionPassword` of the runtime config, set by
@@ -28,6 +35,7 @@ export function useUserSession(event: H3Event) {
       message: "Set NITRO_SESSION_PASSWORD to 32 characters or more to sign in",
     });
   }
+
   return useSession<{ user?: User }>(event, {
     password: sessionPassword,
     maxAge: 60 * 60 * 24 * 7,
@@ -38,13 +46,6 @@ export function useUserSession(event: H3Event) {
 export async function requireUserSession(event: H3Event): Promise<{ user: User }> {
   const { data } = await useUserSession(event);
   if (!data.user) throw HTTPError.status(401, "Unauthorized", { message: "Sign in first" });
+
   return { user: data.user };
 }
-
-/**
- * Answers `401` without a signed-in session, before the endpoint validates its input. The session
- * is unsealed once per request, so a handler's own `requireUserSession` reuses it.
- */
-export const signedIn = onRequest(async (event) => {
-  await requireUserSession(event);
-});
