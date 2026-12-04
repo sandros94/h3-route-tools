@@ -446,7 +446,7 @@ function copySchema<O>(
     : referenceComponent(placement.name, { segments, placement, extraction, siblings: copy });
 }
 
-/** Reads a JSON Pointer fragment, or a plain-name fragment as the subschema {@link findAnchor} finds. */
+/** Reads a JSON Pointer fragment, or a plain-name fragment as the subschema of the root's resource declaring it with `$anchor` or `$dynamicAnchor`. */
 function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation | undefined {
   if (!ref.startsWith("#")) return undefined;
   let fragment: string;
@@ -456,8 +456,33 @@ function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation |
     return undefined;
   }
 
-  const segments = toPointerSegments(fragment) ?? findAnchor(root, { name: fragment });
-  if (!segments) return undefined;
+  // A plain name reads the one subschema of the root's resource declaring it, none for several
+  let segments: readonly string[] | undefined = toPointerSegments(fragment);
+  if (!segments) {
+    const anchored: (readonly string[])[] = [];
+    const visit = (node: unknown, at: readonly string[]): void => {
+      if (Array.isArray(node)) {
+        node.forEach((entry, index) => visit(entry, [...at, String(index)]));
+
+        return;
+      }
+      if (!isPlainObject(node) || (node !== root && typeof node.$id === "string")) return;
+      if ([...ANCHOR_KEYWORDS].some((keyword) => node[keyword] === fragment)) anchored.push(at);
+      for (const [key, value] of Object.entries(node)) {
+        if (DATA_KEYWORDS.has(key)) continue;
+        if (!MAP_KEYWORDS.has(key) || !isPlainObject(value)) {
+          visit(value, [...at, key]);
+          continue;
+        }
+        for (const [entry, subschema] of Object.entries(value)) {
+          visit(subschema, [...at, key, entry]);
+        }
+      }
+    };
+    visit(root, []);
+    if (anchored.length !== 1) return undefined;
+    segments = anchored[0]!;
+  }
 
   const definitions = isPlainObject(root) && isPlainObject(root.$defs) ? root.$defs : undefined;
   const [first, name, ...rest] = segments;
@@ -474,31 +499,6 @@ function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation |
   }
 
   return { definition, path, chain };
-}
-
-/** The segments of the one subschema of the root's resource declaring the plain name `name`, `undefined` for none or several. */
-function findAnchor(root: unknown, { name }: { name: string }): readonly string[] | undefined {
-  const anchored: (readonly string[])[] = [];
-  const visit = (node: unknown, at: readonly string[]): void => {
-    if (Array.isArray(node)) {
-      node.forEach((entry, index) => visit(entry, [...at, String(index)]));
-
-      return;
-    }
-    if (!isPlainObject(node) || (node !== root && typeof node.$id === "string")) return;
-    if ([...ANCHOR_KEYWORDS].some((keyword) => node[keyword] === name)) anchored.push(at);
-    for (const [key, value] of Object.entries(node)) {
-      if (DATA_KEYWORDS.has(key)) continue;
-      if (!MAP_KEYWORDS.has(key) || !isPlainObject(value)) {
-        visit(value, [...at, key]);
-        continue;
-      }
-      for (const [entry, subschema] of Object.entries(value)) visit(subschema, [...at, key, entry]);
-    }
-  };
-  visit(root, []);
-
-  return anchored.length === 1 ? anchored[0] : undefined;
 }
 
 function carryDefinition<O>(
