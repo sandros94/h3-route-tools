@@ -125,6 +125,58 @@ const anyMethod = defineEndpoint({
   handler: (event) => ({ method: event.req.method, query: getQuery(event) }),
 });
 
+const notes = defineEndpoint({
+  method: "POST",
+  validate: {
+    body: z.object({
+      text: z.string(),
+      kind: z.enum(["idea", "bug"]),
+      estimate: z.number().optional(),
+      links: z.array(z.string().nullable()).optional(),
+      tags: z.array(z.string()).optional(),
+    }),
+  },
+
+  handler: (event) => event.req.json(),
+});
+
+const reminders = defineEndpoint({
+  method: "POST",
+  validate: { body: z.object({ at: z.date() }) },
+
+  handler: async (event) => (await event.req.json()).at.toISOString(),
+});
+
+const tagged = defineEndpoint({
+  method: "GET",
+  validate: { query: z.object({ tag: z.union([z.string(), z.array(z.string())]).optional() }) },
+
+  handler: (event) => event.context.validated.query,
+});
+
+const upperHeaders = defineEndpoint({
+  method: "GET",
+  validate: { headers: z.object({ "X-Tenant": z.string() }) },
+
+  handler: () => null,
+});
+
+const serialized = defineEndpoint({
+  method: "GET",
+
+  handler: () => ({
+    id: 1,
+    note: undefined,
+    run: () => {},
+    tag: Symbol("tag"),
+    user: { createdAt: new Date(0), tags: ["a"] },
+    map: new Map([["a", 1]]),
+    set: new Set(["a"]),
+    tuple: [new Date(0), () => {}, 1] as [Date, () => void, number],
+    callbacks: [() => {}],
+  }),
+});
+
 const endpoints = defineEndpoints({
   "/echo/:id/**:path": echoParams,
   "/projects/:id/issues": issues,
@@ -138,6 +190,11 @@ const endpoints = defineEndpoints({
   "/text": text,
   "/all/**": echoParams,
   "/optional/:id?": echoParams,
+  "/notes": notes,
+  "/reminders": reminders,
+  "/tagged": tagged,
+  "/upper-headers": upperHeaders,
+  "/serialized": serialized,
 });
 
 const app = new H3().register(endpoints);
@@ -258,6 +315,9 @@ describe("createEndpointFetch", () => {
     ).toEqual({ id: "a%20b", path: "x%20y/z.txt" });
     expect(filled).toEqual({ id: "web", number: 7 });
     expectTypeOf(filled).toEqualTypeOf<{ id: string; number: number }>();
+    expect(
+      await $fetch("/projects/:id/issues/:number", { routerParams: { id: 42, number: "7" } }),
+    ).toEqual({ id: "42", number: 7 });
     await expect(
       // @ts-expect-error 'number' is missing
       $fetch("/projects/:id/issues/:number", { routerParams: { id: "web" } }),
@@ -407,10 +467,23 @@ describe("createEndpointFetch", () => {
     expect(
       await $fetch("/projects/web/issues", { query: { limit: "10", tags: ["a", "b"] } }),
     ).toEqual(expected);
+    expect(
+      await readStatus(
+        // @ts-expect-error one value arrives as a string, which the array schema refuses
+        $fetch("/projects/web/issues", { query: { limit: 10, tags: ["a"] } }),
+      ),
+    ).toBe(400);
     // @ts-expect-error `limit` is required
     expect(await readStatus($fetch("/projects/web/issues", { query: {} }))).toBe(400);
     // @ts-expect-error the query is required
     expect(await readStatus($fetch("/projects/web/issues"))).toBe(400);
+  });
+
+  it("takes a scalar-or-array query value as one string or a list of any length", async () => {
+    expect(await $fetch("/tagged", { query: { tag: "a" } })).toEqual({ tag: "a" });
+    expect(await $fetch("/tagged", { query: { tag: ["a", "b"] } })).toEqual({ tag: ["a", "b"] });
+    expect(await $fetch("/tagged", { query: { tag: [] } })).toEqual({});
+    expect(await $fetch("/tagged", { query: {} })).toEqual({});
   });
 
   it("sends JSON bodies and headers, typed by the operation of the method", async () => {
@@ -423,6 +496,17 @@ describe("createEndpointFetch", () => {
 
     expect(created).toEqual({ id: 1, title: "Bug", createdAt: new Date(0).toISOString() });
     expectTypeOf(created).toEqualTypeOf<IssueWire>();
+    expect(
+      await $fetch("/projects/web/issues", {
+        method: "POST",
+        headers: { "x-tenant": 1 },
+        body: { title: "Bug" },
+      }),
+    ).toMatchObject({ title: "Bug" });
+    expect(
+      // @ts-expect-error header names reach the schema lowercase
+      await readStatus($fetch("/upper-headers", { headers: { "X-Tenant": "acme" } })),
+    ).toBe(400);
     expect(
       // @ts-expect-error `x-tenant` is required
       await readStatus($fetch("/projects/web/issues", { method: "POST", body: { title: "Bug" } })),
@@ -481,6 +565,12 @@ describe("createEndpointFetch", () => {
     expect(await $fetch("/uploads", { method: "POST", body: searchParams })).toEqual({
       url: "https://h3.dev",
     });
+
+    const named: TypedFormData<{ file: string }> = new FormData();
+    named.append("file", "hello.txt");
+
+    // @ts-expect-error a file field takes a Blob
+    expect(await readStatus($fetch("/uploads", { method: "POST", body: named }))).toBe(400);
   });
 
   it(
@@ -511,6 +601,77 @@ describe("createEndpointFetch", () => {
       }
     },
   );
+
+  it("sends the JSON of toJSON() values and undefined list items as null, as JSON.stringify does", async () => {
+    const sent = await $fetch("/notes", {
+      method: "POST",
+      body: {
+        text: new Date(0),
+        kind: { toJSON: () => "idea" as const },
+        links: [undefined, new URL("https://h3.dev")],
+      },
+    });
+
+    expect(sent).toEqual({
+      text: "1970-01-01T00:00:00.000Z",
+      kind: "idea",
+      links: [null, "https://h3.dev/"],
+    });
+    expect(
+      await readStatus(
+        $fetch("/notes", {
+          method: "POST",
+          // @ts-expect-error a Date's JSON is no `kind`
+          body: { text: "a", kind: new Date(0) },
+        }),
+      ),
+    ).toBe(400);
+    expect(
+      await readStatus(
+        $fetch("/notes", {
+          method: "POST",
+          // @ts-expect-error `estimate` is a number
+          body: { text: "a", kind: "bug", estimate: "1" },
+        }),
+      ),
+    ).toBe(400);
+    expect(
+      await readStatus(
+        $fetch("/notes", {
+          method: "POST",
+          // @ts-expect-error an undefined list item is sent as null, which `tags` refuses
+          body: { text: "a", kind: "bug", tags: [undefined] },
+        }),
+      ),
+    ).toBe(400);
+    expect(
+      await readStatus(
+        // @ts-expect-error JSON never parses into a Date
+        $fetch("/reminders", { method: "POST", body: { at: new Date(0) } }),
+      ),
+    ).toBe(400);
+  });
+
+  it("receives a response after a JSON round trip, typed as JSON.parse returns it", async () => {
+    const received = await $fetch("/serialized");
+
+    expect(received).toEqual({
+      id: 1,
+      user: { createdAt: "1970-01-01T00:00:00.000Z", tags: ["a"] },
+      map: {},
+      set: {},
+      tuple: ["1970-01-01T00:00:00.000Z", null, 1],
+      callbacks: [null],
+    });
+    expectTypeOf(received).toEqualTypeOf<{
+      id: 1;
+      user: { createdAt: string; tags: ["a"] };
+      map: Record<string, never>;
+      set: Record<string, never>;
+      tuple: [string, null, number];
+      callbacks: [null];
+    }>();
+  });
 
   it("sends a string body as is with an application/json content type, as ofetch does", async () => {
     expect(await untypedFetch("/raw", { method: "POST", body: "hi" })).toEqual({
