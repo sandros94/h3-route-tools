@@ -48,10 +48,6 @@
     {
       "files": ["**/composables/*.ts"],
       "rules": { "unicorn/filename-case": ["error", { "case": "camelCase" }] }
-    },
-    {
-      "files": ["test/**/*.types.test.ts"],
-      "rules": { "vitest/expect-expect": "off" }
     }
   ]
 }
