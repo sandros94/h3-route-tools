@@ -54,6 +54,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
 - [Our choices](#our-choices)
   - [Concrete paths that may or may not reach a route](#concrete-paths-that-may-or-may-not-reach-a-route)
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
+  - [Errors are the platform's](#errors-are-the-platforms)
   - [A validated body is read through the request](#a-validated-body-is-read-through-the-request)
   - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
   - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
@@ -81,6 +82,12 @@ await $fetch("/u/12"); // type error: '/u/12' may or may not match '/u/:id(\d+)'
 ### Bodies are decoded as UTF-8
 
 Bodies are decoded as UTF-8, as `Request.text()` and `json()` do, which mirrors h3 and the Fetch spec. A `charset` parameter in `content-type` is not used to decode.
+
+### Errors are the platform's
+
+The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and Nuxt do: a `TypeError` for a misuse (an endpoint definition, a client call, an option), an `Error` for a failed build step, and h3's `HTTPError` for a refused request. There is no error class or code of the library's own. A misuse names what it found and the remedy in its message, and an error re-thrown from an upstream carries it as `cause`.
+
+- **Instead:** tell a failed request apart with `instanceof FetchError` (ofetch) or `HTTPError.isError` (h3).
 
 ### A validated body is read through the request
 
