@@ -16,7 +16,7 @@ const STYLE = /* css */ `
  * `call` sends a plain object as JSON, shows the message of an error answer and resolves to
  * `undefined`.
  */
-const FORMS = /* javascript */ `
+const FORMS_SCRIPT = /* javascript */ `
   const output = document.querySelector("output");
   async function call(method, url, body) {
     const json = body !== undefined && !(body instanceof URLSearchParams);
@@ -41,7 +41,7 @@ const FORMS = /* javascript */ `
 `;
 
 /** Lists the links, and streams the click report into its table as the lines arrive. */
-const LINKS = /* javascript */ `
+const LINKS_SCRIPT = /* javascript */ `
   const links = document.querySelector("#links tbody");
   const report = document.querySelector("#report tbody");
   /** A table row of cells, each a string (set as text) or an element. */
@@ -106,6 +106,7 @@ const HEAD = raw(/* html */ `
 /** The admin page: the forms to sign up or in, or the links of the signed-in user. */
 export default defineHandler(async (event) => {
   const { user } = (await useUserSession(event)).data;
+
   if (!user) {
     return html`<!doctype html>
       <html lang="en">
@@ -128,11 +129,12 @@ export default defineHandler(async (event) => {
           </form>
           <output></output>
           <script type="module">
-            ${raw(FORMS)};
+            ${raw(FORMS_SCRIPT)};
           </script>
         </body>
       </html>`;
   }
+
   return html`<!doctype html>
     <html lang="en">
       <head>
@@ -172,7 +174,7 @@ export default defineHandler(async (event) => {
           <tbody></tbody>
         </table>
         <script type="module">
-          ${raw(FORMS + LINKS)};
+          ${raw(FORMS_SCRIPT + LINKS_SCRIPT)};
         </script>
       </body>
     </html>`;

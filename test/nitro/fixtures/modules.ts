@@ -37,14 +37,13 @@ export const wrongParams = {
   }),
 };
 
-const items = defineEndpoint({
-  get: { handler: () => ["record item"] as const },
-  post: { handler: () => "record post" as const },
-});
 export const record = {
   default: defineEndpoints({
     "/": defineEndpoint({ method: "GET", handler: () => "root" as const }),
-    "/items": items,
+    "/items": defineEndpoint({
+      get: { handler: () => ["record item"] as const },
+      post: { handler: () => "record post" as const },
+    }),
     "/items/:id": defineEndpoint({ handler: () => "record item by id" as const }),
     "/admin": defineEndpoints({
       "/stats": defineEndpoint({ method: "GET", handler: () => "stats" as const }),

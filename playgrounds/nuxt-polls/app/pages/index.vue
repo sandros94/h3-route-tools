@@ -1,37 +1,51 @@
 <script setup lang="ts">
-/** The polls of a page of the list. */
-const PAGE_SIZE = 20;
+const { data: stats, refresh: refreshStats } = useFetch("/api/stats");
 
 const status = ref<PollStatus>();
 const offset = ref(0);
-const { data: polls, refresh } = useFetch("/api/polls", {
-  query: { status, limit: PAGE_SIZE, offset },
+const {
+  data: polls,
+  error: pollsError,
+  refresh,
+} = await useFetch("/api/polls", {
+  query: { status, limit: POLL_PAGE_SIZE, offset },
 });
 
-function show(next: PollStatus | undefined) {
-  status.value = next;
+if (pollsError.value) {
+  throw createError({
+    status: pollsError.value.status,
+    statusText: pollsError.value.statusText,
+    fatal: true,
+  });
+}
+
+function showStatus(selected: PollStatus | undefined) {
+  status.value = selected;
   offset.value = 0;
 }
 
 // The schema the endpoint validates the new poll with, rendered and checked here before sending it
-const { POST } = useEndpointSchemas("/api/polls");
-const schema = POST.json;
+const NewPoll = getEndpointSchemas("/api/polls").POST.json;
 const autoForm = useTemplateRef("autoForm");
 
-const create: SubmitHandler<typeof schema> = async (poll) => {
-  const previous = polls.value;
+const addPoll: SubmitHandler<typeof NewPoll> = async (poll) => {
+  const previousPolls = polls.value;
+
   if (status.value !== "closed" && offset.value === 0) {
     // Shown until the server answers, with no id yet.
-    const draft = {
-      id: 0,
-      question: poll.question,
-      options: poll.options.map((label) => ({ label, votes: 0 })),
-      status: "open" as const,
-      closesAt: poll.closesAt ?? null,
-      createdAt: new Date().toISOString(),
-    };
-    polls.value = [draft, ...(previous ?? [])];
+    polls.value = [
+      {
+        id: 0,
+        question: poll.question,
+        options: poll.options.map((label) => ({ label, votes: 0 })),
+        status: "open" as const,
+        closesAt: poll.closesAt ?? null,
+        createdAt: new Date().toISOString(),
+      },
+      ...(previousPolls ?? []),
+    ];
   }
+
   let message: string | undefined;
   try {
     await $fetch("/api/polls", {
@@ -42,38 +56,42 @@ const create: SubmitHandler<typeof schema> = async (poll) => {
         message = issues.map((issue) => issue.message).join(", ") || response._data?.message;
       },
     });
+
     if (autoForm.value) reset(autoForm.value.form);
-    await refresh();
+    await Promise.all([refresh(), refreshStats()]);
   } catch (cause) {
-    polls.value = previous;
+    polls.value = previousPolls;
+
     if (!message || !autoForm.value) throw cause;
     setErrors(autoForm.value.form, { errors: [message] });
   }
 };
 
 /** The value of a `datetime-local` input for a timestamp, in the browser's time zone. */
-function localInput(timestamp: string | undefined): string {
+function toLocalInput(timestamp: string | undefined): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 /** The timestamp of a `datetime-local` input, read in the browser's time zone. */
-function timestampOf(value: string | number): string | undefined {
-  return value ? new Date(String(value)).toISOString() : undefined;
+function toTimestamp(input: string | number): string | undefined {
+  return input ? new Date(String(input)).toISOString() : undefined;
 }
 </script>
 
 <template>
   <main class="space-y-6">
+    <p v-if="stats" class="text-muted">{{ stats.open }} open, {{ stats.closed }} closed</p>
+
     <nav class="flex gap-2">
-      <UButton :disabled="!status" variant="outline" @click="show(undefined)">All</UButton>
+      <UButton :disabled="!status" variant="outline" @click="showStatus(undefined)">All</UButton>
       <UButton
         v-for="option in POLL_STATUSES"
         :key="option"
         :disabled="status === option"
         variant="outline"
-        @click="show(option)"
+        @click="showStatus(option)"
       >
         {{ option }}
       </UButton>
@@ -90,13 +108,13 @@ function timestampOf(value: string | number): string | undefined {
     </ul>
     <p v-if="polls?.length === 0" class="text-muted">No polls here.</p>
     <nav class="flex gap-2">
-      <UButton :disabled="offset === 0" variant="ghost" @click="offset -= PAGE_SIZE">
+      <UButton :disabled="offset === 0" variant="ghost" @click="offset -= POLL_PAGE_SIZE">
         Newer
       </UButton>
       <UButton
-        :disabled="(polls?.length ?? 0) < PAGE_SIZE"
+        :disabled="(polls?.length ?? 0) < POLL_PAGE_SIZE"
         variant="ghost"
-        @click="offset += PAGE_SIZE"
+        @click="offset += POLL_PAGE_SIZE"
       >
         Older
       </UButton>
@@ -105,14 +123,14 @@ function timestampOf(value: string | number): string | undefined {
     <h2 class="text-lg font-semibold">New poll</h2>
     <FAutoForm
       ref="autoForm"
-      :schema
-      :initial-input="{ options: Array.from({ length: POLL_OPTIONS.min }, () => '') }"
+      :schema="NewPoll"
+      :initial-input="{ options: Array.from({ length: POLL_OPTION_COUNT.min }, () => '') }"
       :field-config="{
         question: { placeholder: 'What should we vote on?' },
         options: { label: 'Options' },
         closesAt: { label: 'Closes at' },
       }"
-      @submit="create"
+      @submit="addPoll"
     >
       <!-- The endpoint takes an ISO timestamp, a datetime-local input reads local time -->
       <template #field:closesAt="{ field, form }">
@@ -121,8 +139,8 @@ function timestampOf(value: string | number): string | undefined {
             <UInput
               v-bind="closes.props"
               type="datetime-local"
-              :model-value="localInput(closes.input)"
-              @update:model-value="closes.input = timestampOf($event)"
+              :model-value="toLocalInput(closes.input)"
+              @update:model-value="closes.input = toTimestamp($event)"
             />
           </UFormField>
         </FField>

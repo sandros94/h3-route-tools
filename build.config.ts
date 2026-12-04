@@ -6,10 +6,14 @@ export default defineBuildConfig({
       type: "bundle",
       input: [
         "./src/index.ts",
+        "./src/internal.ts",
         "./src/fetch/index.ts",
+        "./src/fetch/internal.ts",
         "./src/fetchdts/index.ts",
         "./src/openapi/index.ts",
+        "./src/openapi/internal.ts",
         "./src/nitro/index.ts",
+        "./src/nitro/internal.ts",
         "./src/nuxt/index.ts",
       ],
       rolldown: {

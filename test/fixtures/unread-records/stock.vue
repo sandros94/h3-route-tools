@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const schemas = useEndpointSchemas("/api/unread/stock");
+const schemas = getEndpointSchemas("/api/unread/stock");
 </script>
 
 <template>

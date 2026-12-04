@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { z } from "zod";
+
 const route = useRoute("projects-key");
 const key = computed(() => route.params.key);
 const { user } = useUserSession();
@@ -23,49 +25,49 @@ const { data: issues, refresh } = useEndpointFetch("/api/projects/:key/issues", 
   })),
 });
 
-const { data: project, error: failed } = await useEndpointFetch("/api/projects/:key", {
+const { data: project, error: projectError } = await useEndpointFetch("/api/projects/:key", {
   routerParams: { key },
 });
-if (failed.value) {
+
+if (projectError.value) {
   throw createError({
-    status: failed.value.status,
-    statusText: failed.value.statusText,
+    status: projectError.value.status,
+    statusText: projectError.value.statusText,
     fatal: true,
   });
 }
 
 const error = ref<string>();
 
-async function open(event: SubmitEvent) {
+async function openIssue(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
 
   const fields = new FormData(form);
-  const res = await $endpointFetch.raw("/api/projects/:key/issues", {
+  const response = await $endpointFetch.raw("/api/projects/:key/issues", {
     method: "POST",
     routerParams: { key: key.value },
     body: {
       title: String(fields.get("title")),
       body: String(fields.get("body")),
-      priority: fields.get("priority") as IssuePriority,
-      labels: String(fields.get("labels"))
-        .split(",")
-        .map((label) => label.trim())
-        .filter(Boolean),
+      priority: z.enum(ISSUE_PRIORITIES).parse(fields.get("priority")),
+      labels: splitLabels(String(fields.get("labels"))),
     },
     ignoreResponseError: true,
   });
-  if (res.status !== 201) {
-    error.value = res._data?.message;
+
+  if (response.status !== 201) {
+    error.value = response._data?.message;
     return;
   }
+
   form.reset();
   error.value = undefined;
   await refresh();
 }
 
 // The file is checked with the endpoint's own schema before uploading it
-const importSchemas = useEndpointSchemas("/api/projects/:key/issues/import");
+const importSchemas = getEndpointSchemas("/api/projects/:key/issues/import");
 const importError = ref<string>();
 
 async function importIssues(event: SubmitEvent) {
@@ -73,31 +75,44 @@ async function importIssues(event: SubmitEvent) {
   if (!(form instanceof HTMLFormElement)) return;
 
   const fields = new FormData(form);
-  const result = await importSchemas.POST.formData["~standard"].validate({
+  const validation = await importSchemas.POST.formData["~standard"].validate({
     file: fields.get("file"),
   });
-  importError.value = result.issues?.[0]?.message;
-  if (result.issues) return;
-  const res = await $endpointFetch.raw("/api/projects/:key/issues/import", {
+  importError.value = validation.issues?.[0]?.message;
+  if (validation.issues) return;
+
+  const response = await $endpointFetch.raw("/api/projects/:key/issues/import", {
     method: "POST",
     routerParams: { key: key.value },
     body: fields,
     ignoreResponseError: true,
   });
-  if (res.status !== 201) {
-    importError.value = res._data?.message;
+
+  if (response.status !== 201) {
+    importError.value = response._data?.message;
     return;
   }
+
   form.reset();
   await refresh();
 }
 
-async function remove() {
+const removeError = ref<string>();
+
+async function removeProject() {
   if (!confirm(`Delete ${key.value} and all its issues?`)) return;
-  await $endpointFetch("/api/projects/:key", {
+
+  const response = await $endpointFetch.raw("/api/projects/:key", {
     method: "DELETE",
     routerParams: { key: key.value },
+    ignoreResponseError: true,
   });
+
+  if (response.status !== 204) {
+    removeError.value = response._data?.message;
+    return;
+  }
+
   await navigateTo("/");
 }
 </script>
@@ -108,10 +123,11 @@ async function remove() {
     <p>{{ project.description }}</p>
     <p>
       Owned by {{ project.owner }}
-      <button v-if="project.owner === user?.username" type="button" @click="remove">
+      <button v-if="project.owner === user?.username" type="button" @click="removeProject">
         Delete project
       </button>
     </p>
+    <p v-if="removeError" class="error">{{ removeError }}</p>
 
     <h2>Issues</h2>
     <form @submit.prevent>
@@ -149,7 +165,7 @@ async function remove() {
     <p v-if="issues?.length === 0">No issues match.</p>
 
     <h2>New issue</h2>
-    <form @submit.prevent="open">
+    <form @submit.prevent="openIssue">
       <input name="title" placeholder="Title" required />
       <textarea name="body" placeholder="Description" />
       <select name="priority">

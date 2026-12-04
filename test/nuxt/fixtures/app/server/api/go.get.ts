@@ -4,7 +4,7 @@ import { z } from "zod";
 export default defineEndpoint({
   method: "GET",
   validate: {
-    query: z.object({ kind: z.enum(["stay", "html", "bare", "fail"]).optional() }),
+    query: z.object({ kind: z.enum(["stay", "html", "bare", "fail", "gone"]).optional() }),
     response: {
       200: z.object({ stayed: z.boolean() }),
       302: z.null(),
@@ -14,10 +14,18 @@ export default defineEndpoint({
 
   handler: (event) => {
     const { kind } = event.context.validated.query;
+
     if (kind === "html") return redirect("/api/me");
     if (kind === "fail") return redirect("/api/missing");
     if (kind === "bare")
       return new Response(null, { status: 302, headers: { location: "/api/me" } });
+
+    if (kind === "gone") {
+      event.res.status = 404;
+
+      return { gone: true as const };
+    }
+
     return { stayed: true };
   },
 });

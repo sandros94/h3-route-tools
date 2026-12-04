@@ -1,109 +1,178 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 
-import type { Nitro } from "nitro/types";
+import type { PrerenderRoute } from "nitro/types";
+import { dirname, join } from "pathe";
 import { describe, expect, it } from "vitest";
 
 import {
-  documentHandlers,
-  documentTarget,
-  fails,
-  inlineConfig,
+  getDocumentHandlers,
   resolveConfigFiles,
-  setupOpenAPI,
+  resolveInlineConfig,
+  shouldFail,
 } from "../../src/nitro/openapi.ts";
-import { resolveOptions } from "../../src/nitro/options.ts";
-
-const nitro = (options: { dev?: boolean; builder?: string | false; preset?: string }) =>
-  ({ options: { dev: false, builder: "rolldown", preset: "node-server", ...options } }) as Nitro;
-
-describe("documentTarget", () => {
-  it("prerenders in a build with the mode build, whichever the builder", () => {
-    expect(documentTarget(nitro({ builder: "vite" }), { mode: "build" })).toBe("static");
-  });
-
-  it("generates on request with auto when nitro serves the sources without a build", () => {
-    expect(documentTarget(nitro({ builder: false, preset: "nitro-serve" }), { mode: "auto" })).toBe(
-      "jit",
-    );
-    expect(() =>
-      documentTarget(nitro({ builder: false, preset: "nitro-serve" }), { mode: "build" }),
-    ).toThrow("routeTools.openapi.mode is `build`");
-  });
-});
+import { createFixture } from "./harness.ts";
 
 describe("setupOpenAPI", () => {
-  const setup = (noExternals?: boolean | (string | RegExp)[]) => {
-    const options = {
-      dev: true,
-      preset: "nitro-dev",
-      rootDir: "/app",
-      baseURL: "/",
-      scanDirs: [],
-      experimental: {},
-      virtual: {},
-      handlers: [],
-      noExternals,
-    };
-    const { openapi } = resolveOptions({ openapi: {} });
-    if (!openapi) throw new Error("openapi is enabled");
-    setupOpenAPI({ options } as unknown as Nitro, openapi);
-    return options;
-  };
-  const runtimeDir = dirname(documentHandlers().jit);
+  describe("in dev", async () => {
+    const [bundled, withNoExternals, withoutExternals] = await Promise.all([
+      createFixture({ dev: true }),
+      createFixture({ dev: true, noExternals: [/^pkg/] }),
+      createFixture({ dev: true, noExternals: true }),
+    ]);
 
-  it("keeps the runtime handlers in the bundle nitro builds", () => {
-    expect(setup().noExternals).toEqual([runtimeDir]);
-    expect(setup([/^pkg/]).noExternals).toEqual([/^pkg/, runtimeDir]);
-    expect(setup(true).noExternals).toBe(true);
+    it("keeps the runtime handlers in the bundle nitro builds", () => {
+      const runtimeDir = dirname(getDocumentHandlers().jit);
+
+      expect(bundled.options.noExternals).toEqual([runtimeDir]);
+      expect(withNoExternals.options.noExternals).toEqual([/^pkg/, runtimeDir]);
+      expect(withoutExternals.options.noExternals).toBe(true);
+    });
+  });
+
+  it("refuses to serve a second document next to nitro's own, which nitro rejects at setup", async () => {
+    await expect(createFixture({ experimental: { openAPI: true } })).rejects.toThrow(
+      new TypeError(
+        "routeTools.openapi and nitro's experimental.openAPI both serve an OpenAPI document: disable one of them",
+      ),
+    );
+  });
+
+  describe("in a build prerendering the document", async () => {
+    const nitro = await createFixture();
+
+    it("leaves the other routes and the failed ones as they are, failing the build without the document", async () => {
+      const other = { ...createPrerenderRoute({}), route: "/other" };
+      const failed = { ...createPrerenderRoute({}), error: new Error("boom") };
+
+      for (const route of [other, failed])
+        await nitro.hooks.callHook("prerender:generate", route, nitro);
+
+      expect([other.contents, failed.contents]).toEqual(["{}", "{}"]);
+      await expect(
+        nitro.hooks.callHook("prerender:done", { prerenderedRoutes: [other], failedRoutes: [] }),
+      ).rejects.toThrow("[route-tools] /_openapi.json was not prerendered");
+    });
+
+    it("fails the build when prerendering the route failed", async () => {
+      const failed = { ...createPrerenderRoute({}), error: new Error("boom") };
+
+      await expect(
+        nitro.hooks.callHook("prerender:done", { prerenderedRoutes: [], failedRoutes: [failed] }),
+      ).rejects.toThrow("[route-tools] prerendering /_openapi.json failed: boom");
+    });
   });
 });
 
-describe("fails", () => {
-  const warning = { code: "method-unresolved", severity: "warning", message: "" } as const;
-  const error = { code: "component-conflict", severity: "error", message: "" } as const;
-  const failure = { route: "/x", method: "GET", message: "boom" };
+describe("resolveDocumentTarget", () => {
+  describe("with the mode build", async () => {
+    const nitro = await createFixture({
+      builder: "vite",
+      routeTools: { openapi: { mode: "build" } },
+    });
 
-  it("fails on errors and load failures, on warnings with warn, never with never", () => {
-    expect(fails({ diagnostics: [warning], failures: [] }, { failOn: "error" })).toBe(false);
-    expect(fails({ diagnostics: [error], failures: [] }, { failOn: "error" })).toBe(true);
-    expect(fails({ diagnostics: [], failures: [failure] }, { failOn: "error" })).toBe(true);
-    expect(fails({ diagnostics: [warning], failures: [] }, { failOn: "warn" })).toBe(true);
-    expect(fails({ diagnostics: [error], failures: [failure] }, { failOn: "never" })).toBe(false);
+    it("prerenders the document in a build, whichever the builder", () => {
+      expect(nitro.options.prerender.routes).toEqual(["/_openapi.json"]);
+    });
+  });
+
+  describe("when nitro serves the sources without a build", async () => {
+    const nitro = await createFixture({ builder: false });
+
+    it("generates the document on request with auto, refusing the mode build", async () => {
+      expect(nitro.options.handlers).toContainEqual({
+        route: "/_openapi.json",
+        method: "GET",
+        handler: getDocumentHandlers().jit,
+        lazy: true,
+      });
+      expect(nitro.options.prerender.routes).toEqual([]);
+      await expect(
+        createFixture({ builder: false, routeTools: { openapi: { mode: "build" } } }),
+      ).rejects.toThrow(
+        new TypeError(
+          "routeTools.openapi.mode is `build`, which prerenders the document during `nitro build`, but nitro runs the sources without a build: use `nitro build`, or the mode `auto` or `jit`",
+        ),
+      );
+    });
   });
 });
 
 describe("resolveConfigFiles", () => {
-  const root = mkdtempSync(join(tmpdir(), "route-tools-config-"));
-  for (const [dir, file] of [
-    ["app/server", "openapi.config.ts"],
-    ["layer/server", "openapi.config.mjs"],
-  ] as const) {
-    mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, dir, file), "export default {};\n");
-  }
-  mkdirSync(join(root, "empty/server"), { recursive: true });
-  const at = (scanDirs: string[]) =>
-    ({
-      options: { rootDir: join(root, "app"), scanDirs: scanDirs.map((dir) => join(root, dir)) },
-    }) as Nitro;
+  describe("with scan dirs", async () => {
+    const workDir = mkdtempSync(join(tmpdir(), "route-tools-config-"));
 
-  it("finds the config file of every scan dir, in their order", () => {
-    expect(resolveConfigFiles(at(["app/server", "empty/server", "layer/server"]))).toEqual([
-      join(root, "app/server/openapi.config.ts"),
-      join(root, "layer/server/openapi.config.mjs"),
-    ]);
+    for (const [dir, file] of [
+      ["app/server", "openapi.config.ts"],
+      ["layer/server", "openapi.config.mjs"],
+    ] as const) {
+      mkdirSync(join(workDir, dir), { recursive: true });
+      writeFileSync(join(workDir, dir, file), "export default {};\n");
+    }
+    mkdirSync(join(workDir, "empty/server"), { recursive: true });
+
+    const nitro = await createFixture(
+      { serverDir: "server", scanDirs: ["../empty/server", "../layer/server"] },
+      { rootDir: join(workDir, "app") },
+    );
+
+    it("finds the config file of every scan dir, in their order", () => {
+      expect(resolveConfigFiles(nitro)).toEqual([
+        join(workDir, "app/server/openapi.config.ts"),
+        join(workDir, "layer/server/openapi.config.mjs"),
+      ]);
+    });
+  });
+
+  describe("without scan dirs", async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), "route-tools-config-"));
+    writeFileSync(join(rootDir, "openapi.config.js"), "export default {};\n");
+
+    const nitro = await createFixture({}, { rootDir });
+
+    it("finds the config file of the root dir", () => {
+      expect(resolveConfigFiles(nitro)).toEqual([join(rootDir, "openapi.config.js")]);
+    });
   });
 });
 
-describe("inlineConfig", () => {
+describe("shouldFail", () => {
+  it("fails on errors and load failures, on warnings with warn, never with never", () => {
+    const info = { code: "missing-response", severity: "info", message: "" } as const;
+    const warning = { code: "method-unresolved", severity: "warning", message: "" } as const;
+    const error = { code: "component-conflict", severity: "error", message: "" } as const;
+    const failure = { route: "/x", method: "GET", message: "boom" };
+
+    expect(shouldFail({ diagnostics: [warning], failures: [] }, { failOn: "error" })).toBe(false);
+    expect(shouldFail({ diagnostics: [error], failures: [] }, { failOn: "error" })).toBe(true);
+    expect(shouldFail({ diagnostics: [info, error], failures: [] }, { failOn: "error" })).toBe(
+      true,
+    );
+    expect(shouldFail({ diagnostics: [], failures: [failure] }, { failOn: "error" })).toBe(true);
+    expect(shouldFail({ diagnostics: [warning], failures: [] }, { failOn: "warn" })).toBe(true);
+    expect(shouldFail({ diagnostics: [error], failures: [] }, { failOn: "warn" })).toBe(true);
+    expect(shouldFail({ diagnostics: [info], failures: [] }, { failOn: "warn" })).toBe(false);
+    expect(shouldFail({ diagnostics: [error], failures: [failure] }, { failOn: "never" })).toBe(
+      false,
+    );
+  });
+});
+
+describe("resolveInlineConfig", () => {
   it("keeps the servers the document sets and the severity of each diagnostic code", () => {
     const servers = [{ url: "https://api.example.com" }];
     const diagnostics = { "undocumented-route": "warning", "missing-response": "off" } as const;
-    expect(inlineConfig({ document: { servers }, diagnostics }, { baseURL: "/base/" })).toEqual({
+
+    expect(
+      resolveInlineConfig({ document: { servers }, diagnostics }, { baseURL: "/base/" }),
+    ).toEqual({
       document: { servers },
       diagnostics,
     });
   });
 });
+
+/** Creates the prerendered route of the document, answering `body` as the prerender handler does. */
+function createPrerenderRoute(body: object): PrerenderRoute {
+  return { route: "/_openapi.json", contents: JSON.stringify(body) } as PrerenderRoute;
+}

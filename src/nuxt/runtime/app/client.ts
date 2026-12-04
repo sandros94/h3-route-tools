@@ -12,9 +12,10 @@ import type { MaybeRefOrGetter } from "vue";
 
 import { $fetch } from "#build/fetch";
 
-type ParamsSource = MaybeRefOrGetter<{
-  readonly [N in keyof EndpointRouterParams]: MaybeRefOrGetter<EndpointRouterParams[N]>;
-}>;
+export { getEndpointSchemas, useEndpointSchemas } from "./schemas.ts";
+
+const endpointFetchByInstance = new WeakMap<FetchInstance, EndpointFetch<EndpointRoutes>>();
+const routerParamsByOptions = new WeakMap<object, ReactiveRouterParams | undefined>();
 
 /**
  * The options {@link endpointClient} adds to a `createUseFetch` composable.
@@ -26,19 +27,16 @@ export interface EndpointClientOptions {
   /**
    * The values of the request path's params: each a value, a ref or a getter, or the whole record as a ref or a getter. A change refetches with the new values. The names are not checked against the path, and a missing one fails the request.
    */
-  routerParams?: ParamsSource;
+  routerParams?: ReactiveRouterParams;
 }
 
-const clients = new WeakMap<FetchInstance, EndpointFetch<EndpointRoutes>>();
-
-function clientOf(instance: FetchInstance): EndpointFetch<EndpointRoutes> {
-  let client = clients.get(instance);
-  if (!client) {
-    client = createEndpointFetch({ $fetch: instance });
-    clients.set(instance, client);
-  }
-  return client;
-}
+/**
+ * The input schemas of the app's routes, by path, then by method (`ALL` for what every method shares). The Nuxt module fills it from the endpoints, and {@link getEndpointSchemas} returns one route of it.
+ *
+ * @example
+ * type Body = EndpointSchemas["/api/issues"]["POST"]["json"];
+ */
+export interface EndpointSchemas {}
 
 /**
  * The endpoint client over Nuxt's `$fetch`, typed by the app's endpoints. During SSR, it calls the endpoints in-process without forwarding the request headers. In the browser, it fetches them over the network. Use {@link useRequestEndpointFetch} to forward the headers during SSR.
@@ -46,41 +44,8 @@ function clientOf(instance: FetchInstance): EndpointFetch<EndpointRoutes> {
  * @example
  * const issue = await $endpointFetch("/api/projects/:id/issues/:number", { routerParams: { id, number } });
  */
-export const $endpointFetch: EndpointFetch<EndpointRoutes> = /* @__PURE__ */ clientOf($fetch);
-
-/**
- * Returns the endpoint client over `useRequestFetch()`, typed by the app's endpoints. During SSR, it calls the endpoints in-process with the request headers and cookies forwarded. In the browser, it fetches them over the network. Call it where `useRequestFetch` can be called, such as a component setup, then use the client inside `useAsyncData`.
- *
- * @example
- * const api = useRequestEndpointFetch();
- * const { data } = await useAsyncData("me", () => api("/api/me"));
- */
-export function useRequestEndpointFetch(): EndpointFetch<EndpointRoutes> {
-  return clientOf(useRequestFetch());
-}
-
-const PARAMS = new WeakMap<object, ParamsSource | undefined>();
-
-function resolveParams(source: ParamsSource | undefined): EndpointRouterParams | undefined {
-  const params = toValue(source);
-  if (!params) return undefined;
-  const resolved: Record<string, EndpointRouterParams[string]> = {};
-  for (const [name, value] of Object.entries(params)) {
-    const unwrapped = toValue(value);
-    if (unwrapped !== undefined) resolved[name] = unwrapped;
-  }
-  return resolved;
-}
-
-function paramsKey(params: EndpointRouterParams | undefined): Record<string, string> | null {
-  if (!params) return null;
-  return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, String(value)]));
-}
-
-function isLocal(request: string, baseURL: unknown): boolean {
-  const base = toValue(baseURL as MaybeRefOrGetter<string | undefined>);
-  return request[0] === "/" && request[1] !== "/" && (!base || base[0] === "/");
-}
+export const $endpointFetch: EndpointFetch<EndpointRoutes> =
+  /* @__PURE__ */ toEndpointFetch($fetch);
 
 /**
  * A `createUseFetch` add-on sending the composable's requests through the endpoint client. A route pattern is filled with `routerParams` as `createEndpointFetch` fills it, and the resolved `routerParams` are part of the key. During SSR, a local path is fetched in-process with the request headers forwarded, as `useFetch` does. A `$fetch` option is the instance the client builds on.
@@ -93,29 +58,76 @@ function isLocal(request: string, baseURL: unknown): boolean {
  */
 export const endpointClient: UseFetchAddon<EndpointClientOptions> =
   defineUseFetchAddon<EndpointClientOptions>({
-    key: (options) => paramsKey(resolveParams(PARAMS.get(options))),
+    key: (options) => {
+      const params = resolveRouterParams(routerParamsByOptions.get(options));
+      if (!params) return null;
+      return Object.fromEntries(
+        Object.entries(params).map(([name, value]) => [name, String(value)]),
+      );
+    },
     setup(options) {
-      const { routerParams, $fetch: instance } = options;
-      PARAMS.set(options, routerParams);
+      const { routerParams, $fetch: customFetch } = options;
+      routerParamsByOptions.set(options, routerParams);
+
       const send = (request: string, init: Record<string, unknown>) => {
-        const base: FetchInstance =
-          (instance as FetchInstance | undefined) ??
-          (isLocal(request, init.baseURL) ? useRequestFetch() : $fetch);
-        return clientOf(base)(
+        let instance = customFetch as FetchInstance | undefined;
+        if (!instance) {
+          // A path of this app, which `useRequestFetch` calls in-process during SSR
+          const base = toValue(init.baseURL as MaybeRefOrGetter<string | undefined>);
+          const isLocal = request[0] === "/" && request[1] !== "/" && (!base || base[0] === "/");
+          instance = isLocal ? useRequestFetch() : $fetch;
+        }
+
+        return toEndpointFetch(instance)(
           request as never,
-          { ...init, routerParams: resolveParams(routerParams) } as never,
+          { ...init, routerParams: resolveRouterParams(routerParams) } as never,
         );
       };
+
       options.$fetch = send as unknown as typeof options.$fetch;
     },
   });
 
 /**
- * The input schemas of the app's routes, by path, then by method (`ALL` for what every method shares). The Nuxt module fills it from the endpoints, and {@link useEndpointSchemas} returns one route of it.
+ * Returns the endpoint client over `useRequestFetch()`, typed by the app's endpoints. During SSR, it calls the endpoints in-process with the request headers and cookies forwarded. In the browser, it fetches them over the network. Call it where `useRequestFetch` can be called, such as a component setup, then use the client inside `useAsyncData`.
  *
  * @example
- * type Body = EndpointSchemas["/api/issues"]["POST"]["json"];
+ * const api = useRequestEndpointFetch();
+ * const { data } = await useAsyncData("me", () => api("/api/me"));
  */
-export interface EndpointSchemas {}
+export function useRequestEndpointFetch(): EndpointFetch<EndpointRoutes> {
+  return toEndpointFetch(useRequestFetch());
+}
 
-export { useEndpointSchemas } from "./schemas.ts";
+// #region internal
+
+type ReactiveRouterParams = MaybeRefOrGetter<{
+  readonly [N in keyof EndpointRouterParams]: MaybeRefOrGetter<EndpointRouterParams[N]>;
+}>;
+
+function toEndpointFetch(instance: FetchInstance): EndpointFetch<EndpointRoutes> {
+  let endpointFetch = endpointFetchByInstance.get(instance);
+  if (!endpointFetch) {
+    endpointFetch = createEndpointFetch({ $fetch: instance });
+    endpointFetchByInstance.set(instance, endpointFetch);
+  }
+
+  return endpointFetch;
+}
+
+function resolveRouterParams(
+  source: ReactiveRouterParams | undefined,
+): EndpointRouterParams | undefined {
+  const params = toValue(source);
+  if (!params) return undefined;
+
+  const resolved: Record<string, EndpointRouterParams[string]> = {};
+  for (const [name, value] of Object.entries(params)) {
+    const unwrapped = toValue(value);
+    if (unwrapped !== undefined) resolved[name] = unwrapped;
+  }
+
+  return resolved;
+}
+
+// #endregion

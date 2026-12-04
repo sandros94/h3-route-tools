@@ -10,6 +10,14 @@ import type { HTTPResponse } from "h3";
 export type MaybePromise<T> = T | Promise<T>;
 
 /**
+ * An object type with its intersections merged into one object, as editors show it.
+ *
+ * @example
+ * type Item = Flat<{ id: number } & { title: string }>; // { id: number; title: string }
+ */
+export type Flat<T> = { [K in keyof T]: T[K] };
+
+/**
  * The union of an object type's property values.
  *
  * @example
@@ -23,7 +31,9 @@ export type ValuesOf<T> = T[keyof T];
  * @example
  * type In = InputOf<typeof schema>;
  */
-export type InputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferInput<S> : never;
+export type InputOf<TSchema> = TSchema extends StandardSchemaV1
+  ? StandardSchemaV1.InferInput<TSchema>
+  : never;
 
 /**
  * The OUTPUT type of a Standard Schema, distributed over unions of schemas.
@@ -31,7 +41,9 @@ export type InputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferInpu
  * @example
  * type Out = OutputOf<typeof schema>;
  */
-export type OutputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<S> : never;
+export type OutputOf<TSchema> = TSchema extends StandardSchemaV1
+  ? StandardSchemaV1.InferOutput<TSchema>
+  : never;
 
 /**
  * The intersection of every member of a union.
@@ -39,30 +51,11 @@ export type OutputOf<S> = S extends StandardSchemaV1 ? StandardSchemaV1.InferOut
  * @example
  * type Both = UnionToIntersection<{ a: 1 } | { b: 2 }>; // { a: 1 } & { b: 2 }
  */
-export type UnionToIntersection<U> = (U extends unknown ? (member: U) => void : never) extends (
+export type UnionToIntersection<T> = (T extends unknown ? (member: T) => void : never) extends (
   member: infer I,
 ) => void
   ? I
   : never;
-
-/** Values whose type is never rewritten by {@link Writable} or {@link ConstCompatible}. */
-type Opaque =
-  | Date
-  | RegExp
-  | URL
-  | URLSearchParams
-  | Error
-  | Map<unknown, unknown>
-  | Set<unknown>
-  | Promise<unknown>
-  | Blob
-  | FormData
-  | Response
-  | HTTPResponse
-  | ReadableStream
-  | ArrayBuffer
-  | ArrayBufferView
-  | ((...args: never[]) => unknown);
 
 /**
  * Deeply removes `readonly` from objects, arrays and tuples, keeping literal types.
@@ -91,13 +84,13 @@ export type ConstCompatible<T> = T extends Opaque
       : T;
 
 /**
- * Flags the keys of `T` outside `Known`: each one must then carry a property named after `Message`, which no value has, so the error points at the offending key.
+ * Flags the keys of `T` outside `TKnown`: each one must then carry a property named after `TMessage`, which no value has, so the error points at the offending key.
  *
  * @example
  * type Check = UnknownKeys<{ qeury: 1 }, "query", `is not a validate key`>;
  */
-export type UnknownKeys<T, Known, Message extends string> = {
-  [K in Exclude<keyof T, Known>]: { [M in `'${K & (string | number)}' ${Message}`]: never };
+export type UnknownKeys<T, TKnown, TMessage extends string> = {
+  [K in Exclude<keyof T, TKnown>]: { [M in `'${K & (string | number)}' ${TMessage}`]: never };
 };
 
 /**
@@ -107,3 +100,26 @@ export type UnknownKeys<T, Known, Message extends string> = {
  * type Sendable = Exclude<HTTPMethod, ForbiddenMethod>;
  */
 export type ForbiddenMethod = "CONNECT" | "TRACE";
+
+// #region internal
+
+/** Values whose type is never rewritten by {@link Writable} or {@link ConstCompatible}. */
+type Opaque =
+  | Date
+  | RegExp
+  | URL
+  | URLSearchParams
+  | Error
+  | Map<unknown, unknown>
+  | Set<unknown>
+  | Promise<unknown>
+  | Blob
+  | FormData
+  | Response
+  | HTTPResponse
+  | ReadableStream
+  | ArrayBuffer
+  | ArrayBufferView
+  | ((...args: never[]) => unknown);
+
+// #endregion

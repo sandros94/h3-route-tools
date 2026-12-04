@@ -3,10 +3,8 @@ import * as v from "valibot";
 
 import { NewNote, Note, notes } from "../../utils/notes.ts";
 
-const NoteParams = v.object({ id: v.pipe(v.string(), v.toNumber(), v.integer()) });
-
 export default defineEndpoint({
-  validate: { params: NoteParams },
+  validate: { params: v.object({ id: v.pipe(v.string(), v.toNumber(), v.integer()) }) },
 
   get: {
     openapi: { operationId: "getNote" },
@@ -14,7 +12,9 @@ export default defineEndpoint({
     handler: (event) => {
       const note = notes.find(({ id }) => id === event.context.validated.params.id);
       if (note) return note;
+
       event.res.status = 404;
+
       return { message: "Note not found" };
     },
   },

@@ -1,7 +1,7 @@
 /*
  * A command line client of the bookmarks API, typed by the routes of the app.
  *
- *   node cli.ts list [--tag <tag>] [--q <text>] [--limit <n>]
+ *   node cli.ts list [--tag <tag>]... [--q <text>] [--limit <n>]
  *   node cli.ts add <url> [--title <title>] [--tag <tag>]...
  *   node cli.ts edit <id> [--title <title>] [--tag <tag>]...
  *   node cli.ts remove <id>
@@ -10,16 +10,24 @@
  */
 import { parseArgs } from "node:util";
 
+import type { ErrorWire, UnhandledErrorWire } from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
-import { FetchError } from "ofetch";
+import type { EndpointFetchResponse } from "h3-route-tools/fetch";
 
-import type { AppRoutes, Bookmark } from "./src/app.ts";
+import type { APIError, AppRoutes, Bookmark } from "./src/app.ts";
 
-const api = createEndpointFetch<AppRoutes>({
+/** The error responses of the API, each status with the body it answers. */
+type ErrorResponse =
+  | EndpointFetchResponse<400, ErrorWire>
+  | EndpointFetchResponse<404 | 409, APIError>
+  | EndpointFetchResponse<415, ErrorWire>
+  | EndpointFetchResponse<500, UnhandledErrorWire>;
+
+const $fetch = createEndpointFetch<AppRoutes>({
   baseURL: process.env.BOOKMARKS_URL ?? "http://localhost:8787",
 });
 
-const { positionals, values } = parseArgs({
+const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
   options: {
     tag: { type: "string", multiple: true },
@@ -28,57 +36,99 @@ const { positionals, values } = parseArgs({
     limit: { type: "string" },
   },
 });
-const [command, arg] = positionals;
-
-function print(bookmark: Bookmark): void {
-  const tags = bookmark.tags.length > 0 ? ` [${bookmark.tags.join(", ")}]` : "";
-  console.log(`${bookmark.id}\t${bookmark.title || bookmark.url}${tags}\n\t${bookmark.url}`);
-}
+const [command, operand] = positionals;
 
 try {
   switch (command) {
     case "list": {
-      const query = { tag: values.tag?.[0], q: values.q, limit: values.limit };
-      for (const bookmark of await api("/bookmarks", { query })) print(bookmark);
+      const response = await $fetch.raw("/bookmarks", {
+        query: { tag: flags.tag, q: flags.q, limit: flags.limit },
+        ignoreResponseError: true,
+      });
+      if (response.status !== 200) {
+        printError(response);
+        break;
+      }
+
+      for (const bookmark of response._data ?? []) print(bookmark);
       break;
     }
     case "add": {
-      if (!arg) throw new Error("add needs a URL");
-      print(
-        await api("/bookmarks", {
-          method: "POST",
-          body: { url: arg, title: values.title, tags: values.tag },
-        }),
-      );
+      if (!operand) throw new Error("add needs a URL");
+
+      const response = await $fetch.raw("/bookmarks", {
+        method: "POST",
+        body: { url: operand, title: flags.title, tags: flags.tag },
+        ignoreResponseError: true,
+      });
+      if (response.status !== 201) {
+        printError(response);
+        break;
+      }
+
+      if (response._data) print(response._data);
       break;
     }
     case "edit": {
-      if (!arg) throw new Error("edit needs an id");
-      print(
-        await api("/bookmarks/:id", {
-          method: "PATCH",
-          routerParams: { id: arg },
-          body: { title: values.title, tags: values.tag },
-        }),
-      );
+      if (!operand) throw new Error("edit needs an id");
+
+      const response = await $fetch.raw("/bookmarks/:id", {
+        method: "PATCH",
+        routerParams: { id: operand },
+        body: { title: flags.title, tags: flags.tag },
+        ignoreResponseError: true,
+      });
+      if (response.status !== 200) {
+        printError(response);
+        break;
+      }
+
+      if (response._data) print(response._data);
       break;
     }
     case "remove": {
-      if (!arg) throw new Error("remove needs an id");
-      await api("/bookmarks/:id", { method: "DELETE", routerParams: { id: arg } });
-      console.log(`removed ${arg}`);
+      if (!operand) throw new Error("remove needs an id");
+
+      const response = await $fetch.raw("/bookmarks/:id", {
+        method: "DELETE",
+        routerParams: { id: operand },
+        ignoreResponseError: true,
+      });
+      if (response.status !== 204) {
+        printError(response);
+        break;
+      }
+
+      console.log(`removed ${operand}`);
       break;
     }
     default:
       throw new Error("usage: node cli.ts list | add <url> | edit <id> | remove <id>");
   }
 } catch (error) {
-  if (error instanceof FetchError) {
-    const issues: { path: string[]; message: string }[] = error.data?.data?.issues ?? [];
-    console.error(error.data?.message ?? error.message);
-    for (const issue of issues) console.error(`  ${issue.path.join(".")}: ${issue.message}`);
-  } else {
-    console.error(error instanceof Error ? error.message : error);
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+}
+
+function print(bookmark: Bookmark): void {
+  const tags = bookmark.tags.length > 0 ? ` [${bookmark.tags.join(", ")}]` : "";
+  console.log(`${bookmark.id}\t${bookmark.title || bookmark.url}${tags}\n\t${bookmark.url}`);
+}
+
+/** One issue of a failed validation, as its `400` sends it. */
+type ValidationIssue = { message: string; path?: (PropertyKey | { key: PropertyKey })[] };
+
+/** Prints the message of an error response, and each issue of a failed validation. */
+function printError(response: ErrorResponse): void {
+  console.error(response._data?.message ?? `${response.status} ${response.statusText}`);
+
+  if (response.status === 400) {
+    const { issues = [] } = (response._data?.data ?? {}) as { issues?: ValidationIssue[] };
+    for (const { path = [], message } of issues) {
+      const keys = path.map((segment) => (typeof segment === "object" ? segment?.key : segment));
+      console.error(`  ${keys.join(".")}: ${message}`);
+    }
   }
+
   process.exitCode = 1;
 }

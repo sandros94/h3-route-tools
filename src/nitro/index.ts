@@ -1,21 +1,28 @@
-import type { Nitro, NitroModule } from "nitro/types";
+import type { NitroModule } from "nitro/types";
 
-import { documentHandlers, setupOpenAPI } from "./openapi.ts";
-import { resolveOptions } from "./options.ts";
+import { resolveOptions as resolveOptionsInternal } from "./options.ts";
 import type { RouteToolsOptions } from "./options.ts";
-import { registeredRecords, setupRegister } from "./register.ts";
-import { servedRoutes } from "./routes.ts";
-import type { ServedRoute } from "./routes.ts";
-import { writeTypes } from "./typegen.ts";
+import { resolveRegisteredRecords } from "./register.ts";
+import { routeToolsServer as routeToolsServerInternal } from "./server.ts";
+import {
+  getModuleHandlers,
+  getTypedRoutes,
+  renderChecks as renderChecksInternal,
+  renderDeclarations as renderDeclarationsInternal,
+  renderModuleType,
+  renderRouteFiles as renderRouteFilesInternal,
+  writeRouteTypes as writeRouteTypesInternal,
+} from "./typegen.ts";
+import type { FileMethods as FileMethodsInternal } from "./types.ts";
 
-export { resolveOptions } from "./options.ts";
-export { registeredRecords } from "./register.ts";
-export { moduleType, renderChecks, renderDeclarations, renderRouteFiles } from "./typegen.ts";
+export { defineOpenAPIConfig } from "./config.ts";
 
+export type { OpenAPIConfig, OpenAPIDocumentPatch } from "./config.ts";
 export type {
   FailOn,
   OpenAPIMode,
   RegisterEntry,
+  ResolvedOpenAPIOptions,
   ResolvedOptions,
   RouteToolsOpenAPIOptions,
   RouteToolsOptions,
@@ -24,7 +31,6 @@ export type { RegisteredRecord } from "./register.ts";
 export type { ServedRoute } from "./routes.ts";
 export type {
   EndpointOf,
-  FileMethods,
   HandlerOf,
   MethodIssues,
   NitroRoutes,
@@ -35,66 +41,11 @@ export type {
   ShadowIssues,
   UnshadowedRoutes,
 } from "./types.ts";
-export { defineOpenAPIConfig } from "./config.ts";
-export type { OpenAPIConfig, OpenAPIDocumentPatch } from "./config.ts";
 
 declare module "nitro/types" {
   interface NitroOptions {
     routeTools?: RouteToolsOptions;
   }
-}
-
-/**
- * The handlers this module serves: the OpenAPI document handlers and the virtual modules of the registered records.
- *
- * @example
- * const own = new Set(moduleHandlers(nitro));
- */
-export function moduleHandlers(nitro: Nitro): string[] {
-  return [
-    ...Object.values(documentHandlers()),
-    ...registeredRecords(nitro).map(({ module }) => module),
-  ];
-}
-
-/**
- * The routes nitro serves that the generated types cover, the handlers of this module left out.
- *
- * @example
- * const source = renderDeclarations(typedRoutes(nitro), { from });
- */
-export function typedRoutes(nitro: Nitro): ServedRoute[] {
-  return servedRoutes(nitro, { exclude: moduleHandlers(nitro) });
-}
-
-/**
- * Writes the generated types of the routes nitro serves and the records it registers to `types/` in nitro's build dir. Resolves to the files it changed.
- *
- * @example
- * const nitro = await createNitro({ rootDir, dev: false });
- * await writeRouteTypes(nitro);
- * await nitro.close();
- */
-export async function writeRouteTypes(nitro: Nitro): Promise<string[]> {
-  return writeTypes(typedRoutes(nitro), {
-    buildDir: nitro.options.buildDir,
-    records: registeredRecords(nitro),
-  });
-}
-
-/**
- * The serving part of the nitro module. It serves the `defineEndpoints` records of `routeTools.register` under their routes and, with `routeTools.openapi`, the OpenAPI document. It writes no route types, for a host framework that generates them itself, as the Nuxt module does.
- *
- * @internal
- * @example
- * nuxt.options.nitro.modules = [...(nuxt.options.nitro.modules ?? []), routeToolsServer];
- */
-export const routeToolsServer: NitroModule = { name: "route-tools", setup: serve };
-
-function serve(nitro: Nitro): void {
-  const options = resolveOptions(nitro.options.routeTools);
-  setupRegister(nitro, registeredRecords(nitro));
-  if (options.openapi) setupOpenAPI(nitro, options.openapi);
 }
 
 /**
@@ -112,15 +63,50 @@ function serve(nitro: Nitro): void {
 const routeTools: NitroModule = {
   name: "route-tools",
   setup(nitro) {
-    serve(nitro);
+    routeToolsServerInternal.setup(nitro);
     if (nitro.options.preset === "nitro-prerender") return;
+
     const write = async () => {
-      const changed = await writeRouteTypes(nitro);
+      const changed = await writeRouteTypesInternal(nitro);
       if (changed.length > 0) nitro.logger.debug(`[route-tools] wrote ${changed.join(", ")}`);
     };
+
     nitro.hooks.hook("build:before", write);
     nitro.hooks.hook("compiled", write);
   },
 };
 
 export default routeTools;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export const resolveOptions: typeof resolveOptionsInternal = resolveOptionsInternal;
+
+/** @deprecated Internal: import `resolveRegisteredRecords` from `h3-route-tools/nitro/internal`. */
+export const registeredRecords: typeof resolveRegisteredRecords = resolveRegisteredRecords;
+
+/** @deprecated Internal: import `renderModuleType` from `h3-route-tools/nitro/internal`. */
+export const moduleType: typeof renderModuleType = renderModuleType;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export const renderChecks: typeof renderChecksInternal = renderChecksInternal;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export const renderDeclarations: typeof renderDeclarationsInternal = renderDeclarationsInternal;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export const renderRouteFiles: typeof renderRouteFilesInternal = renderRouteFilesInternal;
+
+/** @deprecated Internal: import `getModuleHandlers` from `h3-route-tools/nitro/internal`. */
+export const moduleHandlers: typeof getModuleHandlers = getModuleHandlers;
+
+/** @deprecated Internal: import `getTypedRoutes` from `h3-route-tools/nitro/internal`. */
+export const typedRoutes: typeof getTypedRoutes = getTypedRoutes;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export const writeRouteTypes: typeof writeRouteTypesInternal = writeRouteTypesInternal;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export const routeToolsServer: typeof routeToolsServerInternal = routeToolsServerInternal;
+
+/** @deprecated Internal: import it from `h3-route-tools/nitro/internal`. */
+export type FileMethods<TMethods> = FileMethodsInternal<TMethods>;

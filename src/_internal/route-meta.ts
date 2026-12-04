@@ -23,23 +23,54 @@ type TraitSource = Pick<OperationDefinition, "decodeParams" | "body">;
  * The route meta carrying the traits of each operation of an endpoint registered by a `defineEndpoints` record (its `decodeParams` and whether it validates a body), for the record middleware running before the endpoint.
  *
  * @example
- * app.all(path, endpoint, { meta: operationsMeta(getEndpointDefinition(endpoint)) });
+ * app.all(path, endpoint, { meta: toOperationsMeta(getEndpointDefinition(endpoint)) });
  */
-export function operationsMeta(definition: EndpointDefinition | undefined): H3RouteMeta {
+export function toOperationsMeta(definition: EndpointDefinition | undefined): H3RouteMeta {
   const operations = Object.entries(definition?.operations ?? {}).map(
-    ([key, operation]) => [key, traitsOf(operation)] as const,
+    ([key, operation]) => [key, toOperationTraits(operation)] as const,
   );
   const registered: RegisteredOperations = Object.freeze(Object.fromEntries(operations));
   return { [REGISTERED_OPERATIONS]: registered } satisfies RouteMeta;
 }
 
 /**
+ * Marks `event` as answered by `operation`, `undefined` for a method no operation answers, for readers that only hold the event.
+ *
+ * @example
+ * bindOperation(event, operation);
+ * const decode = shouldDecodeParams(event);
+ */
+export function bindOperation(event: H3Event, operation: TraitSource | undefined): void {
+  (event.context as BoundContext)[BOUND_OPERATION] = toOperationTraits(operation);
+}
+
+/**
+ * Whether the route params of `event` are read decoded by the operation answering it, `false` as h3's `getRouterParams` reads them when no operation is known (see {@link getOperationTraits}).
+ *
+ * @example
+ * const params = getRouterParams(event, { decode: shouldDecodeParams(event) });
+ */
+export function shouldDecodeParams(event: H3Event): boolean {
+  return getOperationTraits(event)?.decodeParams ?? false;
+}
+
+/**
+ * Whether the operation answering `event` validates its body, `false` when no operation is known (see {@link getOperationTraits}).
+ *
+ * @example
+ * if (isBodyValidated(event)) throw new Error("read the body in the handler");
+ */
+export function isBodyValidated(event: H3Event): boolean {
+  return getOperationTraits(event)?.validatesBody ?? false;
+}
+
+/**
  * The key of the operation that answers `method` among `operations`: the method's own, GET for a HEAD without its own, else `"*"`, `undefined` when none answers.
  *
  * @example
- * const operation = definition.operations[operationKey(definition.operations, event.req.method)];
+ * const operation = definition.operations[resolveOperationKey(definition.operations, event.req.method)];
  */
-export function operationKey<K extends string>(
+export function resolveOperationKey<K extends string>(
   operations: { readonly [P in K]?: unknown },
   method: string,
 ): K | undefined {
@@ -49,49 +80,31 @@ export function operationKey<K extends string>(
 }
 
 /**
- * Whether the route params of `event` are read decoded by the operation answering it, `false` as h3's `getRouterParams` reads them when no operation is known (see {@link operationTraits}).
+ * Whether h3's `assertMethod` lets a HEAD request through for `methods`: they declare GET without HEAD, and GET serves HEAD.
  *
  * @example
- * const params = getRouterParams(event, { decode: endpointParamsDecoding(event) });
+ * assertMethod(event, [...methods], shouldAllowHead(methods));
  */
-export function endpointParamsDecoding(event: H3Event): boolean {
-  return operationTraits(event)?.decodeParams ?? false;
+export function shouldAllowHead(methods: readonly string[] | undefined): boolean {
+  return methods?.includes("GET") === true && !methods.includes("HEAD");
 }
 
-/**
- * Whether the operation answering `event` validates its body, `false` when no operation is known (see {@link operationTraits}).
- *
- * @example
- * if (endpointValidatesBody(event)) throw new Error("read the body in the handler");
- */
-export function endpointValidatesBody(event: H3Event): boolean {
-  return operationTraits(event)?.validatesBody ?? false;
-}
-
-/**
- * Marks `event` as answered by `operation`, `undefined` for a method no operation answers, for readers that only hold the event.
- *
- * @example
- * bindOperation(event, operation);
- * const decode = endpointParamsDecoding(event);
- */
-export function bindOperation(event: H3Event, operation: TraitSource | undefined): void {
-  (event.context as BoundContext)[BOUND_OPERATION] = traitsOf(operation);
-}
+// #region internal
 
 /** The traits of the operation bound to the event, else of the registered endpoint's operation for the request method. */
-function operationTraits(event: H3Event): OperationTraits | undefined {
+function getOperationTraits(event: H3Event): OperationTraits | undefined {
   const bound = (event.context as BoundContext)[BOUND_OPERATION];
   if (bound) return bound;
-  const operations = registered(event) ?? {};
-  const key = operationKey(operations, event.req.method);
+
+  const meta = event.context.matchedRoute?.meta as RouteMeta | undefined;
+  const operations = meta?.[REGISTERED_OPERATIONS] ?? {};
+  const key = resolveOperationKey(operations, event.req.method);
+
   return key === undefined ? undefined : operations[key];
 }
 
-function traitsOf(operation: TraitSource | undefined): OperationTraits {
+function toOperationTraits(operation: TraitSource | undefined): OperationTraits {
   return { decodeParams: operation?.decodeParams, validatesBody: operation?.body !== undefined };
 }
 
-function registered(event: H3Event): RegisteredOperations | undefined {
-  return (event.context.matchedRoute?.meta as RouteMeta | undefined)?.[REGISTERED_OPERATIONS];
-}
+// #endregion

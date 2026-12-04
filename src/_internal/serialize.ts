@@ -12,11 +12,11 @@ export type Serialize<T> =
     ? any
     : IsUnknown<T> extends true
       ? unknown
-      : T extends JsonPrimitive | undefined
+      : T extends JSONPrimitive | undefined
         ? T
         : T extends Map<unknown, unknown> | Set<unknown>
           ? Record<string, never>
-          : T extends NonJsonPrimitive
+          : T extends NonJSONPrimitive
             ? never
             : T extends { toJSON(): infer U }
               ? U
@@ -25,26 +25,26 @@ export type Serialize<T> =
                 : T extends [unknown, ...unknown[]]
                   ? SerializeTuple<T>
                   : T extends ReadonlyArray<infer U>
-                    ? (U extends NonJsonPrimitive ? null : Serialize<U>)[]
+                    ? (U extends NonJSONPrimitive ? null : Serialize<U>)[]
                     : T extends object
                       ? SerializeObject<T>
                       : never;
 
-type JsonPrimitive = string | number | boolean | null;
-type NonJsonPrimitive = undefined | ((...args: never[]) => unknown) | symbol;
+type JSONPrimitive = string | number | boolean | null;
+type NonJSONPrimitive = undefined | ((...args: never[]) => unknown) | symbol;
 
 type IsAny<T> = [0] extends [1 & T] ? true : false;
 type IsUnknown<T> = IsAny<T> extends true ? false : unknown extends T ? true : false;
 
 /** Keys of `T` whose value is a non-JSON primitive (dropped by `JSON.stringify`). */
-type FilterKeys<T extends object, Filter> = {
-  [K in keyof T]: T[K] extends Filter ? K : never;
+type FilterKeys<T extends object, TFilter> = {
+  [K in keyof T]: T[K] extends TFilter ? K : never;
 }[keyof T];
 
 type SerializeTuple<T extends [unknown, ...unknown[]]> = {
-  [K in keyof T]: T[K] extends NonJsonPrimitive ? null : Serialize<T[K]>;
+  [K in keyof T]: T[K] extends NonJSONPrimitive ? null : Serialize<T[K]>;
 };
 
 type SerializeObject<T extends object> = {
-  [K in keyof Omit<T, FilterKeys<T, NonJsonPrimitive>>]: Serialize<T[K]>;
+  [K in keyof Omit<T, FilterKeys<T, NonJSONPrimitive>>]: Serialize<T[K]>;
 };

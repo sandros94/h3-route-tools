@@ -22,9 +22,3 @@ export const SignUp = z.object({
     .min(8, { error: "8 characters or more", abort: true })
     .max(128, { error: "128 characters at most", abort: true }),
 });
-
-/** The fields of a new account `/api/auth/_check` checks against the data, each one optional. */
-export const SignUpCheck = SignUp.pick({ username: true }).partial();
-
-/** What `/api/auth/_check` answers: a message for each field that fails a data check. */
-export const SignUpIssues = z.object({ username: z.string().optional() });

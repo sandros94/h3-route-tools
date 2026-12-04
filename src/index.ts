@@ -1,37 +1,48 @@
+import type {
+  OperationKey as OperationKeyInternal,
+  RecordNeeds as RecordNeedsInternal,
+  RouteIssues as RouteIssuesInternal,
+} from "./routes.ts";
+
 export { getEndpointDefinition } from "./definition.ts";
 export { defineEndpoint, getEndpointInput } from "./endpoint.ts";
 export type {
   AnyEndpoint,
   Endpoint,
+  EndpointClientRequest,
   EndpointDefinition,
-  EndpointForm,
   EndpointEvent,
+  EndpointForm,
   EndpointInput,
   EndpointMethod,
+  EndpointRaw,
   EndpointRequest,
   EndpointResponse,
-  EndpointRaw,
   EndpointTypes,
   EndpointValidate,
-  EndpointClientRequest,
   EndpointWire,
   HandlerReturn,
   MediaType,
   MediaTypeSchemas,
-  MethodName,
+  MergedValidate,
+  MethodEndpointDefinition,
   MethodEndpointDef,
+  MethodName,
   MethodValidate,
+  MultiEndpointDefinition,
   MultiEndpointDef,
   OpenAPIOperationOverride,
   OperationDefinition,
   OperationMap,
   OperationTypes,
   OperationWire,
-  SingleEndpointDef,
+  RawMediaTypes,
   ResponseDescriptor,
+  SharedValidate,
+  SingleEndpointDefinition,
+  SingleEndpointDef,
   StatusResponses,
   StatusSchemas,
-  RawMediaTypes,
   ValidatedInput,
   ValidationErrorHook,
 } from "./endpoint.ts";
@@ -45,10 +56,8 @@ export type {
   EndpointsPlugin,
   InferRoutes,
   OpenEndpoints,
-  OperationKey,
+  PrefixedRoutes,
   PrefixRoutes,
-  RecordNeeds,
-  RouteIssues,
   RouteMap,
   RouteMethods,
   RouteOperation,
@@ -60,9 +69,18 @@ export type {
   ClientChannel,
   ClientInput,
   ErrorWire,
-  UnhandledErrorWire,
   ResponseWire,
   StringQuery,
   TypedFormData,
   TypedSearchParams,
+  UnhandledErrorWire,
 } from "./wire.ts";
+
+/** @deprecated Internal: import it from `h3-route-tools/internal`. */
+export type OperationKey<TOperations, TMethod> = OperationKeyInternal<TOperations, TMethod>;
+
+/** @deprecated Internal: import it from `h3-route-tools/internal`. */
+export type RecordNeeds<TRecord, TBase extends string = ""> = RecordNeedsInternal<TRecord, TBase>;
+
+/** @deprecated Internal: import it from `h3-route-tools/internal`. */
+export type RouteIssues<TRecord> = RouteIssuesInternal<TRecord>;
