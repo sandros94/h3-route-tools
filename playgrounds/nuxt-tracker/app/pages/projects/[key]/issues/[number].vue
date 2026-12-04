@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { TypedFetchOptions } from "nuxt/app";
+
 const route = useRoute("projects-key-issues-number");
 const routerParams = computed(() => ({ key: route.params.key, number: route.params.number }));
 const { user } = useUserSession();
@@ -44,8 +46,8 @@ function startEditing() {
 }
 
 type IssuePatch = NonNullable<
-  Parameters<typeof $endpointFetch<"/api/projects/:key/issues/:number", "PATCH">>[1]
->["body"];
+  TypedFetchOptions<"/api/projects/:key/issues/:number", "patch">["body"]
+>;
 
 async function save(patch: IssuePatch) {
   const response = await $endpointFetch.raw("/api/projects/:key/issues/:number", {
