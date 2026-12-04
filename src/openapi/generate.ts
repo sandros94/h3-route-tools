@@ -1139,7 +1139,8 @@ function addErrorResponse(
 }
 
 function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
-  const toRank = (status: string) => (status === "default" ? "9" : status.toUpperCase());
+  // A record lists integer keys first, ascending, so the sort only places the ranges and puts `default` last
+  const toRank = (status: string) => (status === "default" ? "9" : status);
 
   const sorted: Record<string, T> = {};
   for (const status of Object.keys(responses).sort((a, b) => toRank(a).localeCompare(toRank(b)))) {

@@ -208,7 +208,7 @@ export function extractInputSchemas(
       if (node.type === "ImportExpression" || node.type === "TSImportType") {
         dynamicImportOffsets.push(node.start);
       }
-      // TODO: revisit this
+      // A top-level binding written after its declaration is refused: its copy would only carry the initial value
       if (WRITE_NODE.test(node.type) && node.left?.type !== "VariableDeclaration") {
         const target = node.type === "UpdateExpression" ? node.argument : node.left;
         for (const name of getPatternNames(target)) {
