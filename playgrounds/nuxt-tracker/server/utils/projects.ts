@@ -19,23 +19,16 @@ export interface ProjectRow extends z.infer<typeof Project> {
   ownerId: number;
 }
 
-/** The project of a key, or `undefined`. */
-export async function findProject(key: string): Promise<ProjectRow | undefined> {
+/** The project of a key, answering `404` when there is none. */
+export async function requireProject(key: string): Promise<ProjectRow> {
   const { rows } = await useDatabase().sql<{ rows: ProjectRow[] }> /* sql */ `
     SELECT * FROM projectDetails WHERE key = ${key}
   `;
-  return rows[0];
-}
-
-/** The project of a key, answering `404` when there is none. */
-export async function requireProject(key: string): Promise<ProjectRow> {
-  const project = await findProject(key);
+  const project = rows[0];
   if (!project) throw HTTPError.status(404, "Not Found", { message: `No project ${key}` });
+
   return project;
 }
-
-/** The columns of a project its owner check reads. */
-type OwnedProject = Pick<ProjectRow, "id" | "key" | "ownerId">;
 
 /**
  * The id, key and owner of the project of a key, answering `401` without a signed-in session,
@@ -43,6 +36,7 @@ type OwnedProject = Pick<ProjectRow, "id" | "key" | "ownerId">;
  */
 export async function requireOwnProject(event: H3Event, key: string): Promise<OwnedProject> {
   const { user } = await requireUserSession(event);
+
   const { rows } = await useDatabase().sql<{ rows: OwnedProject[] }> /* sql */ `
     SELECT id, key, ownerId FROM projects WHERE key = ${key}
   `;
@@ -51,5 +45,13 @@ export async function requireOwnProject(event: H3Event, key: string): Promise<Ow
   if (project.ownerId !== user.id) {
     throw HTTPError.status(403, "Forbidden", { message: `Only the owner of ${key} can do this` });
   }
+
   return project;
 }
+
+// #region internal
+
+/** The columns of a project its owner check reads. */
+type OwnedProject = Pick<ProjectRow, "id" | "key" | "ownerId">;
+
+// #endregion

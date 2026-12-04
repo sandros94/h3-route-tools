@@ -2,6 +2,12 @@ import { useDatabase } from "nitro/database";
 import { noContent } from "nitro/h3";
 import { z } from "zod";
 
+/** The fields of a project its owner changes, the ones left out kept. */
+const ProjectPatch = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  description: z.string().max(1000).optional(),
+});
+
 export default defineEndpoint({
   openapi: { tags: ["projects"] },
   validate: { params: ProjectParams },
@@ -16,20 +22,14 @@ export default defineEndpoint({
   patch: {
     openapi: { summary: "Rename or describe a project, as its owner" },
     validate: {
-      body: z.object({
-        name: z.string().trim().min(1).max(100).optional(),
-        description: z.string().max(1000).optional(),
-      }),
+      body: ProjectPatch,
       response: { 200: Project, 401: ApiError, 403: ApiError, 404: ApiError },
     },
     handler: async (event) => {
       const project = await requireOwnProject(event, getEndpointInput(event).params.key);
-      const { name, description } = await event.req.json();
-      await useDatabase().sql`
-        UPDATE projects
-        SET name = coalesce(${name ?? null}, name), description = coalesce(${description ?? null}, description)
-        WHERE id = ${project.id}
-      `;
+
+      await editProject(project.id, await event.req.json());
+
       return requireProject(project.key);
     },
   },
@@ -39,7 +39,17 @@ export default defineEndpoint({
     handler: async (event) => {
       const project = await requireOwnProject(event, getEndpointInput(event).params.key);
       await useDatabase().sql`DELETE FROM projects WHERE id = ${project.id}`;
+
       return noContent();
     },
   },
 });
+
+/** Writes the fields of a patch over a project. */
+async function editProject(id: number, { name, description }: z.output<typeof ProjectPatch>) {
+  await useDatabase().sql`
+    UPDATE projects
+    SET name = coalesce(${name ?? null}, name), description = coalesce(${description ?? null}, description)
+    WHERE id = ${id}
+  `;
+}

@@ -12,8 +12,10 @@ export default defineEndpoint({
     }> /* sql */ `
       SELECT status, COUNT(*) AS count FROM pollDetails GROUP BY status
     `;
+
     const counts = { open: 0, closed: 0 };
     for (const { status, count } of rows) counts[status] = count;
+
     return counts;
   },
 });

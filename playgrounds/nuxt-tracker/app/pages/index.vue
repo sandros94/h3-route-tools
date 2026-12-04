@@ -2,13 +2,12 @@
 const { data: projects } = useEndpointFetch("/api/projects");
 
 const error = ref<string>();
-
-async function create(event: SubmitEvent) {
+async function addProject(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
 
   const fields = new FormData(form);
-  const res = await $endpointFetch.raw("/api/projects", {
+  const response = await $endpointFetch.raw("/api/projects", {
     method: "POST",
     body: {
       key: String(fields.get("key")),
@@ -17,11 +16,13 @@ async function create(event: SubmitEvent) {
     },
     ignoreResponseError: true,
   });
-  if (res.status !== 201) {
-    error.value = res._data?.message;
+  if (response.status !== 201) {
+    error.value = response._data?.message;
+
     return;
   }
-  await navigateTo(`/projects/${res._data!.key}`);
+
+  await navigateTo(`/projects/${response._data!.key}`);
 }
 </script>
 
@@ -37,7 +38,7 @@ async function create(event: SubmitEvent) {
     <p v-if="projects?.length === 0">No projects yet.</p>
 
     <h2>New project</h2>
-    <form @submit.prevent="create">
+    <form @submit.prevent="addProject">
       <input name="key" placeholder="Key, such as WEB" :pattern="PROJECT_KEY.source" required />
       <input name="name" placeholder="Name" required />
       <textarea name="description" placeholder="Description" />

@@ -1,20 +1,22 @@
 <script setup lang="ts">
-const route = useRoute();
-const id = route.params.id as string;
+const id = useRoute().params.id as string;
 
-const { data: poll, error: failed } = await useFetch(`/api/polls/${id}`);
-if (failed.value) {
+const { data: poll, error: pollError } = await useFetch(`/api/polls/${id}`);
+if (pollError.value) {
   throw createError({
-    status: failed.value.status,
-    statusText: failed.value.statusText,
+    status: pollError.value.status,
+    statusText: pollError.value.statusText,
     fatal: true,
   });
 }
-const total = computed(() => poll.value?.options.reduce((sum, { votes }) => sum + votes, 0) ?? 0);
-const error = ref<string>();
+const totalVotes = computed(
+  () => poll.value?.options.reduce((sum, { votes }) => sum + votes, 0) ?? 0,
+);
 
+const error = ref<string>();
 async function vote(option: number) {
   error.value = undefined;
+
   try {
     poll.value = await $fetch(`/api/polls/${id}/votes`, {
       method: "POST",
@@ -40,7 +42,7 @@ async function vote(option: number) {
       <li v-for="(option, index) in poll.options" :key="index" class="flex items-center gap-3">
         <UButton v-if="poll.status === 'open'" size="sm" @click="vote(index)">Vote</UButton>
         <span class="flex-1">{{ option.label }}: {{ option.votes }}</span>
-        <meter :value="option.votes" :max="total || 1" />
+        <meter :value="option.votes" :max="totalVotes || 1" />
       </li>
     </ul>
     <p v-if="error" class="text-error">{{ error }}</p>

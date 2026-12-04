@@ -15,7 +15,6 @@ export const Issue = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
-
 type Issue = z.infer<typeof Issue>;
 
 /** A row of the `issueDetails` view: an issue with the usernames of its assignee and author. */
@@ -36,11 +35,7 @@ export const IssueFields = z.object({
   /** The username of the assignee, `null` for none. */
   assignee: z.string().nullable(),
 });
-
-/** An issue row, its labels parsed. */
-export function issueOf(row: IssueRow): Omit<IssueRow, "labels"> & Pick<Issue, "labels"> {
-  return { ...row, labels: JSON.parse(row.labels) as string[] };
-}
+type IssueFields = z.output<typeof IssueFields>;
 
 /** The issue of a project by number, answering `404` when there is none. */
 export async function requireIssue(key: string, number: number) {
@@ -49,17 +44,57 @@ export async function requireIssue(key: string, number: number) {
     WHERE projects.key = ${key} AND issueDetails.number = ${number}
   `;
   if (!rows[0]) throw HTTPError.status(404, "Not Found", { message: `No issue ${key}-${number}` });
-  return issueOf(rows[0]);
+
+  return toIssue(rows[0]);
+}
+
+/** An issue row, its labels parsed. */
+export function toIssue(row: IssueRow): Omit<IssueRow, "labels"> & Pick<Issue, "labels"> {
+  return { ...row, labels: JSON.parse(row.labels) as string[] };
 }
 
 /** The id of the user a username names, `null` for `null`, answering `422` for an unknown one. */
-export async function assigneeId(username: string | null): Promise<number | null> {
+export async function resolveAssigneeId(username: string | null): Promise<number | null> {
   if (username === null) return null;
+
   const { rows } = await useDatabase().sql<{ rows: { id: number }[] }> /* sql */ `
     SELECT id FROM users WHERE username = ${username}
   `;
   if (!rows[0]) {
     throw HTTPError.status(422, "Unprocessable Content", { message: `No user ${username}` });
   }
+
   return rows[0].id;
 }
+
+/** Opens an issue in a project, numbered after its last one, and returns its number. Its optional fields default like the columns of `issues`. */
+export async function openIssue(
+  projectId: number,
+  authorId: number,
+  { title, body = "", priority = "medium", labels = [], assigneeId = null }: NewIssue,
+): Promise<number> {
+  const { rows } = await useDatabase().sql<{ rows: { number: number }[] }> /* sql */ `
+    INSERT INTO issues (projectId, number, title, body, priority, labels, assigneeId, authorId)
+    VALUES (
+      ${projectId},
+      (SELECT coalesce(max(number), 0) + 1 FROM issues WHERE projectId = ${projectId}),
+      ${title},
+      ${body},
+      ${priority},
+      ${JSON.stringify(labels)},
+      ${assigneeId},
+      ${authorId}
+    )
+    RETURNING number
+  `;
+
+  return rows[0]!.number;
+}
+
+// #region internal
+
+/** The fields of a new issue: its title, and the others it sets, its assignee by id. */
+type NewIssue = Pick<IssueFields, "title"> &
+  Partial<Omit<IssueFields, "title" | "assignee"> & { assigneeId: number | null }>;
+
+// #endregion

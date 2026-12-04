@@ -1,14 +1,13 @@
 import * as v from "valibot";
 
-export const POLL_STATUSES = ["open", "closed"] as const;
+/** A whole number from a route param or a query value, a number when the client sends one. */
+const Integer = v.pipe(v.union([v.string(), v.number()]), v.toNumber(), v.integer());
 
+export const POLL_STATUSES = ["open", "closed"] as const;
 export type PollStatus = (typeof POLL_STATUSES)[number];
 
 /** The fewest and the most options a poll can have. */
-export const POLL_OPTIONS = { min: 2, max: 6 } as const;
-
-/** A whole number from a route param or a query value, a number when the client sends one. */
-const Integer = v.pipe(v.union([v.string(), v.number()]), v.toNumber(), v.integer());
+export const POLL_OPTION_COUNT = { min: 2, max: 6 } as const;
 
 /** The route params of the routes under `/api/polls/:id`. */
 export const PollParams = v.object({ id: v.pipe(Integer, v.minValue(1)) });

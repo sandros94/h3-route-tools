@@ -15,32 +15,35 @@ const SignUpForm = SignUp.extend({
 });
 
 const account = reactive({ username: "", password: "" });
-const errors = ref<{ username?: string; password?: string }>({});
-const error = ref<string>();
-
+const fieldErrors = ref<Partial<Record<keyof typeof account, string>>>({});
 /** Checks one field on its own, as it loses focus. */
-async function check(field: keyof typeof account) {
-  const result = await SignUpForm.shape[field].safeParseAsync(account[field]);
-  errors.value = { ...errors.value, [field]: result.error?.issues[0]?.message };
+async function checkField(field: keyof typeof account) {
+  const validation = await SignUpForm.shape[field].safeParseAsync(account[field]);
+  fieldErrors.value = { ...fieldErrors.value, [field]: validation.error?.issues[0]?.message };
 }
 
-async function signup() {
-  const result = await SignUpForm.safeParseAsync(account);
-  if (!result.success) {
-    const { fieldErrors } = z.flattenError(result.error);
-    errors.value = { username: fieldErrors.username?.[0], password: fieldErrors.password?.[0] };
+const error = ref<string>();
+async function signUp() {
+  const validation = await SignUpForm.safeParseAsync(account);
+  if (!validation.success) {
+    const messages = z.flattenError(validation.error).fieldErrors;
+    fieldErrors.value = { username: messages.username?.[0], password: messages.password?.[0] };
+
     return;
   }
-  errors.value = {};
-  const res = await $endpointFetch.raw("/api/auth/signup", {
+  fieldErrors.value = {};
+
+  const response = await $endpointFetch.raw("/api/auth/signup", {
     method: "POST",
-    body: result.data,
+    body: validation.data,
     ignoreResponseError: true,
   });
-  if (res.status !== 201) {
-    error.value = res._data?.message;
+  if (response.status !== 201) {
+    error.value = response._data?.message;
+
     return;
   }
+
   await refreshSession();
   await navigateTo("/");
 }
@@ -49,24 +52,24 @@ async function signup() {
 <template>
   <main>
     <h1>Sign up</h1>
-    <form novalidate @submit.prevent="signup">
+    <form novalidate @submit.prevent="signUp">
       <input
         v-model="account.username"
         name="username"
         placeholder="Username (3 to 20 of a-z, 0-9, - or _)"
         autocomplete="username"
-        @blur="check('username')"
+        @blur="checkField('username')"
       />
-      <p class="error field-error">{{ errors.username }}</p>
+      <p class="error field-error">{{ fieldErrors.username }}</p>
       <input
         v-model="account.password"
         name="password"
         type="password"
         placeholder="Password (8 characters or more)"
         autocomplete="new-password"
-        @blur="check('password')"
+        @blur="checkField('password')"
       />
-      <p class="error field-error">{{ errors.password }}</p>
+      <p class="error field-error">{{ fieldErrors.password }}</p>
       <button type="submit">Create account</button>
       <p v-if="error" class="error">{{ error }}</p>
     </form>

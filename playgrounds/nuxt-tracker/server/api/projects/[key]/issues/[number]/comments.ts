@@ -20,13 +20,8 @@ export default defineEndpoint({
     handler: async (event) => {
       const { key, number } = getEndpointInput(event).params;
       const issue = await requireIssue(key, number);
-      const { rows } = await useDatabase().sql<{ rows: z.input<typeof Comment>[] }> /* sql */ `
-        SELECT comments.id, users.username AS author, comments.body, comments.createdAt
-        FROM comments JOIN users ON users.id = comments.authorId
-        WHERE comments.issueId = ${issue.id}
-        ORDER BY comments.id
-      `;
-      return rows;
+
+      return listComments(issue.id);
     },
   },
   post: {
@@ -40,14 +35,35 @@ export default defineEndpoint({
       const { params, body } = getEndpointInput(event);
       const issue = await requireIssue(params.key, params.number);
       const text = await body();
-      const { rows } = await useDatabase().sql<{
-        rows: { id: number; createdAt: string }[];
-      }> /* sql */ `
-        INSERT INTO comments (issueId, authorId, body) VALUES (${issue.id}, ${user.id}, ${text})
-        RETURNING id, createdAt
-      `;
+
+      const comment = await addComment(issue.id, user.id, text);
       event.res.status = 201;
-      return { ...rows[0]!, author: user.username, body: text };
+
+      return { ...comment, author: user.username, body: text };
     },
   },
 });
+
+/** The comments of an issue, oldest first. */
+async function listComments(issueId: number) {
+  const { rows } = await useDatabase().sql<{ rows: z.input<typeof Comment>[] }> /* sql */ `
+    SELECT comments.id, users.username AS author, comments.body, comments.createdAt
+    FROM comments JOIN users ON users.id = comments.authorId
+    WHERE comments.issueId = ${issueId}
+    ORDER BY comments.id
+  `;
+
+  return rows;
+}
+
+/** Adds a comment to an issue, and returns its id and creation time. */
+async function addComment(issueId: number, authorId: number, text: string) {
+  const { rows } = await useDatabase().sql<{
+    rows: { id: number; createdAt: string }[];
+  }> /* sql */ `
+    INSERT INTO comments (issueId, authorId, body) VALUES (${issueId}, ${authorId}, ${text})
+    RETURNING id, createdAt
+  `;
+
+  return rows[0]!;
+}
