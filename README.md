@@ -403,7 +403,7 @@ export default defineNuxtConfig({
 });
 ```
 
-It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared error bodies (400 and up) of every endpoint, method files (`orders.post.ts`) included.
+It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the error bodies (400 and up) of every endpoint, declared and implicit (the `400`, `415` and `500` it answers on its own), method files (`orders.post.ts`) included.
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus `autoImports`: `true` (default), `false`, or a list of names, and `experimental.clientSchemas`: `true` (default) or `false`.
 

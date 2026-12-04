@@ -31,7 +31,7 @@ export type MethodlessRoutes<Files extends RouteFiles> = {
 };
 
 /**
- * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
+ * The fetchdts route tree of {@link MethodlessRoutes}, of the `Registered` routes of `routeTools.register` records nitro serves next to the files, and of the error response bodies (400 and up, declared and implicit) of the method files' endpoints, as Nuxt's `ServerRoutes` takes it. A method file's route holds its `errorResponse` alone, by the method nitro registers the file for, and leaves the rest to the route types Nuxt generates for it.
  *
  * @example
  * declare module "@nuxt/schema" {
@@ -61,24 +61,27 @@ type MethodlessRoute<Path extends string, Methods> = BehindFiles<
   Methods
 >;
 
-type ErrorResponses<Op> = Op extends { readonly response: infer R }
-  ? {
-      [
-        S in keyof R as IsResolved<S> extends true ? (S extends RedirectStatus ? S : never) : S
-      ]: R[S];
-    }
-  : {};
+// A method file's operation keeps its error responses and implicit errors alone, the rest typed by Nuxt
+type ErrorOperation<Op> = {
+  response: Op extends { readonly response: infer R }
+    ? {
+        [
+          S in keyof R as IsResolved<S> extends true ? (S extends RedirectStatus ? S : never) : S
+        ]: R[S];
+      }
+    : {};
+} & (Op extends { readonly errors: infer Errors } ? { errors: Errors } : {});
 
-type FileErrors<Path extends string, Module, Method> = Method extends HTTPMethod
+type FileOperation<Path extends string, Module, Method> = Method extends HTTPMethod
   ? [EndpointOf<HandlerOf<Module>>] extends [never]
-    ? {}
-    : ErrorResponses<EndpointOperation<HandlerOf<Module>, Path, Method>>
-  : {};
+    ? never
+    : EndpointOperation<HandlerOf<Module>, Path, Method>
+  : never;
 
 type ErrorMethods<Path extends string, Methods> = {
-  [M in keyof Methods as [keyof FileErrors<Path, Methods[M], M>] extends [never] ? never : M]: {
-    response: FileErrors<Path, Methods[M], M>;
-  };
+  [
+    M in keyof Methods as [FileOperation<Path, Methods[M], M>] extends [never] ? never : M
+  ]: ErrorOperation<FileOperation<Path, Methods[M], M>>;
 };
 
 type MethodFileErrors<Files extends RouteFiles> = {

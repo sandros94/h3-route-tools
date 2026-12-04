@@ -22,7 +22,13 @@ import type {
   InferRoutes,
   PrefixRoutes,
 } from "../../src/routes.ts";
-import type { TypedFormData } from "../../src/wire.ts";
+import type {
+  ErrorWire,
+  InvalidBodyErrorWire,
+  TypedFormData,
+  UnhandledErrorWire,
+  ValidationErrorWire,
+} from "../../src/wire.ts";
 import { defineNamedGet, sku } from "../fixtures/fetch-endpoints.ts";
 import { Issue, NotFound } from "../fixtures/issue-api.ts";
 import type { Routes as NitroRoutes } from "../fixtures/nitro/routes.d.ts";
@@ -99,17 +105,21 @@ describe("ToFetchdts", () => {
       { id: number; title: string; createdAt: string } | { queued: true }
     >();
     expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues", "POST">>().toEqualTypeOf<
-      | {
-          message: string;
-        }
+      | { message: string }
       | ""
+      | ValidationErrorWire
+      | InvalidBodyErrorWire
+      | ErrorWire
+      | UnhandledErrorWire
     >();
     expectTypeOf<TypedFetchResponseBody<Tree, "/projects/web/issues/7", "GET">>().toEqualTypeOf<{
       id: number;
       title: string;
       createdAt: string;
     }>();
-    expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues/7", "GET">>().toBeUnknown();
+    expectTypeOf<TypedFetchErrorBody<Tree, "/projects/web/issues/7", "GET">>().toEqualTypeOf<
+      ValidationErrorWire | UnhandledErrorWire
+    >();
     expectTypeOf<TypedFetchResponseBody<Tree, "/", "GET">>().toEqualTypeOf<"root">();
   });
 
@@ -166,9 +176,9 @@ describe("ToFetchdts", () => {
     expectTypeOf<
       TypedFetchResponseBody<Nitro, "/api/projects/web", "DELETE">
     >().toEqualTypeOf<undefined>();
-    expectTypeOf<TypedFetchErrorBody<Nitro, "/api/projects/web", "GET">>().toEqualTypeOf<{
-      message: string;
-    }>();
+    expectTypeOf<TypedFetchErrorBody<Nitro, "/api/projects/web", "GET">>().toEqualTypeOf<
+      { message: string } | ValidationErrorWire | UnhandledErrorWire
+    >();
 
     type Mounted = ToFetchdts<PrefixRoutes<"/api", Routes>>;
 
@@ -356,13 +366,13 @@ describe("ToFetchdts", () => {
       expectTypeOf<TypedFetchErrorBody<RedirectTree, "/mixed">>().toEqualTypeOf<unknown>();
     });
 
-    it("resolve a 304 without body, its errors as declared", () => {
+    it("resolve a 304 without body, its errors declared and implicit", () => {
       expectTypeOf<TypedFetchResponseBody<RedirectTree, "/cond">>().toEqualTypeOf<
         { id: number } | undefined
       >();
-      expectTypeOf<TypedFetchErrorBody<RedirectTree, "/cond">>().toEqualTypeOf<{
-        message: string;
-      }>();
+      expectTypeOf<TypedFetchErrorBody<RedirectTree, "/cond">>().toEqualTypeOf<
+        { message: string } | UnhandledErrorWire
+      >();
     });
   });
 });

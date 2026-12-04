@@ -12,6 +12,7 @@ import type {
   PreciseServerRoutes,
   RegisteredRoutes,
 } from "../../src/nuxt/types.ts";
+import type { UnhandledErrorWire, ValidationErrorWire } from "../../src/wire.ts";
 import type {
   anyMethod,
   deleteOnly,
@@ -91,10 +92,13 @@ describe("PreciseServerRoutes", () => {
       RegisteredRoutes<"/api", typeof record>
     >;
 
-    it("leaves the method the file serves to Nuxt's own types", () => {
+    it("leaves the method the file serves to Nuxt's own types, but its error responses", () => {
       expectTypeOf<
         keyof Tree["/api"]["/items"][typeof DynamicParam][typeof Endpoint]
-      >().toBeNever();
+      >().toEqualTypeOf<"GET">();
+      expectTypeOf<
+        keyof Tree["/api"]["/items"][typeof DynamicParam][typeof Endpoint]["GET"]
+      >().toEqualTypeOf<"errorResponse">();
     });
   });
 
@@ -115,7 +119,7 @@ describe("PreciseServerRoutes", () => {
       >().toEqualTypeOf<Behind>();
       expectTypeOf<
         keyof SearchTree["/api"]["/all"][typeof DynamicParam][typeof Endpoint]
-      >().toEqualTypeOf<Behind>();
+      >().toEqualTypeOf<Behind | "GET">();
     });
   });
 
@@ -136,7 +140,12 @@ describe("PreciseServerRoutes", () => {
     });
 
     it("leaves the methods of method files on the same path to them", () => {
-      expectTypeOf<keyof Tree["/items"]["/search"][typeof Endpoint]>().toEqualTypeOf<"GET">();
+      expectTypeOf<keyof Tree["/items"]["/search"][typeof Endpoint]>().toEqualTypeOf<
+        "GET" | "DELETE"
+      >();
+      expectTypeOf<
+        keyof Tree["/items"]["/search"][typeof Endpoint]["DELETE"]
+      >().toEqualTypeOf<"errorResponse">();
     });
   });
 
@@ -148,9 +157,9 @@ describe("PreciseServerRoutes", () => {
     }>;
 
     it("carries the error response bodies of the method a file is registered for", () => {
-      expectTypeOf<TypedFetchErrorBody<Tree, "/orders", "POST">>().toEqualTypeOf<{
-        conflict: string;
-      }>();
+      expectTypeOf<TypedFetchErrorBody<Tree, "/orders", "POST">>().toEqualTypeOf<
+        { conflict: string } | UnhandledErrorWire
+      >();
     });
 
     it("carries the error responses of the GET operation a HEAD file's endpoint answers HEAD with", () => {
@@ -168,8 +177,10 @@ describe("PreciseServerRoutes", () => {
       >().toEqualTypeOf<"errorResponse">();
     });
 
-    it("adds no route for a method file declaring no error response", () => {
-      expectTypeOf<"/search" extends keyof Tree ? true : false>().toEqualTypeOf<false>();
+    it("carries the implicit error responses of a method file declaring none", () => {
+      expectTypeOf<TypedFetchErrorBody<Tree, "/search", "GET">>().toEqualTypeOf<
+        ValidationErrorWire | UnhandledErrorWire
+      >();
     });
   });
 });
