@@ -1,10 +1,19 @@
-import { H3, HTTPError, defineHandler, getQuery, getRouterParams, redirect, serve } from "h3";
+import {
+  H3,
+  HTTPError,
+  defineHandler,
+  getQuery,
+  getRouterParams,
+  noContent,
+  redirect,
+  serve,
+} from "h3";
 import type { useRequestFetch } from "nuxt/app";
 import { FetchError, ofetch } from "ofetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
-import { defineEndpoint } from "../../src/endpoint.ts";
+import { defineEndpoint, getEndpointInput } from "../../src/endpoint.ts";
 import { createEndpointFetch } from "../../src/fetch/client.ts";
 import type {
   EndpointFetch,
@@ -23,7 +32,6 @@ import type {
 } from "../../src/wire.ts";
 import { defineNamedGet, sku } from "../fixtures/fetch-endpoints.ts";
 import { Issue, NotFound } from "../fixtures/issue-api.ts";
-import type { Routes as NitroRoutes } from "../fixtures/nitro/routes.d.ts";
 
 const echoParams = defineEndpoint({ handler: (event) => getRouterParams(event) });
 const kind = defineEndpoint({
@@ -79,15 +87,15 @@ const upload = defineEndpoint({
       "multipart/form-data": z.object({ file: z.file(), note: z.string().optional() }),
       "application/x-www-form-urlencoded": z.object({ url: z.string() }),
     },
+    response: z.union([
+      z.object({ size: z.number(), note: z.string().optional() }),
+      z.object({ url: z.string() }),
+    ]),
   },
 
   handler: async (event) => {
-    if (event.req.headers.get("content-type")?.startsWith("multipart/form-data")) {
-      const form = await event.req.formData();
-      return { size: (form.get("file") as File).size, note: form.get("note") };
-    }
-
-    return { url: new URLSearchParams(await event.req.text()).get("url") };
+    const body = await getEndpointInput(event).body();
+    return "file" in body ? { size: body.file.size, note: body.note } : { url: body.url };
   },
 });
 
@@ -216,7 +224,7 @@ const apiIssues = defineEndpoint({
       query: z.object({ limit: z.coerce.number(), tags: z.array(z.string()).optional() }),
       response: z.array(Issue),
     },
-    handler: () => [],
+    handler: () => [{ id: 1, title: "Bug", createdAt: new Date(0) }],
   },
   post: {
     validate: {
@@ -224,23 +232,36 @@ const apiIssues = defineEndpoint({
       body: z.object({ title: z.string() }),
       response: { 201: Issue, 404: NotFound, 409: z.null() },
     },
-    handler: () => ({ id: 1, title: "", createdAt: new Date() }),
+    handler: async (event) => {
+      event.res.status = 201;
+      return { id: 2, title: (await event.req.json()).title, createdAt: new Date(0) };
+    },
   },
 });
 const apiNewIssue = defineEndpoint({
   method: "GET",
   validate: { response: z.object({ template: z.string() }) },
 
-  handler: () => ({ template: "" }),
+  handler: () => ({ template: "Title" }),
 });
 const apiIssue = defineEndpoint({
   validate: { params: z.object({ id: z.string(), number: z.coerce.number() }) },
 
   get: {
     validate: { response: Issue },
-    handler: () => ({ id: 1, title: "", createdAt: new Date() }),
+    handler: (event) => ({
+      id: event.context.validated.params.number,
+      title: "Bug",
+      createdAt: new Date(0),
+    }),
   },
-  delete: { validate: { response: { 204: z.null() } }, handler: () => null },
+  delete: {
+    validate: { response: { 204: z.null() } },
+    handler: (event) => {
+      event.res.status = 204;
+      return null;
+    },
+  },
 });
 const apiUpload = defineEndpoint({
   method: "POST",
@@ -252,20 +273,24 @@ const apiUpload = defineEndpoint({
     response: { 201: z.object({ size: z.number() }) },
   },
 
-  handler: () => ({ size: 0 }),
+  handler: async (event) => {
+    const body = await getEndpointInput(event).body();
+    event.res.status = 201;
+    return { size: "file" in body ? body.file.size : body.url.length };
+  },
 });
 const apiSearch = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
 
-  handler: () => [],
+  handler: async (event) => [{ id: 1, title: (await event.req.json()).q, createdAt: new Date(0) }],
 });
 const apiEvents = defineEndpoint({
   method: "GET",
   validate: { response: { 404: NotFound } },
   raw: { response: { 200: { "text/event-stream": true } } },
 
-  handler: () => new ReadableStream(),
+  handler: () => new Response("data: hi\n\n", { headers: { "content-type": "text/event-stream" } }),
 });
 const apiTunnel = defineEndpoint({ method: "CONNECT", handler: () => null });
 const apiLoopback = defineEndpoint({ method: "TRACE", handler: () => null });
@@ -273,13 +298,29 @@ const apiFiles = defineEndpoint({ handler: () => "file" as const });
 const apiHealth = defineHandler(() => ({ ok: true }));
 const apiBlob = defineEndpoint({ method: "GET", handler: () => new Blob(["x"]) });
 
-const apiFetch = createEndpointFetch<APIRoutes>({ baseURL: "https://api.example.com" });
+/** Serves the routes of {@link APIRoutes}, each on every method, in the order they declare. */
+const apiApp = new H3({ silent: true })
+  .all("/projects/:id/issues", apiIssues)
+  .all("/projects/:id/issues/new", apiNewIssue)
+  .all("/projects/:id/issues/:number", apiIssue)
+  .all("/uploads", apiUpload)
+  .all("/search", apiSearch)
+  .all("/events", apiEvents)
+  .all("/files/**:path", apiFiles)
+  .all("/assets/**", apiFiles)
+  .all("/health", apiHealth)
+  .all("/blob", apiBlob)
+  .all("/optional/:id?", apiFiles)
+  .all("/catch/:path(.*)", apiFiles);
 
-declare const requestFetch: ReturnType<typeof useRequestFetch>;
+const apiFetch = createEndpointFetch<APIRoutes>({ fetch: apiApp.request, retry: 0 });
+
+/** The $fetch instance of a Nuxt app. */
+type RequestFetch = ReturnType<typeof useRequestFetch>;
 
 type Routes = InferRoutes<typeof endpoints>;
 
-/** The routes of {@link apiFetch}, typed only: its calls are never sent. */
+/** The routes {@link apiApp} serves. */
 type APIRoutes = InferRoutes<{
   "/projects/:id/issues": typeof apiIssues;
   "/projects/:id/issues/new": typeof apiNewIssue;
@@ -296,6 +337,14 @@ type APIRoutes = InferRoutes<{
 }>;
 
 type IssueWire = { id: number; title: string; createdAt: string };
+
+type UploadWire = { size: number; note?: string } | { url: string };
+
+/** What Fetch throws for a GET or HEAD request with a body. */
+const GET_BODY = "Request with GET/HEAD method cannot have body";
+
+/** What Fetch throws for a method it never sends. */
+const FORBIDDEN_METHOD = /'(CONNECT|TRACE)' HTTP method is unsupported/;
 
 type HTTPErrorWire = {
   status: number;
@@ -322,6 +371,14 @@ describe("createEndpointFetch", () => {
     expect(filled).toEqual({ id: "web", number: 7 });
     expectTypeOf(filled).toEqualTypeOf<{ id: string; number: number }>();
     expect(
+      await $fetch("/projects/:id/issues/:number", {
+        // @ts-expect-error `other` is no param of the route, which the client leaves out
+        routerParams: { id: "web", number: 7, other: "x" },
+      }),
+    ).toEqual({ id: "web", number: 7 });
+    // @ts-expect-error routerParams are required on a pattern, sent as a concrete path without them
+    expect(await readStatus($fetch("/projects/:id/issues/:number"))).toBe(400);
+    expect(
       await $fetch("/projects/:id/issues/:number", { routerParams: { id: 42, number: "7" } }),
     ).toEqual({ id: "42", number: 7 });
     await expect(
@@ -338,27 +395,6 @@ describe("createEndpointFetch", () => {
       await readStatus($fetch("/kinds/:kind", { routerParams: { kind: "epic" } })),
     ).toBe(400);
   });
-
-  it(
-    "types a route pattern by its params and its response, which require routerParams",
-    typecheck(async () => {
-      expectTypeOf(
-        await apiFetch("/projects/:id/issues", {
-          routerParams: { id: "web" },
-          query: { limit: 10 },
-        }),
-      ).toEqualTypeOf<IssueWire[]>();
-      expectTypeOf(
-        await apiFetch("/projects/:id/issues/:number", { routerParams: { id: "web", number: 7 } }),
-      ).toEqualTypeOf<IssueWire>();
-      // @ts-expect-error routerParams are required on a pattern
-      await apiFetch("/projects/:id/issues/:number");
-      await apiFetch("/projects/:id/issues/:number", {
-        // @ts-expect-error `other` is no param of the route
-        routerParams: { id: "web", number: 7, other: "x" },
-      });
-    }),
-  );
 
   it("sends a concrete path as is, encoded separators included", async () => {
     expect(await $fetch("/projects/web/issues/7")).toEqual({ id: "web", number: 7 });
@@ -429,49 +465,53 @@ describe("createEndpointFetch", () => {
     );
   });
 
-  it(
-    "resolves a concrete path, static before dynamic, refusing one no route matches",
-    typecheck(async () => {
-      const issueNumber = 7 as number;
+  it("resolves a concrete path, static before dynamic, refusing one no route matches", async () => {
+    const issueNumber = 7 as number;
+    const issue = await apiFetch(`/projects/web/issues/${issueNumber}`);
+    const template = await apiFetch("/projects/web/issues/new");
+    const file = await apiFetch("/files/a/b.txt");
+    const asset = await apiFetch("/assets/a/b.png");
 
-      expectTypeOf(await apiFetch("/projects/web/issues/7")).toEqualTypeOf<IssueWire>();
-      expectTypeOf(await apiFetch("/projects/web/issues/new")).toEqualTypeOf<{
-        template: string;
-      }>();
+    expect(issue).toEqual({ id: 7, title: "Bug", createdAt: new Date(0).toISOString() });
+    expectTypeOf(issue).toEqualTypeOf<IssueWire>();
+    expect(template).toEqual({ template: "Title" });
+    expectTypeOf(template).toEqualTypeOf<{ template: string }>();
+    expect(file).toBe("file");
+    expectTypeOf(file).toEqualTypeOf<"file">();
+    expect(asset).toBe("file");
+    expectTypeOf(asset).toEqualTypeOf<"file">();
+    expect(
       // @ts-expect-error `/projects/:id/issues/new` answers DELETE with a 405
-      await apiFetch("/projects/web/issues/new", { method: "DELETE" });
-      expectTypeOf(await apiFetch("/files/a/b.txt")).toEqualTypeOf<"file">();
-      expectTypeOf(
-        await apiFetch(`/projects/web/issues/${issueNumber}`),
-      ).toEqualTypeOf<IssueWire>();
-      // @ts-expect-error routerParams belong to a pattern
-      await apiFetch("/projects/web/issues/7", { routerParams: { id: "web" } });
-      // @ts-expect-error no route matches
-      await apiFetch("/nope");
-      // @ts-expect-error a named wildcard needs one segment
-      await apiFetch("/files");
-      // @ts-expect-error an unnamed wildcard has no pattern form
-      await apiFetch("/assets/**");
-      expectTypeOf(await apiFetch("/assets/a/b.png")).toEqualTypeOf<"file">();
-    }),
-  );
+      await readStatus(apiFetch("/projects/web/issues/new", { method: "DELETE" })),
+    ).toBe(405);
+    expect(
+      // @ts-expect-error routerParams belong to a pattern, a concrete path has none to fill
+      await apiFetch("/projects/web/issues/7", { routerParams: { id: "web" } }),
+    ).toEqual(issue);
+    // @ts-expect-error no route matches
+    expect(await readStatus(apiFetch("/nope"))).toBe(404);
+    // @ts-expect-error a named wildcard needs one segment
+    expect(await readStatus(apiFetch("/files"))).toBe(404);
+    // @ts-expect-error an unnamed wildcard has no pattern form
+    await expect(apiFetch("/assets/**")).rejects.toThrow(TypeError);
+  });
 
-  it(
-    "types nitro's catch-all, which also matches its bare prefix",
-    typecheck(async () => {
-      expectTypeOf(await apiFetch("/catch/a/b")).toEqualTypeOf<"file">();
-      expectTypeOf(await apiFetch("/catch")).toEqualTypeOf<"file">();
-      expectTypeOf(await apiFetch("/catch/")).toEqualTypeOf<"file">();
-      expectTypeOf(
-        await apiFetch("/catch/:path(.*)", { routerParams: { path: "a/b" } }),
-      ).toEqualTypeOf<"file">();
-      expectTypeOf(
-        await apiFetch("/catch/:path(.*)", { routerParams: {} }),
-      ).toEqualTypeOf<"file">();
-      expectTypeOf<keyof APIRoutes["/catch/:path(.*)"]["*"]["params"]>().toEqualTypeOf<"path">();
-      expectTypeOf<{}>().toExtend<APIRoutes["/catch/:path(.*)"]["*"]["params"]>();
-    }),
-  );
+  it("resolves nitro's catch-all, which also matches its bare prefix", async () => {
+    for (const path of ["/catch/a/b", "/catch", "/catch/"] as const) {
+      const file = await apiFetch(path);
+
+      expect(file).toBe("file");
+      expectTypeOf(file).toEqualTypeOf<"file">();
+    }
+
+    const filled = await apiFetch("/catch/:path(.*)", { routerParams: { path: "a/b" } });
+
+    expect(filled).toBe("file");
+    expectTypeOf(filled).toEqualTypeOf<"file">();
+    expect(await apiFetch("/catch/:path(.*)", { routerParams: {} })).toBe("file");
+    expectTypeOf<keyof APIRoutes["/catch/:path(.*)"]["*"]["params"]>().toEqualTypeOf<"path">();
+    expectTypeOf<{}>().toExtend<APIRoutes["/catch/:path(.*)"]["*"]["params"]>();
+  });
 
   it("serializes the query, arrays as repeated keys, typed by the GET input", async () => {
     const expected = { params: { id: "web" }, query: { limit: 10, tags: ["a", "b"] } };
@@ -544,26 +584,36 @@ describe("createEndpointFetch", () => {
     ).toBe(400);
   });
 
-  it(
-    "types the method per route, case-insensitively, and the query and params of the GET input",
-    typecheck(async () => {
-      expectTypeOf(await apiFetch("/files/a", { method: "PUT" })).toEqualTypeOf<"file">();
-      // @ts-expect-error `/uploads` answers POST only
-      await apiFetch("/uploads", { body: new FormData() });
+  it("answers the methods of each route, case-insensitively, the GET input in its query and params", async () => {
+    const list = [{ id: 1, title: "Bug", createdAt: new Date(0).toISOString() }];
+    const put = await apiFetch("/files/a", { method: "PUT" });
+    const merged = await apiFetch("/projects/web/issues", {
+      query: { limit: 1 },
+      params: { limit: 2 },
+    });
+    const health = await apiFetch("/health", { params: { a: 1 } });
+
+    expect(put).toBe("file");
+    expectTypeOf(put).toEqualTypeOf<"file">();
+    expect(merged).toEqual(list);
+    expectTypeOf(merged).toEqualTypeOf<IssueWire[]>();
+    expect(health).toEqual({ ok: true });
+    expectTypeOf(health).toEqualTypeOf<{ ok: boolean }>();
+    // @ts-expect-error `/uploads` answers POST only
+    expect(await readStatus(apiFetch("/uploads"))).toBe(405);
+    expect(
       // @ts-expect-error `/projects/web/issues/7` answers GET and DELETE
-      await apiFetch("/projects/web/issues/7", { method: "PATCH" });
-      expectTypeOf(
-        await apiFetch("/projects/web/issues", { query: { limit: 1 }, params: { limit: 2 } }),
-      ).toEqualTypeOf<IssueWire[]>();
-      // @ts-expect-error unknown query key
-      await apiFetch("/projects/web/issues", { query: { limit: 1, page: 2 } });
+      await readStatus(apiFetch("/projects/web/issues/7", { method: "PATCH" })),
+    ).toBe(405);
+    expect(
+      // @ts-expect-error unknown query key, which the schema strips
+      await apiFetch("/projects/web/issues", { query: { limit: 1, page: 2 } }),
+    ).toEqual(list);
+    expect(
       // @ts-expect-error ofetch's `params` is typed like the query
-      await apiFetch("/projects/web/issues", { query: { limit: 1 }, params: { page: 2 } });
-      expectTypeOf(await apiFetch("/health", { params: { a: 1 } })).toEqualTypeOf<{
-        ok: boolean;
-      }>();
-    }),
-  );
+      await apiFetch("/projects/web/issues", { query: { limit: 1 }, params: { page: 2 } }),
+    ).toEqual(list);
+  });
 
   it("sends form-data and urlencoded bodies by their class", async () => {
     const form: TypedFormData<{ file: Blob; note: string }> = new FormData();
@@ -573,13 +623,17 @@ describe("createEndpointFetch", () => {
       url: "https://h3.dev",
     });
 
-    expect(await $fetch("/uploads", { method: "POST", body: form })).toEqual({
-      size: 5,
-      note: "hi",
-    });
-    expect(await $fetch("/uploads", { method: "POST", body: searchParams })).toEqual({
-      url: "https://h3.dev",
-    });
+    const uploaded = await $fetch("/uploads", { method: "POST", body: form });
+    const linked = await $fetch("/uploads", { method: "POST", body: searchParams });
+
+    expect(uploaded).toEqual({ size: 5, note: "hi" });
+    expectTypeOf(uploaded).toEqualTypeOf<UploadWire>();
+    expect(linked).toEqual({ url: "https://h3.dev" });
+    expectTypeOf(linked).toEqualTypeOf<UploadWire>();
+    expect(
+      // @ts-expect-error `/uploads` takes no JSON body
+      await readStatus($fetch("/uploads", { method: "POST", body: { url: "x" } })),
+    ).toBe(415);
 
     const named: TypedFormData<{ file: string }> = new FormData();
     named.append("file", "hello.txt");
@@ -594,23 +648,6 @@ describe("createEndpointFetch", () => {
     // @ts-expect-error a repeated key arrives as an array, which `url` refuses
     expect(await readStatus($fetch("/uploads", { method: "POST", body: repeated }))).toBe(400);
   });
-
-  it(
-    "types form bodies by their class, refusing a JSON body",
-    typecheck(async () => {
-      const form: TypedFormData<{ file: Blob }> = new FormData();
-      const searchParams: TypedSearchParams<{ url: string }> = new URLSearchParams({ url: "x" });
-
-      expectTypeOf(await apiFetch("/uploads", { method: "POST", body: form })).toEqualTypeOf<{
-        size: number;
-      }>();
-      expectTypeOf(
-        await apiFetch("/uploads", { method: "POST", body: searchParams }),
-      ).toEqualTypeOf<{ size: number }>();
-      // @ts-expect-error `/uploads` takes no JSON body
-      await apiFetch("/uploads", { method: "POST", body: { url: "x" } });
-    }),
-  );
 
   it.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
     "sends an object or array body as JSON with %s, as ofetch does",
@@ -740,16 +777,14 @@ describe("createEndpointFetch", () => {
     });
   });
 
-  it(
-    "types a QUERY body, refusing QUERY routes without the method",
-    typecheck(async () => {
-      expectTypeOf(
-        await apiFetch("/search", { method: "QUERY", body: { q: "bug" } }),
-      ).toEqualTypeOf<IssueWire[]>();
-      // @ts-expect-error `/search` answers QUERY only
-      await apiFetch("/search");
-    }),
-  );
+  it("sends a QUERY body as JSON, refusing a QUERY route without the method", async () => {
+    const found = await apiFetch("/search", { method: "QUERY", body: { q: "bug" } });
+
+    expect(found).toEqual([{ id: 1, title: "bug", createdAt: new Date(0).toISOString() }]);
+    expectTypeOf(found).toEqualTypeOf<IssueWire[]>();
+    // @ts-expect-error `/search` answers QUERY only
+    expect(await readStatus(apiFetch("/search"))).toBe(405);
+  });
 
   it("sends an object body as urlencoded text under that content type, as ofetch does", async () => {
     expect(
@@ -802,41 +837,38 @@ describe("createEndpointFetch", () => {
     });
   });
 
-  it(
-    "types plain handlers and method-less endpoints, refusing a body on GET and unknown options",
-    typecheck(async () => {
-      expectTypeOf(await apiFetch("/health")).toEqualTypeOf<{ ok: boolean }>();
-      expectTypeOf(await apiFetch("/health", { method: "delete" })).toEqualTypeOf<{
-        ok: boolean;
-      }>();
-      // @ts-expect-error GET sends no body
-      await apiFetch("/health", { body: { ok: true } });
-      // @ts-expect-error unknown option
-      await apiFetch("/health", { prams: { id: 1 } });
-    }),
-  );
+  it("answers any method on a plain handler, refusing a body on GET and unknown options", async () => {
+    const health = await apiFetch("/health");
+    const deleted = await apiFetch("/health", { method: "delete" });
 
-  it(
-    "refuses CONNECT and TRACE, which Fetch never sends",
-    typecheck(async () => {
-      const tunnelFetch = createEndpointFetch<
-        InferRoutes<{
-          "/tunnel": typeof apiTunnel;
-          "/loopback": typeof apiLoopback;
-        }>
-      >();
+    expect(health).toEqual({ ok: true });
+    expectTypeOf(health).toEqualTypeOf<{ ok: boolean }>();
+    expect(deleted).toEqual({ ok: true });
+    expectTypeOf(deleted).toEqualTypeOf<{ ok: boolean }>();
+    // @ts-expect-error GET sends no body, which Fetch refuses
+    await expect(apiFetch("/health", { body: { ok: true } })).rejects.toThrow(GET_BODY);
+    // @ts-expect-error unknown option, which ofetch ignores
+    expect(await apiFetch("/health", { prams: { id: 1 } })).toEqual({ ok: true });
+  });
 
-      // @ts-expect-error Fetch refuses to send CONNECT
-      await tunnelFetch("/tunnel", { method: "CONNECT" });
-      // @ts-expect-error Fetch refuses to send TRACE
-      await tunnelFetch("/loopback", { method: "trace" });
-      // @ts-expect-error Fetch refuses to send TRACE
-      await apiFetch("/health", { method: "TRACE" });
-      expectTypeOf(await apiFetch("/health", { method: "options" })).toEqualTypeOf<{
-        ok: boolean;
-      }>();
-    }),
-  );
+  it("refuses CONNECT and TRACE, which Fetch never sends", async () => {
+    const tunnelFetch = createEndpointFetch<
+      InferRoutes<{
+        "/tunnel": typeof apiTunnel;
+        "/loopback": typeof apiLoopback;
+      }>
+    >({ fetch: new H3().all("/tunnel", apiTunnel).all("/loopback", apiLoopback).request });
+    const options = await apiFetch("/health", { method: "options" });
+
+    // @ts-expect-error Fetch refuses to send CONNECT
+    await expect(tunnelFetch("/tunnel", { method: "CONNECT" })).rejects.toThrow(FORBIDDEN_METHOD);
+    // @ts-expect-error Fetch refuses to send TRACE
+    await expect(tunnelFetch("/loopback", { method: "trace" })).rejects.toThrow(FORBIDDEN_METHOD);
+    // @ts-expect-error Fetch refuses to send TRACE
+    await expect(apiFetch("/health", { method: "TRACE" })).rejects.toThrow(FORBIDDEN_METHOD);
+    expect(options).toEqual({ ok: true });
+    expectTypeOf(options).toEqualTypeOf<{ ok: boolean }>();
+  });
 
   it("resolves a null-body status to undefined", async () => {
     const deleted = await $fetch("/projects/web/issues/7", { method: "DELETE" });
@@ -893,19 +925,27 @@ describe("createEndpointFetch", () => {
     >();
   });
 
-  it(
-    "types raw statuses by responseType",
-    typecheck(async () => {
-      expectTypeOf(await apiFetch("/events", { responseType: "stream" })).toEqualTypeOf<
-        ReadableStream<Uint8Array>
-      >();
-      expectTypeOf(await apiFetch("/events")).toEqualTypeOf<ReadableStream<Uint8Array>>();
-      expectTypeOf(await apiFetch("/events", { responseType: "text" })).toEqualTypeOf<string>();
-      expectTypeOf(await apiFetch("/health", { responseType: "text" })).toEqualTypeOf<string>();
-      expectTypeOf(await apiFetch("/blob")).toBeUnknown();
-      expectTypeOf(await apiFetch("/blob", { responseType: "blob" })).toEqualTypeOf<Blob>();
-    }),
-  );
+  it("resolves a raw status by responseType, a stream by default", async () => {
+    const stream = await apiFetch("/events", { responseType: "stream" });
+    const detected = await apiFetch("/events");
+    const text = await apiFetch("/events", { responseType: "text" });
+    const healthText = await apiFetch("/health", { responseType: "text" });
+    const untyped = await apiFetch("/blob");
+    const blob = await apiFetch("/blob", { responseType: "blob" });
+
+    expect(await new Response(stream).text()).toBe("data: hi\n\n");
+    expectTypeOf(stream).toEqualTypeOf<ReadableStream<Uint8Array>>();
+    expect(await new Response(detected).text()).toBe("data: hi\n\n");
+    expectTypeOf(detected).toEqualTypeOf<ReadableStream<Uint8Array>>();
+    expect(text).toBe("data: hi\n\n");
+    expectTypeOf(text).toEqualTypeOf<string>();
+    expect(healthText).toBe('{"ok":true}');
+    expectTypeOf(healthText).toEqualTypeOf<string>();
+    expect(untyped).toBe("x");
+    expectTypeOf(untyped).toBeUnknown();
+    expect(await blob.text()).toBe("x");
+    expectTypeOf(blob).toEqualTypeOf<Blob>();
+  });
 
   it("refuses defaults and a call option that change what a call resolves to", async () => {
     const text = await $fetch("/any", { responseType: "text" });
@@ -1141,6 +1181,27 @@ describe("createEndpointFetch", () => {
       expectTypeOf(queried).toEqualTypeOf<undefined>();
       // @ts-expect-error the GET query is required
       expect(await readStatus($fetch("/projects/web/issues", { method: "HEAD" }))).toBe(400);
+
+      for (const call of [
+        apiFetch("/projects/:id/issues/:number", {
+          method: "head",
+          routerParams: { id: "web", number: 7 },
+        }),
+        apiFetch("/projects/web/issues/new", { method: "HEAD" }),
+        apiFetch("/events", { method: "HEAD", responseType: "stream" }),
+        apiFetch("/health", { method: "HEAD" }),
+        apiFetch("/files/a/b.txt", { method: "HEAD" }),
+      ]) {
+        const resolved = await call;
+
+        expect(resolved).toBeUndefined();
+        expectTypeOf(resolved).toEqualTypeOf<undefined>();
+      }
+
+      await expect(
+        // @ts-expect-error HEAD sends no body, which Fetch refuses
+        apiFetch("/projects/web/issues/7", { method: "HEAD", body: { a: 1 } }),
+      ).rejects.toThrow(GET_BODY);
     });
 
     it("resolves a raw HEAD response with its status and headers but no body", async () => {
@@ -1153,6 +1214,18 @@ describe("createEndpointFetch", () => {
       expect(response.headers.get("content-type")).toMatch(/^application\/json/);
       expect(response._data).toBeUndefined();
       expectTypeOf(response._data).toEqualTypeOf<undefined>();
+
+      const issue = await apiFetch.raw("/projects/web/issues/7", { method: "HEAD" });
+      const events = await apiFetch.raw("/events", { method: "HEAD", ignoreResponseError: true });
+
+      expect(issue.status).toBe(200);
+      expectTypeOf(issue).toEqualTypeOf<EndpointFetchResponse<200, undefined>>();
+      expect([events.status, events._data]).toEqual([200, undefined]);
+      expectTypeOf(events).toEqualTypeOf<
+        | EndpointFetchResponse<200, undefined>
+        | EndpointFetchResponse<404, undefined>
+        | EndpointFetchResponse<500, undefined>
+      >();
     });
 
     it("refuses HEAD where no route answers GET, which the endpoint answers with a 405", async () => {
@@ -1178,56 +1251,22 @@ describe("createEndpointFetch", () => {
       expect(fallbackHead.headers.get("x-route")).toBe("get");
     });
 
-    it(
-      "types HEAD with the GET input and no response body",
-      typecheck(async () => {
-        expectTypeOf(
-          await apiFetch("/projects/:id/issues/:number", {
-            method: "head",
-            routerParams: { id: "web", number: 7 },
-          }),
-        ).toEqualTypeOf<undefined>();
-        expectTypeOf(
-          await apiFetch("/projects/web/issues/new", { method: "HEAD" }),
-        ).toEqualTypeOf<undefined>();
-        // @ts-expect-error HEAD sends no body
-        await apiFetch("/projects/web/issues/7", { method: "HEAD", body: { a: 1 } });
-        expectTypeOf(
-          await apiFetch("/events", { method: "HEAD", responseType: "stream" }),
-        ).toEqualTypeOf<undefined>();
-        expectTypeOf(await apiFetch("/health", { method: "HEAD" })).toEqualTypeOf<undefined>();
-        expectTypeOf(
-          await apiFetch("/files/a/b.txt", { method: "HEAD" }),
-        ).toEqualTypeOf<undefined>();
-      }),
-    );
+    it("refuses HEAD where the route is registered for HEAD without a HEAD operation", async () => {
+      const headFetch = createEndpointFetch<HeadRoutes>({
+        fetch: new H3()
+          .get("/x", sku)
+          .on("HEAD", "/x", () => new Response(null, { headers: { "x-route": "head" } })).request,
+        retry: 0,
+      });
+      const bySku = await headFetch("/x");
 
-    it(
-      "types raw HEAD responses per status with an empty body",
-      typecheck(async () => {
-        expectTypeOf(
-          await apiFetch.raw("/projects/web/issues/7", { method: "HEAD" }),
-        ).toEqualTypeOf<EndpointFetchResponse<200, undefined>>();
-        expectTypeOf(
-          await apiFetch.raw("/events", { method: "HEAD", ignoreResponseError: true }),
-        ).toEqualTypeOf<
-          | EndpointFetchResponse<200, undefined>
-          | EndpointFetchResponse<404, undefined>
-          | EndpointFetchResponse<500, undefined>
-        >();
-      }),
-    );
-
-    it(
-      "refuses HEAD where the route is registered for HEAD without a HEAD operation",
-      typecheck(async () => {
-        const headFetch = createEndpointFetch<HeadRoutes>();
-
-        expectTypeOf(await headFetch("/x")).toEqualTypeOf<"sku">();
+      expect(bySku).toBe("sku");
+      expectTypeOf(bySku).toEqualTypeOf<"sku">();
+      expect(
         // @ts-expect-error a HEAD handler without types answers HEAD, not the GET endpoint
-        await headFetch("/x", { method: "HEAD" });
-      }),
-    );
+        (await headFetch.raw("/x", { method: "HEAD" })).headers.get("x-route"),
+      ).toBe("head");
+    });
   });
 
   describe("router precedence", () => {
@@ -1279,7 +1318,16 @@ describe("createEndpointFetch", () => {
       };
     }
 
-    const methodFetch = createEndpointFetch<MethodRoutes>();
+    /** Registers each route of {@link MethodRoutes} for the methods its `~registered` names. */
+    const methodApp = new H3()
+      .on("QUERY", "/m/search", apiSearch)
+      .get("/m/old", () => "old")
+      .all("/m/:sku", sku)
+      .get("/m/:a/q", defineNamedGet("q"))
+      .all("/m/**:rest", defineNamedGet("rest"))
+      .on("HEAD", "/h/:x", probe)
+      .get("/h/s", defineNamedGet("s"));
+    const methodFetch = createEndpointFetch<MethodRoutes>({ fetch: methodApp.request, retry: 0 });
 
     it("stops at a static record key, which answers its undeclared methods with a 405", async () => {
       const bySku = await precedenceFetch("/c/x");
@@ -1292,19 +1340,19 @@ describe("createEndpointFetch", () => {
       expect(await readStatus(precedenceFetch("/c/search", { method: "GET" }))).toBe(405);
     });
 
-    it(
-      "types a static record key by its operation, and a pattern call by the path it sends",
-      typecheck(async () => {
-        expectTypeOf(
-          await precedenceFetch("/c/search", { method: "QUERY", body: { q: "bug" } }),
-        ).toEqualTypeOf<IssueWire[]>();
-        expectTypeOf(
-          await precedenceFetch("/c/:sku", { routerParams: { sku: "mug" } }),
-        ).toEqualTypeOf<"sku">();
+    it("resolves a static record key by its operation, and a pattern call by the path it sends", async () => {
+      const found = await precedenceFetch("/c/search", { method: "QUERY", body: { q: "bug" } });
+      const bySku = await precedenceFetch("/c/:sku", { routerParams: { sku: "mug" } });
+
+      expect(found).toEqual([{ id: 1, title: "bug", createdAt: new Date(0).toISOString() }]);
+      expectTypeOf(found).toEqualTypeOf<IssueWire[]>();
+      expect(bySku).toBe("sku");
+      expectTypeOf(bySku).toEqualTypeOf<"sku">();
+      expect(
         // @ts-expect-error `/c/search` is sent, which answers GET with a 405
-        await precedenceFetch("/c/:sku", { routerParams: { sku: "search" } });
-      }),
-    );
+        await readStatus(precedenceFetch("/c/:sku", { routerParams: { sku: "search" } })),
+      ).toBe(405);
+    });
 
     it("prefers static segments over params at every depth", async () => {
       const paramParam = await precedenceFetch("/d/x/y");
@@ -1374,50 +1422,67 @@ describe("createEndpointFetch", () => {
       expect(await readStatus(precedenceFetch("/probe", { method: "HEAD" }))).toBe(400);
     });
 
-    it(
-      "falls through a method-specific route that does not answer the method",
-      typecheck(async () => {
-        expectTypeOf(
-          await methodFetch("/m/search", { method: "QUERY", body: { q: "bug" } }),
-        ).toEqualTypeOf<IssueWire[]>();
-        expectTypeOf(await methodFetch("/m/search")).toEqualTypeOf<"sku">();
+    it("falls through a method-specific route that does not answer the method", async () => {
+      const found = await methodFetch("/m/search", { method: "QUERY", body: { q: "bug" } });
+      const bySku = await methodFetch("/m/search");
+      const byQ = await methodFetch("/m/x/q");
+      const byRest = await methodFetch("/m/x/y");
+
+      expect(found).toEqual([{ id: 1, title: "bug", createdAt: new Date(0).toISOString() }]);
+      expectTypeOf(found).toEqualTypeOf<IssueWire[]>();
+      expect(bySku).toBe("sku");
+      expectTypeOf(bySku).toEqualTypeOf<"sku">();
+      expect(byQ).toBe("q");
+      expectTypeOf(byQ).toEqualTypeOf<"q">();
+      expect(byRest).toBe("rest");
+      expectTypeOf(byRest).toEqualTypeOf<"rest">();
+      expect(
         // @ts-expect-error `/m/:sku` is reached for POST and answers it with a 405
-        await methodFetch("/m/search", { method: "POST" });
-        // @ts-expect-error `/m/old` is registered for GET without an operation
-        await methodFetch("/m/old");
-        expectTypeOf(await methodFetch("/m/x/q")).toEqualTypeOf<"q">();
+        await readStatus(methodFetch("/m/search", { method: "POST" })),
+      ).toBe(405);
+      // @ts-expect-error `/m/old` is registered for GET without an operation
+      expect(await methodFetch("/m/old")).toBe("old");
+      expect(
         // @ts-expect-error `/m/:a/q` answers GET only, `/m/**:rest` answers POST with a 405
-        await methodFetch("/m/x/q", { method: "POST" });
-        expectTypeOf(await methodFetch("/m/x/y")).toEqualTypeOf<"rest">();
-      }),
-    );
+        await readStatus(methodFetch("/m/x/q", { method: "POST" })),
+      ).toBe(405);
+    });
 
-    it(
-      "types HEAD by the first key registered for HEAD, GET or every method",
-      typecheck(async () => {
-        expectTypeOf(await methodFetch("/m/search", { method: "HEAD" })).toEqualTypeOf<undefined>();
-        expectTypeOf(await methodFetch("/m/x/y", { method: "HEAD" })).toEqualTypeOf<undefined>();
-        expectTypeOf(await methodFetch("/h/s")).toEqualTypeOf<"s">();
-        expectTypeOf(await methodFetch("/h/s", { method: "HEAD" })).toEqualTypeOf<undefined>();
-        expectTypeOf(
-          await methodFetch("/h/x", { method: "HEAD", headers: { "x-probe": "1" } }),
-        ).toEqualTypeOf<undefined>();
-        // @ts-expect-error the HEAD operation of `/h/:x` requires `x-probe`
-        await methodFetch("/h/x", { method: "HEAD" });
-      }),
-    );
+    it("resolves HEAD by the first key registered for HEAD or every method, before a GET one", async () => {
+      const bySearch = await methodFetch("/m/search", { method: "HEAD" });
+      const byRest = await methodFetch("/m/x/y", { method: "HEAD" });
+      const byS = await methodFetch("/h/s");
+      const headS = await methodFetch("/h/s", { method: "HEAD", headers: { "x-probe": "1" } });
+      const probed = await methodFetch("/h/x", { method: "HEAD", headers: { "x-probe": "1" } });
 
-    it(
-      "types HEAD by a GET key reached before a key registered for every method",
-      typecheck(async () => {
-        expectTypeOf(await methodFetch("/m/x/q", { method: "HEAD" })).toEqualTypeOf<undefined>();
-        expectTypeOf(
-          await methodFetch("/m/:a/q", { method: "HEAD", routerParams: { a: "x" } }),
-        ).toEqualTypeOf<undefined>();
-        // @ts-expect-error `/m/old` is registered for GET without an operation
-        await methodFetch("/m/old", { method: "HEAD" });
-      }),
-    );
+      expect([bySearch, byRest, headS, probed]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expectTypeOf(bySearch).toEqualTypeOf<undefined>();
+      expectTypeOf(byRest).toEqualTypeOf<undefined>();
+      expect(byS).toBe("s");
+      expectTypeOf(byS).toEqualTypeOf<"s">();
+      expectTypeOf(headS).toEqualTypeOf<undefined>();
+      expectTypeOf(probed).toEqualTypeOf<undefined>();
+      // @ts-expect-error the HEAD operation of `/h/:x` requires `x-probe`
+      expect(await readStatus(methodFetch("/h/x", { method: "HEAD" }))).toBe(400);
+      // @ts-expect-error `/h/:x` is registered for HEAD, which reaches it before `/h/s`
+      expect(await readStatus(methodFetch("/h/s", { method: "HEAD" }))).toBe(400);
+    });
+
+    it("refuses HEAD where a key registered for every method follows the GET key, which h3 serves it by and nitro skips", async () => {
+      // @ts-expect-error h3 serves it by `/m/**:rest`, nitro by `/m/:a/q`
+      expect(await methodFetch("/m/x/q", { method: "HEAD" })).toBeUndefined();
+      expect(
+        // @ts-expect-error h3 serves it by `/m/**:rest`, nitro by `/m/:a/q`
+        await methodFetch("/m/:a/q", { method: "HEAD", routerParams: { a: "x" } }),
+      ).toBeUndefined();
+      // @ts-expect-error `/m/old` is registered for GET without an operation
+      expect(await methodFetch("/m/old", { method: "HEAD" })).toBeUndefined();
+    });
   });
 
   describe("on a provided $fetch", () => {
@@ -1463,23 +1528,17 @@ describe("createEndpointFetch", () => {
       ).toThrow(TypeError);
       // @ts-expect-error $fetch is an ofetch instance
       expect(() => createEndpointFetch<Routes>({ $fetch: app.request })).toThrow(TypeError);
+      // @ts-expect-error $fetch is an ofetch instance
+      expect(() => createEndpointFetch<Routes>({ $fetch: {} })).toThrow(TypeError);
     });
 
-    it(
-      "takes a $fetch instance typed by its app, which declares no `native`",
-      typecheck(async () => {
-        const nuxtFetch = createEndpointFetch<Routes>({ $fetch: requestFetch, retry: 0 });
+    it("takes Nuxt's $fetch instance, which declares no `native`", () => {
+      type Options = NonNullable<Parameters<typeof createEndpointFetch<Routes>>[0]>;
 
-        expectTypeOf(nuxtFetch).toEqualTypeOf<EndpointFetch<Routes>>();
-        expectTypeOf(nuxtFetch.native).toEqualTypeOf<typeof fetch>();
-        // @ts-expect-error $fetch is an ofetch instance
-        createEndpointFetch<Routes>({ $fetch: {} });
-        // @ts-expect-error its `create` makes an ofetch instance
-        createEndpointFetch<Routes>({ $fetch: { create: () => ({}) } });
-        // @ts-expect-error fetch and $fetch are exclusive
-        createEndpointFetch<Routes>({ fetch: app.request, $fetch: requestFetch });
-      }),
-    );
+      expectTypeOf<{ $fetch: RequestFetch; retry: 0 }>().toExtend<Options>();
+      expectTypeOf<{ fetch: typeof app.request; $fetch: RequestFetch }>().not.toExtend<Options>();
+      expectTypeOf<{ $fetch: { create: () => {} } }>().not.toExtend<Options>();
+    });
 
     it("sends a call through the instance's interceptors, baseURL, headers and transport", async () => {
       expect(await client("/headers")).toMatchObject({
@@ -1581,59 +1640,14 @@ describe("createEndpointFetch", () => {
   });
 
   describe("without a type argument", () => {
-    it(
-      "types from the empty route registry, which accepts no path",
-      typecheck(async () => {
-        const emptyFetch = createEndpointFetch({ baseURL: "https://api.example.com" });
+    it("types from the empty route registry, which accepts no path", async () => {
+      const emptyFetch = createEndpointFetch({ fetch: app.request, retry: 0 });
 
-        expectTypeOf(emptyFetch).toEqualTypeOf<EndpointFetch<EndpointRoutes>>();
-        expectTypeOf<keyof EndpointRoutes>().toEqualTypeOf<never>();
-        // @ts-expect-error the registry holds no route
-        await emptyFetch("/health");
-      }),
-    );
-  });
-
-  describe("over a generated route module", () => {
-    const nitroFetch = createEndpointFetch<NitroRoutes>();
-    type Project = { id: string; name: string; createdAt: string };
-
-    it(
-      "types method files and method-less files",
-      typecheck(async () => {
-        expectTypeOf(
-          await nitroFetch("/api/projects/:id", { routerParams: { id: 1 } }),
-        ).toEqualTypeOf<{
-          id: string;
-          name: string;
-        }>();
-        expectTypeOf(
-          await nitroFetch("/api/projects/web", { method: "DELETE" }),
-        ).toEqualTypeOf<undefined>();
-        expectTypeOf(
-          await nitroFetch("/api/projects", { query: { archived: true } }),
-        ).toEqualTypeOf<Project[]>();
-        expectTypeOf(
-          await nitroFetch("/api/projects", { method: "POST", body: { name: "Web" } }),
-        ).toEqualTypeOf<Project>();
-        expectTypeOf(await nitroFetch("/api/health", { method: "PATCH" })).toEqualTypeOf<{
-          ok: boolean;
-        }>();
-        expectTypeOf(
-          await nitroFetch("/api/files/a/b", { responseType: "blob" }),
-        ).toEqualTypeOf<Blob>();
-        // @ts-expect-error `/api/projects/:id` answers GET and DELETE
-        await nitroFetch("/api/projects/web", { method: "PUT" });
-        // @ts-expect-error `/api/files/**:path` answers GET only
-        await nitroFetch("/api/files/a", { method: "POST" });
-        expectTypeOf(
-          await nitroFetch("/api/projects/web", { method: "HEAD" }),
-        ).toEqualTypeOf<undefined>();
-        expectTypeOf(
-          await nitroFetch("/api/files/a/b", { method: "HEAD" }),
-        ).toEqualTypeOf<undefined>();
-      }),
-    );
+      expectTypeOf(emptyFetch).toEqualTypeOf<EndpointFetch<EndpointRoutes>>();
+      expectTypeOf<keyof EndpointRoutes>().toEqualTypeOf<never>();
+      // @ts-expect-error the registry holds no route, while the app answers it
+      expect(await emptyFetch("/any")).toEqual({ method: "GET", query: {} });
+    });
   });
 
   describe("rou3 route grammar", () => {
@@ -1811,18 +1825,18 @@ describe("createEndpointFetch", () => {
       expectTypeOf<PathOf<"/re/list">>().toEqualTypeOf<"/re/list">();
     });
 
-    it(
-      "refuses a query or fragment in a concrete path, and a pattern call without routerParams",
-      typecheck(async () => {
-        expectTypeOf(await grammarFetch("/opt/1")).toEqualTypeOf<"opt">();
-        // @ts-expect-error pass the query as `query`
-        await grammarFetch("/opt/1?a=b");
-        // @ts-expect-error a fragment never reaches the server
-        await grammarFetch("/opt/1#top");
-        // @ts-expect-error a pattern with params takes them
-        await grammarFetch("/opt/:id?");
-      }),
-    );
+    it("refuses a query or fragment in a concrete path, and a pattern call without routerParams, which reach the route anyway", async () => {
+      const opt = await grammarFetch("/opt/1");
+
+      expect(opt).toBe("opt");
+      expectTypeOf(opt).toEqualTypeOf<"opt">();
+      // @ts-expect-error pass the query as `query`
+      expect(await grammarFetch("/opt/1?a=b")).toBe("opt");
+      // @ts-expect-error a fragment never reaches the server
+      expect(await grammarFetch("/opt/1#top")).toBe("opt");
+      // @ts-expect-error a pattern with params takes them, sent as `:id` without them
+      expect(await grammarFetch("/opt/:id?")).toBe("opt");
+    });
   });
 
   describe("request media types", () => {
@@ -1831,13 +1845,19 @@ describe("createEndpointFetch", () => {
         method: "POST",
         validate: { body: { "text/plain": z.string() } },
 
-        handler: () => "text" as const,
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "text" as const;
+        },
       }),
       "/patch": defineEndpoint({
         method: "PATCH",
         validate: { body: { "application/merge-patch+json": z.object({ a: z.number() }) } },
 
-        handler: () => "patch" as const,
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "patch" as const;
+        },
       }),
       "/mixed": defineEndpoint({
         method: "POST",
@@ -1845,7 +1865,10 @@ describe("createEndpointFetch", () => {
           body: { "application/json": z.object({ a: z.number() }), "text/csv": z.string() },
         },
 
-        handler: () => "mixed" as const,
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "mixed" as const;
+        },
       }),
       "/bin": defineEndpoint({
         method: "POST",
@@ -1857,7 +1880,10 @@ describe("createEndpointFetch", () => {
         method: "POST",
         validate: { body: { "multipart/form-data": z.object({ name: z.string() }) } },
 
-        handler: () => "form" as const,
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "form" as const;
+        },
       }),
       "/auth": defineEndpoint({
         method: "GET",
@@ -1873,102 +1899,111 @@ describe("createEndpointFetch", () => {
       }),
     });
 
-    const mediaFetch = createEndpointFetch<InferRoutes<typeof media>>();
+    /** A form the `/form` schema takes. */
+    function namedForm(): TypedFormData<{ name: string }> {
+      const form: TypedFormData<{ name: string }> = new FormData();
+      form.append("name", "Ada");
+      return form;
+    }
 
-    it(
-      "requires the content-type of a body media type the serializer does not imply",
-      typecheck(async () => {
-        expectTypeOf(
-          await mediaFetch("/text", {
-            method: "POST",
-            headers: { "content-type": "text/plain" },
-            body: "hi",
-          }),
-        ).toEqualTypeOf<"text">();
-        // @ts-expect-error the client would send the string as JSON
-        await mediaFetch("/text", { method: "POST", body: "hi" });
-        expectTypeOf(
-          await mediaFetch("/patch", {
-            method: "PATCH",
-            headers: { "content-type": "application/merge-patch+json" },
-            body: { a: 1 },
-          }),
-        ).toEqualTypeOf<"patch">();
-        // @ts-expect-error the client would send application/json
-        await mediaFetch("/patch", { method: "PATCH", body: { a: 1 } });
-        expectTypeOf(
-          await mediaFetch("/bin", {
-            method: "POST",
-            headers: { "content-type": "application/octet-stream" },
-            body: new Blob(["x"]),
-          }),
-        ).toEqualTypeOf<"bin">();
-        // @ts-expect-error a Blob type is not known to types
-        await mediaFetch("/bin", { method: "POST", body: new Blob(["x"]) });
-      }),
-    );
+    const mediaFetch = createEndpointFetch<InferRoutes<typeof media>>({
+      fetch: new H3().register(media).request,
+      retry: 0,
+    });
 
-    it(
-      "discriminates a body by its content-type",
-      typecheck(async () => {
-        expectTypeOf(
-          await mediaFetch("/mixed", { method: "POST", body: { a: 1 } }),
-        ).toEqualTypeOf<"mixed">();
-        expectTypeOf(
-          await mediaFetch("/mixed", {
-            method: "POST",
-            headers: { "content-type": "text/csv" },
-            body: "a,b",
-          }),
-        ).toEqualTypeOf<"mixed">();
-        // @ts-expect-error a JSON body under text/csv
+    it("requires the content-type of a body media type the serializer does not imply", async () => {
+      const text = await mediaFetch("/text", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "hi",
+      });
+      const patch = await mediaFetch("/patch", {
+        method: "PATCH",
+        headers: { "content-type": "application/merge-patch+json" },
+        body: { a: 1 },
+      });
+      const bin = await mediaFetch("/bin", {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: new Blob(["x"]),
+      });
+
+      expect([text, patch, bin]).toEqual(["text", "patch", "bin"]);
+      expectTypeOf(text).toEqualTypeOf<"text">();
+      expectTypeOf(patch).toEqualTypeOf<"patch">();
+      expectTypeOf(bin).toEqualTypeOf<"bin">();
+      // @ts-expect-error the client would send the string as JSON
+      expect(await readStatus(mediaFetch("/text", { method: "POST", body: "hi" }))).toBe(415);
+      // @ts-expect-error the client would send application/json
+      expect(await readStatus(mediaFetch("/patch", { method: "PATCH", body: { a: 1 } }))).toBe(415);
+      const typed = new Blob(["x"], { type: "application/octet-stream" });
+
+      // @ts-expect-error a Blob's type is not known to types, while Fetch sends it as the content-type
+      expect(await mediaFetch("/bin", { method: "POST", body: typed })).toBe("bin");
+    });
+
+    it("discriminates a body by its content-type", async () => {
+      const json = await mediaFetch("/mixed", { method: "POST", body: { a: 1 } });
+      const csv = await mediaFetch("/mixed", {
+        method: "POST",
+        headers: { "content-type": "text/csv" },
+        body: "a,b",
+      });
+
+      expect([json, csv]).toEqual(["mixed", "mixed"]);
+      expectTypeOf(json).toEqualTypeOf<"mixed">();
+      expectTypeOf(csv).toEqualTypeOf<"mixed">();
+      expect(
+        // @ts-expect-error a JSON body under text/csv, which the client sends as JSON text the string schema takes
         await mediaFetch("/mixed", {
           method: "POST",
           headers: { "content-type": "text/csv" },
           body: { a: 1 },
-        });
+        }),
+      ).toBe("mixed");
+      expect(
         // @ts-expect-error a string body is sent as JSON, which the JSON schema rejects
-        await mediaFetch("/mixed", { method: "POST", body: "a,b" });
-      }),
-    );
+        await readStatus(mediaFetch("/mixed", { method: "POST", body: "a,b" })),
+      ).toBe(400);
+    });
 
-    it(
-      "takes form bodies without a content-type, their class implying it",
-      typecheck(async () => {
-        expectTypeOf(
-          await mediaFetch("/form", { method: "POST", body: new FormData() }),
-        ).toEqualTypeOf<"form">();
-      }),
-    );
+    it("takes form bodies without a content-type, their class implying it", async () => {
+      const sent = await mediaFetch("/form", { method: "POST", body: namedForm() });
 
-    it(
-      "keeps the headers record open and takes a Headers instance where nothing is required",
-      typecheck(async () => {
-        expectTypeOf(
-          await mediaFetch("/auth", { headers: { "x-a": "1", "authorization": "Bearer t" } }),
-        ).toEqualTypeOf<"auth">();
+      expect(sent).toBe("form");
+      expectTypeOf(sent).toEqualTypeOf<"form">();
+    });
+
+    it("keeps the headers record open and takes a Headers instance where nothing is required", async () => {
+      const auth = await mediaFetch("/auth", {
+        headers: { "x-a": "1", "authorization": "Bearer t" },
+      });
+      const form = await mediaFetch("/form", {
+        method: "POST",
+        body: namedForm(),
+        headers: new Headers(),
+      });
+      const lit = await mediaFetch("/lit", { headers: { "x-mode": null } });
+
+      expect([auth, form, lit]).toEqual(["auth", "form", "lit"]);
+      expectTypeOf(auth).toEqualTypeOf<"auth">();
+      expectTypeOf(form).toEqualTypeOf<"form">();
+      expectTypeOf(lit).toEqualTypeOf<"lit">();
+      expect(
         // @ts-expect-error `x-a` is required
-        await mediaFetch("/auth", { headers: { authorization: "Bearer t" } });
-        // @ts-expect-error a Headers instance cannot prove `x-a`
-        await mediaFetch("/auth", { headers: new Headers({ "x-a": "1" }) });
-        expectTypeOf(
-          await mediaFetch("/form", {
-            method: "POST",
-            body: new FormData(),
-            headers: new Headers(),
-          }),
-        ).toEqualTypeOf<"form">();
-        // @ts-expect-error `undefined` is sent as the text "undefined"
-        await mediaFetch("/auth", { headers: { "x-a": undefined } });
-        // @ts-expect-error `null` is sent as the text "null"
-        await mediaFetch("/auth", { headers: { "x-a": null } });
+        await readStatus(mediaFetch("/auth", { headers: { authorization: "Bearer t" } })),
+      ).toBe(400);
+      // @ts-expect-error a Headers instance cannot prove `x-a`
+      expect(await mediaFetch("/auth", { headers: new Headers({ "x-a": "1" }) })).toBe("auth");
+      // @ts-expect-error `undefined` is sent as the text "undefined", which the string schema takes
+      expect(await mediaFetch("/auth", { headers: { "x-a": undefined } })).toBe("auth");
+      // @ts-expect-error `null` is sent as the text "null", which the string schema takes
+      expect(await mediaFetch("/auth", { headers: { "x-a": null } })).toBe("auth");
+      expect(
         // @ts-expect-error an extra header takes no undefined either
-        await mediaFetch("/auth", { headers: { "x-a": "1", "authorization": undefined } });
-        expectTypeOf(
-          await mediaFetch("/lit", { headers: { "x-mode": null } }),
-        ).toEqualTypeOf<"lit">();
-      }),
-    );
+        await mediaFetch("/auth", { headers: { "x-a": "1", "authorization": undefined } }),
+      ).toBe("auth");
+    });
   });
 
   describe("implicit statuses", () => {
@@ -1993,47 +2028,71 @@ describe("createEndpointFetch", () => {
         method: "GET",
         validate: { response: { 404: NotFound } },
 
-        handler: () => ({ message: "" }),
+        handler: (event) => {
+          event.res.status = 404;
+          return { message: "Not found" };
+        },
+      }),
+      "/proxied": defineEndpoint({
+        method: "GET",
+        validate: { response: { 404: NotFound } },
+
+        handler: () => new Response("proxied", { headers: { "content-type": "text/plain" } }),
       }),
     });
 
-    const statusFetch = createEndpointFetch<InferRoutes<typeof statuses>>();
+    const statusFetch = createEndpointFetch<InferRoutes<typeof statuses>>({
+      fetch: new H3().register(statuses).request,
+      retry: 0,
+    });
 
-    it(
-      "receives the errors the runtime answers on its own, a declared status winning",
-      typecheck(async () => {
-        expectTypeOf(await statusFetch.raw("/plain", { ignoreResponseError: true })).toEqualTypeOf<
-          EndpointFetchResponse<"default", "plain"> | EndpointFetchResponse<500, UnhandledWire>
-        >();
-        expectTypeOf(
-          await statusFetch.raw("/query", { query: { q: "" }, ignoreResponseError: true }),
-        ).toEqualTypeOf<
-          | EndpointFetchResponse<200, string>
-          | EndpointFetchResponse<400, { message: string }>
-          | EndpointFetchResponse<500, UnhandledWire>
-        >();
-        expectTypeOf(
-          await statusFetch.raw("/hooked", {
-            method: "POST",
-            body: { a: 1 },
-            ignoreResponseError: true,
-          }),
-        ).toEqualTypeOf<
-          | EndpointFetchResponse<"default", "hooked">
-          | EndpointFetchResponse<400, InvalidBodyErrorWire>
-          | EndpointFetchResponse<415, HTTPErrorWire>
-          | EndpointFetchResponse<500, UnhandledWire>
-        >();
-        expectTypeOf(await statusFetch("/plain")).toEqualTypeOf<"plain">();
-      }),
-    );
+    it("receives the errors the runtime answers on its own, a declared status winning", async () => {
+      const plainResponse = await statusFetch.raw("/plain", { ignoreResponseError: true });
+      const queried = await statusFetch.raw("/query", {
+        query: { q: "" },
+        ignoreResponseError: true,
+      });
+      const invalidQuery = await statusFetch.raw("/query", {
+        // @ts-expect-error `q` is required, which h3 answers with the declared 400
+        query: {},
+        ignoreResponseError: true,
+      });
+      const hooked = await statusFetch.raw("/hooked", {
+        method: "POST",
+        body: { a: 1 },
+        ignoreResponseError: true,
+      });
+      const plain = await statusFetch("/plain");
 
-    it(
-      "resolves a route declaring no status below 400 to unknown",
-      typecheck(async () => {
-        expectTypeOf(await statusFetch("/missing")).toBeUnknown();
-      }),
-    );
+      expect([plainResponse.status, plainResponse._data]).toEqual([200, "plain"]);
+      expectTypeOf(plainResponse).toEqualTypeOf<
+        EndpointFetchResponse<"default", "plain"> | EndpointFetchResponse<500, UnhandledWire>
+      >();
+      expect([queried.status, queried._data]).toEqual([200, ""]);
+      expectTypeOf(queried).toEqualTypeOf<
+        | EndpointFetchResponse<200, string>
+        | EndpointFetchResponse<400, { message: string }>
+        | EndpointFetchResponse<500, UnhandledWire>
+      >();
+      expect(invalidQuery.status).toBe(400);
+      expect([hooked.status, hooked._data]).toEqual([200, "hooked"]);
+      expectTypeOf(hooked).toEqualTypeOf<
+        | EndpointFetchResponse<"default", "hooked">
+        | EndpointFetchResponse<400, InvalidBodyErrorWire>
+        | EndpointFetchResponse<415, HTTPErrorWire>
+        | EndpointFetchResponse<500, UnhandledWire>
+      >();
+      expect(plain).toBe("plain");
+      expectTypeOf(plain).toEqualTypeOf<"plain">();
+    });
+
+    it("resolves a route declaring no status below 400 to unknown, throwing its declared error", async () => {
+      const proxied = await statusFetch("/proxied");
+
+      expect(proxied).toBe("proxied");
+      expectTypeOf(proxied).toBeUnknown();
+      expect(await readStatus(statusFetch("/missing"))).toBe(404);
+    });
   });
 
   describe("redirects", () => {
@@ -2057,19 +2116,25 @@ describe("createEndpointFetch", () => {
       method: "GET",
       validate: { response: { 200: Item, 302: z.null(), 404: NotFound } },
 
-      handler: () => null,
+      handler: (event) => {
+        const to = event.url.searchParams.get("to");
+        if (to === "away") return redirect("/item");
+        if (to !== "missing") return { id: 1 };
+        event.res.status = 404;
+        return { message: "Not found" };
+      },
     });
     const callback = defineEndpoint({
       method: "GET",
       validate: { response: { 302: z.null(), 400: NotFound } },
 
-      handler: () => null,
+      handler: () => redirect("/item"),
     });
     const conditional = defineEndpoint({
       method: "GET",
       validate: { response: { 200: Item, 304: z.null() } },
 
-      handler: () => null,
+      handler: (event) => (event.req.headers.has("if-none-match") ? noContent(304) : { id: 1 }),
     });
     const redirectFetch = createEndpointFetch<
       InferRoutes<{
@@ -2077,7 +2142,14 @@ describe("createEndpointFetch", () => {
         "/callback": typeof callback;
         "/cond": typeof conditional;
       }>
-    >();
+    >({
+      fetch: new H3()
+        .get("/mixed", mixed)
+        .get("/callback", callback)
+        .get("/cond", conditional)
+        .get("/item", () => ({ target: true })).request,
+      retry: 0,
+    });
 
     it("resolve to the redirect itself in process, not redirected", async () => {
       const localFetch = createEndpointFetch<MovedRoutes>({
@@ -2139,49 +2211,62 @@ describe("createEndpointFetch", () => {
       }
     });
 
-    it(
-      "type the data of an operation declaring a redirect as unknown",
-      typecheck(async () => {
-        expectTypeOf(await redirectFetch("/mixed")).toEqualTypeOf<unknown>();
-        expectTypeOf(await redirectFetch("/callback")).toEqualTypeOf<unknown>();
-        expectTypeOf(await redirectFetch("/cond")).toEqualTypeOf<{ id: number } | undefined>();
-      }),
-    );
+    it("type the data of an operation declaring a redirect as unknown", async () => {
+      const mixedData = await redirectFetch("/mixed");
+      const callbackData = await redirectFetch("/callback");
+      const condData = await redirectFetch("/cond");
+      const notModified = await redirectFetch("/cond", { headers: { "if-none-match": '"1"' } });
 
-    it(
-      "tell the raw responses apart by redirected and status",
-      typecheck(async () => {
-        const mixedResponse = await redirectFetch.raw("/mixed");
+      expect(mixedData).toEqual({ id: 1 });
+      expectTypeOf(mixedData).toEqualTypeOf<unknown>();
+      expect(typeof callbackData).toBe("string");
+      expectTypeOf(callbackData).toEqualTypeOf<unknown>();
+      expect([condData, notModified]).toEqual([{ id: 1 }, undefined]);
+      expectTypeOf(condData).toEqualTypeOf<{ id: number } | undefined>();
+    });
 
-        if (!mixedResponse.redirected && mixedResponse.status === 200) {
-          expectTypeOf(mixedResponse._data).toEqualTypeOf<{ id: number } | undefined>();
-        }
+    it("tell the raw responses apart by redirected and status", async () => {
+      const item = await redirectFetch.raw("/mixed");
+      const away = await redirectFetch.raw("/mixed", { query: { to: "away" } });
+      const missing = await redirectFetch.raw("/mixed", {
+        query: { to: "missing" },
+        ignoreResponseError: true,
+      });
+      const callback = await redirectFetch.raw("/callback");
+      const notModified = await redirectFetch.raw("/cond", {
+        headers: { "if-none-match": '"1"' },
+      });
 
-        if (!mixedResponse.redirected && mixedResponse.status !== 200) {
-          expectTypeOf(mixedResponse.status).toEqualTypeOf<302 | 0>();
-          expectTypeOf(mixedResponse._data).toEqualTypeOf<unknown>();
-        }
+      expect([item.status, item.redirected, item._data]).toEqual([200, false, { id: 1 }]);
+      expect([away.status, away.redirected]).toEqual([302, false]);
+      expect([missing.status, missing._data]).toEqual([404, { message: "Not found" }]);
+      expect([callback.status, callback.redirected]).toEqual([302, false]);
+      expect(notModified.status).toBe(304);
+      expectTypeOf(callback.status).toEqualTypeOf<number>();
+      expectTypeOf(notModified.status).toEqualTypeOf<200 | 304>();
 
-        if (mixedResponse.redirected) {
-          expectTypeOf(mixedResponse.status).toEqualTypeOf<number>();
-          expectTypeOf(mixedResponse._data).toEqualTypeOf<unknown>();
-        }
+      if (!item.redirected && item.status === 200) {
+        expectTypeOf(item._data).toEqualTypeOf<{ id: number } | undefined>();
+      }
 
-        const anyStatusResponse = await redirectFetch.raw("/mixed", { ignoreResponseError: true });
+      if (!away.redirected && away.status !== 200) {
+        expectTypeOf(away.status).toEqualTypeOf<302 | 0>();
+        expectTypeOf(away._data).toEqualTypeOf<unknown>();
+      }
 
-        if (!anyStatusResponse.redirected && anyStatusResponse.status === 404) {
-          expectTypeOf(anyStatusResponse._data).toEqualTypeOf<{ message: string } | undefined>();
-        }
+      if (away.redirected) {
+        expectTypeOf(away.status).toEqualTypeOf<number>();
+        expectTypeOf(away._data).toEqualTypeOf<unknown>();
+      }
 
-        const callbackResponse = await redirectFetch.raw("/callback");
+      if (!missing.redirected && missing.status === 404) {
+        expectTypeOf(missing._data).toEqualTypeOf<{ message: string } | undefined>();
+      }
 
-        expectTypeOf(callbackResponse.status).toEqualTypeOf<number>();
-        if (!callbackResponse.redirected)
-          expectTypeOf(callbackResponse.status).toEqualTypeOf<302 | 0>();
-
-        expectTypeOf((await redirectFetch.raw("/cond")).status).toEqualTypeOf<200 | 304>();
-      }),
-    );
+      if (!callback.redirected) {
+        expectTypeOf(callback.status).toEqualTypeOf<302 | 0>();
+      }
+    });
   });
 
   describe("template literal paths", () => {
@@ -2205,7 +2290,10 @@ describe("createEndpointFetch", () => {
 
       handler: () => "term" as const,
     });
-    const itemFetch = createEndpointFetch<InferRoutes<{ "/items/:id/tags": typeof item }>>();
+    const itemFetch = createEndpointFetch<InferRoutes<{ "/items/:id/tags": typeof item }>>({
+      fetch: new H3().all("/items/:id/tags", item).request,
+      retry: 0,
+    });
     const siblingFetch = createEndpointFetch<
       InferRoutes<{
         "/c/search": typeof anySearch;
@@ -2215,47 +2303,63 @@ describe("createEndpointFetch", () => {
         "/q/:id": typeof namedItem;
         "/t/:id": typeof namedItem;
       }>
-    >();
+    >({
+      fetch: new H3()
+        .all("/c/search", anySearch)
+        .all("/q/search", querySearch)
+        .all("/t/search", termSearch)
+        .all("/c/:id", namedItem)
+        .all("/q/:id", namedItem)
+        .all("/t/:id", namedItem).request,
+      retry: 0,
+    });
     const id: string = "a";
+    const search: string = "search";
 
-    it(
-      "types a path whose holes the route's pattern also fits as a concrete path, without routerParams",
-      typecheck(async () => {
-        expectTypeOf(await itemFetch(`/items/${id}/tags`)).toEqualTypeOf<{ ok: boolean }>();
-        expectTypeOf(await itemFetch("/items/:id/tags", { routerParams: { id } })).toEqualTypeOf<{
-          ok: boolean;
-        }>();
-      }),
-    );
+    it("sends a path whose holes the route's pattern also fits as a concrete path, without routerParams", async () => {
+      const concrete = await itemFetch(`/items/${id}/tags`);
+      const filled = await itemFetch("/items/:id/tags", { routerParams: { id } });
 
-    it(
-      "types a hole a static route may also be by every route it may reach, a pattern call's params included",
-      typecheck(async () => {
-        expectTypeOf(await siblingFetch(`/c/${id}`)).toEqualTypeOf<"search" | "item">();
-        expectTypeOf(await siblingFetch("/c/:id", { routerParams: { id } })).toEqualTypeOf<
-          "search" | "item"
-        >();
-        expectTypeOf(await siblingFetch("/c/mug")).toEqualTypeOf<"item">();
-        expectTypeOf(
-          await siblingFetch("/c/:id", { routerParams: { id: "mug" } }),
-        ).toEqualTypeOf<"item">();
-        expectTypeOf(
-          await siblingFetch("/c/:id", { routerParams: { id: "search" } }),
-        ).toEqualTypeOf<"search">();
-      }),
-    );
+      expect([concrete, filled]).toEqual([{ ok: true }, { ok: true }]);
+      expectTypeOf(concrete).toEqualTypeOf<{ ok: boolean }>();
+      expectTypeOf(filled).toEqualTypeOf<{ ok: boolean }>();
+    });
 
-    it(
-      "leaves out a reached route answering the method with a 405, and asks the options of every other one",
-      typecheck(async () => {
-        expectTypeOf(await siblingFetch(`/q/${id}`)).toEqualTypeOf<"item">();
-        expectTypeOf(await siblingFetch(`/t/${id}`, { query: { term: "mug" } })).toEqualTypeOf<
-          "term" | "item"
-        >();
-        // @ts-expect-error `${string}` may be `search`, which requires its `term` query
-        await siblingFetch(`/t/${id}`);
-      }),
-    );
+    it("types a hole a static route may also be by every route it may reach, a pattern call's params included", async () => {
+      const byHole = await siblingFetch(`/c/${id}`);
+      const bySearchHole = await siblingFetch(`/c/${search}`);
+      const byFilledHole = await siblingFetch("/c/:id", { routerParams: { id } });
+      const byMug = await siblingFetch("/c/mug");
+      const byFilledMug = await siblingFetch("/c/:id", { routerParams: { id: "mug" } });
+      const byFilledSearch = await siblingFetch("/c/:id", { routerParams: { id: "search" } });
+
+      expect([byHole, bySearchHole, byFilledHole, byMug, byFilledMug, byFilledSearch]).toEqual([
+        "item",
+        "search",
+        "item",
+        "item",
+        "item",
+        "search",
+      ]);
+      expectTypeOf(byHole).toEqualTypeOf<"search" | "item">();
+      expectTypeOf(bySearchHole).toEqualTypeOf<"search" | "item">();
+      expectTypeOf(byFilledHole).toEqualTypeOf<"search" | "item">();
+      expectTypeOf(byMug).toEqualTypeOf<"item">();
+      expectTypeOf(byFilledMug).toEqualTypeOf<"item">();
+      expectTypeOf(byFilledSearch).toEqualTypeOf<"search">();
+    });
+
+    it("leaves out a reached route answering the method with a 405, and asks the options of every other one", async () => {
+      const byQueryHole = await siblingFetch(`/q/${id}`);
+      const byTermHole = await siblingFetch(`/t/${search}`, { query: { term: "mug" } });
+
+      expect([byQueryHole, byTermHole]).toEqual(["item", "term"]);
+      expect(await readStatus(siblingFetch(`/q/${search}`))).toBe(405);
+      expectTypeOf(byQueryHole).toEqualTypeOf<"item">();
+      expectTypeOf(byTermHole).toEqualTypeOf<"term" | "item">();
+      // @ts-expect-error `${string}` may be `search`, which requires its `term` query
+      expect(await readStatus(siblingFetch(`/t/${search}`))).toBe(400);
+    });
   });
 });
 
@@ -2272,11 +2376,6 @@ describe("EndpointRouterParams", () => {
     expectTypeOf<{ id: null }>().not.toExtend<EndpointRouterParams>();
   });
 });
-
-/** Type-checks `body` without running it, since its calls would reach the network. */
-function typecheck(body: () => Promise<void>): () => void {
-  return () => expectTypeOf(body).toBeFunction();
-}
 
 /** Defines a POST endpoint answering its name. */
 function defineNamedPost(name: string) {
