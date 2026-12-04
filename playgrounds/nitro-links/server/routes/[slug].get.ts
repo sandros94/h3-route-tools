@@ -4,7 +4,7 @@ import { redirect } from "nitro/h3";
 import { z } from "zod";
 
 import { APIError } from "../utils/errors.ts";
-import { requireLink } from "../utils/links.ts";
+import { createLinkNotFoundError } from "../utils/links.ts";
 
 export default defineEndpoint({
   openapi: {
@@ -24,22 +24,25 @@ export default defineEndpoint({
     const { slug } = getEndpointInput(event).params;
     const { headers } = event.req;
 
-    const link = await requireLink(slug);
-    await addClick(link.id, {
+    const target = await tryAddClick(slug, {
       referrer: headers.get("referer"),
       userAgent: headers.get("user-agent"),
     });
+    if (target === undefined) throw createLinkNotFoundError(slug);
 
-    return redirect(link.target);
+    return redirect(target);
   },
 });
 
-async function addClick(
-  linkId: number,
+/** Records a click on the link of a slug, resolving to the link's target, or `undefined` when there is no such link. */
+async function tryAddClick(
+  slug: string,
   { referrer, userAgent }: { referrer: string | null; userAgent: string | null },
-) {
-  await useDatabase().sql`
-    INSERT INTO clicks (linkId, referrer, userAgent)
-    VALUES (${linkId}, ${referrer}, ${userAgent})
+): Promise<string | undefined> {
+  const { rows } = await useDatabase().sql<{ rows: { target: string }[] }> /* sql */ `
+    INSERT INTO clicks (linkId, at, referrer, userAgent)
+    SELECT id, ${new Date().toISOString()}, ${referrer}, ${userAgent} FROM links WHERE slug = ${slug}
+    RETURNING (SELECT target FROM links WHERE links.id = clicks.linkId) AS target
   `;
+  return rows[0]?.target;
 }

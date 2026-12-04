@@ -25,30 +25,25 @@ export const Link = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
+export type Link = z.infer<typeof Link>;
 
-/** A row of the `linkDetails` view: a link with its click count. */
-export interface LinkRow extends z.infer<typeof Link> {
-  id: number;
-  ownerId: number;
-}
-
-/** The link of a slug, answering `404` when there is none. */
-export async function requireLink(slug: string): Promise<LinkRow> {
-  const { rows } = await useDatabase().sql<{ rows: LinkRow[] }> /* sql */ `
-    SELECT * FROM linkDetails WHERE slug = ${slug}
-  `;
-  const link = rows[0];
-  if (!link) throw HTTPError.status(404, "Not Found", { message: `No link /${slug}` });
-  return link;
+/** The `404` of a slug no link has. */
+export function createLinkNotFoundError(slug: string): HTTPError {
+  return HTTPError.status(404, "Not Found", { message: `No link /${slug}` });
 }
 
 /** The link of a slug, answering `401` without a signed-in session, `404` when there is none and `403` unless the user owns it. */
-export async function requireOwnLink(event: H3Event, slug: string): Promise<LinkRow> {
+export async function requireOwnLink(event: H3Event, slug: string): Promise<Link> {
   const { user } = await requireUserSession(event);
 
-  const link = await requireLink(slug);
+  const { rows } = await useDatabase().sql<{ rows: (Link & { ownerId: number })[] }> /* sql */ `
+    SELECT slug, target, clicks, createdAt, updatedAt, ownerId FROM linkDetails WHERE slug = ${slug}
+  `;
+  const row = rows[0];
+  if (!row) throw createLinkNotFoundError(slug);
 
-  if (link.ownerId !== user.id) {
+  const { ownerId, ...link } = row;
+  if (ownerId !== user.id) {
     throw HTTPError.status(403, "Forbidden", { message: `/${slug} is not your link` });
   }
 

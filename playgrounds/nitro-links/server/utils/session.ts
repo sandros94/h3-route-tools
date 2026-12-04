@@ -9,7 +9,7 @@ export const User = z.object({
   username: z.string(),
   createdAt: z.iso.datetime(),
 });
-type User = z.infer<typeof User>;
+export type User = z.infer<typeof User>;
 
 /** A user as stored. */
 export interface UserRow extends User {
