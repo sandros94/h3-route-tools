@@ -1926,6 +1926,33 @@ describe("generateOpenAPIDocument", () => {
       }
       expect(diagnostics).toEqual([]);
     });
+
+    it("consults the converter of a vendor in both directions, converting natively when it returns undefined", async () => {
+      const endpoint = defineEndpoint({
+        method: "POST",
+        validate: { body: Title, response: Issue },
+
+        handler: () => ({ id: 1, title: "" }),
+      });
+      const vendors: string[] = [];
+
+      const { document, diagnostics } = await generate([{ route: "/issues", handler: endpoint }], {
+        jsonSchema: {
+          zod: (schema) => {
+            vendors.push(schema["~standard"].vendor);
+
+            return undefined;
+          },
+        },
+      });
+
+      expect(vendors).toEqual(["zod", "zod"]);
+      expect(document.paths!["/issues"]!.post!.requestBody).toEqual({
+        required: true,
+        content: { "application/json": { schema: titleInput } },
+      });
+      expect(diagnostics).toEqual([]);
+    });
   });
 
   describe("local references", () => {

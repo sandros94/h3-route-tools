@@ -83,6 +83,7 @@ describe("typedRoutes", () => {
       { route: "/notes", method: "", data: { handler: "/app/notes.ts" } },
     ]);
 
+    expect(nitro.options.handlers.map(({ route }) => route)).toEqual(["/api/**"]);
     expect(typedRoutes(nitro)).toEqual([{ route: "/notes", method: "", handler: "/app/notes.ts" }]);
   });
 });

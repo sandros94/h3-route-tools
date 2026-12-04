@@ -944,6 +944,21 @@ describe("createEndpointFetch", () => {
       expect(await readStatus($fetch("/search", { method: "HEAD" }))).toBe(405);
     });
 
+    it("reaches the first route registered for HEAD or every method before a GET route", async () => {
+      const shadowed = new H3()
+        .get("/p/:a/q", defineTaggedGet("get"))
+        .register(defineEndpoints({ "/p/**:rest": defineTaggedGet("all") }));
+      const fallback = new H3().get("/p/:a/q", defineTaggedGet("get"));
+
+      const head = await shadowed.request("/p/x/q", { method: "HEAD" });
+      const get = await shadowed.request("/p/x/q");
+      const fallbackHead = await fallback.request("/p/x/q", { method: "HEAD" });
+
+      expect(head.headers.get("x-route")).toBe("all");
+      expect(get.headers.get("x-route")).toBe("get");
+      expect(fallbackHead.headers.get("x-route")).toBe("get");
+    });
+
     it(
       "types HEAD with the GET input and no response body",
       typecheck(async () => {
@@ -2031,4 +2046,17 @@ async function readStatus(call: Promise<unknown>): Promise<number | undefined> {
 
 function toHref(input: Request | URL | string): string {
   return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+
+/** Defines a GET endpoint naming itself in an `x-route` header, telling apart the route a HEAD request reaches. */
+function defineTaggedGet(name: string) {
+  return defineEndpoint({
+    method: "GET",
+
+    handler: (event) => {
+      event.res.headers.set("x-route", name);
+
+      return name;
+    },
+  });
 }
