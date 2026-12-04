@@ -5,7 +5,7 @@ const $fetch = createEndpointFetch({ baseURL: "http://localhost:3000" });
 
 type Note = { id: number; title: string };
 
-export async function fileRoutes() {
+export async function checkFileRoutes() {
   expectTypeOf(await $fetch("/notes")).toEqualTypeOf<Note[]>();
   expectTypeOf(
     await $fetch("/notes", { method: "POST", body: { title: "errands" } }),
@@ -29,7 +29,7 @@ export async function fileRoutes() {
   await $fetch("/nope");
 }
 
-export async function registeredRecords() {
+export async function checkRegisteredRecords() {
   expectTypeOf(await $fetch("/api/projects")).toEqualTypeOf<{ id: string }[]>();
   expectTypeOf(
     await $fetch("/api/admin/decoded/:value", { routerParams: { value: "a b" } }),

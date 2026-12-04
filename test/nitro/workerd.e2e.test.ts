@@ -5,7 +5,7 @@ import { Miniflare } from "miniflare";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { findOpenAPIErrors, getOperationIds } from "../openapi/oas-validator.ts";
-import { buildApp, createFixture, generatorFiles } from "./harness.ts";
+import { buildApp, createFixture, findGeneratorFiles } from "./harness.ts";
 
 describe("an app built for workerd with the OpenAPI mode jit", async () => {
   const nitro = await createFixture({
@@ -14,6 +14,7 @@ describe("an app built for workerd with the OpenAPI mode jit", async () => {
   });
   await buildApp(nitro);
   const { serverDir, publicDir } = nitro.options.output;
+
   const worker = new Miniflare({
     modules: true,
     modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -24,18 +25,20 @@ describe("an app built for workerd with the OpenAPI mode jit", async () => {
     assets: { directory: publicDir, binding: "ASSETS", routerConfig: { has_user_worker: true } },
   });
   afterAll(() => worker.dispose());
-  const fetch = (path: string) => worker.dispatchFetch(new URL(path, "http://localhost"));
+  const fetchWorker = (path: string) => worker.dispatchFetch(new URL(path, "http://localhost"));
 
   it("ships the generator instead of a prerendered document", async () => {
     expect(existsSync(join(publicDir, "_openapi.json"))).toBe(false);
-    expect(await generatorFiles(serverDir)).not.toEqual([]);
+    expect(await findGeneratorFiles(serverDir)).not.toEqual([]);
   });
 
   it("generates the document on request and serves the registered records", async () => {
-    const document = (await (await fetch("/_openapi.json")).json()) as { paths: object };
+    const document = (await (await fetchWorker("/_openapi.json")).json()) as { paths: object };
+
     expect(Object.keys(document.paths)).toContain("/api/projects");
     expect(findOpenAPIErrors(document)).toEqual([]);
     expect(getOperationIds(document)).toEqual(["getNote", "updateNote"]);
-    expect(await (await fetch("/api/projects")).text()).toBe('[{"id":"web"}]');
+
+    expect(await (await fetchWorker("/api/projects")).text()).toBe('[{"id":"web"}]');
   });
 });

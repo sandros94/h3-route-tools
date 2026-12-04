@@ -1,9 +1,6 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import { buildFixture } from "./harness.ts";
+import { buildFixture, readPrerenderedDocument } from "./harness.ts";
 
 describe("an app built under a base URL", async () => {
   const app = await buildFixture({ baseURL: "/base/" });
@@ -14,8 +11,8 @@ describe("an app built under a base URL", async () => {
   });
 
   it("documents the paths without the base URL, which the servers entry holds", async () => {
-    const { publicDir } = app.nitro.options.output;
-    const document = JSON.parse(await readFile(join(publicDir, "_openapi.json"), "utf8"));
+    const document = await readPrerenderedDocument(app.nitro);
+
     expect(document.servers).toEqual([{ url: "/base" }]);
     expect(Object.keys(document.paths)).toContain("/api/projects");
     expect(Object.keys(document.paths)).toContain("/notes");

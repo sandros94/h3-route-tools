@@ -32,15 +32,6 @@ import type {
   wrongParams,
 } from "./fixtures/modules.ts";
 
-// @ts-ignore no such module, as TypeScript types an import it resolves no types for
-type Unresolved = typeof import("./fixtures/missing.ts");
-
-type Response<Op> = Op extends { response: { default: infer R } }
-  ? R
-  : Op extends { response: { 200: infer R } }
-    ? R
-    : never;
-
 describe("NitroRoutes", () => {
   it("maps a method file to the operation its endpoint answers for that method", () => {
     type Routes = NitroRoutes<{
@@ -48,11 +39,12 @@ describe("NitroRoutes", () => {
       "/get": { GET: typeof getOnly };
       "/multi/:id": { GET: typeof multi };
     }>;
+
     expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<"GET" | "~registered">();
-    expectTypeOf<Response<Routes["/any"]["GET"]>>().toEqualTypeOf<{ any: true }>();
+    expectTypeOf<ResponseOf<Routes["/any"]["GET"]>>().toEqualTypeOf<{ any: true }>();
     expectTypeOf<keyof Routes["/get"]>().toEqualTypeOf<"GET" | "~registered">();
     expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"GET" | "~registered">();
-    expectTypeOf<Response<Routes["/multi/:id"]["GET"]>>().toEqualTypeOf<"multi get">();
+    expectTypeOf<ResponseOf<Routes["/multi/:id"]["GET"]>>().toEqualTypeOf<"multi get">();
   });
 
   it("maps a HEAD file to the GET operation of an endpoint declaring no HEAD one", () => {
@@ -60,13 +52,15 @@ describe("NitroRoutes", () => {
       "/get": { HEAD: typeof getOnly };
       "/headed": { HEAD: typeof headed };
     }>;
+
     expectTypeOf<keyof Routes["/get"]>().toEqualTypeOf<"HEAD" | "~registered">();
-    expectTypeOf<Response<Routes["/get"]["HEAD"]>>().toEqualTypeOf<"get">();
-    expectTypeOf<Response<Routes["/headed"]["HEAD"]>>().toEqualTypeOf<"headed head">();
+    expectTypeOf<ResponseOf<Routes["/get"]["HEAD"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<ResponseOf<Routes["/headed"]["HEAD"]>>().toEqualTypeOf<"headed head">();
   });
 
   it("registers a method file whose endpoint answers the method with a 405 without an operation", () => {
     type Routes = NitroRoutes<{ "/post": { GET: typeof postOnly } }>;
+
     expectTypeOf<Routes["/post"]>().toEqualTypeOf<{ "~registered": "GET" }>();
   });
 
@@ -76,6 +70,7 @@ describe("NitroRoutes", () => {
       "/multi/:id": { "": typeof multi };
       "/mixed": { "": typeof anyMethod; "POST": typeof postOnly };
     }>;
+
     expectTypeOf<Routes["/get"]["~registered"]>().toEqualTypeOf<"GET" | "PUT">();
     expectTypeOf<
       "~registered" extends keyof Routes["/multi/:id"] ? true : false
@@ -87,12 +82,14 @@ describe("NitroRoutes", () => {
 
   it("puts method files before the file without a method suffix on the same path", () => {
     type Routes = NitroRoutes<{ "/mixed": { "": typeof anyMethod; "POST": typeof postOnly } }>;
+
     expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"*" | "POST">();
-    expectTypeOf<Response<Routes["/mixed"]["POST"]>>().toEqualTypeOf<"post">();
+    expectTypeOf<ResponseOf<Routes["/mixed"]["POST"]>>().toEqualTypeOf<"post">();
   });
 
   it("types a file without a method suffix by every operation of its endpoint", () => {
     type Routes = NitroRoutes<{ "/multi/:id": { "": typeof multi } }>;
+
     expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"GET" | "DELETE">();
   });
 
@@ -103,9 +100,10 @@ describe("NitroRoutes", () => {
       "/get": { GET: typeof plain };
       "/both": { "GET": typeof plain; "": typeof plain };
     }>;
+
     expectTypeOf<keyof Routes>().toEqualTypeOf<"/all" | "/get" | "/both">();
     expectTypeOf<Routes["/all"]>().toEqualTypeOf<InferRoutes<{ "/all": Plain }>["/all"]>();
-    expectTypeOf<Response<Routes["/all"]["*"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<ResponseOf<Routes["/all"]["*"]>>().toEqualTypeOf<"plain">();
     expectTypeOf<Routes["/get"]>().toEqualTypeOf<{
       "GET": EndpointOperation<Plain, "/get", "GET">;
       "~registered": "GET";
@@ -118,18 +116,20 @@ describe("NitroRoutes", () => {
 
   it("types a plain HEAD file next to a GET endpoint by the plain handler", () => {
     type Routes = NitroRoutes<{ "/items": { GET: typeof getOnly; HEAD: typeof plain } }>;
+
     expectTypeOf<keyof Routes["/items"]>().toEqualTypeOf<"GET" | "HEAD" | "~registered">();
     expectTypeOf<Routes["/items"]["HEAD"]>().toEqualTypeOf<
       EndpointOperation<(typeof plain)["default"], "/items", "HEAD">
     >();
-    expectTypeOf<Response<Routes["/items"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<ResponseOf<Routes["/items"]["GET"]>>().toEqualTypeOf<"get">();
   });
 
   it("types a plain handler without a method suffix for every method behind method files", () => {
     type Routes = NitroRoutes<{ "/mixed": { "": typeof plain; "GET": typeof getOnly } }>;
+
     expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"GET" | "*">();
-    expectTypeOf<Response<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
-    expectTypeOf<Response<Routes["/mixed"]["*"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<ResponseOf<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<ResponseOf<Routes["/mixed"]["*"]>>().toEqualTypeOf<"plain">();
   });
 
   it("serves the methods of plain method files by them over the file without a method suffix", () => {
@@ -137,11 +137,12 @@ describe("NitroRoutes", () => {
       "/any": { "": typeof anyMethod; "GET": typeof plain };
       "/post": { "": typeof anyMethod; "POST": typeof plain };
     }>;
+
     expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<"GET" | "*">();
-    expectTypeOf<Response<Routes["/any"]["GET"]>>().toEqualTypeOf<"plain">();
-    expectTypeOf<Response<Routes["/any"]["*"]>>().toEqualTypeOf<{ any: true }>();
+    expectTypeOf<ResponseOf<Routes["/any"]["GET"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<ResponseOf<Routes["/any"]["*"]>>().toEqualTypeOf<{ any: true }>();
     expectTypeOf<keyof Routes["/post"]>().toEqualTypeOf<"POST" | "*">();
-    expectTypeOf<Response<Routes["/post"]["POST"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<ResponseOf<Routes["/post"]["POST"]>>().toEqualTypeOf<"plain">();
   });
 
   it("leaves the methods of untyped method files and HEAD served by them out of the endpoint without a method suffix", () => {
@@ -151,8 +152,9 @@ describe("NitroRoutes", () => {
       "/post": { "": typeof anyMethod; "POST": Unresolved };
       "/refused": { "": typeof anyMethod; "GET": typeof postOnly };
     }>;
+
     expectTypeOf<keyof Routes["/any"]>().toEqualTypeOf<Exclude<HTTPMethod, "GET" | "HEAD">>();
-    expectTypeOf<Response<Routes["/any"]["POST"]>>().toEqualTypeOf<{ any: true }>();
+    expectTypeOf<ResponseOf<Routes["/any"]["POST"]>>().toEqualTypeOf<{ any: true }>();
     expectTypeOf<keyof Routes["/multi/:id"]>().toEqualTypeOf<"DELETE">();
     expectTypeOf<keyof Routes["/post"]>().toEqualTypeOf<Exclude<HTTPMethod, "POST" | "HEAD">>();
     expectTypeOf<keyof Routes["/refused"]>().toEqualTypeOf<Exclude<HTTPMethod, "GET" | "HEAD">>();
@@ -160,16 +162,18 @@ describe("NitroRoutes", () => {
 
   it("serves HEAD by the GET method file over the file without a method suffix", () => {
     type Routes = NitroRoutes<{ "/headed": { "": typeof headed; "GET": typeof getOnly } }>;
+
     expectTypeOf<keyof Routes["/headed"]>().toEqualTypeOf<"GET">();
-    expectTypeOf<Response<Routes["/headed"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<ResponseOf<Routes["/headed"]["GET"]>>().toEqualTypeOf<"get">();
   });
 
   it("adds the routes of registered records under their prefix", () => {
     type Routes = NitroRoutes<{}, RegisteredRoutes<"/api", typeof record>>;
+
     expectTypeOf<keyof Routes>().toEqualTypeOf<
       "/api" | "/api/items" | "/api/items/:id" | "/api/admin/stats"
     >();
-    expectTypeOf<Response<Routes["/api/admin/stats"]["GET"]>>().toEqualTypeOf<"stats">();
+    expectTypeOf<ResponseOf<Routes["/api/admin/stats"]["GET"]>>().toEqualTypeOf<"stats">();
     expectTypeOf<keyof NitroRoutes<{}, RegisteredRoutes<"/", typeof record>>>().toEqualTypeOf<
       "/" | "/items" | "/items/:id" | "/admin/stats"
     >();
@@ -177,12 +181,15 @@ describe("NitroRoutes", () => {
 
   it("types the params of registered routes by their full path under a param prefix", () => {
     type Routes = NitroRoutes<{}, RegisteredRoutes<"/t/:tenant", typeof record>>;
+
     expectTypeOf<keyof Routes["/t/:tenant/items/:id"]["*"]["params"]>().toEqualTypeOf<
       "tenant" | "id"
     >();
+
     type Open = NitroRoutes<{}, RegisteredRoutes<"/t/:tenant", typeof tenantRecord>>;
+
     expectTypeOf<keyof Open>().toEqualTypeOf<"/t/:tenant/x/:id">();
-    expectTypeOf<Response<Open["/t/:tenant/x/:id"]["GET"]>>().toEqualTypeOf<"tenant">();
+    expectTypeOf<ResponseOf<Open["/t/:tenant/x/:id"]["GET"]>>().toEqualTypeOf<"tenant">();
   });
 
   it("lets the methods of file routes win over registered routes of the same path", () => {
@@ -190,9 +197,10 @@ describe("NitroRoutes", () => {
       { "/api/items": { GET: typeof getOnly }; "/api/items/:id": { "": typeof plain } },
       RegisteredRoutes<"/api", typeof record>
     >;
+
     expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
-    expectTypeOf<Response<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"get">();
-    expectTypeOf<Response<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
+    expectTypeOf<ResponseOf<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<ResponseOf<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
     expectTypeOf<Routes["/api/items/:id"]>().toEqualTypeOf<
       InferRoutes<{ "/api/items/:id": (typeof plain)["default"] }>["/api/items/:id"]
     >();
@@ -203,11 +211,12 @@ describe("NitroRoutes", () => {
       { "/api/items": { GET: typeof plain }; "/api/items/:id": { GET: typeof plain } },
       RegisteredRoutes<"/api", typeof record>
     >;
+
     expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
-    expectTypeOf<Response<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"plain">();
-    expectTypeOf<Response<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
+    expectTypeOf<ResponseOf<Routes["/api/items"]["GET"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<ResponseOf<Routes["/api/items"]["POST"]>>().toEqualTypeOf<"record post">();
     expectTypeOf<keyof Routes["/api/items/:id"]>().toEqualTypeOf<"GET" | "*">();
-    expectTypeOf<Response<Routes["/api/items/:id"]["GET"]>>().toEqualTypeOf<"plain">();
+    expectTypeOf<ResponseOf<Routes["/api/items/:id"]["GET"]>>().toEqualTypeOf<"plain">();
   });
 
   it("leaves the methods of untyped method files and HEAD served by them out of a registered route", () => {
@@ -215,10 +224,13 @@ describe("NitroRoutes", () => {
       { "/api/items/:id": { GET: Unresolved } },
       RegisteredRoutes<"/api", typeof record>
     >;
+
     expectTypeOf<keyof Routes["/api/items/:id"]>().toEqualTypeOf<
       Exclude<HTTPMethod, "GET" | "HEAD">
     >();
-    expectTypeOf<Response<Routes["/api/items/:id"]["POST"]>>().toEqualTypeOf<"record item by id">();
+    expectTypeOf<
+      ResponseOf<Routes["/api/items/:id"]["POST"]>
+    >().toEqualTypeOf<"record item by id">();
   });
 
   it("keeps a registered route whose methods files serve, registered for every method", () => {
@@ -226,6 +238,7 @@ describe("NitroRoutes", () => {
       { "/api/items": { GET: typeof getOnly; POST: typeof postOnly } },
       RegisteredRoutes<"/api", typeof record>
     >;
+
     expectTypeOf<keyof Routes["/api/items"]>().toEqualTypeOf<"GET" | "POST">();
   });
 
@@ -244,12 +257,13 @@ describe("NitroRoutes", () => {
       "/get": { GET: any };
       "/mixed": { "": any; "GET": typeof getOnly };
     }>;
+
     expectTypeOf<Routes["/all"]>().toEqualTypeOf<{}>();
     expectTypeOf<Routes["/any"]>().toEqualTypeOf<{}>();
     expectTypeOf<Routes["/default"]>().toEqualTypeOf<{}>();
     expectTypeOf<Routes["/get"]>().toEqualTypeOf<{ "~registered": "GET" }>();
     expectTypeOf<keyof Routes["/mixed"]>().toEqualTypeOf<"GET">();
-    expectTypeOf<Response<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
+    expectTypeOf<ResponseOf<Routes["/mixed"]["GET"]>>().toEqualTypeOf<"get">();
   });
 
   it("registers an h3 app without an operation and types a cached handler by its unknown return", () => {
@@ -257,6 +271,7 @@ describe("NitroRoutes", () => {
       "/app": { "": { default: H3 } };
       "/cached": { "": { default: EventHandler } };
     }>;
+
     expectTypeOf<Routes["/app"]>().toEqualTypeOf<{}>();
     expectTypeOf<keyof Routes["/cached"]>().toEqualTypeOf<"*">();
     expectTypeOf<Routes["/cached"]["*"]["response"]>().toEqualTypeOf<{ default: unknown }>();
@@ -287,11 +302,6 @@ describe("HandlerOf and EndpointOf", () => {
     expectTypeOf<RegisteredRoutes<"/api", Unresolved>>().toEqualTypeOf<{}>();
   });
 });
-
-/** Type-checks `body` without running it, since its calls would reach the network. */
-function typecheck(body: () => Promise<void>): () => void {
-  return () => expectTypeOf(body).toBeFunction();
-}
 
 describe("NitroRoutes router precedence", () => {
   const $fetch = createEndpointFetch<
@@ -417,9 +427,10 @@ describe("NitroRoutes with ToFetchdts", () => {
 
 describe("RecordIssues", () => {
   it("is unknown for a defineEndpoints record and names the module otherwise", () => {
-    expectTypeOf<RecordIssues<"/api", "./lib/api.ts", typeof record>>().toEqualTypeOf<unknown>();
     type Message =
       "routeTools.register '/api': the default export of './lib/api.ts' is not a defineEndpoints record: serve a plain handler as a route file";
+
+    expectTypeOf<RecordIssues<"/api", "./lib/api.ts", typeof record>>().toEqualTypeOf<unknown>();
     expectTypeOf<
       keyof RecordIssues<"/api", "./lib/api.ts", typeof notRecord>
     >().toEqualTypeOf<Message>();
@@ -464,7 +475,7 @@ describe("ShadowIssues", () => {
     Records extends string = never,
     Route extends `/${string}` = "/api",
   > = keyof ShadowIssues<Route, typeof record, Files, Records>;
-  const at = "routeTools.register '/api': nitro serves";
+  type NitroServes = "routeTools.register '/api': nitro serves";
 
   it("is unknown when nitro serves every record path by the record", () => {
     expectTypeOf<ShadowIssues<"/api", typeof record, {}, never>>().toEqualTypeOf<unknown>();
@@ -479,83 +490,83 @@ describe("ShadowIssues", () => {
   it("names the record paths a file route takes, for the methods it is registered for", () => {
     expectTypeOf<
       Issues<{ "/api/:id": "GET" }>
-    >().toEqualTypeOf<`${typeof at} GET '/api/items' by the route '/api/:id', never by this record`>();
+    >().toEqualTypeOf<`${NitroServes} GET '/api/items' by the route '/api/:id', never by this record`>();
     expectTypeOf<
       Issues<{ "/api/:id": "POST" }>
-    >().toEqualTypeOf<`${typeof at} POST '/api/items' by the route '/api/:id', never by this record`>();
+    >().toEqualTypeOf<`${NitroServes} POST '/api/items' by the route '/api/:id', never by this record`>();
     expectTypeOf<Issues<{ "/api/:id": "DELETE" }>>().toBeNever();
     expectTypeOf<
       Issues<{ "/api/items/:key": "" }>
-    >().toEqualTypeOf<`${typeof at} '/api/items/:id' by the route '/api/items/:key', never by this record`>();
+    >().toEqualTypeOf<`${NitroServes} '/api/items/:id' by the route '/api/items/:key', never by this record`>();
     expectTypeOf<
       Issues<{ "/api/items/:key": "HEAD" }>
-    >().toEqualTypeOf<`${typeof at} HEAD '/api/items/:id' by the route '/api/items/:key', never by this record`>();
+    >().toEqualTypeOf<`${NitroServes} HEAD '/api/items/:id' by the route '/api/items/:key', never by this record`>();
   });
 
   it("serves HEAD by a GET route", () => {
     expectTypeOf<Issues<{ "/api/items/:key": "GET" }>>().toEqualTypeOf<
-      | `${typeof at} GET '/api/items/:id' by the route '/api/items/:key', never by this record`
-      | `${typeof at} HEAD '/api/items/:id' by the route '/api/items/:key', never by this record`
+      | `${NitroServes} GET '/api/items/:id' by the route '/api/items/:key', never by this record`
+      | `${NitroServes} HEAD '/api/items/:id' by the route '/api/items/:key', never by this record`
     >();
   });
 
   it("names the record paths a catch-all below the prefix takes, its bare prefix included", () => {
     expectTypeOf<
       Issues<{ "/api/admin/**": "" }>
-    >().toEqualTypeOf<`${typeof at} GET '/api/admin/stats' by the route '/api/admin/**', never by this record`>();
+    >().toEqualTypeOf<`${NitroServes} GET '/api/admin/stats' by the route '/api/admin/**', never by this record`>();
     expectTypeOf<Issues<{ "/api/items/:path(.*)": "" }>>().toEqualTypeOf<
-      | `${typeof at} GET '/api/items' by the route '/api/items/:path(.*)', never by this record`
-      | `${typeof at} POST '/api/items' by the route '/api/items/:path(.*)', never by this record`
-      | `${typeof at} '/api/items/:id' by the route '/api/items/:path(.*)', never by this record`
+      | `${NitroServes} GET '/api/items' by the route '/api/items/:path(.*)', never by this record`
+      | `${NitroServes} POST '/api/items' by the route '/api/items/:path(.*)', never by this record`
+      | `${NitroServes} '/api/items/:id' by the route '/api/items/:path(.*)', never by this record`
     >();
   });
 
   it("names the record paths an inner record takes", () => {
     expectTypeOf<
       Issues<{}, "/api/admin" | "/v2">
-    >().toEqualTypeOf<`${typeof at} '/api/admin/stats' by the record '/api/admin', never by this record`>();
+    >().toEqualTypeOf<`${NitroServes} '/api/admin/stats' by the record '/api/admin', never by this record`>();
     expectTypeOf<Issues<{}, "/">>().toBeNever();
   });
 
   it("names the record paths a route on the record's catch-all outranks it on", () => {
     expectTypeOf<Issues<{ "/api/:path(.*)": "" }>>().toEqualTypeOf<
-      | `${typeof at} GET '/api' by the route '/api/:path(.*)', never by this record`
-      | `${typeof at} GET '/api/items' by the route '/api/:path(.*)', never by this record`
-      | `${typeof at} POST '/api/items' by the route '/api/:path(.*)', never by this record`
-      | `${typeof at} '/api/items/:id' by the route '/api/:path(.*)', never by this record`
-      | `${typeof at} GET '/api/admin/stats' by the route '/api/:path(.*)', never by this record`
+      | `${NitroServes} GET '/api' by the route '/api/:path(.*)', never by this record`
+      | `${NitroServes} GET '/api/items' by the route '/api/:path(.*)', never by this record`
+      | `${NitroServes} POST '/api/items' by the route '/api/:path(.*)', never by this record`
+      | `${NitroServes} '/api/items/:id' by the route '/api/:path(.*)', never by this record`
+      | `${NitroServes} GET '/api/admin/stats' by the route '/api/:path(.*)', never by this record`
     >();
     expectTypeOf<Issues<{ "/api/*": "" }>>().toEqualTypeOf<
-      | `${typeof at} GET '/api' by the route '/api/*', never by this record`
-      | `${typeof at} GET '/api/items' by the route '/api/*', never by this record`
-      | `${typeof at} POST '/api/items' by the route '/api/*', never by this record`
-      | `${typeof at} '/api/items/:id' by the route '/api/*', never by this record`
-      | `${typeof at} GET '/api/admin/stats' by the route '/api/*', never by this record`
+      | `${NitroServes} GET '/api' by the route '/api/*', never by this record`
+      | `${NitroServes} GET '/api/items' by the route '/api/*', never by this record`
+      | `${NitroServes} POST '/api/items' by the route '/api/*', never by this record`
+      | `${NitroServes} '/api/items/:id' by the route '/api/*', never by this record`
+      | `${NitroServes} GET '/api/admin/stats' by the route '/api/*', never by this record`
     >();
     // one segment or more: the bare prefix stays with the record
     expectTypeOf<Issues<{ "/api/**:rest": "GET" }>>().toEqualTypeOf<
-      | `${typeof at} GET '/api/items' by the route '/api/**:rest', never by this record`
-      | `${typeof at} GET '/api/items/:id' by the route '/api/**:rest', never by this record`
-      | `${typeof at} HEAD '/api/items/:id' by the route '/api/**:rest', never by this record`
-      | `${typeof at} GET '/api/admin/stats' by the route '/api/**:rest', never by this record`
+      | `${NitroServes} GET '/api/items' by the route '/api/**:rest', never by this record`
+      | `${NitroServes} GET '/api/items/:id' by the route '/api/**:rest', never by this record`
+      | `${NitroServes} HEAD '/api/items/:id' by the route '/api/**:rest', never by this record`
+      | `${NitroServes} GET '/api/admin/stats' by the route '/api/**:rest', never by this record`
     >();
     // rou3 adds `:rest+` as `**:rest`
     expectTypeOf<Issues<{ "/api/:rest+": "GET" }>>().toEqualTypeOf<
-      | `${typeof at} GET '/api/items' by the route '/api/:rest+', never by this record`
-      | `${typeof at} GET '/api/items/:id' by the route '/api/:rest+', never by this record`
-      | `${typeof at} HEAD '/api/items/:id' by the route '/api/:rest+', never by this record`
-      | `${typeof at} GET '/api/admin/stats' by the route '/api/:rest+', never by this record`
+      | `${NitroServes} GET '/api/items' by the route '/api/:rest+', never by this record`
+      | `${NitroServes} GET '/api/items/:id' by the route '/api/:rest+', never by this record`
+      | `${NitroServes} HEAD '/api/items/:id' by the route '/api/:rest+', never by this record`
+      | `${NitroServes} GET '/api/admin/stats' by the route '/api/:rest+', never by this record`
     >();
     // a bare `**` for one method outranks the record's, registered for every method
     expectTypeOf<Issues<{ "/api/**": "POST" }>>().toEqualTypeOf<
-      | `${typeof at} POST '/api/items' by the route '/api/**', never by this record`
-      | `${typeof at} POST '/api/items/:id' by the route '/api/**', never by this record`
+      | `${NitroServes} POST '/api/items' by the route '/api/**', never by this record`
+      | `${NitroServes} POST '/api/items/:id' by the route '/api/**', never by this record`
     >();
   });
 
   it("names a route or record for every method sharing the record's catch-all", () => {
-    const shares = "shares this record's catch-all, nitro serves only the one registered first";
-    type Shares = typeof shares;
+    type Shares = "shares this record's catch-all, nitro serves only the one registered first";
+
     expectTypeOf<
       Issues<{ "/api/**": "" }>
     >().toEqualTypeOf<`routeTools.register '/api': the route '/api/**' ${Shares}`>();
@@ -617,3 +628,18 @@ describe("MethodIssues", () => {
     >();
   });
 });
+
+// @ts-ignore no such module, as TypeScript types an import it resolves no types for
+type Unresolved = typeof import("./fixtures/missing.ts");
+
+/** The body of the default response of an operation, or of its 200 response. */
+type ResponseOf<Operation> = Operation extends { response: { default: infer Body } }
+  ? Body
+  : Operation extends { response: { 200: infer Body } }
+    ? Body
+    : never;
+
+/** Type-checks `body` without running it, since its calls would reach the network. */
+function typecheck(body: () => Promise<void>): () => void {
+  return () => expectTypeOf(body).toBeFunction();
+}

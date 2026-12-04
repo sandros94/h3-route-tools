@@ -7,10 +7,30 @@ import { describe, expect, it } from "vitest";
 
 import routeTools, { routeToolsServer } from "../../src/nitro/index.ts";
 
-const nitro = () => {
+describe("h3-route-tools/nitro", () => {
+  it("writes the route types before each build and after each scan", async () => {
+    const { nitro, hookNames } = createStubNitro();
+
+    await routeTools.setup!(nitro);
+
+    expect(hookNames).toEqual(["build:before", "compiled"]);
+  });
+
+  it("serves without writing the route types through routeToolsServer", async () => {
+    const { nitro, hookNames } = createStubNitro();
+
+    await routeToolsServer.setup!(nitro);
+
+    expect(hookNames).toEqual([]);
+  });
+});
+
+/** Creates a nitro stub on a temp root dir, recording the names of the hooks a module adds. */
+function createStubNitro() {
   const rootDir = mkdtempSync(join(tmpdir(), "route-tools-module-"));
-  const hooked: string[] = [];
-  const instance = {
+  const hookNames: string[] = [];
+
+  const nitro = {
     options: {
       rootDir,
       buildDir: join(rootDir, ".nitro"),
@@ -20,21 +40,8 @@ const nitro = () => {
       handlers: [],
       routeTools: {},
     },
-    hooks: { hook: (name: string) => hooked.push(name) },
+    hooks: { hook: (name: string) => hookNames.push(name) },
   } as unknown as Nitro;
-  return { instance, hooked };
-};
 
-describe("h3-route-tools/nitro", () => {
-  it("writes the route types before each build and after each scan", async () => {
-    const { instance, hooked } = nitro();
-    await routeTools.setup!(instance);
-    expect(hooked).toEqual(["build:before", "compiled"]);
-  });
-
-  it("serves without writing the route types through routeToolsServer", async () => {
-    const { instance, hooked } = nitro();
-    await routeToolsServer.setup!(instance);
-    expect(hooked).toEqual([]);
-  });
-});
+  return { nitro, hookNames };
+}

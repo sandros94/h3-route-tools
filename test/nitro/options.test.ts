@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolveOptions } from "../../src/nitro/options.ts";
+import type { RegisterEntry } from "../../src/nitro/options.ts";
 
 describe("resolveOptions", () => {
   it("applies the defaults", () => {
@@ -94,25 +95,29 @@ describe("resolveOptions", () => {
       { route: "/api", handler: "./server/lib/api.ts" },
       { route: "/", handler: "records" },
     ]);
-    const register = (entries: unknown[]) => () =>
-      resolveOptions({ register: entries as { route: string; handler: string }[] });
-    expect(register([{ handler: "./api.ts" }])).toThrow(
+
+    expect(() => resolveRegister([{ handler: "./api.ts" }])).toThrow(
       "routeTools.register[0].route: is required, the route prefix the record is served under",
     );
-    expect(register([{ route: "api", handler: "./api.ts" }])).toThrow(
+    expect(() => resolveRegister([{ route: "api", handler: "./api.ts" }])).toThrow(
       "routeTools.register[0].route: 'api' is not a path",
     );
-    expect(register([{ route: "/api/**", handler: "./api.ts" }])).toThrow(
+    expect(() => resolveRegister([{ route: "/api/**", handler: "./api.ts" }])).toThrow(
       "routeTools.register[0].route: '/api/**' holds a wildcard, the record is served under every path of its prefix",
     );
-    expect(register([{ route: "/api" }])).toThrow(
+    expect(() => resolveRegister([{ route: "/api" }])).toThrow(
       "routeTools.register[0].handler: is required, the module whose default export is the defineEndpoints record",
     );
-    expect(
-      register([
+    expect(() =>
+      resolveRegister([
         { route: "/api", handler: "./a.ts" },
         { route: "/api/", handler: "./b.ts" },
       ]),
     ).toThrow("routeTools.register[1].route: '/api/' is the route of register[0] too");
   });
 });
+
+/** Resolves the options of `entries` as `routeTools.register`, entries missing a key included. */
+function resolveRegister(entries: Partial<RegisterEntry>[]) {
+  return resolveOptions({ register: entries as RegisterEntry[] });
+}

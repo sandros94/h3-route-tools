@@ -7,30 +7,26 @@ import { setupRegister } from "../../src/nitro/register.ts";
 import { getServedRoutes } from "../../src/nitro/routes.ts";
 
 describe("getServedRoutes", () => {
-  const nitro = (routes: { route: string; method: string; data: object | object[] }[]) =>
-    ({
+  it("reads the synced route table as nitro registers it, leaving out internals, the renderer, virtual and prerender-only handlers", () => {
+    const routes = [
+      { route: "/notes", method: "get", data: { handler: "/app/notes.get.ts" } },
+      { route: "/files/:path(.*)", method: "", data: { handler: "C:\\app\\files.ts" } },
+      { route: "/_nitro/tasks", method: "", data: { handler: "/nitro/tasks.mjs" } },
+      { route: "/virtual", method: "", data: { handler: "#virtual/handler" } },
+      { route: "/seed", method: "", data: { handler: "/app/seed.ts", env: "prerender" } },
+      { route: "/doc", method: "get", data: { handler: "/module/doc.ts" } },
+      { route: "/**", method: "", data: { handler: "/nitro/renderer.mjs" } },
+      { route: "/**", method: "", data: [{ handler: "/app/a.ts" }, { handler: "/app/b.ts" }] },
+    ];
+    const nitro = {
       options: {
         virtual: { "#virtual/handler": "" },
         renderer: { handler: "/nitro/renderer.mjs" },
       },
       routing: { routes: { routes } },
-    }) as unknown as Nitro;
+    } as unknown as Nitro;
 
-  it("reads the synced route table as nitro registers it, leaving out internals, the renderer, virtual and prerender-only handlers", () => {
-    const routes = getServedRoutes(
-      nitro([
-        { route: "/notes", method: "get", data: { handler: "/app/notes.get.ts" } },
-        { route: "/files/:path(.*)", method: "", data: { handler: "C:\\app\\files.ts" } },
-        { route: "/_nitro/tasks", method: "", data: { handler: "/nitro/tasks.mjs" } },
-        { route: "/virtual", method: "", data: { handler: "#virtual/handler" } },
-        { route: "/seed", method: "", data: { handler: "/app/seed.ts", env: "prerender" } },
-        { route: "/doc", method: "get", data: { handler: "/module/doc.ts" } },
-        { route: "/**", method: "", data: { handler: "/nitro/renderer.mjs" } },
-        { route: "/**", method: "", data: [{ handler: "/app/a.ts" }, { handler: "/app/b.ts" }] },
-      ]),
-      { exclude: ["/module/doc.ts"] },
-    );
-    expect(routes).toEqual([
+    expect(getServedRoutes(nitro, { exclude: ["/module/doc.ts"] })).toEqual([
       { route: "/notes", method: "GET", handler: "/app/notes.get.ts" },
       { route: "/files/:path(.*)", method: "", handler: "C:/app/files.ts" },
       { route: "/**", method: "", handler: "/app/a.ts" },
@@ -50,24 +46,23 @@ describe("typedRoutes", () => {
         module: "#route-tools/register/0",
       },
     ]);
+
+    const documentHandlers = getDocumentHandlers();
     const routes = [
       ...registering.options.handlers.map(({ route, method, ...data }) => ({
         route,
         method: method ?? "",
         data,
       })),
-      { route: "/_openapi.json", method: "get", data: { handler: getDocumentHandlers().jit } },
-      {
-        route: "/_openapi.json",
-        method: "get",
-        data: { handler: getDocumentHandlers().prerender },
-      },
+      { route: "/_openapi.json", method: "get", data: { handler: documentHandlers.jit } },
+      { route: "/_openapi.json", method: "get", data: { handler: documentHandlers.prerender } },
       { route: "/notes", method: "", data: { handler: "/app/notes.ts" } },
     ];
     const nitro = {
       options: registering.options,
       routing: { routes: { routes } },
     } as unknown as Nitro;
+
     expect(routes[0]?.route).toBe("/api/**");
     expect(typedRoutes(nitro)).toEqual([{ route: "/notes", method: "", handler: "/app/notes.ts" }]);
   });

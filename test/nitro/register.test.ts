@@ -5,39 +5,34 @@ import { describe, expect, it } from "vitest";
 
 import { toRecordRoute, resolveRecords } from "../../src/nitro/register.ts";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
-const fixtures = join(root, "test/nitro/fixtures/app/lib");
+const rootDir = fileURLToPath(new URL("../..", import.meta.url));
+const fixtureLibDir = join(rootDir, "test/nitro/fixtures/app/lib");
 
 describe("resolveRecords", () => {
-  const resolveAt = (handler: string) =>
-    resolveRecords([{ route: "/api", handler }], {
-      rootDir: root,
-      alias: { "#fixtures": fixtures },
-    })[0];
-
   it("resolves paths against the root dir, extensions and aliases included", () => {
-    const specifier = join(fixtures, "api.ts");
-    expect(resolveAt("./test/nitro/fixtures/app/lib/api.ts")).toEqual({
+    const specifier = join(fixtureLibDir, "api.ts");
+
+    expect(resolveRecord("./test/nitro/fixtures/app/lib/api.ts")).toEqual({
       route: "/api",
       handler: "./test/nitro/fixtures/app/lib/api.ts",
       specifier,
       module: "#route-tools/register/0",
     });
-    expect(resolveAt("./test/nitro/fixtures/app/lib/api")?.specifier).toBe(specifier);
-    expect(resolveAt(specifier)?.specifier).toBe(specifier);
-    expect(resolveAt("#fixtures/api.ts")?.specifier).toBe(specifier);
+    expect(resolveRecord("./test/nitro/fixtures/app/lib/api")?.specifier).toBe(specifier);
+    expect(resolveRecord(specifier)?.specifier).toBe(specifier);
+    expect(resolveRecord("#fixtures/api.ts")?.specifier).toBe(specifier);
   });
 
   it("keeps a package specifier that resolves from the root dir", () => {
-    expect(resolveAt("h3-route-tools")?.specifier).toBe("h3-route-tools");
+    expect(resolveRecord("h3-route-tools")?.specifier).toBe("h3-route-tools");
   });
 
   it("refuses a handler that does not resolve", () => {
-    expect(() => resolveAt("./test/nitro/fixtures/nope.ts")).toThrow(
-      `routeTools.register[0].handler: './test/nitro/fixtures/nope.ts' does not resolve from ${root}`,
+    expect(() => resolveRecord("./test/nitro/fixtures/nope.ts")).toThrow(
+      `routeTools.register[0].handler: './test/nitro/fixtures/nope.ts' does not resolve from ${rootDir}`,
     );
-    expect(() => resolveAt("test/nitro/fixtures/app/lib/api.ts")).toThrow(
-      `routeTools.register[0].handler: 'test/nitro/fixtures/app/lib/api.ts' does not resolve from ${root}: write a path as ./test/nitro/fixtures/app/lib/api.ts`,
+    expect(() => resolveRecord("test/nitro/fixtures/app/lib/api.ts")).toThrow(
+      `routeTools.register[0].handler: 'test/nitro/fixtures/app/lib/api.ts' does not resolve from ${rootDir}: write a path as ./test/nitro/fixtures/app/lib/api.ts`,
     );
   });
 });
@@ -47,3 +42,13 @@ describe("toRecordRoute", () => {
     expect(toRecordRoute({ route: "/" })).toBe("/**");
   });
 });
+
+/** Resolves a record registered at `/api` from the repository root, `#fixtures` aliasing the fixture's `lib`. */
+function resolveRecord(handler: string) {
+  const [record] = resolveRecords([{ route: "/api", handler }], {
+    rootDir,
+    alias: { "#fixtures": fixtureLibDir },
+  });
+
+  return record;
+}
