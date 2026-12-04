@@ -14,8 +14,6 @@ const rootDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const protectedSchemas = fileURLToPath(new URL("../fixtures/protected-schemas/", import.meta.url));
 const buildDirs: string[] = [];
 
-afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
-
 /** Builds the fixture app with `overrides`, returning its build dir. */
 async function build(overrides: NuxtConfig & { routeTools?: ModuleOptions }): Promise<string> {
   const buildDir = join(rootDir, ".nuxt/test", randomUUID());
@@ -49,6 +47,8 @@ async function filesMatching(dir: string, pattern: RegExp): Promise<string[]> {
 }
 
 describe("client schemas in the build", () => {
+  afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
+
   it("fails the build for a schema importing a server handler, through Nuxt's import protection", async () => {
     await expect(
       build({

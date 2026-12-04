@@ -3,9 +3,9 @@ import type { Middleware } from "h3";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { createEndpointFetch } from "../src/fetch/index.ts";
 import { defineEndpoint, defineEndpoints } from "../src/index.ts";
 import type { InferRoutes, PrefixRoutes } from "../src/index.ts";
-import { createEndpointFetch } from "../src/fetch/index.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string() });
 

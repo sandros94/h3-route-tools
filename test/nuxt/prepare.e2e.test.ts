@@ -13,8 +13,6 @@ import type { ModuleOptions } from "../../src/nuxt/options.ts";
 const rootDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const buildDirs: string[] = [];
 
-afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
-
 /** Prepares the fixture as `nuxt prepare` does, with `overrides` on its config, in a build dir of its own. */
 async function prepare(
   overrides: NuxtConfig & { routeTools?: ModuleOptions } = {},
@@ -35,6 +33,8 @@ async function prepare(
 }
 
 describe("a prepared app", () => {
+  afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
+
   it("adds the params and record checks to the server typecheck", async () => {
     const buildDir = await prepare();
     const tsconfig = JSON.parse(await readFile(join(buildDir, "tsconfig.server.json"), "utf8"));

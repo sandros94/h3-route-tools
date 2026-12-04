@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { RegisteredRecord } from "../../src/nitro/register.ts";
+import type { ServedRoute } from "../../src/nitro/routes.ts";
 import {
   renderChecks,
   renderDeclarations,
   typesFiles,
   writeTypes,
 } from "../../src/nitro/typegen.ts";
-import type { ServedRoute } from "../../src/nitro/routes.ts";
 
 const routes: ServedRoute[] = [
   { route: "/notes", method: "GET", handler: "/app/server/routes/notes/index.get.ts" },

@@ -23,9 +23,9 @@ import {
 } from "h3-route-tools/nitro";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
 
+import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
 import { nitroOptions, resolveModuleOptions } from "./options.ts";
 import type { AppImportName, ModuleOptions, ResolvedModuleOptions } from "./options.ts";
-import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
 import { setupClientSchemas } from "./schemas/index.ts";
 
 export type {

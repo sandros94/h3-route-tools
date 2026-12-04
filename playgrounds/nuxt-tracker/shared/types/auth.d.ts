@@ -1,4 +1,5 @@
 import type { z } from "zod";
+
 import type { User as UserSchema } from "../utils/users";
 
 declare module "#auth-utils" {

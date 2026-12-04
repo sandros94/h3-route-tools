@@ -1,5 +1,6 @@
-import type { TypedServerError } from "#app";
 import { expectTypeOf } from "vitest";
+
+import type { TypedServerError } from "#app";
 
 type Product = { sku: string; name: string; price: number; stock: number };
 

@@ -1,7 +1,7 @@
+import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
 import { HTTPError } from "nitro/h3";
 import type { Middleware } from "nitro/h3";
 import { useRuntimeConfig } from "nitro/runtime-config";
-import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
 import * as v from "valibot";
 
 const tag =

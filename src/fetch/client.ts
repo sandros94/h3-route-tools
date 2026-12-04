@@ -4,8 +4,8 @@ import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseT
 import { addRoute, createRouter, findRoute } from "rou3";
 import type { RouterContext } from "rou3";
 
-import type { MethodName } from "../endpoint.ts";
 import type { ForbiddenMethod } from "../_internal/types.ts";
+import type { MethodName } from "../endpoint.ts";
 import type { UnhandledErrorWire } from "../wire.ts";
 import type {
   IsResolved,

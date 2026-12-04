@@ -14,6 +14,7 @@ import type {
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
+import type { ToFetchdts } from "../src/fetchdts/index.ts";
 import { defineEndpoint } from "../src/index.ts";
 import type {
   EndpointOperation,
@@ -22,7 +23,6 @@ import type {
   PrefixRoutes,
   TypedFormData,
 } from "../src/index.ts";
-import type { ToFetchdts } from "../src/fetchdts/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });

@@ -2,8 +2,8 @@ import { H3Event } from "h3";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import type { OperationDefinition } from "../../src/index.ts";
 import { operationHandler } from "../../src/_internal/operation.ts";
+import type { OperationDefinition } from "../../src/index.ts";
 
 const Body = z.object({ n: z.number() });
 

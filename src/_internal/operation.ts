@@ -1,5 +1,5 @@
-import { assertMethod, defineHandler, getQuery, getRouterParams, requireContentType } from "h3";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+import { assertMethod, defineHandler, getQuery, getRouterParams, requireContentType } from "h3";
 import type { EventHandlerWithFetch, H3Event, HTTPMethod, Middleware } from "h3";
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";

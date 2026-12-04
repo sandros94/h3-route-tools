@@ -1,16 +1,9 @@
 import { H3, defineHandler } from "h3";
+import type { useRequestFetch } from "nuxt/app";
 import { ofetch } from "ofetch";
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
-import { defineEndpoint, defineEndpoints } from "../src/index.ts";
-import type {
-  EndpointOperation,
-  EndpointRoute,
-  InferRoutes,
-  TypedFormData,
-  TypedSearchParams,
-} from "../src/index.ts";
 import { createEndpointFetch } from "../src/fetch/index.ts";
 import type {
   EndpointFetch,
@@ -19,8 +12,15 @@ import type {
   EndpointRoutes,
   FetchMethodName,
 } from "../src/fetch/index.ts";
+import { defineEndpoint, defineEndpoints } from "../src/index.ts";
+import type {
+  EndpointOperation,
+  EndpointRoute,
+  InferRoutes,
+  TypedFormData,
+  TypedSearchParams,
+} from "../src/index.ts";
 import type { Routes as NitroRoutes } from "./fixtures/nitro/routes.d.ts";
-import { useRequestFetch } from "./fixtures/nuxt-typed-fetch.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
 const Problem = z.object({ message: z.string() });
@@ -106,6 +106,8 @@ type Routes = InferRoutes<{
 }>;
 
 /** Type-checks `body` without running it, since its calls would reach the network. */
+declare const requestFetch: ReturnType<typeof useRequestFetch>;
+
 function typecheck(body: () => Promise<void>): () => void {
   return () => expectTypeOf(body).toBeFunction();
 }
@@ -594,7 +596,7 @@ describe("createEndpointFetch options", () => {
     "takes a $fetch instance typed by its app, which declares no `native`",
     typecheck(async () => {
       const app = new H3();
-      const nuxt = createEndpointFetch<Routes>({ $fetch: useRequestFetch(), retry: 0 });
+      const nuxt = createEndpointFetch<Routes>({ $fetch: requestFetch, retry: 0 });
       expectTypeOf(nuxt).toEqualTypeOf<EndpointFetch<Routes>>();
       expectTypeOf(nuxt.native).toEqualTypeOf<typeof fetch>();
       // @ts-expect-error $fetch is an ofetch instance
@@ -602,7 +604,7 @@ describe("createEndpointFetch options", () => {
       // @ts-expect-error its `create` makes an ofetch instance
       createEndpointFetch<Routes>({ $fetch: { create: () => ({}) } });
       // @ts-expect-error fetch and $fetch are exclusive
-      createEndpointFetch<Routes>({ fetch: app.request, $fetch: useRequestFetch() });
+      createEndpointFetch<Routes>({ fetch: app.request, $fetch: requestFetch });
     }),
   );
 });

@@ -1,12 +1,14 @@
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
-import { getEndpointDefinition } from "./definition.ts";
-import type { AnyEndpoint } from "./endpoint.ts";
 import { recordBase, recordPath } from "./_internal/record-path.ts";
 import { operationsMeta } from "./_internal/route-meta.ts";
 import type { UnionToIntersection } from "./_internal/types.ts";
+import { getEndpointDefinition } from "./definition.ts";
+import type { AnyEndpoint } from "./endpoint.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
+
+const ENDPOINTS_KEY = "~endpoints";
 
 /**
  * A route path in rou3 syntax. `:name` matches one segment, `**` the rest of the path, and `**:name` the rest of the path as a named param. nitro file names map `[id]` to `:id`, `[...slug]` to `:slug(.*)`, which also matches the bare prefix, and `[...]` to `**`.
@@ -387,8 +389,6 @@ export function defineEndpoints<const R extends EndpointRecord>(
     enumerable: true,
   }) as EndpointsPlugin<R> as never;
 }
-
-const ENDPOINTS_KEY = "~endpoints";
 
 interface FlatRoute {
   readonly path: string;

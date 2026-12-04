@@ -1,10 +1,10 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { compareRoutes } from "rou3";
 
-import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
-import type { OperationDefinition, RawMediaTypes } from "../endpoint.ts";
 import { bodylessMediaType } from "../_internal/media-type.ts";
 import { defined, isPlainObject } from "../_internal/object.ts";
+import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
+import type { OperationDefinition, RawMediaTypes } from "../endpoint.ts";
 import {
   COMPONENT_NAME,
   OPENAPI_REF_KEY,

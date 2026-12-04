@@ -1,5 +1,6 @@
-import { createUseFetch } from "#app/composables/fetch";
 import type { FetchResult, KeysOf, TypedFetchRequest, UseFetch } from "nuxt/app";
+
+import { createUseFetch } from "#app/composables/fetch";
 
 import { endpointClient } from "./client.ts";
 import type { EndpointClientOptions } from "./client.ts";

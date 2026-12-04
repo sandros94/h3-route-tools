@@ -1,4 +1,3 @@
-import type { HTTPMethod } from "nitro/h3";
 import type { EndpointOperation, EndpointRoute } from "h3-route-tools";
 import type { IsResolved, RedirectStatus } from "h3-route-tools/fetch";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
@@ -9,6 +8,7 @@ import type {
   RouteFiles,
   UnshadowedRoutes,
 } from "h3-route-tools/nitro";
+import type { HTTPMethod } from "nitro/h3";
 
 export type {
   MethodIssues,

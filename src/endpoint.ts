@@ -13,6 +13,8 @@ import type {
   defineValidatedHandler,
 } from "h3";
 
+import { endpointHandler } from "./_internal/dispatch.ts";
+import { endpointParamsDecoding, endpointValidatesBody } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
   InputOf,
@@ -23,8 +25,6 @@ import type {
   Writable,
 } from "./_internal/types.ts";
 import { ENDPOINT_KEY, buildEndpointDefinition } from "./definition.ts";
-import { endpointHandler } from "./_internal/dispatch.ts";
-import { endpointParamsDecoding, endpointValidatesBody } from "./_internal/route-meta.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";

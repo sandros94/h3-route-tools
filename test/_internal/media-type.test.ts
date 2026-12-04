@@ -1,6 +1,7 @@
 import { HTTPError, requireContentType } from "h3";
 import type { H3Event } from "h3";
 import { describe, it, expect } from "vitest";
+
 import { bodyKind, matchMediaType, parseMediaType } from "../../src/_internal/media-type.ts";
 
 describe("parseMediaType", () => {

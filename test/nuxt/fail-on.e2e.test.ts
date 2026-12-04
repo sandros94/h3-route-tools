@@ -11,9 +11,9 @@ import { conflictingHandlers } from "../fixtures/conflicting-handlers/index.ts";
 const rootDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const buildDir = join(rootDir, ".nuxt/test", randomUUID());
 
-afterAll(() => rm(buildDir, { recursive: true, force: true }));
-
 describe("an app whose OpenAPI document has an error diagnostic", () => {
+  afterAll(() => rm(buildDir, { recursive: true, force: true }));
+
   it("fails the build, as failOn defaults to error", async () => {
     const nuxt = await loadNuxt({
       cwd: rootDir,

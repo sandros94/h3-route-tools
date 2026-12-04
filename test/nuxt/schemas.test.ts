@@ -6,9 +6,9 @@ import type { Nuxt } from "@nuxt/schema";
 import { describe, expect, it } from "vitest";
 
 import { extractInputSchemas } from "../../src/nuxt/schemas/extract.ts";
+import type { SchemaImport } from "../../src/nuxt/schemas/extract.ts";
 import { generateClientSchemas } from "../../src/nuxt/schemas/index.ts";
 import type { Generation } from "../../src/nuxt/schemas/index.ts";
-import type { SchemaImport } from "../../src/nuxt/schemas/extract.ts";
 import { schemaMacro } from "../../src/nuxt/schemas/macro.ts";
 import type { RouteSchemas } from "../../src/nuxt/schemas/macro.ts";
 import {

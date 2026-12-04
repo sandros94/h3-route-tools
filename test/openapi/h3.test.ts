@@ -42,10 +42,6 @@ async function documentOf(app: H3, path = "/_openapi.json") {
   return (await res.json()) as GeneratedOpenAPIDocument["document"];
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
 describe("getRouteEntries", () => {
   it("lists every registration of an app in registration order", () => {
     const v2 = new H3().get("/issues/:id", getIssue);
@@ -81,6 +77,10 @@ describe("getRouteEntries", () => {
 });
 
 describe("defineOpenAPIHandler", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("serves the generated document as compact JSON", async () => {
     const app = new H3().get("/issues/:id", getIssue).all("/issues", issues);
     app.get("/_openapi.json", defineOpenAPIHandler(config));

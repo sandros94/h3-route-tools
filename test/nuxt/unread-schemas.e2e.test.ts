@@ -13,8 +13,6 @@ const rootDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
 const records = fileURLToPath(new URL("../fixtures/unread-records/", import.meta.url));
 const buildDirs: string[] = [];
 
-afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
-
 /** Builds the app with the unread record registered at `/api/unread`, and each page served under `/unread/`. */
 async function build(...pages: string[]): Promise<void> {
   const buildDir = join(rootDir, ".nuxt/test", randomUUID());
@@ -60,6 +58,8 @@ async function printed(...pages: string[]): Promise<string> {
 }
 
 describe("client schemas of a registered record the extraction cannot read", () => {
+  afterAll(() => Promise.all(buildDirs.map((dir) => rm(dir, { recursive: true, force: true }))));
+
   it("warns of what it cannot read, and of a server-only name at the call of its route, and builds", async () => {
     const output = await printed("item.vue", "stock.vue", "tag.vue");
     expect(output).toContain(

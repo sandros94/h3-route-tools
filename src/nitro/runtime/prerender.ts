@@ -1,5 +1,6 @@
 import { defineHandler } from "nitro/h3";
 import type { EventHandlerRequest, EventHandlerWithFetch } from "nitro/h3";
+
 import { files, inline } from "#route-tools/openapi-config";
 import routes from "#route-tools/openapi-routes";
 

@@ -1,5 +1,5 @@
-import type { HTTPMethod } from "nitro/h3";
 import type { RoutePath } from "h3-route-tools";
+import type { HTTPMethod } from "nitro/h3";
 import type { Nitro, NitroEventHandler } from "nitro/types";
 
 /**

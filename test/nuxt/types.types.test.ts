@@ -1,14 +1,14 @@
 import type {
+  RequestBodyOf as StockBodyOf,
+  ResponseBodyOf as StockResponseOf,
+} from "@nuxt/nitro-v3-server/request-types";
+import type {
   DynamicParam,
   Endpoint,
   HTTPMethod,
   TypedFetchErrorBody,
   TypedFetchResponseBody,
 } from "fetchdts";
-import type {
-  RequestBodyOf as StockBodyOf,
-  ResponseBodyOf as StockResponseOf,
-} from "@nuxt/nitro-v3-server/request-types";
 import { describe, expectTypeOf, it } from "vitest";
 
 import type { AutoImportName, ModuleOptions } from "../../src/nuxt/options.ts";

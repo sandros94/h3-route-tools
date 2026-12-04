@@ -5,11 +5,12 @@ import type {
   EndpointRoutes,
   FetchInstance,
 } from "h3-route-tools/fetch";
-import { $fetch } from "#build/fetch";
 import { defineUseFetchAddon, useRequestFetch } from "nuxt/app";
 import type { UseFetchAddon } from "nuxt/app";
 import { toValue } from "vue";
 import type { MaybeRefOrGetter } from "vue";
+
+import { $fetch } from "#build/fetch";
 
 type ParamsSource = MaybeRefOrGetter<{
   readonly [N in keyof EndpointRouterParams]: MaybeRefOrGetter<EndpointRouterParams[N]>;

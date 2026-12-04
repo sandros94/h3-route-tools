@@ -7,8 +7,8 @@ import { addBuildPlugin, addTypeTemplate, updateTemplates, useLogger } from "@nu
 import type { Nuxt, NuxtHooks } from "@nuxt/schema";
 import { resolveModulePath } from "exsolve";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
-import { addRoute, createRouter, findRoute, routeNodeKeys } from "rou3";
 import { transformSync } from "rolldown/utils";
+import { addRoute, createRouter, findRoute, routeNodeKeys } from "rou3";
 
 import { extractInputSchemas } from "./extract.ts";
 import type { SchemaExtraction } from "./extract.ts";

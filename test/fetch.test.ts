@@ -3,9 +3,9 @@ import { FetchError, ofetch } from "ofetch";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { createEndpointFetch } from "../src/fetch/index.ts";
 import { defineEndpoint, defineEndpoints } from "../src/index.ts";
 import type { InferRoutes, TypedFormData, TypedSearchParams } from "../src/index.ts";
-import { createEndpointFetch } from "../src/fetch/index.ts";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.date() });
 const Problem = z.object({ message: z.string() });

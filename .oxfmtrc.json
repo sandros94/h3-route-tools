@@ -6,6 +6,7 @@
   "semi": true,
   "trailingComma": "all",
   "quoteProps": "consistent",
+  "sortImports": true,
 
   "ignorePatterns": [
     "**/CHANGELOG.md",

@@ -1,8 +1,7 @@
-import { describe, expectTypeOf, it } from "vitest";
-
-import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { ErrorWire, UnhandledErrorWire } from "h3-route-tools";
+import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { EndpointFetch, EndpointRoutes } from "h3-route-tools/fetch";
+import { describe, expectTypeOf, it } from "vitest";
 
 /** Type-checks `body` without running it, since its calls would reach the network. */
 function typecheck(body: () => Promise<void>): () => void {

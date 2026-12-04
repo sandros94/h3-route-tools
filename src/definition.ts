@@ -1,6 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { HTTPMethod, Middleware } from "h3";
 
+import { isMediaTypeKey, mediaTypeKeyHint } from "./_internal/media-type.ts";
+import { defined } from "./_internal/object.ts";
 import type {
   AnyEndpoint,
   EndpointDefinition,
@@ -16,8 +18,6 @@ import type {
   StatusSchemas,
   RawMediaTypes,
 } from "./endpoint.ts";
-import { isMediaTypeKey, mediaTypeKeyHint } from "./_internal/media-type.ts";
-import { defined } from "./_internal/object.ts";
 
 /**
  * The own property of an endpoint handler that holds its definition.

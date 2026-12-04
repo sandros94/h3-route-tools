@@ -1,6 +1,6 @@
 import { defineEndpoint, getEndpointInput } from "h3-route-tools";
-import { redirect } from "nitro/h3";
 import { useDatabase } from "nitro/database";
+import { redirect } from "nitro/h3";
 import { z } from "zod";
 
 import { ApiError } from "../utils/errors.ts";

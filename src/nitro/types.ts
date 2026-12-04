@@ -1,4 +1,3 @@
-import type { HTTPMethod } from "nitro/h3";
 import type {
   EndpointOperation,
   EndpointRoute,
@@ -10,6 +9,7 @@ import type {
   RoutePath,
 } from "h3-route-tools";
 import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch";
+import type { HTTPMethod } from "nitro/h3";
 
 /**
  * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a file without a method suffix), each as the type of its module.

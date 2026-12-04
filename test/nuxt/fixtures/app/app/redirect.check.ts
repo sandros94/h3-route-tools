@@ -1,5 +1,6 @@
-import type { NuxtError, TypedServerError } from "#app";
 import { expectTypeOf } from "vitest";
+
+import type { NuxtError, TypedServerError } from "#app";
 
 // An operation declaring a redirect: unknown data and errors, the endpoint client raw response told apart by redirected
 export async function checkRedirects() {

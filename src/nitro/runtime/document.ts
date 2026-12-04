@@ -1,5 +1,5 @@
-import type { H3Core } from "nitro/h3";
 import { getEndpointDefinition } from "h3-route-tools";
+import type { OpenAPIConfig, OpenAPIDocumentPatch } from "h3-route-tools/nitro";
 import {
   DIAGNOSTIC_SEVERITY,
   formatDiagnostics,
@@ -15,9 +15,8 @@ import type {
   OpenAPIObject,
   OpenAPIRouteEntry,
 } from "h3-route-tools/openapi";
+import type { H3Core } from "nitro/h3";
 import { compareRoutes, routeToRegExp } from "rou3";
-
-import type { OpenAPIConfig, OpenAPIDocumentPatch } from "h3-route-tools/nitro";
 
 /**
  * A route nitro serves and the import of its handler module. `base` is nitro's base URL without its trailing slash for a route file, which an h3 app the module exports reads in the request path. `record` is the prefix of the `routeTools.register` record the route serves.

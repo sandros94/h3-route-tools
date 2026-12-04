@@ -37,11 +37,11 @@ function startServer([command, args], port) {
     const child = spawn(command, args, { env: { ...process.env, PORT: String(port) } });
     let output = "";
     const timer = setTimeout(() => fail(new Error(`no READY line within 20s:\n${output}`)), 20_000);
-    const fail = (error) => {
+    function fail(error) {
       clearTimeout(timer);
       child.kill();
       reject(error);
-    };
+    }
     child.on("error", fail);
     child.on("exit", (code) => fail(new Error(`exited with ${code}:\n${output}`)));
     for (const stream of [child.stdout, child.stderr]) {

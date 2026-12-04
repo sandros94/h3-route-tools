@@ -9,6 +9,15 @@ import { positionOf } from "./link.ts";
 import type { Position } from "./link.ts";
 import { freeName } from "./render.ts";
 
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+// As Nuxt finds the `<script>` blocks of a `.vue` file
+const SFC_SCRIPT = /<script(?=\s|>)(?<attrs>[^>]*)>(?<content>[\s\S]*?)<\/script\s*>/dgi;
+const LANG = /\blang\s*=\s*["']?([a-z]+)/i;
+const COMMENT = /<!--[\s\S]*?-->/g;
+// The nodes of a type, whose names are never a value at runtime
+const TYPES =
+  /^TS(?:TypeAnnotation|TypeQuery|TypeAliasDeclaration|InterfaceDeclaration|TypeParameterInstantiation|TypeParameterDeclaration|DeclareFunction)$/;
+
 // oxc-walker yields ESTree nodes, read here by their fields
 type AnyNode = {
   readonly type: string;
@@ -292,15 +301,6 @@ export function schemaMacro({
     },
   }));
 }
-
-const SCRIPT = /\.[cm]?[jt]sx?$/;
-// As Nuxt finds the `<script>` blocks of a `.vue` file
-const SFC_SCRIPT = /<script(?=\s|>)(?<attrs>[^>]*)>(?<content>[\s\S]*?)<\/script\s*>/dgi;
-const LANG = /\blang\s*=\s*["']?([a-z]+)/i;
-const COMMENT = /<!--[\s\S]*?-->/g;
-// The nodes of a type, whose names are never a value at runtime
-const TYPES =
-  /^TS(?:TypeAnnotation|TypeQuery|TypeAliasDeclaration|InterfaceDeclaration|TypeParameterInstantiation|TypeParameterDeclaration|DeclareFunction)$/;
 
 interface ParseError {
   readonly message: string;
