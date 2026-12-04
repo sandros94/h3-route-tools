@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { HTTPMethod, Middleware } from "h3";
 
+import { METHOD_BY_KEY } from "./_internal/http-method.ts";
 import { explainMediaTypeKey, isMediaTypeKey } from "./_internal/media-type.ts";
 import { withoutUndefined } from "./_internal/object.ts";
 import type {
@@ -20,19 +21,6 @@ import type {
 } from "./endpoint.ts";
 
 const VERSION = 1;
-
-const METHOD_BY_KEY = {
-  get: "GET",
-  head: "HEAD",
-  patch: "PATCH",
-  post: "POST",
-  put: "PUT",
-  delete: "DELETE",
-  connect: "CONNECT",
-  options: "OPTIONS",
-  trace: "TRACE",
-  query: "QUERY",
-} as const satisfies { readonly [M in HTTPMethod as Lowercase<M>]: M };
 
 const BODYLESS_METHODS: ReadonlySet<HTTPMethod> = new Set(["GET", "HEAD"]);
 

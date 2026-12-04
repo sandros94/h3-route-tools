@@ -1,21 +1,9 @@
 import { ScopeTracker, isReferenceIdentifier, parseAndWalk, walk } from "oxc-walker";
 
+import { METHOD_BY_KEY } from "../../_internal/http-method.ts";
 import { explainMediaTypeKey, isMediaTypeKey } from "../../_internal/media-type.ts";
 import { resolveRecordPath, toRecordBase } from "../../_internal/record-path.ts";
 import type { ValidationSource } from "../../_internal/validation.ts";
-
-const METHOD_BY_KEY: Readonly<Record<string, string>> = {
-  get: "GET",
-  head: "HEAD",
-  post: "POST",
-  put: "PUT",
-  patch: "PATCH",
-  delete: "DELETE",
-  connect: "CONNECT",
-  options: "OPTIONS",
-  trace: "TRACE",
-  query: "QUERY",
-};
 
 const FUNCTION_NODE = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 // The nodes writing to an existing binding: assignments, updates and the heads of `for…in` and `for…of`
@@ -497,7 +485,7 @@ export function extractInputSchemas(
         const body = getPropertyValue(own, "body");
         if (body) slots.push(...toBodySlots(body));
       }
-      operations.push({ path, method: METHOD_BY_KEY[key]!, slots });
+      operations.push({ path, method: METHOD_BY_KEY[key as keyof typeof METHOD_BY_KEY], slots });
     }
   };
 

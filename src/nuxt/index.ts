@@ -182,10 +182,7 @@ export default defineNuxtModule<ModuleOptions>({
     nuxt.hook("nitro:init", (nitro) => {
       nitro.hooks.hook("compiled", () =>
         updateTemplates({
-          filter: ({ filename }) =>
-            regeneratedTemplates.some(
-              (name) => filename === name || filename.startsWith(`${name}/`),
-            ),
+          filter: ({ filename }) => regeneratedTemplates.includes(filename),
         }),
       );
     });
