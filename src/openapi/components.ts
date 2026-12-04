@@ -1,26 +1,25 @@
 import { isPlainObject } from "../_internal/object.ts";
-import { define, equal } from "./merge.ts";
-import { childOf, fromPointer, toPointer } from "./pointer.ts";
+import type { JSONSchemaDocument } from "./json-schema.ts";
+import { isEqual, setOwnProperty } from "./merge.ts";
+import { getChild, toPointer, toPointerSegments } from "./pointer.ts";
 import type { SchemaObject } from "./types.ts";
 
-/**
- * The JSON Schema metadata key naming the component a schema is documented as. The schema is documented once under `components.schemas` and referenced wherever it is used. When its input and output differ, it is documented as `<Name>Input` and `<Name>Output`.
- *
- * Set the key with the schema library's metadata API, after any transform. With valibot, set it before `v.transform`, since valibot drops a key set after it from the input. ArkType declares the key through `ArkEnv.meta`, and sury and vine through their JSON Schema type.
- *
- * @example
- * const User = z.object({ id: z.string() }).meta({ [OPENAPI_REF_KEY]: "User" });
- * const Tag = type({ name: "string" }).configure({ openapiRef: "Tag" }); // with `interface ArkEnv { meta(): { openapiRef?: string } }`
- */
-export const OPENAPI_REF_KEY = "openapiRef";
-
-/**
- * The component names OpenAPI accepts.
- *
- * @example
- * COMPONENT_NAME.test("User"); // true
- */
-export const COMPONENT_NAME = /^[a-zA-Z0-9.\-_]+$/;
+const DIRECTION_SUFFIXES = { input: "Input", output: "Output" } as const satisfies Record<
+  SchemaDirection,
+  string
+>;
+/** Keywords declaring a plain-name fragment, left out of the copies, whose references are JSON Pointers. */
+const ANCHOR_KEYWORDS = new Set(["$anchor", "$dynamicAnchor"]);
+/** Keywords holding instance data rather than subschemas. */
+const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples", "example"]);
+/** Keywords holding subschemas keyed by names, which may collide with keywords. */
+const MAP_KEYWORDS = new Set([
+  "properties",
+  "patternProperties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+]);
 
 /**
  * Which side of the validation a schema documents.
@@ -123,53 +122,32 @@ export interface ResolvedComponents<O> {
   readonly conflicts: readonly ComponentConflict<O>[];
 }
 
-const COMPONENTS = "#/components/schemas/";
-const SUFFIXES = { input: "Input", output: "Output" } as const satisfies Record<
-  SchemaDirection,
-  string
->;
-/** Keywords declaring a plain-name fragment, left out of the copies, whose references are JSON Pointers. */
-const ANCHOR_KEYWORDS = new Set(["$anchor", "$dynamicAnchor"]);
-/** Keywords holding instance data rather than subschemas. */
-const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples", "example"]);
-/** Keywords holding subschemas keyed by names, which may collide with keywords. */
-const MAP_KEYWORDS = new Set([
-  "properties",
-  "patternProperties",
-  "$defs",
-  "definitions",
-  "dependentSchemas",
-]);
+/**
+ * The JSON Schema metadata key naming the component a schema is documented as. The schema is documented once under `components.schemas` and referenced wherever it is used. When its input and output differ, it is documented as `<Name>Input` and `<Name>Output`.
+ *
+ * Set the key with the schema library's metadata API, after any transform. With valibot, set it before `v.transform`, since valibot drops a key set after it from the input. ArkType declares the key through `ArkEnv.meta`, and sury and vine through their JSON Schema type.
+ *
+ * @example
+ * const User = z.object({ id: z.string() }).meta({ [OPENAPI_REF_KEY]: "User" });
+ * const Tag = type({ name: "string" }).configure({ openapiRef: "Tag" }); // with `interface ArkEnv { meta(): { openapiRef?: string } }`
+ */
+export const OPENAPI_REF_KEY = "openapiRef";
 
-type Node = Record<string, unknown>;
+/**
+ * The component names OpenAPI accepts.
+ *
+ * @example
+ * COMPONENT_NAME.test("User"); // true
+ */
+export const COMPONENT_NAME = /^[a-zA-Z0-9.\-_]+$/;
 
-interface Definitions {
-  readonly names: Map<unknown, string>;
-  readonly bodies: Map<string, unknown>;
-}
-
-type Context =
-  | { readonly kind: "site"; readonly at: string; readonly definitions: Definitions }
-  | {
-      readonly kind: "component";
-      readonly name: string;
-      readonly definitions: Definitions;
-      readonly refs: Set<string>;
-    }
-  | { readonly kind: "inline"; readonly resolving: readonly string[] };
-
-interface State<O> {
-  readonly collection: ComponentCollection<O>;
-  readonly direction: SchemaDirection;
-  readonly origin: O;
-  readonly root: unknown;
-  readonly marks: ReadonlyMap<unknown, string>;
-  readonly claimed: Set<unknown>;
-  readonly invalid: Set<string>;
-  /** The references left out, by keyword and reference. */
-  readonly dangling: Map<string, ExtractedSchema["dangling"][number]>;
-  unresolved: boolean;
-}
+/**
+ * The prefix of a reference to a schema component.
+ *
+ * @example
+ * const ref = `${COMPONENT_REF_PREFIX}User`; // "#/components/schemas/User"
+ */
+export const COMPONENT_REF_PREFIX = "#/components/schemas/";
 
 /**
  * Copies a schema, replacing each subschema marked with {@link OPENAPI_REF_KEY} with a reference to its component and claiming the component body in `collection`. Local references (`#`, `#/$defs/...`, or a plain name declared by one `$anchor` or `$dynamicAnchor` of the schema resource) follow their target as a JSON Pointer: to its component when it is marked, else to where the definition is carried, next to the schema or inside the component referring to it. The copies leave `$anchor` and `$dynamicAnchor` out, outside nested `$id` resources, which are kept as written. A local reference resolving to nothing, and every `$dynamicRef`, whose dynamic scope the split into components changes, is left out, its siblings kept, and listed in `dangling`.
@@ -181,26 +159,61 @@ export function extractComponents<O>(
   schema: SchemaObject,
   { collection, direction, origin, at, root = schema }: ExtractComponentsOptions<O>,
 ): ExtractedSchema {
-  const state: State<O> = {
+  const markedNodes: [JSONSchemaDocument, string][] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+
+      return;
+    }
+    if (!isPlainObject(node) || typeof node.$id === "string") return;
+    const name = node[OPENAPI_REF_KEY];
+    if (typeof name === "string" && COMPONENT_NAME.test(name)) markedNodes.push([node, name]);
+    for (const [keyword, child] of Object.entries(node)) {
+      if (DATA_KEYWORDS.has(keyword)) continue;
+      if (MAP_KEYWORDS.has(keyword) && isPlainObject(child)) Object.values(child).forEach(visit);
+      else visit(child);
+    }
+  };
+  visit(root);
+
+  const marks = new Map<unknown, string>();
+  const targets = markedNodes.map(([node]) =>
+    typeof node.$ref === "string"
+      ? resolveLocalRef(root, { ref: node.$ref })?.chain.at(-1)
+      : undefined,
+  );
+  for (const [index, [node, name]] of markedNodes.entries()) {
+    if (!isPlainObject(targets[index])) marks.set(node, name);
+  }
+  // A key next to a `$ref` names the referenced schema, unless that one names itself.
+  for (const [index, [, name]] of markedNodes.entries()) {
+    const target = targets[index];
+    if (isPlainObject(target) && !marks.has(target)) marks.set(target, name);
+  }
+
+  const extraction: Extraction<O> = {
     collection,
     direction,
     origin,
     root,
-    marks: marksOf(root),
+    marks,
     claimed: new Set(),
     invalid: new Set(),
     dangling: new Map(),
     unresolved: false,
   };
-  const context: Context =
+  const placement: Placement =
     at === undefined
       ? { kind: "inline", resolving: [] }
       : { kind: "site", at, definitions: { names: new Map(), bodies: new Map() } };
+  const copy = copySchema(schema, { placement, extraction });
+
   return {
-    schema: withDefinitions(emit(schema, { context, state }), context) as SchemaObject,
-    invalid: [...state.invalid],
-    dangling: [...state.dangling.values()],
-    unresolved: state.unresolved,
+    schema: addDefinitions(copy, placement) as SchemaObject,
+    invalid: [...extraction.invalid],
+    dangling: [...extraction.dangling.values()],
+    unresolved: extraction.unresolved,
   };
 }
 
@@ -215,98 +228,110 @@ export function resolveComponents<O>(
   { manual }: { manual: readonly string[] },
 ): ResolvedComponents<O> {
   const manualNames = new Set(manual);
-  const groups = new Map<string, ComponentClaim<O>[]>();
+
+  const claimsByName = new Map<string, ComponentClaim<O>[]>();
   for (const claim of collection.claims) {
-    const group = groups.get(claim.name);
+    const group = claimsByName.get(claim.name);
     if (group) group.push(claim);
-    else groups.set(claim.name, [claim]);
+    else claimsByName.set(claim.name, [claim]);
   }
-  const split = new Set<string>();
+
+  const splitNames = new Set<string>();
   const dependencies = new Map<string, ReadonlySet<string>>();
-  for (const [name, group] of groups) {
+  for (const [name, group] of claimsByName) {
     const input = group.find((claim) => claim.direction === "input");
     const output = group.find((claim) => claim.direction === "output");
     if (manualNames.has(name) || !input || !output) continue;
     dependencies.set(name, new Set([...input.refs, ...output.refs]));
-    if (!equal(input.body, { to: output.body })) split.add(name);
+    if (!isEqual(input.body, { to: output.body })) splitNames.add(name);
   }
   for (let grew = true; grew;) {
     grew = false;
     for (const [name, refs] of dependencies) {
-      if (split.has(name) || ![...refs].some((ref) => split.has(ref))) continue;
-      split.add(name);
+      if (splitNames.has(name) || ![...refs].some((ref) => splitNames.has(ref))) continue;
+      splitNames.add(name);
       grew = true;
     }
   }
-  const keyOf = (name: string, direction: SchemaDirection) =>
-    split.has(name) ? `${name}${SUFFIXES[direction]}` : name;
+  const toComponentName = (name: string, direction: SchemaDirection) =>
+    splitNames.has(name) ? `${name}${DIRECTION_SUFFIXES[direction]}` : name;
 
   const winners = new Map<string, ComponentClaim<O>>();
   const conflicts: ComponentConflict<O>[] = [];
-  const report = (conflict: ComponentConflict<O>) => {
+  const addConflict = (conflict: ComponentConflict<O>) => {
     if (!conflicts.some((c) => c.name === conflict.name && c.origin === conflict.origin)) {
       conflicts.push(conflict);
     }
   };
   for (const claim of collection.claims) {
-    const name = keyOf(claim.name, claim.direction);
-    const splitOf = (of: ComponentClaim<O>, as: "origin" | "first") =>
-      of.name === name ? {} : { split: { name: of.name, direction: of.direction, claim: as } };
+    const name = toComponentName(claim.name, claim.direction);
+    const toSplit = (splitClaim: ComponentClaim<O>, role: "origin" | "first") =>
+      splitClaim.name === name
+        ? {}
+        : { split: { name: splitClaim.name, direction: splitClaim.direction, claim: role } };
     const first = winners.get(name);
     if (manualNames.has(name)) {
-      if (claim.name !== name) report({ name, origin: claim.origin, ...splitOf(claim, "origin") });
+      if (claim.name !== name) {
+        addConflict({ name, origin: claim.origin, ...toSplit(claim, "origin") });
+      }
     } else if (!first) winners.set(name, claim);
-    else if (!equal(first.body, { to: claim.body })) {
-      report({
+    else if (!isEqual(first.body, { to: claim.body })) {
+      addConflict({
         name,
         origin: claim.origin,
         first: first.origin,
-        ...splitOf(claim, "origin"),
-        ...splitOf(first, "first"),
+        ...toSplit(claim, "origin"),
+        ...toSplit(first, "first"),
       });
     }
   }
+
   for (const { node, name, direction, suffix } of collection.references) {
-    node.$ref = `${COMPONENTS}${keyOf(name, direction)}${suffix}`;
+    node.$ref = `${COMPONENT_REF_PREFIX}${toComponentName(name, direction)}${suffix}`;
   }
+
   const schemas = new Map<string, SchemaObject>();
   for (const [name, { body }] of winners) if (!manualNames.has(name)) schemas.set(name, body);
+
   return { schemas, conflicts };
 }
 
-function marksOf(root: unknown): Map<unknown, string> {
-  const named: [Node, string][] = [];
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
-    if (!isPlainObject(node) || typeof node.$id === "string") return;
-    const name = node[OPENAPI_REF_KEY];
-    if (typeof name === "string" && COMPONENT_NAME.test(name)) named.push([node, name]);
-    for (const [key, value] of Object.entries(node)) {
-      if (DATA_KEYWORDS.has(key)) continue;
-      if (MAP_KEYWORDS.has(key) && isPlainObject(value)) Object.values(value).forEach(visit);
-      else visit(value);
-    }
-  };
-  visit(root);
-  const marks = new Map<unknown, string>();
-  const targets = named.map(([node]) =>
-    typeof node.$ref === "string" ? locate(root, { ref: node.$ref })?.chain.at(-1) : undefined,
-  );
-  for (const [index, [node, name]] of named.entries()) {
-    if (!isPlainObject(targets[index])) marks.set(node, name);
-  }
-  // A key next to a `$ref` names the referenced schema, unless that one names itself.
-  for (const [index, [, name]] of named.entries()) {
-    const target = targets[index];
-    if (isPlainObject(target) && !marks.has(target)) marks.set(target, name);
-  }
-  return marks;
+// #region internal
+
+interface CarriedDefinitions {
+  readonly names: Map<unknown, string>;
+  readonly bodies: Map<string, unknown>;
 }
 
-interface Location {
+type Placement =
+  | { readonly kind: "site"; readonly at: string; readonly definitions: CarriedDefinitions }
+  | {
+      readonly kind: "component";
+      readonly name: string;
+      readonly definitions: CarriedDefinitions;
+      readonly refs: Set<string>;
+    }
+  | { readonly kind: "inline"; readonly resolving: readonly string[] };
+
+interface Extraction<O> {
+  readonly collection: ComponentCollection<O>;
+  readonly direction: SchemaDirection;
+  readonly origin: O;
+  readonly root: unknown;
+  readonly marks: ReadonlyMap<unknown, string>;
+  readonly claimed: Set<unknown>;
+  readonly invalid: Set<string>;
+  /** The references left out, by keyword and reference. */
+  readonly dangling: Map<string, ExtractedSchema["dangling"][number]>;
+  unresolved: boolean;
+}
+
+interface WalkOptions<O> {
+  readonly placement: Placement;
+  readonly extraction: Extraction<O>;
+}
+
+interface RefLocation {
   /** The root definition the location is in, `undefined` for the root schema. */
   readonly definition: string | undefined;
   /** The path from the definition, or from the root schema. */
@@ -315,8 +340,114 @@ interface Location {
   readonly chain: readonly unknown[];
 }
 
+/** Copies a subschema, or with `body` the body of the component the subschema is marked as. */
+function copySchema<O>(
+  node: unknown,
+  { placement, extraction, body = false }: WalkOptions<O> & { body?: boolean },
+): unknown {
+  if (Array.isArray(node)) return node.map((entry) => copySchema(entry, { placement, extraction }));
+  if (!isPlainObject(node) || typeof node.$id === "string") return node;
+  const markName = body ? undefined : extraction.marks.get(node);
+  if (markName !== undefined) {
+    claimComponent(node, { name: markName, extraction });
+
+    return referenceComponent(markName, { segments: [], placement, extraction });
+  }
+
+  const label = node[OPENAPI_REF_KEY];
+  if (typeof label === "string" && !COMPONENT_NAME.test(label)) extraction.invalid.add(label);
+  const ref = typeof node.$ref === "string" && node.$ref.startsWith("#") ? node.$ref : undefined;
+  const dynamicRef = typeof node.$dynamicRef === "string" ? node.$dynamicRef : undefined;
+  if (dynamicRef !== undefined) {
+    extraction.dangling.set(`$dynamicRef ${dynamicRef}`, {
+      keyword: "$dynamicRef",
+      ref: dynamicRef,
+    });
+  }
+  const copy: JSONSchemaDocument = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === OPENAPI_REF_KEY || ANCHOR_KEYWORDS.has(key)) continue;
+    if (key === "$ref" && ref !== undefined) continue;
+    if (key === "$dynamicRef" && dynamicRef !== undefined) continue;
+    if (key === "$defs" && node === extraction.root) continue;
+    setOwnProperty(copy, {
+      key,
+      value: DATA_KEYWORDS.has(key)
+        ? value
+        : MAP_KEYWORDS.has(key) && isPlainObject(value)
+          ? Object.fromEntries(
+              Object.entries(value).map(([name, subschema]) => [
+                name,
+                copySchema(subschema, { placement, extraction }),
+              ]),
+            )
+          : copySchema(value, { placement, extraction }),
+    });
+  }
+  if (ref === undefined) return copy;
+
+  const location = resolveLocalRef(extraction.root, { ref });
+  if (!location) {
+    extraction.dangling.set(`$ref ${ref}`, { keyword: "$ref", ref });
+
+    return copy;
+  }
+
+  const { definition, path, chain } = location;
+  const markedIndex = chain.findLastIndex((link) => extraction.marks.has(link));
+  if (markedIndex !== -1) {
+    const target = chain[markedIndex];
+    const name = extraction.marks.get(target)!;
+    claimComponent(target, { name, extraction });
+
+    return referenceComponent(name, {
+      segments: path.slice(markedIndex),
+      placement,
+      extraction,
+      siblings: copy,
+    });
+  }
+  if (placement.kind === "inline") {
+    if (placement.resolving.includes(ref)) {
+      extraction.unresolved = true;
+
+      return copy;
+    }
+    const resolving = [...placement.resolving, ref];
+    const resolved = copySchema(chain.at(-1), {
+      placement: { kind: "inline", resolving },
+      extraction,
+    });
+
+    return isPlainObject(resolved) ? { ...resolved, ...copy } : resolved;
+  }
+  if (placement.kind === "site" && definition === undefined) {
+    return { $ref: `#${encodeURI(`${placement.at}${toPointer(path)}`)}`, ...copy };
+  }
+
+  const segments =
+    definition === undefined
+      ? [
+          "$defs",
+          carryDefinition(chain.at(-1), {
+            preferred: path.length > 0 ? path.join(".") : "root",
+            placement,
+            extraction,
+          }),
+        ]
+      : [
+          "$defs",
+          carryDefinition(chain[0], { preferred: definition, placement, extraction }),
+          ...path,
+        ];
+
+  return placement.kind === "site"
+    ? { $ref: `#${encodeURI(`${placement.at}${toPointer(segments)}`)}`, ...copy }
+    : referenceComponent(placement.name, { segments, placement, extraction, siblings: copy });
+}
+
 /** Reads a JSON Pointer fragment, or a plain-name fragment as the subschema {@link findAnchor} finds. */
-function locate(root: unknown, { ref }: { ref: string }): Location | undefined {
+function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation | undefined {
   if (!ref.startsWith("#")) return undefined;
   let fragment: string;
   try {
@@ -325,8 +456,9 @@ function locate(root: unknown, { ref }: { ref: string }): Location | undefined {
     return undefined;
   }
 
-  const segments = fromPointer(fragment) ?? findAnchor(root, { name: fragment });
+  const segments = toPointerSegments(fragment) ?? findAnchor(root, { name: fragment });
   if (!segments) return undefined;
+
   const definitions = isPlainObject(root) && isPlainObject(root.$defs) ? root.$defs : undefined;
   const [first, name, ...rest] = segments;
   const definition =
@@ -336,10 +468,11 @@ function locate(root: unknown, { ref }: { ref: string }): Location | undefined {
   const chain: unknown[] = [definition === undefined ? root : definitions?.[definition]];
   const path = definition === undefined ? segments : rest;
   for (const segment of path) {
-    const child = childOf(chain.at(-1), { segment });
+    const child = getChild(chain.at(-1), { segment });
     if (child === undefined) return undefined;
     chain.push(child);
   }
+
   return { definition, path, chain };
 }
 
@@ -349,6 +482,7 @@ function findAnchor(root: unknown, { name }: { name: string }): readonly string[
   const visit = (node: unknown, at: readonly string[]): void => {
     if (Array.isArray(node)) {
       node.forEach((entry, index) => visit(entry, [...at, String(index)]));
+
       return;
     }
     if (!isPlainObject(node) || (node !== root && typeof node.$id === "string")) return;
@@ -367,154 +501,84 @@ function findAnchor(root: unknown, { name }: { name: string }): readonly string[
   return anchored.length === 1 ? anchored[0] : undefined;
 }
 
-interface Walk<O> {
-  readonly context: Context;
-  readonly state: State<O>;
-}
-
-/** Copies a subschema, or with `body` the body of the component the subschema is marked as. */
-function emit<O>(
-  node: unknown,
-  { context, state, body = false }: Walk<O> & { body?: boolean },
-): unknown {
-  if (Array.isArray(node)) return node.map((item) => emit(item, { context, state }));
-  if (!isPlainObject(node) || typeof node.$id === "string") return node;
-  const name = body ? undefined : state.marks.get(node);
-  if (name !== undefined) {
-    claim(node, { name, state });
-    return reference(name, { segments: [], context, state });
-  }
-  const label = node[OPENAPI_REF_KEY];
-  if (typeof label === "string" && !COMPONENT_NAME.test(label)) state.invalid.add(label);
-  const local = typeof node.$ref === "string" && node.$ref.startsWith("#") ? node.$ref : undefined;
-  const dynamic = typeof node.$dynamicRef === "string" ? node.$dynamicRef : undefined;
-  if (dynamic !== undefined) {
-    state.dangling.set(`$dynamicRef ${dynamic}`, { keyword: "$dynamicRef", ref: dynamic });
-  }
-  const copy: Node = {};
-  for (const [key, value] of Object.entries(node)) {
-    if (key === OPENAPI_REF_KEY || ANCHOR_KEYWORDS.has(key)) continue;
-    if (key === "$ref" && local !== undefined) continue;
-    if (key === "$dynamicRef" && dynamic !== undefined) continue;
-    if (key === "$defs" && node === state.root) continue;
-    define(copy, {
-      key,
-      value: DATA_KEYWORDS.has(key)
-        ? value
-        : MAP_KEYWORDS.has(key) && isPlainObject(value)
-          ? mapValues(value, { transform: (subschema) => emit(subschema, { context, state }) })
-          : emit(value, { context, state }),
-    });
-  }
-  return local === undefined ? copy : follow(local, { siblings: copy, context, state });
-}
-
-function follow<O>(
-  ref: string,
-  { siblings, context, state }: Walk<O> & { siblings: Node },
-): unknown {
-  const location = locate(state.root, { ref });
-  if (!location) {
-    state.dangling.set(`$ref ${ref}`, { keyword: "$ref", ref });
-    return siblings;
-  }
-  const { definition, path, chain } = location;
-  const marked = chain.findLastIndex((node) => state.marks.has(node));
-  if (marked !== -1) {
-    const target = chain[marked];
-    const name = state.marks.get(target)!;
-    claim(target, { name, state });
-    return reference(name, { segments: path.slice(marked), context, state, siblings });
-  }
-  if (context.kind === "inline") {
-    if (context.resolving.includes(ref)) {
-      state.unresolved = true;
-      return siblings;
-    }
-    const resolving = [...context.resolving, ref];
-    const resolved = emit(chain.at(-1), { context: { kind: "inline", resolving }, state });
-    return isPlainObject(resolved) ? { ...resolved, ...siblings } : resolved;
-  }
-  if (context.kind === "site" && definition === undefined) {
-    return { $ref: `#${encodeURI(`${context.at}${toPointer(path)}`)}`, ...siblings };
-  }
-  const segments =
-    definition === undefined
-      ? [
-          "$defs",
-          carry(chain.at(-1), {
-            preferred: path.length > 0 ? path.join(".") : "root",
-            context,
-            state,
-          }),
-        ]
-      : ["$defs", carry(chain[0], { preferred: definition, context, state }), ...path];
-  return context.kind === "site"
-    ? { $ref: `#${encodeURI(`${context.at}${toPointer(segments)}`)}`, ...siblings }
-    : reference(context.name, { segments, context, state, siblings });
-}
-
-function carry<O>(
+function carryDefinition<O>(
   node: unknown,
   {
     preferred,
-    context,
-    state,
-  }: { preferred: string; context: Exclude<Context, { kind: "inline" }>; state: State<O> },
+    placement,
+    extraction,
+  }: {
+    preferred: string;
+    placement: Exclude<Placement, { kind: "inline" }>;
+    extraction: Extraction<O>;
+  },
 ): string {
-  const { names, bodies } = context.definitions;
+  const { names, bodies } = placement.definitions;
   const known = names.get(node);
   if (known !== undefined) return known;
+
   let name = preferred;
   for (let n = 2; bodies.has(name); n++) name = `${preferred}_${n}`;
   names.set(node, name);
+  // Reserved before the copy, which may carry definitions of its own: they get other names, after this one.
   bodies.set(name, undefined);
-  bodies.set(name, emit(node, { context, state }));
+  bodies.set(name, copySchema(node, { placement, extraction }));
+
   return name;
 }
 
-function claim<O>(node: unknown, { name, state }: { name: string; state: State<O> }): void {
-  if (state.claimed.has(node)) return;
-  state.claimed.add(node);
-  const context: Context = {
+function claimComponent<O>(
+  node: unknown,
+  { name, extraction }: { name: string; extraction: Extraction<O> },
+): void {
+  if (extraction.claimed.has(node)) return;
+  extraction.claimed.add(node);
+
+  const placement: Placement = {
     kind: "component",
     name,
     definitions: { names: new Map(), bodies: new Map() },
     refs: new Set(),
   };
-  const body = withDefinitions(emit(node, { context, state, body: true }), context) as SchemaObject;
-  const { direction, origin } = state;
-  state.collection.claims.push({ name, direction, body, refs: context.refs, origin });
+  const copy = copySchema(node, { placement, extraction, body: true });
+  const body = addDefinitions(copy, placement) as SchemaObject;
+  const { direction, origin } = extraction;
+  extraction.collection.claims.push({ name, direction, body, refs: placement.refs, origin });
 }
 
-function reference<O>(
+function referenceComponent<O>(
   name: string,
   {
     segments,
-    context,
-    state,
+    placement,
+    extraction,
     siblings = {},
-  }: Walk<O> & { segments: readonly string[]; siblings?: Node },
-): Node {
+  }: WalkOptions<O> & { segments: readonly string[]; siblings?: JSONSchemaDocument },
+): JSONSchemaDocument {
   const suffix = encodeURI(toPointer(segments));
-  const node = { $ref: `${COMPONENTS}${name}${suffix}`, ...siblings };
-  state.collection.references.push({ node, name, direction: state.direction, suffix });
-  if (context.kind === "component") context.refs.add(name);
-  return node;
+  const reference = { $ref: `${COMPONENT_REF_PREFIX}${name}${suffix}`, ...siblings };
+  extraction.collection.references.push({
+    node: reference,
+    name,
+    direction: extraction.direction,
+    suffix,
+  });
+  if (placement.kind === "component") placement.refs.add(name);
+
+  return reference;
 }
 
-function withDefinitions(schema: unknown, context: Context): unknown {
-  if (context.kind === "inline" || context.definitions.bodies.size === 0) return schema;
+function addDefinitions(schema: unknown, placement: Placement): unknown {
+  if (placement.kind === "inline" || placement.definitions.bodies.size === 0) return schema;
   if (!isPlainObject(schema)) return schema;
+
   const definitions = isPlainObject(schema.$defs) ? { ...schema.$defs } : {};
-  for (const [name, body] of context.definitions.bodies)
-    define(definitions, { key: name, value: body });
-  define(schema, { key: "$defs", value: definitions });
+  for (const [name, body] of placement.definitions.bodies) {
+    setOwnProperty(definitions, { key: name, value: body });
+  }
+  setOwnProperty(schema, { key: "$defs", value: definitions });
+
   return schema;
 }
 
-function mapValues(map: Node, { transform }: { transform: (value: unknown) => unknown }): Node {
-  const mapped: Node = {};
-  for (const [key, value] of Object.entries(map)) define(mapped, { key, value: transform(value) });
-  return mapped;
-}
+// #endregion
