@@ -72,7 +72,7 @@ export interface LoadFailure {
  * A generated document with its diagnostics and the handlers that failed to load.
  *
  * @example
- * const { document, diagnostics, failures }: DocumentBuild = await buildDocument(entries, { config, failures: [] });
+ * const { document, diagnostics, failures }: DocumentBuild = await generateDocument(entries, { config, failures: [] });
  */
 export interface DocumentBuild {
   readonly document: OpenAPIObject;
@@ -262,9 +262,9 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
  * Generates the document of the entries, the `shadowed` record operations reported as `record-shadowed`.
  *
  * @example
- * const build = await buildDocument(entries, { config, failures, shadowed });
+ * const build = await generateDocument(entries, { config, failures, shadowed });
  */
-export async function buildDocument(
+export async function generateDocument(
   entries: readonly OpenAPIRouteEntry[],
   {
     config,

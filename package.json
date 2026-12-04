@@ -53,6 +53,10 @@
       "types": "./dist/openapi/index.d.mts",
       "import": "./dist/openapi/index.mjs"
     },
+    "./openapi/internal": {
+      "types": "./dist/openapi/internal.d.mts",
+      "import": "./dist/openapi/internal.mjs"
+    },
     "./nitro": {
       "types": "./dist/nitro/index.d.mts",
       "import": "./dist/nitro/index.mjs"

@@ -5,7 +5,7 @@ import * as rou3 from "rou3";
 import { describe, expect, it } from "vitest";
 
 import {
-  buildDocument,
+  generateDocument,
   formatReport,
   loadEntries,
   resolveConfig,
@@ -231,7 +231,7 @@ describe("loadEntries", () => {
   });
 });
 
-describe("buildDocument", () => {
+describe("generateDocument", () => {
   it("reports the shadowed record operations as record-shadowed, unless turned off", async () => {
     const info = { title: "t", version: "1" };
     const { entries, failures, shadowed } = await loadEntries([
@@ -239,7 +239,7 @@ describe("buildDocument", () => {
       createRecordLoader("/api", { "/projects": getAndPost }),
     ]);
 
-    const build = await buildDocument(entries, {
+    const build = await generateDocument(entries, {
       config: { document: { info } },
       failures,
       shadowed,
@@ -253,7 +253,7 @@ describe("buildDocument", () => {
       ].join("\n"),
     );
 
-    const silenced = await buildDocument(entries, {
+    const silenced = await generateDocument(entries, {
       config: { document: { info }, diagnostics: { "record-shadowed": "off" } },
       failures,
       shadowed,

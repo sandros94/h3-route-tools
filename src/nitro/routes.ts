@@ -1,6 +1,7 @@
 import type { RoutePath } from "h3-route-tools";
 import type { HTTPMethod } from "nitro/h3";
 import type { Nitro } from "nitro/types";
+import { normalize } from "pathe";
 
 /**
  * A route nitro serves from a handler file: its path in rou3 syntax as nitro registers it (`[...name]` stays `:name(.*)`, which also matches the bare prefix), the registered method (uppercase, `""` for every method) and the absolute path of the handler file.
@@ -25,7 +26,7 @@ export function getServedRoutes(
   { exclude = [] }: { exclude?: readonly string[] } = {},
 ): ServedRoute[] {
   const renderer = nitro.options.renderer?.handler;
-  const excluded = new Set([...exclude, ...(renderer ? [renderer] : [])].map(normalizePath));
+  const excluded = new Set([...exclude, ...(renderer ? [renderer] : [])].map(normalize));
 
   return nitro.routing.routes.routes.flatMap(({ route, method, data }) => {
     if (route.startsWith("/_nitro")) return [];
@@ -33,7 +34,7 @@ export function getServedRoutes(
     const verb = (method ?? "").toUpperCase() as HTTPMethod | "";
 
     return (Array.isArray(data) ? data : [data]).flatMap(({ handler, env }): ServedRoute[] => {
-      const file = normalizePath(handler);
+      const file = normalize(handler);
       if (excluded.has(file) || file in nitro.options.virtual) return [];
       const envs = (Array.isArray(env) ? env : [env]).filter(Boolean);
       if (envs.length > 0 && envs.every((name) => name === "prerender")) return [];
@@ -42,11 +43,3 @@ export function getServedRoutes(
     });
   });
 }
-
-// #region internal
-
-function normalizePath(path: string): string {
-  return path.replace(/\\/g, "/");
-}
-
-// #endregion

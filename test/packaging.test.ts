@@ -1,5 +1,15 @@
 import { execFile } from "node:child_process";
-import { access, constants, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  constants,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -118,6 +128,7 @@ describe("the package", () => {
         "./fetch/internal",
         "./fetchdts",
         "./openapi",
+        "./openapi/internal",
         "./nitro",
         "./nitro/internal",
         "./nuxt",
@@ -283,6 +294,16 @@ describe("the package", () => {
   });
 
   describe("the h3-route-tools bin", () => {
+    // the build dir installed with the package's dependencies, outside the repo where `nitro` does not resolve
+    beforeAll(async () => {
+      const { dependencies } = await readPackageJson();
+      for (const name of Object.keys(dependencies)) {
+        const target = join(outDir, "node_modules", name);
+        await mkdir(dirname(target), { recursive: true });
+        await symlink(join(rootDir, "node_modules", name), target, "junction");
+      }
+    });
+
     it("is cli.mjs, an executable node script", async () => {
       const { bin } = await readPackageJson();
       const cliPath = join(outDir, "cli.mjs");
@@ -304,7 +325,6 @@ describe("the package", () => {
     });
 
     it("fails with a readable message where nitro is not installed", async () => {
-      // the build dir is outside the repo, where `nitro` does not resolve
       const run = execFileAsync(process.execPath, [join(outDir, "cli.mjs"), "nitro", "prepare"]);
 
       await expect(run).rejects.toMatchObject({

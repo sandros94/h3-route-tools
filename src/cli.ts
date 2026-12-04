@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { parseArgs } from "node:util";
+
 /*
  * The h3-route-tools CLI.
  *
@@ -7,8 +9,7 @@
  *                                        `routeTools` options of its config ask
  *   h3-route-tools --help, -h            prints the usage
  */
-import { resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { resolve } from "pathe";
 
 const USAGE = "Usage: h3-route-tools nitro prepare [dir]";
 

@@ -9,7 +9,13 @@ import type {
   GeneratedOpenAPIDocument,
   OpenAPIGeneratorConfig,
 } from "../../src/openapi/generate.ts";
-import { defineOpenAPIHandler, getRouteEntries } from "../../src/openapi/h3.ts";
+import {
+  createDocumentCache,
+  defineOpenAPIHandler,
+  getRouteEntries,
+  setDocumentHeaders,
+} from "../../src/openapi/h3.ts";
+import type { DocumentCache } from "../../src/openapi/h3.ts";
 import { info } from "./generator.ts";
 import { findOpenAPIErrors } from "./oas-validator.ts";
 
@@ -335,3 +341,44 @@ async function readDocument(
 
   return (await response.json()) as GeneratedOpenAPIDocument["document"];
 }
+
+type DocumentCacheBuild = Parameters<DocumentCache>[1];
+
+describe("createDocumentCache", () => {
+  const entries = [{ route: "/a", method: "GET", handler: () => "a" }];
+
+  it("builds once for the same entries, and again when they change", async () => {
+    const cache = createDocumentCache();
+    const build = vi.fn<DocumentCacheBuild>(async (built) => `${built.length}`);
+
+    expect(await cache(entries, build)).toBe("1");
+    expect(await cache([...entries], build)).toBe("1");
+    expect(build).toHaveBeenCalledOnce();
+    expect(
+      await cache([...entries, { route: "/b", method: "GET", handler: () => "b" }], build),
+    ).toBe("2");
+    expect(build).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a failed build, so the next call builds again", async () => {
+    const cache = createDocumentCache();
+    const failing = vi.fn<DocumentCacheBuild>(async () => Promise.reject(new Error("broken")));
+
+    await expect(cache(entries, failing)).rejects.toThrow("broken");
+    expect(await cache(entries, async () => "ok")).toBe("ok");
+  });
+});
+
+describe("setDocumentHeaders", () => {
+  it("sets the JSON content type and no-cache, keeping a cache-control already set", () => {
+    const fresh = mockEvent("/_openapi.json");
+    const cached = mockEvent("/_openapi.json");
+    cached.res.headers.set("cache-control", "max-age=60");
+    setDocumentHeaders(fresh);
+    setDocumentHeaders(cached);
+
+    expect(fresh.res.headers.get("content-type")).toBe("application/json;charset=UTF-8");
+    expect(fresh.res.headers.get("cache-control")).toBe("no-cache");
+    expect(cached.res.headers.get("cache-control")).toBe("max-age=60");
+  });
+});

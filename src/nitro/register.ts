@@ -1,9 +1,9 @@
-import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { resolveModulePath } from "exsolve";
 import type { RoutePath } from "h3-route-tools";
 import type { Nitro } from "nitro/types";
+import { isAbsolute, resolve } from "pathe";
 import { resolveAlias } from "pathe/utils";
 
 import { resolveOptions } from "./options.ts";
@@ -48,6 +48,7 @@ export function registeredRecords(nitro: Nitro): RegisteredRecord[] {
 /**
  * Resolves the handlers of `routeTools.register` entries, after nitro's `alias`: a path starting with `./` or `../` against `rootDir` and an absolute path as is, both with or without their extension, and anything else as a package specifier from `rootDir`. Throws when a handler does not resolve.
  *
+ * @internal
  * @example
  * const records = resolveRecords(register, { rootDir: nitro.options.rootDir, alias: nitro.options.alias });
  */
@@ -97,6 +98,7 @@ export function toRecordRoute({ route }: Pick<RegisteredRecord, "route">): strin
 /**
  * The module of the h3 app serving a record under its prefix, which throws when the module's default export is not a `defineEndpoints` record. Its `app` export holds the record under its prefix, as the generated types and the OpenAPI document describe it, and its default export mounts that app under nitro's `base` URL, where nitro's router serves the prefix.
  *
+ * @internal
  * @example
  * nitro.options.virtual[record.module] = () => renderRecordHandler(record, { base: nitro.options.baseURL });
  */

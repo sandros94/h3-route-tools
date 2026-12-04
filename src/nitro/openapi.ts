@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Nitro, PrerenderRoute } from "nitro/types";
+import { dirname, extname, join } from "pathe";
 
 import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
 import { MODULE_EXTENSIONS, registeredRecords, toRecordRoute } from "./register.ts";
@@ -120,6 +120,7 @@ export function getDocumentHandlers(): { readonly jit: string; readonly prerende
 /**
  * How this nitro instance serves the document: `jit` registers the generating handler, `static` prerenders the file during the build, and `prerender` is the prerenderer of such a build. Throws when `mode` is `build` and nitro runs without a build.
  *
+ * @internal
  * @example
  * resolveDocumentTarget(nitro, { mode: "auto" }); // "static" in `nitro build`, "jit" in `nitro serve`
  */
@@ -143,6 +144,7 @@ export function resolveDocumentTarget(
 /**
  * The OpenAPI config files, highest priority first: each `openapi.config` that exists in the scan dirs, in their order (the server dir first, the root dir without scan dirs).
  *
+ * @internal
  * @example
  * const files = resolveConfigFiles(nitro);
  */
@@ -162,6 +164,7 @@ export function resolveConfigFiles(nitro: Nitro): string[] {
 /**
  * Whether a build fails under `failOn`: load failures and error diagnostics fail `error` and `warn`, warnings fail `warn`.
  *
+ * @internal
  * @example
  * if (shouldFail(build, { failOn: "error" })) throw new Error("OpenAPI document has errors");
  */
@@ -180,6 +183,7 @@ export function shouldFail(
 /**
  * The generator options of the nitro config: the document served from nitro's `baseURL`, as nitro's own OpenAPI document is, through a `servers` entry unless the document sets its own.
  *
+ * @internal
  * @example
  * resolveInlineConfig(openapi, { baseURL: "/base/" }).document.servers; // [{ url: "/base" }]
  */

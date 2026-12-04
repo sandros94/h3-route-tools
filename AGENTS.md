@@ -50,7 +50,7 @@ The test for any proposed fix: does it change what upstream does, or does it mak
 Notes:
 
 - Public subpaths are declared in `package.json` `exports` and in `build.config.ts` `entries`. Keep both in sync.
-- Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/internal.ts` → `h3-route-tools/internal`, `src/fetch/internal.ts`, `src/nitro/internal.ts`), which only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition.
+- Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/internal.ts` → `h3-route-tools/internal`, `src/fetch/internal.ts`, `src/openapi/internal.ts`, `src/nitro/internal.ts`), which only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition.
 - The nitro and Nuxt entries share the core's bundle, keeping `h3-route-tools/*` external, so the `src/_internal/` modules they use land in shared chunks instead of copies. The CLI is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file.
 - `src/fetch/route-pattern.ts` reads the expansions of a route on rou3's public API (rou3 is a dependency, kept external by the build).
 
@@ -85,6 +85,7 @@ Notes:
 
 - TypeScript `~7.0.2` (native `tsc`). Strict, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `nodenext` resolution.
 - Relative imports carry the `.ts` extension. Type-only imports use separate `import type` statements.
+- Path utils come from `pathe`, never `node:path`, as nitro and Nuxt do: forward slashes on every platform.
 - Formatting: oxfmt (`.oxfmtrc.json`: 2 spaces, double quotes, semicolons, trailing commas). Linting: oxlint, type-aware (`.oxlintrc.json`).
 - JSDoc on exported API: describes usage, usually with an `@example`. Script and harness files start with a block comment documenting how to run them and their flags.
 - Endpoint definitions order their keys `method`, `openapi`, `validate`, `raw`, `decodeParams`, then `middleware`, then `handler` or the methods (`get`, `head`, `post`, `put`, `patch`, `delete`, then the rest), with an empty line between those three groups. A method object keeps the same order without empty lines. Inside `validate`: `params`, `query`, `headers`, `body`, `response` (statuses ascending), `onError`.

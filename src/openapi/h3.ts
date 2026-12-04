@@ -1,5 +1,5 @@
 import { defineHandler } from "h3";
-import type { EventHandler, H3Core } from "h3";
+import type { EventHandler, H3Core, H3Event } from "h3";
 
 import { formatDiagnostics } from "./diagnostics.ts";
 import type { Diagnostic } from "./diagnostics.ts";
@@ -29,55 +29,89 @@ export interface OpenAPIHandlerConfig extends OpenAPIGeneratorConfig {
  */
 export function defineOpenAPIHandler(config: OpenAPIHandlerConfig): EventHandler {
   const { onDiagnostics, ...generatorConfig } = config;
-  const builds = new WeakMap<H3Core, Build>();
+  const cacheByApp = new WeakMap<H3Core, DocumentCache>();
 
   return defineHandler((event) => {
     const { app } = event;
     if (!app) throw new TypeError("defineOpenAPIHandler serves the app it is registered on");
 
-    const entries = getRouteEntries(app);
-    let build = builds.get(app);
+    const cache = cacheByApp.get(app) ?? createDocumentCache();
+    cacheByApp.set(app, cache);
+    const path = event.url.pathname;
+    const body = cache(getRouteEntries(app), async (entries) => {
+      const { document, diagnostics } = await generateOpenAPIDocument(entries, generatorConfig);
+      if (onDiagnostics) onDiagnostics(diagnostics);
+      else {
+        const logged = diagnostics.filter(({ severity }) => severity !== "info");
+        const count = `${logged.length} diagnostic${logged.length === 1 ? "" : "s"}`;
+        if (logged.length > 0) {
+          console.warn(`[openapi] ${count} in ${path}:\n${formatDiagnostics(logged)}`);
+        }
+      }
+
+      return JSON.stringify(document);
+    });
+
+    return body.then((json) => {
+      setDocumentHeaders(event);
+
+      return json;
+    });
+  });
+}
+
+/**
+ * A cache of the JSON document of a list of route entries, see {@link createDocumentCache}.
+ *
+ * @internal
+ */
+export type DocumentCache = (
+  entries: readonly OpenAPIRouteEntry[],
+  build: (entries: readonly OpenAPIRouteEntry[]) => Promise<string>,
+) => Promise<string>;
+
+/**
+ * Creates a cache of a JSON document, built by `build` from the route entries of the last call and built again when they change. A failed build is dropped, so the next call builds again.
+ *
+ * @internal
+ * @example
+ * const cache = createDocumentCache();
+ * const body = await cache(entries, async (entries) => JSON.stringify((await generateOpenAPIDocument(entries)).document));
+ */
+export function createDocumentCache(): DocumentCache {
+  let current: { entries: readonly OpenAPIRouteEntry[]; body: Promise<string> } | undefined;
+
+  return (entries, build) => {
     const isCurrent =
-      build?.entries.length === entries.length &&
-      build.entries.every(
+      current?.entries.length === entries.length &&
+      current.entries.every(
         (entry, index) =>
           entry.route === entries[index]?.route &&
           entry.method === entries[index]?.method &&
           entry.handler === entries[index]?.handler,
       );
-    if (!build || !isCurrent) {
-      const path = event.url.pathname;
-      const body = generateOpenAPIDocument(entries, generatorConfig).then(
-        ({ document, diagnostics }) => {
-          if (onDiagnostics) onDiagnostics(diagnostics);
-          else {
-            const logged = diagnostics.filter(({ severity }) => severity !== "info");
-            const count = `${logged.length} diagnostic${logged.length === 1 ? "" : "s"}`;
-            if (logged.length > 0) {
-              console.warn(`[openapi] ${count} in ${path}:\n${formatDiagnostics(logged)}`);
-            }
-          }
+    if (current && isCurrent) return current.body;
 
-          return JSON.stringify(document);
-        },
-      );
-      const started: Build = { entries, body };
-      body.catch(() => {
-        if (builds.get(app) === started) builds.delete(app);
-      });
-      builds.set(app, started);
-      build = started;
-    }
-
-    return build.body.then((body) => {
-      event.res.headers.set("content-type", "application/json;charset=UTF-8");
-      if (!event.res.headers.has("cache-control")) {
-        event.res.headers.set("cache-control", "no-cache");
-      }
-
-      return body;
+    const started = { entries, body: build(entries) };
+    started.body.catch(() => {
+      if (current === started) current = undefined;
     });
-  });
+    current = started;
+
+    return started.body;
+  };
+}
+
+/**
+ * Sets the headers of a JSON document response: its `content-type`, and `cache-control: no-cache` unless a middleware set another.
+ *
+ * @internal
+ * @example
+ * setDocumentHeaders(event);
+ */
+export function setDocumentHeaders(event: H3Event): void {
+  event.res.headers.set("content-type", "application/json;charset=UTF-8");
+  if (!event.res.headers.has("cache-control")) event.res.headers.set("cache-control", "no-cache");
 }
 
 /**
@@ -95,12 +129,3 @@ export function getRouteEntries(app: H3Core): OpenAPIRouteEntry[] {
     route === undefined ? [] : [{ route, method, handler }],
   );
 }
-
-// #region internal
-
-interface Build {
-  readonly entries: OpenAPIRouteEntry[];
-  readonly body: Promise<string>;
-}
-
-// #endregion
