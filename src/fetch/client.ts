@@ -145,7 +145,7 @@ export interface FetchInstance {
 export type EndpointRouterParams = Readonly<Record<string, Stringable | undefined>>;
 
 /**
- * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules.
+ * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules. A `QUERY` body is sent as ofetch sends a `POST` one: a JSON value as JSON.
  *
  * A call with `routerParams` fills its path as a rou3 pattern, by the keys rou3 reads. Unnamed captures take `"0"`, `"1"` and so on, and a bare `**` takes `_` too. An optional param, segment or group whose params are all `undefined` is left out. Each filled segment is percent-encoded.
  *
@@ -348,9 +348,9 @@ export function createEndpointFetch<TRoutes = EndpointRoutes>(
   };
 
   const endpointFetch = async (path: string, init?: CallInit) =>
-    baseFetch(...resolveCall(path, init));
+    baseFetch(...resolveCall(path, serializeQueryBody(init, defaults)));
   endpointFetch.raw = async (path: string, init?: CallInit) =>
-    baseFetch.raw(...resolveCall(path, init));
+    baseFetch.raw(...resolveCall(path, serializeQueryBody(init, defaults)));
   endpointFetch.native = baseFetch.native;
 
   return endpointFetch as unknown as EndpointFetch<TRoutes>;
@@ -849,6 +849,60 @@ interface ClientKeys {
 }
 
 type CallInit = FetchOptions & { routerParams?: EndpointRouterParams };
+
+// TODO: drop once ofetch serializes a QUERY body as it does the body of a PATCH, POST, PUT or DELETE call
+/**
+ * The init of a QUERY call, its body sent as ofetch sends the body of a PATCH, POST, PUT or DELETE call: a JSON value as JSON (urlencoded under exactly `content-type: application/x-www-form-urlencoded`), labelled `application/json` and accepting it unless set, and a stream with `duplex: "half"` unless set. ofetch sends any other method's body untouched.
+ */
+function serializeQueryBody(
+  init: CallInit | undefined,
+  defaults: Pick<FetchOptions, "headers">,
+): CallInit | undefined {
+  if (!init?.body || init.method?.toUpperCase() !== "QUERY") return init;
+
+  const { body } = init;
+
+  if (isJSONSerializable(body)) {
+    // the call's headers over the defaults, as ofetch merges them
+    const headers = new Headers(defaults.headers);
+    for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
+    const contentType = headers.get("content-type");
+    const sent =
+      typeof body === "string"
+        ? body
+        : contentType === "application/x-www-form-urlencoded"
+          ? new URLSearchParams(body as Record<string, string>).toString()
+          : JSON.stringify(body);
+
+    if (!contentType) headers.set("content-type", "application/json");
+    if (!headers.has("accept")) headers.set("accept", "application/json");
+
+    return { ...init, headers, body: sent };
+  }
+
+  const isStream =
+    (typeof body === "object" && "pipeTo" in body && typeof body.pipeTo === "function") ||
+    typeof (body as { pipe?: unknown }).pipe === "function";
+
+  return isStream && !("duplex" in init) ? { ...init, duplex: "half" } : init;
+}
+
+/** Whether ofetch sends `value` as JSON under a method it serializes the body of, as its own check reads it. */
+function isJSONSerializable(value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return true;
+  }
+
+  if (typeof value !== "object" || value === null) return false;
+  if (Array.isArray(value)) return true;
+  if ((value as { buffer?: unknown }).buffer) return false;
+  if (value instanceof FormData || value instanceof URLSearchParams) return false;
+  return (
+    value.constructor?.name === "Object" ||
+    typeof (value as { toJSON?: unknown }).toJSON === "function"
+  );
+}
 
 function getCaptures(segments: readonly RouteSegment[]): RouteCapture[] {
   return segments.flat().filter((piece) => piece.kind === "capture");

@@ -296,7 +296,7 @@ describe("defineEndpoints", () => {
           },
         }),
         "/search": defineEndpoint({
-          method: "PUT",
+          method: "QUERY",
           validate: { body: z.object({ q: z.string() }) },
 
           handler: async (event) => [(await event.req.json()).q],
@@ -326,7 +326,7 @@ describe("defineEndpoints", () => {
         method: "POST",
         body: { title: "Bug" },
       });
-      const found = await client("/search", { method: "PUT", body: { q: "bug" } });
+      const found = await client("/search", { method: "QUERY", body: { q: "bug" } });
       const missing = await client.raw("/composed", {
         query: { limit: 1 },
         ignoreResponseError: true,

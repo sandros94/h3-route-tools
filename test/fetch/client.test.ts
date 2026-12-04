@@ -713,16 +713,30 @@ describe("createEndpointFetch", () => {
     });
   });
 
-  it("hands a QUERY body to fetch untouched, as ofetch does", async () => {
+  it("sends a QUERY body as ofetch sends a POST one, a stream with duplex", async () => {
+    const urlencoded = { "content-type": "application/x-www-form-urlencoded" };
+
     expect(await untypedFetch("/raw", { method: "QUERY", body: { q: "bug" } })).toEqual({
-      type: "text/plain;charset=UTF-8",
-      text: "[object Object]",
+      type: "application/json",
+      text: '{"q":"bug"}',
+    });
+    expect(await untypedFetch("/raw", { method: "QUERY", body: '{"q":"bug"}' })).toEqual({
+      type: "application/json",
+      text: '{"q":"bug"}',
     });
     expect(
-      await untypedFetch("/raw", { method: "QUERY", body: JSON.stringify({ q: "bug" }) }),
-    ).toEqual({
+      await untypedFetch("/raw", { method: "QUERY", body: { q: "bug" }, headers: urlencoded }),
+    ).toEqual({ type: "application/x-www-form-urlencoded", text: "q=bug" });
+    expect(
+      await untypedFetch("/raw", {
+        method: "QUERY",
+        body: new Blob(["x"]).stream(),
+        headers: { "content-type": "text/plain" },
+      }),
+    ).toEqual({ type: "text/plain", text: "x" });
+    expect(await untypedFetch("/raw", { method: "QUERY", body: 0 })).toEqual({
       type: "text/plain;charset=UTF-8",
-      text: '{"q":"bug"}',
+      text: "0",
     });
   });
 
@@ -1528,12 +1542,13 @@ describe("createEndpointFetch", () => {
       },
     );
 
-    it("hands a QUERY body to the instance untouched", async () => {
+    it("sends a QUERY body through the instance as JSON, as ofetch sends a POST one", async () => {
       expect(await untypedClient("/raw", { method: "QUERY", body: { q: "bug" } })).toEqual({
-        type: "text/plain;charset=UTF-8",
-        text: "[object Object]",
+        type: "application/json",
+        text: '{"q":"bug"}',
       });
       expect(lastSent().url).toBe("http://instance.test/raw");
+      expect(lastSent().headers.get("x-instance")).toBe("default");
     });
 
     it("merges its own defaults over the instance's, key by key as ofetch create does", async () => {
