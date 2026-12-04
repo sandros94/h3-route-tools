@@ -216,7 +216,7 @@ const issues = defineEndpoint({
 
 ## Typed client
 
-`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send. The request goes through ofetch as given.
+`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. A call is typed by the path it sends, a pattern's filled with its `routerParams`. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. A path with a hole (`` `/c/${id}` ``) is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, the options by all of them. `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send. The request goes through ofetch as given.
 
 ```ts
 import type { InferRoutes } from "h3-route-tools";

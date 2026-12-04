@@ -280,6 +280,10 @@ describe("createEndpointFetch", () => {
       ).toEqualTypeOf<IssueWire>();
       // @ts-expect-error routerParams are required on a pattern
       await apiFetch("/projects/:id/issues/:number");
+      await apiFetch("/projects/:id/issues/:number", {
+        // @ts-expect-error `other` is no param of the route
+        routerParams: { id: "web", number: 7, other: "x" },
+      });
     }),
   );
 
@@ -1092,14 +1096,16 @@ describe("createEndpointFetch", () => {
     });
 
     it(
-      "types a static record key by its operation, and a pattern call by the route it names",
+      "types a static record key by its operation, and a pattern call by the path it sends",
       typecheck(async () => {
         expectTypeOf(
           await precedenceFetch("/c/search", { method: "QUERY", body: { q: "bug" } }),
         ).toEqualTypeOf<IssueWire[]>();
         expectTypeOf(
-          await precedenceFetch("/c/:sku", { routerParams: { sku: "search" } }),
+          await precedenceFetch("/c/:sku", { routerParams: { sku: "mug" } }),
         ).toEqualTypeOf<"sku">();
+        // @ts-expect-error `/c/search` is sent, which answers GET with a 405
+        await precedenceFetch("/c/:sku", { routerParams: { sku: "search" } });
       }),
     );
 
@@ -1992,13 +1998,21 @@ describe("createEndpointFetch", () => {
     });
     const anySearch = defineEndpoint({ handler: () => "search" as const });
     const querySearch = defineEndpoint({ method: "QUERY", handler: () => "query" as const });
+    const termSearch = defineEndpoint({
+      method: "GET",
+      validate: { query: z.object({ term: z.string() }) },
+
+      handler: () => "term" as const,
+    });
     const itemFetch = createEndpointFetch<InferRoutes<{ "/items/:id/tags": typeof item }>>();
     const siblingFetch = createEndpointFetch<
       InferRoutes<{
         "/c/search": typeof anySearch;
         "/q/search": typeof querySearch;
+        "/t/search": typeof termSearch;
         "/c/:id": typeof namedItem;
         "/q/:id": typeof namedItem;
+        "/t/:id": typeof namedItem;
       }>
     >();
     const id: string = "a";
@@ -2014,17 +2028,31 @@ describe("createEndpointFetch", () => {
     );
 
     it(
-      "refuses a hole a static route may also be, of the method or of another one a record registers for every method",
+      "types a hole a static route may also be by every route it may reach, a pattern call's params included",
       typecheck(async () => {
-        // @ts-expect-error `${string}` may be `search`, which the method-less route answers
-        await siblingFetch(`/c/${id}`);
+        expectTypeOf(await siblingFetch(`/c/${id}`)).toEqualTypeOf<"search" | "item">();
+        expectTypeOf(await siblingFetch("/c/:id", { routerParams: { id } })).toEqualTypeOf<
+          "search" | "item"
+        >();
         expectTypeOf(await siblingFetch("/c/mug")).toEqualTypeOf<"item">();
         expectTypeOf(
-          await siblingFetch("/c/:id", { routerParams: { id } }),
+          await siblingFetch("/c/:id", { routerParams: { id: "mug" } }),
         ).toEqualTypeOf<"item">();
-        // @ts-expect-error `${string}` may be `search`, which answers GET with a 405
-        await siblingFetch(`/q/${id}`);
-        expectTypeOf(await siblingFetch("/q/mug")).toEqualTypeOf<"item">();
+        expectTypeOf(
+          await siblingFetch("/c/:id", { routerParams: { id: "search" } }),
+        ).toEqualTypeOf<"search">();
+      }),
+    );
+
+    it(
+      "leaves out a reached route answering the method with a 405, and asks the options of every other one",
+      typecheck(async () => {
+        expectTypeOf(await siblingFetch(`/q/${id}`)).toEqualTypeOf<"item">();
+        expectTypeOf(await siblingFetch(`/t/${id}`, { query: { term: "mug" } })).toEqualTypeOf<
+          "term" | "item"
+        >();
+        // @ts-expect-error `${string}` may be `search`, which requires its `term` query
+        await siblingFetch(`/t/${id}`);
       }),
     );
   });

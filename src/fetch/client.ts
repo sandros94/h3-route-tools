@@ -7,6 +7,7 @@ import type { Flat, ForbiddenMethod } from "../_internal/types.ts";
 import type { MethodName } from "../endpoint.ts";
 import type { UnhandledErrorWire } from "../wire.ts";
 import type {
+  FilledPath,
   IsResolved,
   Matches,
   OpaqueRoutes,
@@ -49,6 +50,8 @@ export type EndpointFetchResponse<Status, Data> = FetchResponse<Data> & {
 /**
  * A `$fetch` typed by a route map. Call it with a route path, as its rou3 pattern with `routerParams` or as a concrete path, then ofetch options. The route types `method`, `routerParams`, `query` and its alias `params`, `headers` and `body`.
  *
+ * A call is typed by the path it sends: a pattern filled with its `routerParams`, or a concrete path. A hole (`${string}`) in it is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, `query`, `headers` and `body` by all of them.
+ *
  * A body is typed per declared media type: a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types. Any other media type needs its lowercase `content-type` header. Headers the route does not declare are passed as sent.
  *
  * `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
@@ -65,19 +68,21 @@ export interface EndpointFetch<Routes> {
     M extends FetchMethodName = "GET",
     R extends ResponseType = "json",
     E extends boolean = false,
+    const P extends EndpointRouterParams = {},
   >(
     path: PathInput<Routes, Path, M>,
-    ...options: CallArgs<Routes, Path, M, R, E>
-  ): Promise<CallBody<ReachedOperation<Routes, Path, M>, M, R, E>>;
+    ...options: CallArgs<Routes, Path, M, R, E, P>
+  ): Promise<CallBody<ReachedOperation<Routes, SentPath<Routes, Path, M, P>, M>, M, R, E>>;
   raw<
     Path extends string,
     M extends FetchMethodName = "GET",
     R extends ResponseType = "json",
     E extends boolean = false,
+    const P extends EndpointRouterParams = {},
   >(
     path: PathInput<Routes, Path, M>,
-    ...options: CallArgs<Routes, Path, M, R, E>
-  ): Promise<CallResponse<ReachedOperation<Routes, Path, M>, M, R, E>>;
+    ...options: CallArgs<Routes, Path, M, R, E, P>
+  ): Promise<CallResponse<ReachedOperation<Routes, SentPath<Routes, Path, M, P>, M>, M, R, E>>;
   native: typeof fetch;
 }
 
@@ -339,30 +344,24 @@ export interface Stringable {
 // #region internal
 
 /**
- * The path of a call: a route path, or a concrete path some route matches, refused with a message when it holds a query or a fragment, when the route a `M` request reaches may or may not match it, or when a hole of its type (`${string}`) may also be a static segment of another route.
+ * The path of a call: a route path, or a concrete path some route matches, refused with a message when it holds a query or a fragment, or when the route a `M` request reaches may or may not match it.
  */
 type PathInput<Routes, Path extends string, M> = Path extends keyof Routes
   ? Path
   : Path extends `${string}${"?" | "#"}${string}`
     ? `${Path} holds a query or a fragment: pass the query as \`query\``
-    : PathMatches<Routes, Path> extends infer List
-      ? List extends []
-        ? keyof Routes & string
-        : BlockingRoutes<Routes, List, LookupMethods<Upper<M>>> extends infer Route extends string
-          ? [Route] extends [never]
-            ? HoleRoutes<Routes, Path, LookupMethods<Upper<M>>> extends infer Hole extends string
-              ? [Hole] extends [never]
-                ? Path
-                : `'${Path}' may also reach '${Hole}': call the route with routerParams`
-              : Path
-            : `'${Path}' may or may not match '${Route}': call the route with routerParams`
-          : Path
-      : never;
+    : [MatchedVariants<Routes, Path>] extends [never]
+      ? keyof Routes & string
+      : BlockedRoutes<Routes, Path, M> extends infer Route extends string
+        ? [Route] extends [never]
+          ? Path
+          : `'${Path}' may or may not match '${Route}': call the route with routerParams`
+        : Path;
 
-type CallArgs<Routes, Path extends string, M, R, E> =
-  {} extends CallOptions<Routes, Path, M, R, E>
-    ? [options?: CallOptions<Routes, Path, M, R, E>]
-    : [options: CallOptions<Routes, Path, M, R, E>];
+type CallArgs<Routes, Path extends string, M, R, E, P> =
+  {} extends CallOptions<Routes, Path, M, R, E, {}>
+    ? [options?: CallOptions<Routes, Path, M, R, E, P>]
+    : [options: CallOptions<Routes, Path, M, R, E, P>];
 
 type CallOptions<
   Routes,
@@ -370,11 +369,15 @@ type CallOptions<
   M,
   R,
   E,
-  Route = ReachedRoute<Routes, Path, Upper<M>>,
+  P,
+  Sent extends string = SentPath<Routes, Path, M, P>,
+  Reached = ReachedRoutes<Routes, Sent, Upper<M>>,
 > = Omit<FetchOptions, "method" | "params" | "query" | "headers" | "body" | Typing> &
-  ([Route] extends [never]
-    ? UnmatchedOptions<Routes, Path, M>
-    : RouteOptions<OperationAt<Routes, Route, M>, Route, Path, M>) & {
+  ParamsOption<Routes, Path, M, P> &
+  ([Reached] extends [never]
+    ? UnmatchedOptions<Routes, Sent, M>
+    : (Upper<M> extends "GET" ? { method?: M } : { method: M }) &
+        Flat<ReachedOptions<Routes, Reached, M>>) & {
     responseType?: R;
     ignoreResponseError?: E;
   };
@@ -382,31 +385,56 @@ type CallOptions<
 /**
  * The options of a call reaching no operation: ofetch's own for a path no route matches or one a route may or may not match, which {@link PathInput} refuses, else a `method` the path answers.
  */
-type UnmatchedOptions<Routes, Path extends string, M> =
-  PathMatches<Routes, Path> extends infer List extends unknown[]
-    ? List extends []
-      ? LooseOptions
-      : [BlockingRoutes<Routes, List, LookupMethods<Upper<M>>>] extends [never]
-        ? MethodsAt<Routes, Path> extends infer Answered extends string
-          ? { method: Answered | Lowercase<Answered> }
-          : never
-        : LooseOptions
-    : never;
+type UnmatchedOptions<Routes, Path extends string, M> = [MatchedVariants<Routes, Path>] extends [
+  never,
+]
+  ? LooseOptions
+  : [BlockedRoutes<Routes, Path, M>] extends [never]
+    ? MethodsAt<Routes, Path> extends infer Answered extends string
+      ? { method: Answered | Lowercase<Answered> }
+      : never
+    : LooseOptions;
 
 type LooseOptions = Pick<FetchOptions, "method" | "query" | "params" | "headers" | "body">;
 
-type RouteOptions<Op, Route, Path, M> = (Upper<M> extends "GET" ? { method?: M } : { method: M }) &
-  Flat<ParamsOption<Op, Route, Path> & QueryOption<Part<Op, "query">> & BodyOption<Op, M>>;
-
-// A call names the route itself, not a concrete path the route's pattern also fits as a type
-type ParamsOption<Op, Route, Path> = [Route, Path] extends [Path, Route]
-  ? [keyof Part<Op, "params">] extends [never]
+/**
+ * The `routerParams` of a call: those of the route a pattern call names when it answers `M`, none for a concrete path. `P`, the params the call passes, fills the path it sends.
+ */
+type ParamsOption<Routes, Path, M, P> = [OperationAt<Routes, Path, M>] extends [never]
+  ? { routerParams?: never }
+  : [keyof RouteParams<Routes, Path, M>] extends [never]
     ? // a route path rou3 reads syntax from, which a call fills with `routerParams`, an empty one included
       Path extends `${string}${":" | "*" | "(" | "{" | "\\"}${string}`
       ? { routerParams: {} }
       : { routerParams?: never }
-    : { routerParams: Part<Op, "params"> }
-  : { routerParams?: never };
+    : {
+        routerParams: P &
+          RouteParams<Routes, Path, M> &
+          UnknownParams<NoInfer<P>, RouteParams<Routes, Path, M>>;
+      };
+
+type RouteParams<Routes, Path, M> = Part<OperationAt<Routes, Path, M>, "params">;
+
+/** The params a call passes that the route does not take, `never` each. A numeric key is the same param as its text. */
+type UnknownParams<P, Params> = {
+  [
+    K in keyof P as `${K & (string | number)}` extends `${keyof Params & (string | number)}`
+      ? never
+      : K
+  ]: never;
+};
+
+/** The `query`, `body` and `headers` of a call, which satisfy every route it may reach. */
+type ReachedOptions<Routes, Reached, M> = (
+  Reached extends unknown
+    ? (
+        options: QueryOption<Part<OperationAt<Routes, Reached, M>, "query">> &
+          BodyOption<OperationAt<Routes, Reached, M>, M>,
+      ) => void
+    : never
+) extends (options: infer Options) => void
+  ? Options
+  : never;
 
 /** The `query` of a call, and ofetch's `params`, its alias, typed alike but optional. */
 type QueryOption<V> = (unknown extends V
@@ -470,14 +498,20 @@ type OperationAt<Routes, Route, M> = Route extends keyof Routes
 
 type ReachedOperation<Routes, Path extends string, M> = OperationAt<
   Routes,
-  ReachedRoute<Routes, Path, Upper<M>>,
+  ReachedRoutes<Routes, Path, Upper<M>>,
   M
 >;
 
 type Upper<M> = Uppercase<M & string>;
 
-/** The body of each received status, `unknown` for a route declaring no success. */
-type CallBody<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extends [never]
+/** The body of each received status of every operation a call may reach, `unknown` for one declaring no success. */
+type CallBody<Op, M, R extends ResponseType, E> = [Op] extends [never]
+  ? OperationBody<Op, M, R, E>
+  : Op extends unknown
+    ? OperationBody<Op, M, R, E>
+    : never;
+
+type OperationBody<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extends [never]
   ? Upper<M> extends "HEAD"
     ? undefined
     : unknown
@@ -485,8 +519,14 @@ type CallBody<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extend
       [S in ReceivedStatus<Op, E>]: StatusBody<S, Responses<Op, E>[S], M, R>;
     }[ReceivedStatus<Op, E>];
 
-type CallResponse<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extends [never]
-  ? EndpointFetchResponse<number, CallBody<Op, M, R, E>>
+type CallResponse<Op, M, R extends ResponseType, E> = [Op] extends [never]
+  ? OperationResponse<Op, M, R, E>
+  : Op extends unknown
+    ? OperationResponse<Op, M, R, E>
+    : never;
+
+type OperationResponse<Op, M, R extends ResponseType, E> = [ReceivedStatus<Op, E>] extends [never]
+  ? EndpointFetchResponse<number, OperationBody<Op, M, R, E>>
   : [Extract<keyof Responses<Op, E>, RedirectStatus>] extends [never]
     ? {
         [S in ReceivedStatus<Op, E>]: EndpointFetchResponse<
@@ -634,33 +674,71 @@ type PathMatches<Routes, Path extends string> = Originals<
 
 type Originals<Routes, List> = { [I in keyof List]: NodeRoutes<Routes, List[I]> };
 
-/** The routes a request for one of `Methods` may reach through a hole of `Path` instead. */
-type HoleRoutes<Routes, Path extends string, Methods> = ReachingRoutes<
-  Routes,
-  NodeRoutes<Routes, HoleNodes<ClientTree<Routes>, Segments<Path>>>,
-  Methods
->;
+/**
+ * The path a call sends: a pattern call's route filled with its params, see {@link FilledPath}, else the path itself. A pattern call keeps its route when the filled path may or may not match another one.
+ */
+type SentPath<Routes, Path extends string, M, P> = Path extends keyof Routes
+  ? FilledPath<Path, P> extends infer Filled extends string
+    ? [BlockedRoutes<Routes, Filled, M>] extends [never]
+      ? Filled
+      : Path
+    : Path
+  : Path;
+
+/** The routes a `Method` request for any concrete path `Path` stands for reaches, see {@link PathVariants}. */
+type ReachedRoutes<Routes, Path extends string, Method> = Path extends keyof Routes
+  ? ReachedRoute<Routes, Path, Method>
+  : PathVariants<Routes, Path> extends infer Variants
+    ? Variants extends [infer Variant extends string]
+      ? ReachedRoute<Routes, Variant, Method>
+      : never
+    : never;
+
+/** The variants of {@link PathVariants} some route matches. */
+type MatchedVariants<Routes, Path extends string> =
+  PathVariants<Routes, Path> extends infer Variants
+    ? Variants extends [infer Variant extends string]
+      ? PathMatches<Routes, Variant> extends []
+        ? never
+        : Variant
+      : never
+    : never;
+
+/** The routes some variant of {@link PathVariants} may or may not match, see {@link BlockingRoutes}. */
+type BlockedRoutes<Routes, Path extends string, M> =
+  PathVariants<Routes, Path> extends infer Variants
+    ? Variants extends [infer Variant extends string]
+      ? BlockingRoutes<Routes, PathMatches<Routes, Variant>, LookupMethods<Upper<M>>>
+      : never
+    : never;
 
 /**
- * The route nodes of the static segments a segment type with holes may also be, under the nodes the path matches, as rou3 tries a static node before the dynamic one.
+ * The paths rou3 tells apart for a path with holes (`${string}`), each in a tuple, since a union would fold a static path into the one with the hole: the path itself, for a hole no static segment is, and the path with a hole as each static segment it may be, which rou3 tries before the dynamic one.
  */
-type HoleNodes<Node, Segs> = Segs extends [infer Head extends string, ...infer Rest]
-  ? // a segment type with holes (`${string}`), not one holding a single string
-    | ({} extends Record<Head, 1>
+type PathVariants<Routes, Path extends string> = Path extends unknown
+  ? [Path] | HoleFills<ClientTree<Routes>, Segments<Path>, "">
+  : never;
+
+type HoleFills<Node, Segs, Prefix extends string> = Segs extends [
+  infer Head extends string,
+  ...infer Rest,
+]
+  ? | ({} extends Record<Head, 1>
         ? {
-            [K in keyof Node]: K extends `/${infer S}`
-              ? S extends Head
-                ? Matches<Node[K], Rest, ClientKeys>[number]
+            [K in keyof Node]: K extends `/${infer Segment}`
+              ? Segment extends Head
+                ? HoleFills<Node[K], Rest, `${Prefix}/${Segment}`>
                 : never
               : never;
           }[keyof Node]
-        : never)
-    | (`/${Head}` extends keyof Node ? HoleNodes<Node[`/${Head}`], Rest> : never)
-    | (":" extends keyof Node ? HoleNodes<Node[":"], Rest> : never)
-  : never;
+        : `/${Head}` extends keyof Node
+          ? HoleFills<Node[`/${Head}`], Rest, `${Prefix}/${Head}`>
+          : never)
+    | (":" extends keyof Node ? HoleFills<Node[":"], Rest, `${Prefix}/${Head}`> : never)
+  : [Prefix extends "" ? "/" : Prefix];
 
 type MethodsAt<Routes, Path extends string> = {
-  [M in Exclude<HTTPMethod, ForbiddenMethod>]: [ReachedRoute<Routes, Path, M>] extends [never]
+  [M in Exclude<HTTPMethod, ForbiddenMethod>]: [ReachedRoutes<Routes, Path, M>] extends [never]
     ? never
     : M;
 }[Exclude<HTTPMethod, ForbiddenMethod>];

@@ -191,7 +191,70 @@ export type IsResolved<Status> = Status extends "default"
     ? true
     : false;
 
+/**
+ * The path a call of a route pattern sends, each `:name` segment filled with its param: a literal value as sent, a value of a wider type (`string`, `number`) as a hole (`${string}`), and a literal that encoding changes as a segment no static one matches. The pattern itself when it holds other syntax or misses a param.
+ *
+ * @example
+ * type Sent = FilledPath<"/c/:sku", { sku: "mug" }>; // "/c/mug"
+ */
+export type FilledPath<Path extends string, Params> = [
+  FilledSegments<Segments<Path>, Params>,
+] extends [never]
+  ? Path
+  : Rooted<FilledSegments<Segments<Path>, Params>>;
+
 // #region internal
+
+type FilledSegments<Segs, Params> = Segs extends [infer Head extends string, ...infer Rest]
+  ? `/${FilledSegment<Head, Params>}${FilledSegments<Rest, Params>}`
+  : "";
+
+type FilledSegment<Segment extends string, Params> = Segment extends `:${infer Name}`
+  ? IsName<Name> extends true
+    ? Name extends keyof Params
+      ? ParamSegment<Exclude<Params[Name], undefined>, Name>
+      : never
+    : never
+  : Segment extends `${string}${SyntaxChar}${string}`
+    ? never
+    : Segment;
+
+/** A param value as the segment it fills: `encodeURIComponent` keeps a literal free of `EncodedChar` as is. */
+type ParamSegment<Value, Name extends string> = Value extends string | number | bigint | boolean
+  ? string extends Value
+    ? string
+    : number extends Value
+      ? `${number}`
+      : `${Value}` extends `${string}${EncodedChar}${string}`
+        ? `:${Name}`
+        : `${Value}`
+  : string;
+
+type EncodedChar =
+  | " "
+  | '"'
+  | "#"
+  | "$"
+  | "%"
+  | "&"
+  | "+"
+  | ","
+  | "/"
+  | ":"
+  | ";"
+  | "<"
+  | "="
+  | ">"
+  | "?"
+  | "@"
+  | "["
+  | "\\"
+  | "]"
+  | "^"
+  | "`"
+  | "{"
+  | "|"
+  | "}";
 
 /**
  * The routes of a route map whose rou3 nodes differ from their path, keyed by the paths of those nodes, see {@link RouteNodes}. Routes sharing a node share its key.
