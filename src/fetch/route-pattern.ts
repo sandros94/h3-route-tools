@@ -147,24 +147,156 @@ export function parseRoute(route: string): ParsedRoute {
     index ? [{ is: "slash" } as const, ...segment] : segment,
   );
 
-  const tokenRoutes = expandGroups(resolved).flatMap((variant) =>
-    expandModifiers(splitRoute(variant)),
-  );
-  const variants = tokenRoutes.map((segments) => {
-    const numbering = { skipped: 0 };
+  // The routes of the `{...}` groups, each split into segments, trailing empty ones dropped, a `**` with more in its segment read as a `*`, then the routes of its `?`, `+` and `*` modifiers
+  const tokenRoutes: Token[][][] = [];
+  for (const groupRoute of expandGroups(resolved)) {
+    const segments = splitSegments(
+      groupRoute[0]?.is === "slash" ? groupRoute : [{ is: "slash" }, ...groupRoute],
+    ).slice(1);
+    while (segments.at(-1)?.length === 0) segments.pop();
+    for (const [index, segment] of segments.entries()) {
+      const [first, second] = segment;
+      if (first?.is !== "star" || !first.double || second === undefined) continue;
+      segments[index] =
+        second.is === "param" && segment.length === 2
+          ? [{ is: "rest", key: second.key, unnumbered: true }]
+          : [{ ...first, double: false }, ...segment.slice(1)];
+    }
+    tokenRoutes.push(...expandModifiers(segments));
+  }
 
-    return segments.map((segment, index) =>
-      toRouteSegment(segment, { numbering, isLast: index === segments.length - 1 }),
-    );
-  });
+  // Each segment read, its unnamed captures numbered over the pattern, a `**` taking a `:name` aside. A whole-segment catch-all may match no segment when it is a bare `**`, or a `*` ending the route
+  const variants: RouteSegment[][] = [];
+  for (const segments of tokenRoutes) {
+    const numbering = { skipped: 0 };
+    const toKey = (key: number | string) => ({
+      key: String(typeof key === "number" ? key - numbering.skipped : key),
+      named: typeof key === "string",
+    });
+    const variant: RouteSegment[] = [];
+    for (const [index, tokens] of segments.entries()) {
+      const [onlyToken] = tokens;
+      if (tokens.length === 1 && onlyToken?.is === "star") {
+        variant.push([
+          {
+            kind: "capture",
+            ...toKey(onlyToken.key),
+            ...(onlyToken.double && { alias: "_" as const }),
+            multi: true,
+            optional: onlyToken.double || index === segments.length - 1,
+            segment: true,
+          },
+        ]);
+        continue;
+      }
+
+      const pieces: RoutePiece[] = [];
+      let text = "";
+      const pushCapture = (piece: Omit<RouteCapture, "kind" | "segment">) => {
+        if (text) pieces.push({ kind: "text", text });
+        text = "";
+        pieces.push({ kind: "capture", segment: tokens.length === 1, ...piece });
+      };
+      for (const token of tokens) {
+        if (token.is === "text") text += token.text;
+        else if (token.is === "rest") {
+          if (token.unnumbered) numbering.skipped++;
+          pushCapture({ key: token.key, named: true, multi: true, optional: false });
+        } else if (token.is === "star") {
+          pushCapture({ ...toKey(token.key), multi: true, optional: false });
+        } else if (token.is === "group") {
+          pushCapture({
+            ...toKey(token.key),
+            multi: false,
+            optional: false,
+            pattern: token.pattern,
+          });
+        } else if (token.is === "param") {
+          pushCapture({
+            key: token.key,
+            named: true,
+            multi: false,
+            optional: token.modifier === "?",
+            ...(token.pattern !== undefined && { pattern: token.pattern }),
+          });
+        }
+      }
+      if (text) pieces.push({ kind: "text", text });
+      variant.push(pieces);
+    }
+    variants.push(variant);
+  }
+
+  // Each variant read at the nodes rou3 inserts it at, in the keys of its `routeNodeKeys`
   for (const variant of variants) {
-    const missingKey = toNodeKeys(variant).find((key) => !addedKeys.has(key));
+    const keys = [""];
+    const appendToKeys = (part: string) => {
+      for (const [index, key] of keys.entries()) keys[index] = `${key}/${part}`;
+    };
+    for (const pieces of variant) {
+      const [onlyPiece] = pieces;
+      const multiIndex = pieces.findIndex((piece) => piece.kind === "capture" && piece.multi);
+      if (pieces.every((piece) => piece.kind === "text")) {
+        const text = pieces.map((piece) => (piece as { text: string }).text).join("");
+        appendToKeys(encodeLiteral(text).replace(/[\\:(){}*]/g, "\\$&"));
+      } else if (onlyPiece?.kind === "capture" && onlyPiece.segment) {
+        appendToKeys(onlyPiece.multi ? "**" : ":");
+      } else if (multiIndex < 0) appendToKeys(":");
+      else if (multiIndex === 0) appendToKeys("**/:");
+      else {
+        // a `*` after text of its segment is also read within the segment
+        const withinKeys = keys.map((key) => `${key}/:`);
+        appendToKeys(multiIndex === pieces.length - 1 ? ":/**" : ":/**/:");
+        keys.push(...withinKeys);
+      }
+    }
+    const missingKey = keys
+      .map((key) => {
+        let paramIndex = 0;
+
+        return key.replace(/(?<=\/):(?=\/|$)/g, () => `:_${paramIndex++}`) || "/";
+      })
+      .find((key) => !addedKeys.has(key));
     if (missingKey !== undefined) {
       throw new TypeError(`'${route}' is read at '${missingKey}', which rou3 does not add it at`);
     }
   }
 
-  return { variants, routes: tokenRoutes.map(toPattern) };
+  // The pattern of each route read, as rou3 reads it back
+  const routes = tokenRoutes.map((segments) => {
+    const patterns = segments.map((tokens) => {
+      let pattern = "";
+      let previous: Token | undefined;
+      for (const token of tokens) {
+        const isAfterBareParam =
+          previous?.is === "param" && previous.pattern === undefined && !previous.modifier;
+        if (token.is === "text") {
+          pattern +=
+            /[\\:(){}*?+.%]/.test(token.text) ||
+            (isAfterBareParam && /[\w$\x80-￼]/.test(token.text))
+              ? `\\${token.text}`
+              : token.text;
+        } else if (token.is === "rest") pattern += `**:${token.key}`;
+        else if (token.is === "param") {
+          pattern += `${isAfterBareParam ? "{}" : ""}:${token.key}${token.pattern === undefined ? "" : `(${token.pattern})`}${token.modifier ?? ""}`;
+        } else if (token.is === "group")
+          pattern += `${isAfterBareParam ? "{}" : ""}(${token.pattern})`;
+        else if (token.is !== "star") continue;
+        else if (typeof token.key === "string") pattern += `:${token.key}(.*)`;
+        else if (tokens.length === 1) pattern += token.double ? "**" : "*";
+        else
+          pattern +=
+            previous && previous.is !== "text" ? `${isAfterBareParam ? "{}" : ""}(.*)` : "*";
+        previous = token;
+      }
+
+      return pattern;
+    });
+
+    return `/${patterns.join("/")}`;
+  });
+
+  return { variants, routes };
 }
 
 /**
@@ -232,24 +364,6 @@ function expandGroups(tokens: readonly Token[]): (readonly Token[])[] {
   return isOptional ? [...withGroup, ...expandGroups([...before, ...after])] : withGroup;
 }
 
-/** The segments of a route without groups: trailing empty ones dropped, a `**` with more in its segment read as a `*`. */
-function splitRoute(tokens: readonly Token[]): Token[][] {
-  const segments = splitSegments(
-    tokens[0]?.is === "slash" ? tokens : [{ is: "slash" }, ...tokens],
-  ).slice(1);
-  while (segments.at(-1)?.length === 0) segments.pop();
-
-  return segments.map((segment) => {
-    const [first, second] = segment;
-    if (first?.is !== "star" || !first.double || second === undefined) return segment;
-    if (second.is === "param" && segment.length === 2) {
-      return [{ is: "rest", key: second.key, unnumbered: true }];
-    }
-
-    return [{ ...first, double: false }, ...segment.slice(1)];
-  });
-}
-
 /** The routes of the `?`, `+` and `*` modifiers, the first param kept first. */
 function expandModifiers(segments: readonly Token[][]): Token[][][] {
   for (const [index, segment] of segments.entries()) {
@@ -278,132 +392,6 @@ function expandModifiers(segments: readonly Token[][]): Token[][][] {
   }
 
   return [segments.map((segment) => [...segment])];
-}
-
-/**
- * Reads a segment, numbering its unnamed captures over the pattern, a `**` taking a `:name` aside. A whole-segment catch-all may match no segment when it is a bare `**`, or a `*` ending the route.
- */
-function toRouteSegment(
-  tokens: readonly Token[],
-  { numbering, isLast }: { numbering: { skipped: number }; isLast: boolean },
-): RouteSegment {
-  const toKey = (key: number | string) => ({
-    key: String(typeof key === "number" ? key - numbering.skipped : key),
-    named: typeof key === "string",
-  });
-
-  const [onlyToken] = tokens;
-  if (tokens.length === 1 && onlyToken?.is === "star") {
-    return [
-      {
-        kind: "capture",
-        ...toKey(onlyToken.key),
-        ...(onlyToken.double && { alias: "_" as const }),
-        multi: true,
-        optional: onlyToken.double || isLast,
-        segment: true,
-      },
-    ];
-  }
-
-  const pieces: RoutePiece[] = [];
-  let text = "";
-  const pushCapture = (piece: Omit<RouteCapture, "kind" | "segment">) => {
-    if (text) pieces.push({ kind: "text", text });
-    text = "";
-    pieces.push({ kind: "capture", segment: tokens.length === 1, ...piece });
-  };
-  for (const token of tokens) {
-    if (token.is === "text") text += token.text;
-    else if (token.is === "rest") {
-      if (token.unnumbered) numbering.skipped++;
-      pushCapture({ key: token.key, named: true, multi: true, optional: false });
-    } else if (token.is === "star") {
-      pushCapture({ ...toKey(token.key), multi: true, optional: false });
-    } else if (token.is === "group") {
-      pushCapture({
-        ...toKey(token.key),
-        multi: false,
-        optional: false,
-        pattern: token.pattern,
-      });
-    } else if (token.is === "param") {
-      pushCapture({
-        key: token.key,
-        named: true,
-        multi: false,
-        optional: token.modifier === "?",
-        ...(token.pattern !== undefined && { pattern: token.pattern }),
-      });
-    }
-  }
-  if (text) pieces.push({ kind: "text", text });
-
-  return pieces;
-}
-
-/** The pattern of a route read, as rou3 reads it back. */
-function toPattern(segments: readonly Token[][]): string {
-  const patterns = segments.map((tokens) => {
-    let pattern = "";
-    let previous: Token | undefined;
-    for (const token of tokens) {
-      const isAfterBareParam =
-        previous?.is === "param" && previous.pattern === undefined && !previous.modifier;
-      if (token.is === "text") {
-        pattern +=
-          /[\\:(){}*?+.%]/.test(token.text) || (isAfterBareParam && /[\w$\x80-￼]/.test(token.text))
-            ? `\\${token.text}`
-            : token.text;
-      } else if (token.is === "rest") pattern += `**:${token.key}`;
-      else if (token.is === "param") {
-        pattern += `${isAfterBareParam ? "{}" : ""}:${token.key}${token.pattern === undefined ? "" : `(${token.pattern})`}${token.modifier ?? ""}`;
-      } else if (token.is === "group")
-        pattern += `${isAfterBareParam ? "{}" : ""}(${token.pattern})`;
-      else if (token.is !== "star") continue;
-      else if (typeof token.key === "string") pattern += `:${token.key}(.*)`;
-      else if (tokens.length === 1) pattern += token.double ? "**" : "*";
-      else
-        pattern += previous && previous.is !== "text" ? `${isAfterBareParam ? "{}" : ""}(.*)` : "*";
-      previous = token;
-    }
-
-    return pattern;
-  });
-
-  return `/${patterns.join("/")}`;
-}
-
-/** The nodes rou3 inserts a route read at, in the keys of its `routeNodeKeys`. */
-function toNodeKeys(segments: readonly RouteSegment[]): string[] {
-  const keys = [""];
-  const appendToKeys = (part: string) => {
-    for (const [index, key] of keys.entries()) keys[index] = `${key}/${part}`;
-  };
-
-  for (const pieces of segments) {
-    const [onlyPiece] = pieces;
-    const multiIndex = pieces.findIndex((piece) => piece.kind === "capture" && piece.multi);
-    if (pieces.every((piece) => piece.kind === "text")) {
-      const text = pieces.map((piece) => (piece as { text: string }).text).join("");
-      appendToKeys(encodeLiteral(text).replace(/[\\:(){}*]/g, "\\$&"));
-    } else if (onlyPiece?.kind === "capture" && onlyPiece.segment) {
-      appendToKeys(onlyPiece.multi ? "**" : ":");
-    } else if (multiIndex < 0) appendToKeys(":");
-    else if (multiIndex === 0) appendToKeys("**/:");
-    else {
-      // a `*` after text of its segment is also read within the segment
-      const withinKeys = keys.map((key) => `${key}/:`);
-      appendToKeys(multiIndex === pieces.length - 1 ? ":/**" : ":/**/:");
-      keys.push(...withinKeys);
-    }
-  }
-
-  return keys.map((key) => {
-    let paramIndex = 0;
-
-    return key.replace(/(?<=\/):(?=\/|$)/g, () => `:_${paramIndex++}`) || "/";
-  });
 }
 
 function splitSegments(tokens: readonly Token[]): Token[][] {

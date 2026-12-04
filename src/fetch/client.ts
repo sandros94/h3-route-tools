@@ -177,7 +177,133 @@ export function createEndpointFetch<Routes = EndpointRoutes>(
       );
     }
 
-    return [routerParams ? fillParams(path, { params: routerParams }) : path, init] as const;
+    if (!routerParams) return [path, init] as const;
+
+    const router = createRouter<true>();
+    try {
+      addRoute(router, "", path, true);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new TypeError(`Invalid route pattern '${path}': ${reason}`, { cause: error });
+    }
+
+    // the shortest route of the pattern holding every param given and needing none missing, as its variants come fullest first
+    const { variants } = parseRoute(path);
+    const givenKeys = new Set(
+      variants
+        .flatMap(getCaptures)
+        .flatMap((capture) => (isParamGiven(capture, routerParams) ? [capture.key] : [])),
+    );
+    const holdingVariants = variants.filter((segments) => {
+      const keys = new Set(getCaptures(segments).map((capture) => capture.key));
+
+      return [...givenKeys].every((key) => keys.has(key));
+    });
+    const variant = holdingVariants.findLast((segments) =>
+      getCaptures(segments).every(
+        (capture) => capture.optional || isParamGiven(capture, routerParams),
+      ),
+    );
+    if (!variant) {
+      const missing = getCaptures(holdingVariants[0] ?? variants[0]!).find(
+        (capture) => !capture.optional && !isParamGiven(capture, routerParams),
+      );
+      throw new TypeError(
+        missing
+          ? `Missing param '${missing.key}' for '${path}'`
+          : `Invalid params for '${path}': no path of it holds ${[...givenKeys].join(", ")} together`,
+      );
+    }
+
+    // Each capture filled with its own param or its `_` alias, encoded, a segment of an absent optional capture left out
+    const filled = new Map<string, string>();
+    const segments: string[] = [];
+    for (const pieces of variant) {
+      let segment: string | undefined = "";
+      for (const piece of pieces) {
+        if (piece.kind === "text") {
+          segment += encodeLiteral(piece.text);
+          continue;
+        }
+
+        const keyedValue = getOwnParam(routerParams, piece.key);
+        const aliasValue = piece.alias ? getOwnParam(routerParams, piece.alias) : undefined;
+        for (const [key, given] of [
+          [piece.key, keyedValue],
+          ["_", aliasValue],
+        ] as const) {
+          if (given === null) {
+            throw new TypeError(
+              `Invalid param '${key}' for '${path}': null is not a param value, leave an optional param out with undefined`,
+            );
+          }
+        }
+        if (
+          keyedValue !== undefined &&
+          aliasValue !== undefined &&
+          String(keyedValue) !== String(aliasValue)
+        ) {
+          throw new TypeError(
+            `Invalid param '_' for '${path}': it is the alias of '${piece.key}', which it differs from`,
+          );
+        }
+        const value = keyedValue ?? aliasValue;
+        if (value === undefined) {
+          if (piece.segment) {
+            segment = undefined;
+            break;
+          }
+          continue;
+        }
+
+        const parts = piece.multi ? String(value).split("/") : [String(value)];
+        const unsafePart = parts.find((part) => UNSAFE_SEGMENTS.has(part));
+        if (unsafePart !== undefined) {
+          throw new TypeError(
+            `Invalid param '${piece.key}' for '${path}': ${JSON.stringify(unsafePart)} is an empty or dot segment`,
+          );
+        }
+        const separatedPart = parts.find((part) => SEPARATOR.test(part));
+        if (separatedPart !== undefined) {
+          throw new TypeError(
+            `Invalid param '${piece.key}' for '${path}': ${JSON.stringify(separatedPart)} holds a path separator, which a segment cannot carry`,
+          );
+        }
+        const encoded = parts.map(encodeURIComponent).join("/");
+        filled.set(piece.key, encoded);
+        segment += encoded;
+      }
+      if (segment !== undefined) segments.push(segment);
+    }
+    const filledPath = `/${segments.join("/")}`;
+    // URL parsing resolves a dot segment the route's own text leaves alone, as in `/a/.:x?`
+    const dotSegment = segments.find((segment) => DOT_SEGMENT.test(segment));
+    if (dotSegment !== undefined) {
+      throw new TypeError(
+        `Invalid params for '${path}': '${filledPath}' holds the dot segment ${JSON.stringify(dotSegment)}, which URL parsing resolves away`,
+      );
+    }
+
+    const match = findRoute(router, "", filledPath);
+    if (!match) {
+      throw new TypeError(`Invalid params for '${path}': '${filledPath}' does not match it`);
+    }
+    const aliasedKey = getCaptures(variant).find((capture) => capture.alias)?.key;
+    const readParams = new Map(Object.entries(match.params ?? {}));
+    if (!filled.has("_") && readParams.get("_") === readParams.get(aliasedKey ?? "")) {
+      readParams.delete("_");
+    }
+    for (const key of new Set([...readParams.keys(), ...filled.keys()])) {
+      const read = readParams.get(key);
+      const expected = filled.get(key);
+      if (read !== expected && !(!read && expected === undefined)) {
+        throw new TypeError(
+          `Invalid params for '${path}': '${filledPath}' reads '${key}' as ${JSON.stringify(read)}, not ${JSON.stringify(expected)}`,
+        );
+      }
+    }
+
+    return [filledPath, init] as const;
   };
 
   const endpointFetch = async (path: string, init?: CallInit) =>
@@ -533,144 +659,6 @@ interface Stringable {
 }
 
 type CallInit = FetchOptions & { routerParams?: EndpointRouterParams };
-
-interface Fill {
-  readonly pattern: string;
-  readonly params: EndpointRouterParams;
-  /** The encoded value of each capture filled, by key. */
-  readonly filled: Map<string, string>;
-}
-
-function fillParams(pattern: string, { params }: { params: EndpointRouterParams }): string {
-  const router = createRouter<true>();
-  try {
-    addRoute(router, "", pattern, true);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`Invalid route pattern '${pattern}': ${reason}`, { cause: error });
-  }
-
-  // the shortest route of the pattern holding every param given and needing none missing, as its variants come fullest first
-  const { variants } = parseRoute(pattern);
-  const givenKeys = new Set(
-    variants
-      .flatMap(getCaptures)
-      .flatMap((capture) => (isParamGiven(capture, params) ? [capture.key] : [])),
-  );
-  const holdingVariants = variants.filter((segments) => {
-    const keys = new Set(getCaptures(segments).map((capture) => capture.key));
-
-    return [...givenKeys].every((key) => keys.has(key));
-  });
-  const variant = holdingVariants.findLast((segments) =>
-    getCaptures(segments).every((capture) => capture.optional || isParamGiven(capture, params)),
-  );
-  if (!variant) {
-    const missing = getCaptures(holdingVariants[0] ?? variants[0]!).find(
-      (capture) => !capture.optional && !isParamGiven(capture, params),
-    );
-    throw new TypeError(
-      missing
-        ? `Missing param '${missing.key}' for '${pattern}'`
-        : `Invalid params for '${pattern}': no path of it holds ${[...givenKeys].join(", ")} together`,
-    );
-  }
-
-  const fill: Fill = { pattern, params, filled: new Map() };
-  const segments = variant
-    .map((pieces) => fillSegment(pieces, fill))
-    .filter((segment) => segment !== undefined);
-  const path = `/${segments.join("/")}`;
-  // URL parsing resolves a dot segment the route's own text leaves alone, as in `/a/.:x?`
-  const dotSegment = segments.find((segment) => DOT_SEGMENT.test(segment));
-  if (dotSegment !== undefined) {
-    throw new TypeError(
-      `Invalid params for '${pattern}': '${path}' holds the dot segment ${JSON.stringify(dotSegment)}, which URL parsing resolves away`,
-    );
-  }
-
-  const match = findRoute(router, "", path);
-  if (!match) {
-    throw new TypeError(`Invalid params for '${pattern}': '${path}' does not match it`);
-  }
-
-  const aliasedKey = getCaptures(variant).find((capture) => capture.alias)?.key;
-  const readParams = new Map(Object.entries(match.params ?? {}));
-  if (!fill.filled.has("_") && readParams.get("_") === readParams.get(aliasedKey ?? "")) {
-    readParams.delete("_");
-  }
-  for (const key of new Set([...readParams.keys(), ...fill.filled.keys()])) {
-    const read = readParams.get(key);
-    const expected = fill.filled.get(key);
-    if (read !== expected && !(!read && expected === undefined)) {
-      throw new TypeError(
-        `Invalid params for '${pattern}': '${path}' reads '${key}' as ${JSON.stringify(read)}, not ${JSON.stringify(expected)}`,
-      );
-    }
-  }
-
-  return path;
-}
-
-function fillSegment(pieces: RouteSegment, fill: Fill): string | undefined {
-  let segment = "";
-  for (const piece of pieces) {
-    if (piece.kind === "text") {
-      segment += encodeLiteral(piece.text);
-      continue;
-    }
-
-    const value = encodeParam(piece, fill);
-    if (value === undefined && piece.segment) return undefined;
-    if (value !== undefined) fill.filled.set(piece.key, value);
-    segment += value ?? "";
-  }
-
-  return segment;
-}
-
-function encodeParam(capture: RouteCapture, { pattern, params }: Fill): string | undefined {
-  const keyedValue = getOwnParam(params, capture.key);
-  const aliasValue = capture.alias ? getOwnParam(params, capture.alias) : undefined;
-  for (const [key, given] of [
-    [capture.key, keyedValue],
-    ["_", aliasValue],
-  ] as const) {
-    if (given === null) {
-      throw new TypeError(
-        `Invalid param '${key}' for '${pattern}': null is not a param value, leave an optional param out with undefined`,
-      );
-    }
-  }
-  if (
-    keyedValue !== undefined &&
-    aliasValue !== undefined &&
-    String(keyedValue) !== String(aliasValue)
-  ) {
-    throw new TypeError(
-      `Invalid param '_' for '${pattern}': it is the alias of '${capture.key}', which it differs from`,
-    );
-  }
-
-  const value = keyedValue ?? aliasValue;
-  if (value === undefined) return undefined;
-
-  const segments = capture.multi ? String(value).split("/") : [String(value)];
-  const unsafeSegment = segments.find((segment) => UNSAFE_SEGMENTS.has(segment));
-  if (unsafeSegment !== undefined) {
-    throw new TypeError(
-      `Invalid param '${capture.key}' for '${pattern}': ${JSON.stringify(unsafeSegment)} is an empty or dot segment`,
-    );
-  }
-  const separatedSegment = segments.find((segment) => SEPARATOR.test(segment));
-  if (separatedSegment !== undefined) {
-    throw new TypeError(
-      `Invalid param '${capture.key}' for '${pattern}': ${JSON.stringify(separatedSegment)} holds a path separator, which a segment cannot carry`,
-    );
-  }
-
-  return segments.map(encodeURIComponent).join("/");
-}
 
 function getCaptures(segments: readonly RouteSegment[]): RouteCapture[] {
   return segments.flat().filter((piece) => piece.kind === "capture");
