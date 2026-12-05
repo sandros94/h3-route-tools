@@ -1489,6 +1489,25 @@ describe("createEndpointFetch", () => {
       expectTypeOf(probed).toEqualTypeOf<undefined>();
       // @ts-expect-error the HEAD operation of `/h/:x` requires `x-probe`
       expect(await readStatus(methodFetch("/h/x", { method: "HEAD" }))).toBe(400);
+      // @ts-expect-error `/h/:x` is registered for HEAD, which reaches it before `/h/s`
+      expect(await readStatus(methodFetch("/h/s", { method: "HEAD" }))).toBe(400);
+    });
+
+    it("resolves HEAD by a key registered for every method before the GET key it follows, else by the GET key, as h3 does", async () => {
+      // without the `term` the GET key requires, since `/m/**:rest` answers HEAD
+      const byRest = await methodFetch.raw("/m/x/q", { method: "HEAD" });
+      const filled = await methodFetch.raw("/m/:a/q", { method: "HEAD", routerParams: { a: "x" } });
+      const bySku = await methodFetch.raw("/m/old", { method: "HEAD" });
+      const byGet = await methodFetch.raw("/g/x", { method: "HEAD" });
+
+      expect([byRest._data, byRest.headers.get("x-route")]).toEqual([undefined, "rest"]);
+      expectTypeOf(byRest._data).toEqualTypeOf<undefined>();
+      expect([filled._data, filled.headers.get("x-route")]).toEqual([undefined, "rest"]);
+      expectTypeOf(filled._data).toEqualTypeOf<undefined>();
+      expect([bySku._data, bySku.headers.get("x-route")]).toEqual([undefined, "sku"]);
+      expectTypeOf(bySku._data).toEqualTypeOf<undefined>();
+      expect([byGet._data, byGet.headers.get("x-route")]).toEqual([undefined, "g"]);
+      expectTypeOf(byGet._data).toEqualTypeOf<undefined>();
     });
   });
 
