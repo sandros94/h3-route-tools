@@ -849,10 +849,29 @@ describe("createEndpointFetch", () => {
       { type: "text/plain", text: "x" },
     ]);
     expectTypeOf(calls).toEqualTypeOf<RawWire[]>();
-    expect(await $fetch("/raw", { method: "QUERY", body: { q: "bug" } })).toEqual({
-      type: "text/plain;charset=UTF-8",
-      text: "[object Object]",
+    expect(
+      // @ts-expect-error ofetch serializes no QUERY body, so fetch sends an object as its text
+      await $fetch("/raw", { method: "QUERY", body: { q: "bug" } }),
+    ).toEqual({ type: "text/plain;charset=UTF-8", text: "[object Object]" });
+  });
+
+  it("sends a QUERY JSON body as its text under its content-type, refusing a QUERY route without the method", async () => {
+    const found = await apiFetch("/search", {
+      method: "QUERY",
+      body: JSON.stringify({ q: "bug" }),
+      headers: { "content-type": "application/json" },
     });
+
+    expect(found).toEqual([{ id: 1, title: "bug", createdAt: new Date(0).toISOString() }]);
+    expectTypeOf(found).toEqualTypeOf<IssueWire[]>();
+    expect(
+      await readStatus(
+        // @ts-expect-error ofetch serializes no QUERY body, so fetch sends an object as text, which the route refuses
+        apiFetch("/search", { method: "QUERY", body: { q: "bug" } }),
+      ),
+    ).toBe(415);
+    // @ts-expect-error `/search` answers QUERY only
+    expect(await readStatus(apiFetch("/search"))).toBe(405);
   });
 
   it("sends an object body as urlencoded text under that content type, as ofetch does", async () => {
@@ -1291,7 +1310,6 @@ describe("createEndpointFetch", () => {
     it("resolves a static record key by its operation, and a pattern call by the path it sends", async () => {
       const found = await precedenceFetch("/c/search", {
         method: "QUERY",
-        // @ts-expect-error a QUERY body is typed by its schema, though ofetch sends it as is
         body: JSON.stringify({ q: "bug" }),
         headers: { "content-type": "application/json" },
       });
@@ -1424,7 +1442,6 @@ describe("createEndpointFetch", () => {
     it("falls through a method-specific route that does not answer the method", async () => {
       const found = await methodFetch("/m/search", {
         method: "QUERY",
-        // @ts-expect-error a QUERY body is typed by its schema, though ofetch sends it as is
         body: JSON.stringify({ q: "bug" }),
         headers: { "content-type": "application/json" },
       });

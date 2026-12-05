@@ -57,7 +57,6 @@ export async function checkEndpointUseFetch() {
 
   const { data: found, error } = useEndpointFetch("/api/catalog/search", {
     method: "QUERY",
-    // @ts-expect-error a QUERY body is typed by its schema, though ofetch sends it as is
     body: JSON.stringify({ text: "mug" }),
     headers: { "content-type": "application/json" },
   });
@@ -74,6 +73,7 @@ export async function checkEndpointUseFetch() {
 
   void useEndpointFetch("/api/catalog/search", {
     method: "QUERY",
+    // @ts-expect-error ofetch serializes no QUERY body, so an object is sent as its text
     body: { text: "mug" },
     headers: { "content-type": "application/json" },
   });

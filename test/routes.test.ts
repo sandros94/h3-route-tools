@@ -328,7 +328,6 @@ describe("defineEndpoints", () => {
       });
       const found = await client("/search", {
         method: "QUERY",
-        // @ts-expect-error a QUERY body is typed by its schema, though ofetch sends it as is
         body: JSON.stringify({ q: "bug" }),
         headers: { "content-type": "application/json" },
       });

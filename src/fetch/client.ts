@@ -145,7 +145,7 @@ export interface FetchInstance {
 export type EndpointRouterParams = Readonly<Record<string, Stringable | undefined>>;
 
 /**
- * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules.
+ * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules. ofetch serializes no `QUERY` body, so a `QUERY` call sends a body fetch takes as is, under its `content-type`.
  *
  * A call with `routerParams` fills its path as a rou3 pattern, by the keys rou3 reads. Unnamed captures take `"0"`, `"1"` and so on, and a bare `**` takes `_` too. An optional param, segment or group whose params are all `undefined` is left out. Each filled segment is percent-encoded.
  *
@@ -490,14 +490,19 @@ type QueryOption<TQuery> = (unknown extends TQuery
   params?: unknown extends TQuery ? FetchOptions["query"] : TQuery;
 };
 
+/** The `body` and `headers` of a call. ofetch serializes no `QUERY` body, so a `QUERY` call sends a body fetch takes. */
 type BodyOption<TOperation, TMethod> =
   Upper<TMethod> extends "GET" | "HEAD"
     ? { body?: never } & HeadersOption<Part<TOperation, "headers">, {}>
     : unknown extends Part<TOperation, "body">
-      ? { body?: FetchOptions["body"] } & HeadersOption<Part<TOperation, "headers">, {}>
+      ? {
+          body?: Upper<TMethod> extends "QUERY" ? BodyInit : FetchOptions["body"];
+        } & HeadersOption<Part<TOperation, "headers">, {}>
       : Part<TOperation, "body"> extends infer Bodies
         ? {
-            [K in keyof Bodies]: MediaOption<K, Bodies[K], Part<TOperation, "headers">>;
+            [K in keyof Bodies]: Upper<TMethod> extends "QUERY"
+              ? QueryMediaOption<K, Bodies[K], Part<TOperation, "headers">>
+              : MediaOption<K, Bodies[K], Part<TOperation, "headers">>;
           }[keyof Bodies]
         : never;
 
@@ -514,6 +519,17 @@ type MediaOption<K, TBody, TDeclared> = (undefined extends TBody
       K extends "multipart/form-data" | "application/x-www-form-urlencoded"
       ? HeadersOption<TDeclared, { "content-type"?: never }>
       : HeadersOption<TDeclared, { "content-type": ContentType<K> }>);
+
+/**
+ * The `body` and `headers` of a `QUERY` call sending `TBody` as the media type `K`, which ofetch hands to fetch as given: a form class sets its own content type, any other body is one fetch takes, under its `content-type`.
+ */
+type QueryMediaOption<K, TBody, TDeclared> = K extends
+  | "multipart/form-data"
+  | "application/x-www-form-urlencoded"
+  | "*/*"
+  ? MediaOption<K, TBody, TDeclared>
+  : (undefined extends TBody ? { body?: BodyInit } : { body: BodyInit }) &
+      HeadersOption<TDeclared, { "content-type": ContentType<K> }>;
 
 /**
  * The `headers` of a call: an open record typing the declared headers and `TExtra`, required when either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types any header).
