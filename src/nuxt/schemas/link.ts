@@ -27,7 +27,10 @@ export function toPosition(code: string, offset: number): Position {
  * logger.warn(`left out: ${name(file, toPosition(code, offset))}`);
  */
 export function createFileNamer(nuxt: Nuxt): (file: string, position?: Position) => string {
-  const aliases = { ...nuxt.options.alias, "@": "", "@@": "" };
+  // `~` and `~~` name the same dirs, as Nuxt labels them
+  const aliases = Object.fromEntries(
+    Object.entries(nuxt.options.alias).filter(([alias]) => alias !== "@" && alias !== "@@"),
+  );
   return (file, position) =>
     link(file, {
       ...position,

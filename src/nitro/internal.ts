@@ -1,5 +1,5 @@
 export { resolveOptions } from "./options.ts";
-export { resolveRegisteredRecords } from "./register.ts";
+export { MODULE_EXTENSIONS, resolveRegisteredRecords } from "./register.ts";
 export { routeToolsServer } from "./server.ts";
 export {
   getModuleHandlers,

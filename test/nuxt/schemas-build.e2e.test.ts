@@ -40,7 +40,7 @@ describe("client schemas in the build", () => {
         },
       }),
     ).rejects.toThrow(
-      `getEndpointSchemas: no route is declared as '/api/catalog/mug'. Pass the route's pattern: '/api/catalog/:sku'`,
+      `getEndpointSchemas: no route is declared as '/api/catalog/mug'. Pass the route's pattern: '/api/catalog/:sku' (at ${join(filledPath, "page.vue")}:2:17)`,
     );
   });
 

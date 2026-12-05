@@ -6,7 +6,7 @@ import { addBuildPlugin, addTypeTemplate, updateTemplates, useLogger } from "@nu
 import type { Nuxt, NuxtHooks } from "@nuxt/schema";
 import { resolveModulePath } from "exsolve";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
-import { renderHeader } from "h3-route-tools/nitro/internal";
+import { MODULE_EXTENSIONS, renderHeader } from "h3-route-tools/nitro/internal";
 import { dirname, isAbsolute, join, relative } from "pathe";
 import { transformSync } from "rolldown/utils";
 import { addRoute, createRouter, findRoute, routeNodeKeys } from "rou3";
@@ -363,7 +363,7 @@ export function generateClientSchemas(
       }
 
       addScript(`${TEMPLATES_DIR}/files/${name}`, schemas.code);
-      // Reported at each call of the route, as its module fails to load in the app
+      // Reported at each call of the route, as reading them throws in the app
       globalsByModule.set(
         `../files/${name}`,
         [...schemas.globals].map(([global, offset]) => ({ name: global, where: locate(offset) })),
@@ -439,15 +439,13 @@ export function generateClientSchemas(
   );
 
   for (const { route, specifier } of records) {
+    // As nitro resolves it, which refuses a record that does not resolve
     const file = isAbsolute(specifier)
       ? specifier
-      : resolveModulePath(specifier, { from: pathToFileURL(`${rootDir}/`), try: true });
-
-    if (!file || !existsSync(file)) {
-      refused.push(`client schemas left out: record '${route}': '${specifier}' does not resolve`);
-      unreadRecords.push({ mount: route, reason: `'${specifier}' does not resolve` });
-      continue;
-    }
+      : resolveModulePath(specifier, {
+          from: pathToFileURL(`${rootDir}/`),
+          extensions: MODULE_EXTENSIONS,
+        });
 
     const { resolveModule, extraction, getUnreadReason } = readEndpointFile(file, {
       route,

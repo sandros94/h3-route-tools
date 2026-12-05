@@ -23,21 +23,21 @@ describe("client schemas of a registered record the extraction cannot read", () 
     );
 
     for (const line of [
-      `client schema left out: @${record}:11:27 /api/unread/item: the endpoint definition is not an object literal`,
-      `client schema left out: @${record}:12:13 /api/unread/admin: \`/admin\` is not a \`defineEndpoint\` or \`defineEndpoints\` call of this file`,
+      `client schema left out: ${record}:11:27 /api/unread/item: the endpoint definition is not an object literal`,
+      `client schema left out: ${record}:12:13 /api/unread/admin: \`/admin\` is not a \`defineEndpoint\` or \`defineEndpoints\` call of this file`,
       // One warning for the parts an imported `validate` leaves out
-      `client schema left out: @${record}:13:45 /api/unread/note POST: \`validate\` is not an object literal`,
-      `client schema left out: @${record}:16:45 /api/unread/draft POST body application/json: \`Draft\` is reassigned at the top level`,
+      `client schema left out: ${record}:13:45 /api/unread/note POST: \`validate\` is not an object literal`,
+      `client schema left out: ${record}:16:45 /api/unread/draft POST body application/json: \`Draft\` is reassigned at the top level`,
     ]) {
       expect(output.split(line)).toHaveLength(2);
     }
     expect(output).toContain(
-      `getEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas: @${record}:11:27: the endpoint definition is not an object literal (at @${join(unreadRecords, "item.vue")}:2:17)`,
+      `getEndpointSchemas: the endpoint serving ALL '/api/unread/item' could not be read, so ALL has no schemas: ${record}:11:27: the endpoint definition is not an object literal (at ${join(unreadRecords, "item.vue")}:2:17)`,
     );
     // Only at the call of the route using it, not at another path of the same record
     expect(output.match(/`products`, used in/g)).toHaveLength(1);
     expect(output).toContain(
-      `getEndpointSchemas: \`products\`, used in @${record}:25:21, is a server auto-import the app does not have, so this page fails to load the schemas of '/api/unread/stock'. If you need it in both the app and the server, move it to \`shared/utils/\` (at @${join(unreadRecords, "stock.vue")}:2:17)`,
+      `getEndpointSchemas: \`products\`, used in ${record}:25:21, is a server auto-import the app does not have. Where the schemas of '/api/unread/stock' use it at the top level, this page fails to load them. Where they use it inside a function, such as a refinement, validating with them throws. If you need it in both the app and the server, move it to \`shared/utils/\` (at ${join(unreadRecords, "stock.vue")}:2:17)`,
     );
     // A shared util both sides auto-import is not one
     expect(output).not.toContain("`NoteText`, used in");

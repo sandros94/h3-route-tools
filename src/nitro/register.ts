@@ -30,6 +30,7 @@ export interface RegisteredRecord {
 /**
  * The extensions a module nitro loads may have, tried in order when a path names none.
  *
+ * @internal
  * @example
  * resolveModulePath(path, { extensions: MODULE_EXTENSIONS, try: true });
  */

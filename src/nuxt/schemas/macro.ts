@@ -49,7 +49,7 @@ export interface UnreadRecord {
  * It runs before the other transforms, on the source as written: the `<script>` blocks of a `.vue` file and JavaScript or TypeScript modules.
  * It handles `getEndpointSchemas`, and its deprecated name `useEndpointSchemas`, imported from `h3-route-tools/nuxt/runtime`, and with the `autoImported` names from `#imports` or left for the auto-import.
  * It throws, failing the build, for a call in a `.vue` template, code it cannot parse in a file using the function, any other use than a direct call with a string literal, and a path no route is declared as: naming the route `pattern` matches it to, else the unread record that may serve it. A namespace import passed on as a value or read with a key that is not a literal is a use too.
- * It reports to `warn` each operation of the route whose endpoint could not be read, and each name its files use that only the server auto-imports, which keeps the page from loading, once per version of a file.
+ * It reports to `warn` each operation of the route whose endpoint could not be read, and each name its files use that only the server auto-imports, which throws where the schemas read it, once per version of a file.
  * Errors and warnings end with the location in the source, labelled by `name`.
  *
  * @example
@@ -337,7 +337,7 @@ export function createSchemaMacro({
           for (const { name: global, where } of schemas.serverOnly) {
             warnOnce(
               withLocation(
-                `${MACRO_NAME}: \`${global}\`, used in ${where}, is a server auto-import the app does not have, so this page fails to load the schemas of '${path}'. If you need it in both the app and the server, move it to \`shared/utils/\``,
+                `${MACRO_NAME}: \`${global}\`, used in ${where}, is a server auto-import the app does not have. Where the schemas of '${path}' use it at the top level, this page fails to load them. Where they use it inside a function, such as a refinement, validating with them throws. If you need it in both the app and the server, move it to \`shared/utils/\``,
                 start + call.start,
               ),
             );

@@ -5,6 +5,7 @@ import type { Nuxt } from "@nuxt/schema";
 import { dirname, join } from "pathe";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { resolveRecords } from "../../../src/nitro/register.ts";
 import { generateClientSchemas } from "../../../src/nuxt/schemas/index.ts";
 import type { Generation } from "../../../src/nuxt/schemas/index.ts";
 
@@ -42,6 +43,24 @@ describe("generateClientSchemas", () => {
     expect(getExtraction(tagsOnly, tags)).toBe(getExtraction(both, tags));
     expect([...tagsOnly.scripts.keys()].every((source) => both.scripts.has(source))).toBe(true);
     expect(tagsOnly.scripts.size).toBeLessThan(both.scripts.size);
+  });
+
+  it("reads a record from the file nitro resolves it to, a package's file named without its extension too", () => {
+    const { nuxt, rootDir } = createApp();
+    const record = join(rootDir, "node_modules/recs/records.ts");
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(join(rootDir, "node_modules/recs/package.json"), '{ "name": "recs" }');
+    writeFileSync(
+      record,
+      `import { z } from "zod";\nexport default defineEndpoints({ "/notes": defineEndpoint({ method: "POST", validate: { body: z.object({ text: z.string() }) }, handler: () => null }) });\n`,
+    );
+
+    const records = resolveRecords([{ route: "/api/recs", handler: "recs/records" }], { rootDir });
+    const { routes, records: unread } = generateClientSchemas(nuxt, { routes: [], records });
+
+    expect(records.map(({ specifier }) => specifier)).toEqual(["recs/records"]);
+    expect(unread).toEqual([]);
+    expect([...routes.keys()]).toEqual(["/api/recs/notes"]);
   });
 });
 

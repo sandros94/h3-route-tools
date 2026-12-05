@@ -22,5 +22,8 @@ describe("createFileNamer", () => {
       "~~/server/api/notes.post.ts:3:5",
     );
     expect(name("/app/app/pages/index.vue")).toBe("~/pages/index.vue");
+    expect(name("/shared/records/admin.ts", { line: 2, column: 1 })).toBe(
+      "/shared/records/admin.ts:2:1",
+    );
   });
 });
