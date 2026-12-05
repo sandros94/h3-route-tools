@@ -345,7 +345,7 @@ describe("defineEndpoint", () => {
       });
     });
 
-    it("validates a request without body and content-type as undefined", async () => {
+    it("validates a request without body and content-type as undefined, which json() refuses without a schema", async () => {
       const required = defineEndpoint({
         method: "POST",
         validate: { body: Body },
@@ -369,21 +369,46 @@ describe("defineEndpoint", () => {
       );
 
       expect(await announcedEmpty.text()).toBe("none");
+
+      const upload = defineEndpoint({
+        method: "POST",
+        raw: { body: { "application/octet-stream": true } },
+
+        handler: (event) => event.req.json(),
+      });
+      const unvalidated = await upload.fetch(toRequest("/", { method: "POST" }));
+
+      expect(unvalidated.status).toBe(400);
+      expect(await unvalidated.json()).toMatchObject({ message: "Invalid JSON body" });
     });
 
-    it("refuses a body without content-type with 415", async () => {
+    it("refuses a body without content-type with 415, announced before the handler runs, else once read", async () => {
+      const unannounced = { method: "POST", body: new TextEncoder().encode("{}") };
       const reading = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
         handler: (event) => event.req.json(),
       });
+      const readingBytes = defineEndpoint({
+        method: "POST",
+        validate: { body: Body },
 
-      const response = await reading.fetch(
-        toRequest("/", { method: "POST", body: new TextEncoder().encode("{}") }),
-      );
+        handler: async (event) => (await event.req.arrayBuffer()).byteLength,
+      });
+      const upload = defineEndpoint({
+        method: "POST",
+        raw: { body: { "application/octet-stream": true } },
+
+        handler: async (event) => (await event.req.arrayBuffer()).byteLength,
+      });
+
+      const response = await reading.fetch(toRequest("/", unannounced));
 
       expect(response.status).toBe(415);
+      expect((await readingBytes.fetch(toRequest("/", unannounced))).status).toBe(415);
+      expect((await upload.fetch(toRequest("/", unannounced))).status).toBe(415);
+      expect(await (await upload.fetch(toRequest("/", { method: "POST" }))).text()).toBe("0");
 
       const handler = vi.fn<() => string>(() => "ok");
       const ignoring = defineEndpoint({ method: "POST", validate: { body: Body }, handler });
@@ -412,6 +437,40 @@ describe("defineEndpoint", () => {
 
       expect(chunked.status).toBe(415);
       expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("streams a body with content-type as it arrives, refusing the first bytes of one without with 415", async () => {
+      const upload = defineEndpoint({
+        method: "POST",
+        raw: { body: { "application/octet-stream": true } },
+
+        handler: async (event) => {
+          const reader = event.req.body!.getReader();
+          const { value } = await reader.read();
+          return value?.byteLength ?? 0;
+        },
+      });
+      // the upload stays open after its first chunk, so a reader buffering it would never answer
+      const openUpload = (headers?: HeadersInit) =>
+        toRequest("/", {
+          method: "POST",
+          headers,
+          body: new ReadableStream({
+            start: (controller) => controller.enqueue(new Uint8Array(3)),
+          }),
+          duplex: "half",
+        } as RequestInit);
+
+      const streamed = await upload.fetch(
+        openUpload({ "content-type": "application/octet-stream" }),
+      );
+      const unannounced = await upload.fetch(openUpload());
+
+      expect(await streamed.text()).toBe("3");
+      expect(unannounced.status).toBe(415);
+      expect(await unannounced.json()).toMatchObject({
+        message: "Missing Content-Type. Expected one of: application/octet-stream",
+      });
     });
 
     it("passes raw media types and ranges through unvalidated", async () => {
