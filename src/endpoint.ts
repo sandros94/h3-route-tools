@@ -965,7 +965,7 @@ type CheckValidate<
     ? {
         response: Rs extends Schema
           ? {}
-          : UnknownKeys<Rs, number | `${number}`, Refusal<"statusCode">> & {
+          : UnknownKeys<Rs, StatusCodeKeys<Rs>, Refusal<"statusCode">> & {
               [S in keyof Rs]: CheckDescriptor<Rs[S]>;
             };
       }
@@ -975,11 +975,24 @@ type CheckRaw<TRaw> = UnknownKeys<TRaw, keyof EndpointRaw, Refusal<"rawKey">> &
   (TRaw extends { body: infer B } ? { body: CheckMediaTypes<B> } : {}) &
   (TRaw extends { response: infer R }
     ? {
-        response: UnknownKeys<R, number | `${number}`, Refusal<"statusCode">> & {
+        response: UnknownKeys<R, StatusCodeKeys<R>, Refusal<"statusCode">> & {
           [S in keyof R]: CheckMediaTypes<R[S]>;
         };
       }
     : {});
+
+/** The keys of `T` that are status codes, `100` to `599` as numbers or numeric strings, and a wide `number` or numeric string key. */
+type StatusCodeKeys<T> = {
+  [K in keyof T]-?: number extends K
+    ? K
+    : `${number}` extends K
+      ? K
+      : `${K & (string | number)}` extends `${1 | 2 | 3 | 4 | 5}${Digit}${Digit}`
+        ? K
+        : never;
+}[keyof T];
+
+type Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 type IsBodylessOnly<TMethod> = [TMethod] extends [undefined]
   ? false

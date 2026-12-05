@@ -3767,6 +3767,12 @@ describe("defineEndpoint", () => {
         "raw.response: 'ok' is not a status code",
       ],
       [
+        "a raw response key with a status code inside",
+        // @ts-expect-error a raw response key with a status code inside
+        () => defineEndpoint({ raw: { response: { 1200: { "text/plain": true } } }, handler }),
+        "raw.response: '1200' is not a status code",
+      ],
+      [
         "a raw media type that is neither true nor a JSON Schema",
         // @ts-expect-error a raw media type that is neither true nor a JSON Schema
         () => defineEndpoint({ raw: { body: { "text/plain": false } }, handler }),
@@ -3825,7 +3831,25 @@ describe("defineEndpoint", () => {
       [
         "a response key with a status code inside",
         // @ts-expect-error a response key with a status code inside
-        () => defineEndpoint({ validate: { response: { 1200: Issue } }, handler }),
+        () => defineEndpoint({ validate: { response: { 1200: z.null() } }, handler }),
+        "validate.response: '1200' is not a status code",
+      ],
+      [
+        "a response key above 599",
+        // @ts-expect-error a response key above 599
+        () => defineEndpoint({ validate: { response: { 600: z.null() } }, handler }),
+        "validate.response: '600' is not a status code",
+      ],
+      [
+        "a response key below 100",
+        // @ts-expect-error a response key below 100
+        () => defineEndpoint({ validate: { response: { 99: z.null() } }, handler }),
+        "validate.response: '99' is not a status code",
+      ],
+      [
+        "a numeric string response key outside the status codes",
+        // @ts-expect-error a numeric string response key outside the status codes
+        () => defineEndpoint({ validate: { response: { "1200": z.null() } }, handler }),
         "validate.response: '1200' is not a status code",
       ],
       [
