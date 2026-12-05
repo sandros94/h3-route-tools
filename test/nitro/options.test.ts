@@ -108,13 +108,15 @@ describe("resolveOptions", () => {
       { route: "/admin/", handler: "./lib/api.ts" },
       { route: "/", handler: "./lib/api.ts" },
       { route: "/v2//", handler: "./lib/api.ts" },
+      { route: "/teams/:team", handler: "./lib/api.ts" },
     ]);
 
-    it("serves each record under its route without trailing slashes, refusing a missing route or handler and a route registered twice", async () => {
+    it("serves each record under its route without trailing slashes, refusing a missing route or handler, a route registered twice and one rou3 refuses", async () => {
       expect(nitro.options.handlers.map(({ route }) => route)).toEqual([
         "/admin/**",
         "/**",
         "/v2/**",
+        "/teams/:team/**",
         "/api/**",
       ]);
 
@@ -127,16 +129,11 @@ describe("resolveOptions", () => {
       await expect(createWithRegister([{ route: "api", handler: "./lib/api.ts" }])).rejects.toThrow(
         "routeTools.register[0].route: 'api' is not a path",
       );
-      await expect(
-        createWithRegister([{ route: "/v2/**", handler: "./lib/api.ts" }]),
-      ).rejects.toThrow(
-        "routeTools.register[0].route: '/v2/**' holds a wildcard, the record is served under every path of its prefix",
-      );
-      await expect(
-        createWithRegister([{ route: "/v2/**:rest", handler: "./lib/api.ts" }]),
-      ).rejects.toThrow(
-        "routeTools.register[0].route: '/v2/**:rest' holds a wildcard, the record is served under every path of its prefix",
-      );
+      for (const route of ["/v2/**", "/v2/**:rest", "/v2/*", "/files/v1*", "/files/:path+"]) {
+        await expect(createWithRegister([{ route, handler: "./lib/api.ts" }])).rejects.toThrow(
+          `routeTools.register[0].route: '${route}' cannot prefix the route '${route}/**' the record is served on: rou3: a route can have only one \`*\`, \`**\`, \`:name+\` or \`:name*\` (${route}/**)`,
+        );
+      }
       await expect(createWithRegister([{ route: "/v2" }])).rejects.toThrow(
         "routeTools.register[0].handler: is required, the module whose default export is the defineEndpoints record",
       );

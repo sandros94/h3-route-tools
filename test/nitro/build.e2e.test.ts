@@ -1,10 +1,18 @@
 import { readFile } from "node:fs/promises";
 
+import { join } from "pathe";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveTypesFiles } from "../../src/nitro/typegen.ts";
 import { findOpenAPIErrors, getOperationIds } from "../openapi/oas-validator.ts";
-import { buildApp, createFixture, findGeneratorFiles, readPrerenderedDocument } from "./harness.ts";
+import {
+  buildApp,
+  buildFixture,
+  createFixture,
+  findGeneratorFiles,
+  fixtureDir,
+  readPrerenderedDocument,
+} from "./harness.ts";
 
 describe("routeTools", () => {
   describe("a built app", async () => {
@@ -65,6 +73,34 @@ describe("routeTools", () => {
       expect(types).not.toContain('"/api/**"');
       expect(checked).toMatch(/satisfies ParamsIssues<"\/notes\/:id", Module\d+>;/);
       expect(checked).toMatch(/satisfies RecordIssues<"\/api", "\.\/lib\/api\.ts", Module\d+>;/);
+    });
+  });
+
+  describe("a built app with handlers of some environments only", async () => {
+    const handler = join(fixtureDir, "server/routes/get.get.ts");
+    const app = await buildFixture({
+      preset: "node-server",
+      handlers: [
+        { route: "/production", handler, env: "node-server" },
+        { route: "/prerendering", handler, env: ["dev", "prerender"] },
+        { route: "/seed", handler, env: "prerender" },
+      ],
+    });
+
+    it("prerenders the document of the routes the production server serves", async () => {
+      const document = await readPrerenderedDocument(app.nitro);
+      const served = await Promise.all(
+        ["/production", "/prerendering", "/seed"].map(async (path) => {
+          const response = await app.fetch(path);
+          return [path, response.status, Object.hasOwn(document.paths, path)];
+        }),
+      );
+
+      expect(served).toEqual([
+        ["/production", 200, true],
+        ["/prerendering", 404, false],
+        ["/seed", 404, false],
+      ]);
     });
   });
 });

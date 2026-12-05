@@ -1,4 +1,5 @@
 import type { DiagnosticConfig, DiagnosticSeverity } from "h3-route-tools/openapi";
+import { addRoute, createRouter } from "rou3";
 
 import type { OpenAPIDocumentPatch } from "./config.ts";
 
@@ -187,13 +188,6 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
 
     if (!route.startsWith("/")) refuse({ at: `${at}.route`, reason: `'${route}' is not a path` });
 
-    if (route.split("/").some((segment) => segment.startsWith("*"))) {
-      refuse({
-        at: `${at}.route`,
-        reason: `'${route}' holds a wildcard, the record is served under every path of its prefix`,
-      });
-    }
-
     if (typeof handler !== "string" || handler === "") {
       refuse({
         at: `${at}.handler`,
@@ -213,6 +207,17 @@ export function resolveOptions(options: RouteToolsOptions = {}): ResolvedOptions
 
     indexByPrefix.set(prefix, index);
 
+    // The route nitro serves the record on, refused when rou3 refuses it
+    const recordRoute = toRecordRoute({ route: prefix });
+    try {
+      addRoute(createRouter(), "", recordRoute, undefined);
+    } catch (error) {
+      refuse({
+        at: `${at}.route`,
+        reason: `'${route}' cannot prefix the route '${recordRoute}' the record is served on: ${(error as Error).message}`,
+      });
+    }
+
     return { route: prefix, handler };
   });
 
@@ -227,6 +232,16 @@ function requireOneOf<T extends string>(
 ): T {
   if ((allowed as readonly string[]).includes(value)) return value as T;
   refuse({ at, reason: `'${value}' is not one of ${allowed.join(", ")}` });
+}
+
+/**
+ * The nitro route serving a record: every path under its prefix.
+ *
+ * @example
+ * toRecordRoute({ route: "/api" }); // "/api/**"
+ */
+export function toRecordRoute({ route }: Pick<RegisterEntry, "route">): string {
+  return `${route === "/" ? "" : route}/**`;
 }
 
 function refuse({ at, reason }: { at: string; reason: string }): never {

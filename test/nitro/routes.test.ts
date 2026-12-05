@@ -37,25 +37,4 @@ describe("getServedRoutes", () => {
       expect(routes.filter(({ route }) => leftOut.includes(route))).toEqual([]);
     });
   });
-
-  describe("in nitro's prerenderer", async () => {
-    const nitro = await createFixture({
-      preset: "nitro-prerender",
-      handlers: [
-        { route: "/seed", handler, env: "prerender" },
-        { route: "/both", handler, env: ["dev", "prerender"] },
-      ],
-    });
-
-    it("leaves out the handlers served only while prerendering, keeping one served in another environment too", () => {
-      const routes = getServedRoutes(nitro, { exclude: [getDocumentHandlers().prerender] });
-
-      expect(nitro.routing.routes.routes.map(({ route }) => route)).toContain("/seed");
-      expect(routes.slice(0, 2)).toEqual([
-        { route: "/both", method: "", handler },
-        { route: "/any", method: "GET", handler: join(fixtureDir, "server/routes/any.get.ts") },
-      ]);
-      expect(routes.map(({ route }) => route)).not.toContain("/seed");
-    });
-  });
 });

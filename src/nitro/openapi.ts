@@ -4,8 +4,9 @@ import { resolveModulePath } from "exsolve";
 import type { Nitro, PrerenderRoute } from "nitro/types";
 import { dirname, join } from "pathe";
 
+import { toRecordRoute } from "./options.ts";
 import type { FailOn, OpenAPIMode, ResolvedOpenAPIOptions } from "./options.ts";
-import { MODULE_EXTENSIONS, resolveRegisteredRecords, toRecordRoute } from "./register.ts";
+import { MODULE_EXTENSIONS, resolveRegisteredRecords } from "./register.ts";
 import { getServedRoutes } from "./routes.ts";
 import type { DocumentBuild, InlineConfig, PrerenderedDocument } from "./runtime/document.ts";
 
@@ -13,7 +14,7 @@ const ROUTES_MODULE = "#route-tools/openapi-routes";
 const CONFIG_MODULE = "#route-tools/openapi-config";
 
 /**
- * Serves the OpenAPI document of the endpoints on `openapi.route` from this nitro instance, as {@link resolveDocumentTarget} decides, its handlers bundled through `noExternals` since they import the virtual modules of the build. A static build fails when `openapi.failOn` says so.
+ * Serves the OpenAPI document of the endpoints on `openapi.route` from this nitro instance, as {@link resolveDocumentTarget} decides, its handlers bundled through `noExternals` since they import the virtual modules of the build. The document lists the routes this instance serves, and the prerenderer of its build documents them too. A static build fails when `openapi.failOn` says so.
  *
  * @example
  * setupOpenAPI(nitro, resolveOptions(nitro.options.routeTools).openapi);
@@ -26,6 +27,14 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
   }
 
   const target = resolveDocumentTarget(nitro, openapi);
+  const handlers = getDocumentHandlers();
+
+  // The prerenderer routes the handlers nitro serves while prerendering. Its document lists the routes this instance serves
+  if (target !== "prerender") {
+    nitro.hooks.hook("prerender:init", (prerenderer) => {
+      prerenderer.options.virtual[ROUTES_MODULE] = () => renderRoutesModule(nitro, { handlers });
+    });
+  }
 
   if (target === "static") {
     (nitro.options.prerender.routes ??= []).push(openapi.route);
@@ -63,31 +72,14 @@ export function setupOpenAPI(nitro: Nitro, openapi: ResolvedOpenAPIOptions): voi
     return;
   }
 
-  const handlers = getDocumentHandlers();
-
   if (nitro.options.noExternals !== true) {
     nitro.options.noExternals = [...(nitro.options.noExternals || []), dirname(handlers.jit)];
   }
 
   const configFiles = resolveConfigFiles(nitro);
-  nitro.options.virtual[ROUTES_MODULE] = () => {
-    const base = nitro.options.baseURL.replace(/\/+$/, "");
-    const served = getServedRoutes(nitro, { exclude: Object.values(handlers) });
-    const loaders = [
-      ...served.map(({ route, method, handler }) =>
-        renderLoader(route, method, `import(${JSON.stringify(handler)})`, { base }),
-      ),
-      ...resolveRegisteredRecords(nitro).map((record) =>
-        renderLoader(
-          toRecordRoute(record),
-          "",
-          `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
-          { base: "", record: record.route },
-        ),
-      ),
-    ];
-    return `export default [\n${loaders.join("\n")}\n];\n`;
-  };
+  if (target === "jit") {
+    nitro.options.virtual[ROUTES_MODULE] = () => renderRoutesModule(nitro, { handlers });
+  }
   nitro.options.virtual[CONFIG_MODULE] = () => {
     const inline = resolveInlineConfig(openapi, nitro.options);
     const imports = configFiles.map(
@@ -197,6 +189,29 @@ export function resolveInlineConfig(
 }
 
 // #region internal
+
+/** The routes module of the document: a loader of each route `nitro` serves and of each record it registers. */
+function renderRoutesModule(
+  nitro: Nitro,
+  { handlers }: { handlers: ReturnType<typeof getDocumentHandlers> },
+): string {
+  const base = nitro.options.baseURL.replace(/\/+$/, "");
+  const served = getServedRoutes(nitro, { exclude: Object.values(handlers) });
+  const loaders = [
+    ...served.map(({ route, method, handler }) =>
+      renderLoader(route, method, `import(${JSON.stringify(handler)})`, { base }),
+    ),
+    ...resolveRegisteredRecords(nitro).map((record) =>
+      renderLoader(
+        toRecordRoute(record),
+        "",
+        `import(${JSON.stringify(record.module)}).then(({ app }) => ({ default: app }))`,
+        { base: "", record: record.route },
+      ),
+    ),
+  ];
+  return `export default [\n${loaders.join("\n")}\n];\n`;
+}
 
 function renderLoader(
   route: string,

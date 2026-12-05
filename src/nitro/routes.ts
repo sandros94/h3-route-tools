@@ -16,7 +16,7 @@ export interface ServedRoute {
 }
 
 /**
- * The routes nitro serves for its environment, in the order it registers them, as its synced route table holds them after a scan. Nitro internals under `/_nitro`, the renderer, handlers served only while prerendering and the handler files listed in `exclude` are left out.
+ * The routes nitro serves for its environment, in the order it registers them, as its synced route table holds them after a scan. Nitro internals under `/_nitro`, the renderer and the handler files listed in `exclude` are left out.
  *
  * @example
  * const routes = getServedRoutes(nitro, { exclude: [documentHandler] });
@@ -31,11 +31,9 @@ export function getServedRoutes(
     if (route.startsWith("/_nitro")) return [];
     const path = (route.startsWith("/") ? route : `/${route}`) as RoutePath;
     const verb = method.toUpperCase() as HTTPMethod | "";
-    return [data].flat().flatMap(({ handler, env }): ServedRoute[] => {
+    return [data].flat().flatMap(({ handler }): ServedRoute[] => {
       const file = normalize(handler);
       if (excluded.has(file) || file in nitro.options.virtual) return [];
-      const envs = (Array.isArray(env) ? env : [env]).filter(Boolean);
-      if (envs.length > 0 && envs.every((name) => name === "prerender")) return [];
       return [{ route: path, method: verb, handler: file }];
     });
   });

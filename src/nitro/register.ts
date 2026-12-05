@@ -6,7 +6,7 @@ import type { Nitro } from "nitro/types";
 import { isAbsolute, resolve } from "pathe";
 import { resolveAlias } from "pathe/utils";
 
-import { resolveOptions } from "./options.ts";
+import { resolveOptions, toRecordRoute } from "./options.ts";
 import type { RegisterEntry } from "./options.ts";
 
 /**
@@ -85,16 +85,6 @@ export function resolveRecords(
       module: `#route-tools/register/${index}`,
     };
   });
-}
-
-/**
- * The nitro route serving a record: every path under its prefix.
- *
- * @example
- * toRecordRoute({ route: "/api" }); // "/api/**"
- */
-export function toRecordRoute({ route }: Pick<RegisteredRecord, "route">): string {
-  return `${route === "/" ? "" : route}/**`;
 }
 
 /**
