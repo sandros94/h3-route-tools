@@ -428,7 +428,11 @@ describe("ToFetchdts", () => {
       method: "GET",
       validate: {
         query: z.object({ to: z.enum(["away", "missing"]).optional() }),
-        response: { 200: Item, 302: z.null(), 404: NotFound },
+        response: {
+          200: Item,
+          302: { headers: z.object({ location: z.string() }) },
+          404: NotFound,
+        },
       },
 
       handler: (event) => {

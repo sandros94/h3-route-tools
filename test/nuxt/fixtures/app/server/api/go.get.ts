@@ -7,7 +7,7 @@ export default defineEndpoint({
     query: z.object({ kind: z.enum(["stay", "html", "bare", "fail", "gone"]).optional() }),
     response: {
       200: z.object({ stayed: z.boolean() }),
-      302: z.null(),
+      302: { headers: z.object({ location: z.string() }) },
       404: z.object({ gone: z.literal(true) }),
     },
   },

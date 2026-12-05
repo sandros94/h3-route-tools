@@ -53,7 +53,7 @@ export default defineEndpoint({
       },
       response: {
         201: Link,
-        303: { headers: z.object({ location: z.string() }), body: z.null() },
+        303: { headers: z.object({ location: z.string() }) },
         401: APIError,
         409: APIError,
       },

@@ -2250,11 +2250,12 @@ describe("createEndpointFetch", () => {
   });
 
   describe("redirects", () => {
+    const Location = z.object({ location: z.string() });
     const moved = defineEndpoint({
       method: "GET",
       validate: {
         query: z.object({ to: z.enum(["stay", "item", "missing"]) }),
-        response: { 200: z.object({ id: z.number() }), 302: z.null() },
+        response: { 200: z.object({ id: z.number() }), 302: { headers: Location } },
       },
 
       handler: (event) => {
@@ -2268,7 +2269,7 @@ describe("createEndpointFetch", () => {
     const Item = z.object({ id: z.number() });
     const mixed = defineEndpoint({
       method: "GET",
-      validate: { response: { 200: Item, 302: z.null(), 404: NotFound } },
+      validate: { response: { 200: Item, 302: { headers: Location }, 404: NotFound } },
 
       handler: (event) => {
         const to = event.url.searchParams.get("to");
@@ -2280,7 +2281,7 @@ describe("createEndpointFetch", () => {
     });
     const callback = defineEndpoint({
       method: "GET",
-      validate: { response: { 302: z.null(), 400: NotFound } },
+      validate: { response: { 302: { headers: Location }, 400: NotFound } },
 
       handler: () => redirect("/item"),
     });

@@ -9,11 +9,8 @@ import { chain } from "./validation.ts";
 
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 
-/** The redirect statuses of the Fetch standard, the ones fetch follows. */
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-
 /**
- * Validates a handler return against the `validate.response` schema of the status it responds with (a `Response`'s own status, else `event.res.status`, else 200), returning the schema OUTPUT, synchronously when the schemas validate synchronously. Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without body (h3's `noContent()` included) is validated as `null` and sent as is, as is a redirect (a `301`, `302`, `303`, `307` or `308` `Response` with a `Location`, h3's `redirect()` included), whose body is the hypertext note RFC 9110 describes, not data. A stream or a `Response` with a body for a validated status is refused. The headers h3 sends with the return are validated against the `responseHeaders` schema of the status (the ones h3 merges into the response, without the `content-type` and `content-length` it derives from a plain value's body), whose OUTPUT is discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps the issues in its `data`.
+ * Validates a handler return against the `validate.response` schema of the status it responds with (a `Response`'s own status, else `event.res.status`, else 200), returning the schema OUTPUT, synchronously when the schemas validate synchronously. Errors pass through, as does anything for a `raw.response` status and a `Response` or a stream for an undeclared status. A plain value for an undeclared status is refused. A `Response` without body (h3's `noContent()` included) is validated as `null` and sent as is. A stream or a `Response` with a body for a validated status is refused. The headers h3 sends with the return are validated against the `responseHeaders` schema of the status (the ones h3 merges into the response, without the `content-type` and `content-length` it derives from a plain value's body), whose OUTPUT is discarded: the headers are sent as they are. An invalid value throws an opaque 500 that keeps the issues in its `data`.
  *
  * @example
  * return chain(handler(event), (value) => validateResponse(value, { event, operation }));
@@ -58,16 +55,9 @@ export function validateResponse(
     if (schema && !opaque) {
       body = validateAgainst(schema, { value, status });
     } else if (schema && !isRawStatus) {
-      // A `Response` without body, or a redirect whose `Location` is its own or one h3 merges from `event.res.headers`
-      const isBodyless =
-        isResponse(value) &&
-        (value.body == null ||
-          (REDIRECT_STATUSES.has(Number(status)) &&
-            (value.headers.has("location") || event.res.headers.has("location"))));
-
-      if (!isBodyless) {
+      if (!isResponse(value) || value.body != null) {
         throw new TypeError(
-          `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status under raw.response`,
+          `defineEndpoint: the handler returned ${opaque} for status ${status}, which validate.response declares: return a plain value, or declare the status without a body schema or under raw.response`,
         );
       }
 

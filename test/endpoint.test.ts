@@ -2254,7 +2254,7 @@ describe("defineEndpoint", () => {
 
       expect(errors.map((error) => error.message)).toEqual(
         Array(5).fill(
-          "defineEndpoint: the handler returned a stream for status 200, which validate.response declares: return a plain value, or declare the status under raw.response",
+          "defineEndpoint: the handler returned a stream for status 200, which validate.response declares: return a plain value, or declare the status without a body schema or under raw.response",
         ),
       );
 
@@ -2301,17 +2301,21 @@ describe("defineEndpoint", () => {
       expect(errors[0]?.message).toBe("Response validation failed");
     });
 
-    it("validates a redirect's body as null: h3's redirect() note, Response.redirect(), a bare 302", async () => {
+    it("accepts a redirect under a status declared by its headers alone, refusing h3's redirect() note under z.null()", async () => {
       const endpoint = defineEndpoint({
         method: "GET",
-        validate: { response: { 200: User, 302: z.null(), 303: z.object({ to: z.string() }) } },
+        validate: {
+          response: { 302: { headers: z.object({ location: z.string() }) }, 303: z.null() },
+        },
 
         handler: (event) => {
           const kind = event.url.searchParams.get("kind");
           if (kind === "h3") return redirect("/next");
           if (kind === "fetch") return Response.redirect("http://localhost/next", 302);
-          if (kind === "data") return redirect("/next", 303);
-          if (kind === "unlocated") return new Response("<p>moved</p>", { status: 302 });
+          if (kind === "bodyless") {
+            return new Response(null, { status: 303, headers: { location: "/next" } });
+          }
+          if (kind === "note") return redirect("/next", 303);
 
           event.res.status = 302;
           event.res.headers.set("location", "/next");
@@ -2321,20 +2325,22 @@ describe("defineEndpoint", () => {
       });
       const { app, errors } = createCapturingApp(endpoint);
 
-      for (const kind of ["h3", "fetch", "bare"]) {
+      for (const [kind, status] of [
+        ["h3", 302],
+        ["fetch", 302],
+        ["bodyless", 303],
+      ] as const) {
         const response = await fetchApp(app, `/?kind=${kind}`);
 
-        expect(response.status).toBe(302);
+        expect(response.status).toBe(status);
         expect(response.headers.get("location")).toMatch(/\/next$/);
       }
 
-      expect((await fetchApp(app, "/?kind=data")).status).toBe(500);
-      expect((await fetchApp(app, "/?kind=unlocated")).status).toBe(500);
+      expect((await fetchApp(app, "/?kind=note")).status).toBe(500);
+      expect((await fetchApp(app, "/?kind=plain")).status).toBe(500);
       expect(errors.map((error) => error.message)).toEqual([
-        "Response validation failed",
-        expect.stringMatching(
-          /returned a Response for status 302, which validate\.response declares/,
-        ),
+        "defineEndpoint: the handler returned a Response for status 303, which validate.response declares: return a plain value, or declare the status without a body schema or under raw.response",
+        "defineEndpoint: the handler returned a plain value for status 302, which validate.response declares without a body schema: declare its body, or return a Response",
       ]);
     });
 
@@ -2460,12 +2466,10 @@ describe("defineEndpoint", () => {
     it("validates the Location of every redirect form", async () => {
       const endpoint = defineEndpoint({
         method: "GET",
-        validate: { response: { 302: { headers: Location, body: z.null() } } },
+        validate: { response: { 302: { headers: Location } } },
 
         handler: (event) => {
           switch (event.url.searchParams.get("kind")) {
-            case "h3":
-              return redirect("/next");
             case "back":
               return redirectBack(event, { fallback: "/next" });
             case "fetch":
@@ -2477,15 +2481,12 @@ describe("defineEndpoint", () => {
               return noContent(302);
           }
 
-          event.res.status = 302;
-          event.res.headers.set("location", "/next");
-
-          return null;
+          return redirect("/next");
         },
       });
       const { app, errors } = createCapturingApp(endpoint);
 
-      for (const kind of ["h3", "back", "fetch", "plain"]) {
+      for (const kind of ["h3", "back", "fetch"]) {
         expect((await fetchApp(app, `/?kind=${kind}`)).status).toBe(302);
       }
 

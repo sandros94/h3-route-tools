@@ -3074,7 +3074,7 @@ describe("generateOpenAPIDocument", () => {
               }),
               body: z.object({ id: z.number() }),
             },
-            302: { headers: z.object({ location: z.string().min(1) }), body: z.null() },
+            302: { headers: z.object({ location: z.string().min(1) }) },
           },
         },
 

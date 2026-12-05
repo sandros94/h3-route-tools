@@ -71,7 +71,7 @@ export type StatusSchemas = { readonly [status: number]: Schema };
  * Without `body`, the status takes a `Response`, a `ReadableStream` or a `Blob`, never a plain value. Use `body: z.unknown()` to accept any body, or `body: z.never()` to accept none.
  *
  * @example
- * const found: ResponseDescriptor = { headers: z.object({ location: z.string().min(1) }), body: z.null() };
+ * const found: ResponseDescriptor = { headers: z.object({ location: z.string().min(1) }) };
  */
 export interface ResponseDescriptor {
   headers?: Schema;
@@ -82,7 +82,7 @@ export interface ResponseDescriptor {
  * Responses keyed by status code: a body schema or a {@link ResponseDescriptor}.
  *
  * @example
- * const response: StatusResponses = { 200: Issue, 302: { headers: Redirect, body: z.null() } };
+ * const response: StatusResponses = { 200: Issue, 302: { headers: Redirect } };
  */
 export type StatusResponses = { readonly [status: number]: Schema | ResponseDescriptor };
 
