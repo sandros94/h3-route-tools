@@ -183,6 +183,19 @@ describe("loadEntries", () => {
       ]);
     });
 
+    it("lists the methods routes for one method take from a record endpoint answering every method", async () => {
+      const { entries, shadowed } = await loadEntries([
+        createFileLoader("/api/:id", "GET"),
+        createFileLoader("/api/:id", "POST"),
+        createRecordLoader("/api", { "/projects": defineEndpoint({ handler: () => "any" }) }),
+      ]);
+
+      expect(toRouteLabels(entries).at(-1)).toEqual("* /api/projects");
+      expect(shadowed.map(({ route, method, by }) => `${method} ${route} by ${by.method}`)).toEqual(
+        ["GET /api/projects by GET", "HEAD /api/projects by GET", "POST /api/projects by POST"],
+      );
+    });
+
     it("leaves out the record paths an inner record serves", async () => {
       const { entries, shadowed } = await loadEntries([
         createRecordLoader("/api", { "/admin/outer": getOnly, "/kept": getOnly }),

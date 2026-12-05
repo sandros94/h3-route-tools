@@ -239,6 +239,8 @@ describe("ShadowIssues", () => {
     expectTypeOf<
       Issues<{}, "/t/:a", "/t/:tenant">
     >().toEqualTypeOf<`routeTools.register '/t/:tenant': the record '/t/:a' ${Shares}`>();
+    // nitro chains the catch-alls for every method of the base root
+    expectTypeOf<Issues<{ "/**": "" }, never, "/">>().toBeNever();
   });
 
   it("leaves out what may or may not reach the record", () => {

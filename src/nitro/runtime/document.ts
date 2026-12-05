@@ -138,7 +138,7 @@ export function resolveConfig(
  *
  * A module exporting an h3 app, as a sub-app does, contributes the app routes the nitro route reaches. Each is listed for the methods both register, with the `base` left out of its path, as the document's `servers` entry holds it.
  *
- * The operations of a record that another nitro route serves first are left out and listed as `shadowed`. That is a route under the record's prefix that matches every path of a record path for a method it is registered for, as rou3 matches them. On the record's own catch-all node, a route takes the paths where it outranks the record, as rou3 ranks the routes of one node.
+ * The operations of a record that another nitro route serves first are left out and listed as `shadowed`. That is a route under the record's prefix that matches every path of a record path for a method it is registered for, as rou3 matches them. An endpoint answering every method is listed for each method such a route takes, and stays for the others. On the record's own catch-all node, a route takes the paths where it outranks the record, as rou3 ranks the routes of one node.
  *
  * @example
  * const { entries, failures, shadowed } = await loadEntries(routes);
@@ -210,7 +210,7 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
           return !(other.route.endsWith("/**") && other.method === "");
         });
 
-        // Each method of an entry that a shadowing route serves is left out, and listed as `shadowed`
+        // Each method of an entry that a shadowing route serves is left out, and listed as `shadowed`. An entry answering every method stays for the methods no route takes
         return entries.flatMap((entry) => {
           const takers = shadowing.filter(
             (other) => compareRoutes(other.route, entry.route) === "superset",
@@ -220,6 +220,13 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
           const methods = entry.method
             ? [entry.method.toUpperCase()]
             : (getEndpointDefinition(entry.handler)?.method ?? [""]);
+          const reportTaken = (method: string, taker: RouteLoader) =>
+            shadowed.push({
+              route: entry.route,
+              method,
+              record,
+              by: { route: taker.route, method: taker.method },
+            });
           const kept = methods.filter((entryMethod) => {
             const taker = takers.find((other) => {
               const registered = other.method.toUpperCase();
@@ -229,14 +236,26 @@ export async function loadEntries(routes: readonly RouteLoader[]): Promise<{
                 (entryMethod === "HEAD" && headRoutes.has(other))
               );
             });
-            if (!taker) return true;
-            shadowed.push({
-              route: entry.route,
-              method: entryMethod,
-              record,
-              by: { route: taker.route, method: taker.method },
-            });
-            return false;
+
+            if (taker) {
+              reportTaken(entryMethod, taker);
+              return false;
+            }
+
+            // The methods the routes for one method take from an endpoint answering every method, HEAD by a GET route serving it
+            if (entryMethod === "") {
+              const taken = new Set<string>();
+              for (const other of takers) {
+                const registered = other.method.toUpperCase();
+                for (const method of [registered, ...(headRoutes.has(other) ? ["HEAD"] : [])]) {
+                  if (taken.has(method)) continue;
+                  taken.add(method);
+                  reportTaken(method, other);
+                }
+              }
+            }
+
+            return true;
           });
           if (kept.length === methods.length) return [entry];
 

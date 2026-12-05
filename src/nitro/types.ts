@@ -134,7 +134,7 @@ export type ParamsIssues<TPath extends string, TModule> = [ModuleEndpoint<TModul
     >;
 
 /**
- * `unknown` when nitro serves every path of a module registered with `routeTools.register` under `TRoute` by the record, else an object whose keys name each record path and method another nitro route serves first: a route of `TFiles`, which maps each path to the methods it is registered for (`""` for every method), a GET route serving HEAD too, or the route of a record registered under one of the prefixes of `TRecords`. A route takes a record path when it walks the record's prefix on the same rou3 nodes and either matches every path of the record path off the record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the routes of one node. A route for every method ending in a bare `**` on that catch-all, or a record on it, ties with the record, nitro serving the one registered first, and is named too. Under a prefix with params, a route with a static segment for a param of the prefix takes only some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of the same path as a record path is left to {@link UnshadowedRoutes}.
+ * `unknown` when nitro serves every path of a module registered with `routeTools.register` under `TRoute` by the record, else an object whose keys name each record path and method another nitro route serves first: a route of `TFiles`, which maps each path to the methods it is registered for (`""` for every method), a GET route serving HEAD too, or the route of a record registered under one of the prefixes of `TRecords`. A route takes a record path when it walks the record's prefix on the same rou3 nodes and either matches every path of the record path off the record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the routes of one node. A route for every method ending in a bare `**` on that catch-all, or a record on it, ties with the record, nitro serving the one registered first, and is named too. At the base root, where a record registered at `/` lands, nitro chains them instead, each serving the requests the ones before it leave unhandled or answer with a `404` response, so such a route is not named. Under a prefix with params, a route with a static segment for a param of the prefix takes only some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of the same path as a record path is left to {@link UnshadowedRoutes}.
  *
  * @example
  * undefined as unknown satisfies ShadowIssues<"/api", typeof import("./server/lib/api.ts"), { "/api/health": "GET" }, never>;
@@ -472,7 +472,9 @@ type TieMessage<
   TBy extends string,
 > = `routeTools.register '${TPrefix}': ${TBy} shares this record's catch-all, nitro serves only the one registered first`;
 
-// Routes for every method ending in a bare `**` on the record's catch-all, and records on it
+// Routes for every method ending in a bare `**` on the record's catch-all, and records on it. At
+// the base root nitro chains such routes instead, each serving the requests the ones before it
+// leave unhandled or answer with a 404 response, so a record registered at `/` has no tie
 type CatchAllTies<
   TPrefix extends string,
   TFiles,
@@ -497,7 +499,7 @@ type CatchAllTies<
 type Shadows<TPrefix extends string, TRoutes, TFiles, TRecords extends string> =
   | FileShadows<TPrefix, TRoutes, TFiles, Segments<TPrefix>>
   | RecordShadows<TPrefix, TRoutes, TRecords, Segments<TPrefix>>
-  | CatchAllTies<TPrefix, TFiles, TRecords, Segments<TPrefix>>;
+  | (TPrefix extends "/" ? never : CatchAllTies<TPrefix, TFiles, TRecords, Segments<TPrefix>>);
 
 // The operations the methods nitro routes to a method file reach: its own, and HEAD for a GET file
 type ReachedOperations<TMethod, TOperations> =
