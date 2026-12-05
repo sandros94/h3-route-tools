@@ -47,6 +47,7 @@ export type DiagnosticConfig = { readonly [C in DiagnosticCode]?: DiagnosticSeve
  * - `component-name-invalid`: a component name OpenAPI rejects, its schema inlined
  * - `path-template-conflict`: a route naming the params of an earlier template differently, or sharing the template and a method with an earlier route that matches other paths. It is not documented.
  * - `operation-id-conflict`: an `operationId` the base document or an earlier generated operation already documents, left out
+ * - `operation-field-unknown`: a field that is not an Operation Object field, which the `operation` hook or a function layer sets, left out
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which OpenAPI ignores as a parameter
  * - `response-headers-unsupported`: a response headers schema without properties, not documented
@@ -73,6 +74,7 @@ export const DIAGNOSTIC_SEVERITY = {
   "component-name-invalid": "error",
   "path-template-conflict": "error",
   "operation-id-conflict": "error",
+  "operation-field-unknown": "error",
   "parameters-unsupported": "warning",
   "header-parameter-ignored": "info",
   "response-headers-unsupported": "warning",

@@ -10,8 +10,13 @@ const DIRECTION_SUFFIXES = { input: "Input", output: "Output" } as const satisfi
 >;
 /** Keywords declaring a plain-name fragment, left out of the copies, whose references are JSON Pointers. */
 const ANCHOR_KEYWORDS = new Set(["$anchor", "$dynamicAnchor"]);
-/** Keywords holding instance data rather than subschemas. */
-const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples", "example"]);
+/**
+ * Keywords holding instance data rather than subschemas.
+ *
+ * @example
+ * DATA_KEYWORDS.has("const"); // true
+ */
+export const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples", "example"]);
 /** Keywords holding subschemas keyed by names, which may collide with keywords. */
 const MAP_KEYWORDS = new Set([
   "properties",
@@ -202,7 +207,11 @@ export function extractComponents<TOrigin>(
   const placement: Placement =
     at === undefined
       ? { kind: "inline", resolving: [] }
-      : { kind: "site", at, definitions: { names: new Map(), bodies: new Map() } };
+      : {
+          kind: "site",
+          at,
+          definitions: { names: new Map(), bodies: new Map(), reserved: new Set() },
+        };
   const copy = copySchema(schema, { placement, extraction });
 
   return {
@@ -303,6 +312,8 @@ export function resolveComponents<TOrigin>(
 interface CarriedDefinitions {
   readonly names: Map<unknown, string>;
   readonly bodies: Map<string, unknown>;
+  /** The names the schema's own `$defs` hold, which a carried definition does not take. */
+  readonly reserved: ReadonlySet<string>;
 }
 
 type Placement =
@@ -454,8 +465,14 @@ function copySchema<TOrigin>(
     : referenceComponent(placement.name, { segments, placement, extraction, siblings: copy });
 }
 
-/** Reads a JSON Pointer fragment, or a plain-name fragment as the subschema of the root's resource declaring it with `$anchor` or `$dynamicAnchor`. */
-function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation | undefined {
+/**
+ * Reads a JSON Pointer fragment, or a plain-name fragment as the subschema of the root's resource declaring it with `$anchor` or `$dynamicAnchor`.
+ *
+ * @internal
+ * @example
+ * const target = resolveLocalRef(schema, { ref: "#/$defs/User" })?.chain.at(-1);
+ */
+export function resolveLocalRef(root: unknown, { ref }: { ref: string }): RefLocation | undefined {
   if (!ref.startsWith("#")) return undefined;
 
   let fragment: string;
@@ -527,12 +544,12 @@ function carryDefinition<TOrigin>(
     extraction: Extraction<TOrigin>;
   },
 ): string {
-  const { names, bodies } = placement.definitions;
+  const { names, bodies, reserved } = placement.definitions;
   const known = names.get(node);
   if (known !== undefined) return known;
 
   let name = preferred;
-  for (let n = 2; bodies.has(name); n++) name = `${preferred}_${n}`;
+  for (let n = 2; bodies.has(name) || reserved.has(name); n++) name = `${preferred}_${n}`;
   names.set(node, name);
   // Reserved before the copy, which may carry definitions of its own: they get other names, after this one.
   bodies.set(name, undefined);
@@ -548,10 +565,16 @@ function claimComponent<TOrigin>(
   if (extraction.claimed.has(node)) return;
   extraction.claimed.add(node);
 
+  const ownDefinitions =
+    isPlainObject(node) && node !== extraction.root && isPlainObject(node.$defs) ? node.$defs : {};
   const placement: Placement = {
     kind: "component",
     name,
-    definitions: { names: new Map(), bodies: new Map() },
+    definitions: {
+      names: new Map(),
+      bodies: new Map(),
+      reserved: new Set(Object.keys(ownDefinitions)),
+    },
     refs: new Set(),
   };
   const copy = copySchema(node, { placement, extraction, body: true });

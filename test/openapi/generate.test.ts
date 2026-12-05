@@ -1288,10 +1288,28 @@ describe("generateOpenAPIDocument", () => {
         },
       },
       {
+        name: "a string or null as text, null as an empty body",
+        schema: z.string().nullable(),
+        sent: [
+          ["a", "text/plain"],
+          [null, undefined],
+        ],
+        documented: { content: { "text/plain": { schema: { type: "string" } } } },
+      },
+      {
         name: "null only without content",
         schema: z.literal(null),
         sent: [[null, undefined]],
         documented: {},
+      },
+      {
+        name: "alternatives of null and a string as text, null as an empty body",
+        schema: z.null().or(z.literal("x")),
+        sent: [
+          ["x", "text/plain"],
+          [null, undefined],
+        ],
+        documented: { content: { "text/plain": { schema: { type: "string", const: "x" } } } },
       },
       {
         name: "a number as JSON",
@@ -1299,6 +1317,102 @@ describe("generateOpenAPIDocument", () => {
         sent: [[1, "application/json"]],
         documented: {
           content: { "application/json": { schema: { type: "number", const: 1 } } },
+        },
+      },
+      {
+        name: "a string or a number by kind, as text and as JSON",
+        schema: z.enum(["a"]).or(z.literal(1)),
+        sent: [
+          ["a", "text/plain"],
+          [1, "application/json"],
+        ],
+        documented: {
+          content: {
+            "application/json": { schema: { type: "number", const: 1 } },
+            "text/plain": { schema: { type: "string", enum: ["a"] } },
+          },
+        },
+      },
+      {
+        name: "listed values by kind",
+        schema: z.literal(["a", 1, true]),
+        sent: [
+          ["a", "text/plain"],
+          [1, "application/json"],
+          [true, "application/json"],
+        ],
+        documented: {
+          content: {
+            "application/json": { schema: { enum: [1, true] } },
+            "text/plain": { schema: { enum: ["a"] } },
+          },
+        },
+      },
+      {
+        name: "alternatives by kind, with the keywords next to them",
+        schema: z.union([z.string(), z.object({ a: z.string() })]).describe("a or an object"),
+        sent: [
+          ["a", "text/plain"],
+          [{ a: "b" }, "application/json"],
+        ],
+        documented: {
+          content: {
+            "application/json": {
+              schema: {
+                description: "a or an object",
+                anyOf: [
+                  {
+                    type: "object",
+                    properties: { a: { type: "string" } },
+                    required: ["a"],
+                    additionalProperties: false,
+                  },
+                ],
+              },
+            },
+            "text/plain": {
+              schema: { description: "a or an object", anyOf: [{ type: "string" }] },
+            },
+          },
+        },
+      },
+      {
+        name: "an intersection of strings as text",
+        schema: z.intersection(z.string(), z.string().min(1)),
+        sent: [["a", "text/plain"]],
+        documented: {
+          content: {
+            "text/plain": {
+              schema: { allOf: [{ type: "string" }, { type: "string", minLength: 1 }] },
+            },
+          },
+        },
+      },
+      {
+        name: "an intersection by the kinds each of its schemas allows",
+        schema: z.intersection(z.union([z.string(), z.number()]), z.string().min(1)),
+        sent: [["a", "text/plain"]],
+        documented: {
+          content: {
+            "text/plain": {
+              schema: { allOf: [{ type: "string" }, { type: "string", minLength: 1 }] },
+            },
+          },
+        },
+      },
+      {
+        name: "a reference to strings as text",
+        schema: z.string().meta({ id: "RefText" }),
+        sent: [["a", "text/plain"]],
+        documented: {
+          content: {
+            "text/plain": {
+              schema: {
+                $ref: "#/paths/~1r/get/responses/200/content/text~1plain/schema/$defs/RefText",
+                $defs: { RefText: { type: "string" } },
+              },
+            },
+          },
         },
       },
       {
@@ -1320,6 +1434,225 @@ describe("generateOpenAPIDocument", () => {
                 },
               },
             },
+          },
+        },
+      },
+      {
+        name: "a reference by the kinds of the schema it points to",
+        schema: z.union([z.string(), z.number()]).meta({ id: "RefMixed" }),
+        sent: [
+          ["a", "text/plain"],
+          [1, "application/json"],
+        ],
+        documented: {
+          content: {
+            "application/json": { schema: { allOf: [{ type: "number" }] } },
+            "text/plain": { schema: { allOf: [{ type: "string" }] } },
+          },
+        },
+      },
+      {
+        name: "a reference among alternatives by the kinds of the schema it points to",
+        schema: z.union([
+          z.union([z.string(), z.number()]).meta({ id: "RefAlternative" }),
+          z.null(),
+        ]),
+        sent: [
+          ["a", "text/plain"],
+          [1, "application/json"],
+          [null, undefined],
+        ],
+        documented: {
+          content: {
+            "application/json": { schema: { anyOf: [{ type: "number" }] } },
+            "text/plain": { schema: { anyOf: [{ type: "string" }] } },
+          },
+        },
+      },
+      {
+        name: "a reference by the resource declaring it",
+        schema: withJSONSchema(z.string(), {
+          anyOf: [
+            {
+              $id: "https://example.com/text",
+              $ref: "#/$defs/Text",
+              $defs: { Text: { type: "string" } },
+            },
+          ],
+          $defs: { Text: { type: "number" } },
+        }),
+        sent: [["a", "text/plain"]],
+        documented: {
+          content: {
+            "text/plain": {
+              schema: {
+                anyOf: [
+                  {
+                    $id: "https://example.com/text",
+                    $ref: "#/$defs/Text",
+                    $defs: { Text: { type: "string" } },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "a reference by anchor as the schema declaring it",
+        schema: withJSONSchema(z.string(), {
+          $ref: "#text",
+          $defs: { Text: { $anchor: "text", type: "string" } },
+        }),
+        sent: [["a", "text/plain"]],
+        documented: {
+          content: {
+            "text/plain": {
+              schema: {
+                $ref: "#/paths/~1r/get/responses/200/content/text~1plain/schema/$defs/Text",
+                $defs: { Text: { type: "string" } },
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "a dynamic reference, which the document leaves out, as both",
+        schema: withJSONSchema(z.string(), {
+          $dynamicRef: "#/$defs/Text",
+          $defs: { Text: { type: "string" } },
+        }),
+        sent: [["a", "text/plain"]],
+        reported: ["schema-ref-unresolved", "schema-ref-unresolved"],
+        documented: {
+          content: {
+            "application/json": { schema: {} },
+            "text/plain": { schema: { type: "string" } },
+          },
+        },
+      },
+      {
+        name: "references to another document, to no schema or undecodable as both",
+        schema: withJSONSchema(z.string(), {
+          anyOf: [
+            { $ref: "https://example.com/text" },
+            { $ref: "#/$defs/Text/type" },
+            { $ref: "#%E0%A4%A" },
+          ],
+          $defs: { Text: { type: "string" } },
+        }),
+        sent: [["a", "text/plain"]],
+        reported: ["schema-ref-unresolved", "schema-ref-unresolved"],
+        documented: {
+          content: {
+            "application/json": {
+              schema: {
+                anyOf: [
+                  { $ref: "https://example.com/text" },
+                  {
+                    $ref: "#/paths/~1r/get/responses/200/content/application~1json/schema/$defs/Text/type",
+                  },
+                  {},
+                ],
+                $defs: { Text: { type: "string" } },
+              },
+            },
+            "text/plain": {
+              schema: {
+                anyOf: [
+                  { $ref: "https://example.com/text", type: "string" },
+                  {
+                    $ref: "#/paths/~1r/get/responses/200/content/text~1plain/schema/$defs/Text/type",
+                    type: "string",
+                  },
+                  { type: "string" },
+                ],
+                $defs: { Text: { type: "string" } },
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "a schema referring to its own root whole as both",
+        schema: z.json(),
+        sent: [
+          ["a", "text/plain"],
+          [{ name: "a", tags: ["x", null] }, "application/json"],
+          [null, undefined],
+        ],
+        documented: {
+          content: {
+            "application/json": {
+              schema: {
+                anyOf: [
+                  { type: "string" },
+                  { type: "number" },
+                  { type: "boolean" },
+                  { type: "null" },
+                  {
+                    type: "array",
+                    items: {
+                      $ref: "#/paths/~1r/get/responses/200/content/application~1json/schema",
+                    },
+                  },
+                  {
+                    type: "object",
+                    propertyNames: { type: "string" },
+                    additionalProperties: {
+                      $ref: "#/paths/~1r/get/responses/200/content/application~1json/schema",
+                    },
+                  },
+                ],
+              },
+            },
+            "text/plain": {
+              schema: {
+                anyOf: [
+                  { type: "string" },
+                  { type: "number" },
+                  { type: "boolean" },
+                  { type: "null" },
+                  {
+                    type: "array",
+                    items: { $ref: "#/paths/~1r/get/responses/200/content/text~1plain/schema" },
+                  },
+                  {
+                    type: "object",
+                    propertyNames: { type: "string" },
+                    additionalProperties: {
+                      $ref: "#/paths/~1r/get/responses/200/content/text~1plain/schema",
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "a negation as both",
+        schema: z.never(),
+        sent: [],
+        documented: {
+          content: {
+            "application/json": { schema: { not: {} } },
+            "text/plain": { schema: { not: {}, type: "string" } },
+          },
+        },
+      },
+      {
+        name: "any value as both",
+        schema: z.any(),
+        sent: [
+          ["a", "text/plain"],
+          [{ a: 1 }, "application/json"],
+          [null, undefined],
+        ],
+        documented: {
+          content: {
+            "application/json": { schema: {} },
+            "text/plain": { schema: { type: "string" } },
           },
         },
       },
@@ -1385,6 +1718,78 @@ describe("generateOpenAPIDocument", () => {
       },
     );
 
+    it("documents a schema named as a component, by itself or by the schema hook, whole under each media type h3 sends it with", async () => {
+      const named = defineEndpoint({
+        method: "GET",
+        validate: {
+          response: z.union([z.string(), z.number(), z.boolean()]).meta({ openapiRef: "Mixed" }),
+        },
+
+        handler: (event) => (event.url.searchParams.has("text") ? "a" : true),
+      });
+      const hooked = defineEndpoint({
+        method: "GET",
+        validate: { response: z.union([z.string(), z.object({ id: z.number() })]) },
+
+        handler: (event) => (event.url.searchParams.has("text") ? "a" : { id: 1 }),
+      });
+
+      const hookedAs: (string | undefined)[] = [];
+
+      const { document, diagnostics } = await generate(
+        [
+          { route: "/named", handler: named },
+          { route: "/hooked", handler: hooked },
+        ],
+        {
+          hooks: {
+            schema: (schema, { route, part, mediaType }) => {
+              if (route !== "/hooked" || part !== "response") return undefined;
+              hookedAs.push(mediaType);
+              return { ...schema, [OPENAPI_REF_KEY]: "Result" };
+            },
+          },
+        },
+      );
+
+      expect(diagnostics).toEqual([]);
+      // One hook call covers both media types h3 sends the values with, so it names none
+      expect(hookedAs).toEqual([undefined]);
+      expect(document.components?.schemas).toMatchObject({
+        Mixed: { type: ["string", "number", "boolean"] },
+        Result: {
+          anyOf: [
+            { type: "string" },
+            {
+              type: "object",
+              properties: { id: { type: "number" } },
+              required: ["id"],
+              additionalProperties: false,
+            },
+          ],
+        },
+      });
+
+      for (const [route, name, endpoint] of [
+        ["/named", "Mixed", named],
+        ["/hooked", "Result", hooked],
+      ] as const) {
+        const reference = { schema: { $ref: `#/components/schemas/${name}` } };
+        expect(document.paths[route]!.get!.responses!["200"]).toEqual({
+          content: { "application/json": reference, "text/plain": reference },
+        });
+
+        for (const query of ["", "?text"]) {
+          const served = await endpoint.fetch(`http://localhost${route}${query}`);
+          const text = await served.text();
+          const mediaType = served.headers.get("content-type")!.split(";")[0]!;
+          const at = `/paths/${route.replace("/", "~1")}/get/responses/200/content/${mediaType.replace("/", "~1")}/schema`;
+          const value = mediaType === "text/plain" ? text : JSON.parse(text);
+          expect(await isValidAt(document, { at, value })).toBe(true);
+        }
+      }
+    });
+
     it("documents a raw null body status without content, as h3 sends it", async () => {
       const endpoint = defineEndpoint({
         method: "GET",
@@ -1447,6 +1852,118 @@ describe("generateOpenAPIDocument", () => {
         content: { "application/json": { schema: { $ref: "#/components/schemas/HTTPError" } } },
       });
       expect(document.components).toEqual({ schemas: ERROR_SCHEMAS });
+    });
+
+    it("documents the errors h3 answers on its own next to the JSON body the operation declares for their status", async () => {
+      const Rejected = z.object({ reason: z.string() });
+      const Failure = z.object({ status: z.literal(500), message: z.string() });
+      const declared = defineEndpoint({
+        method: "GET",
+        validate: { query: z.object({ q: z.string() }), response: { 400: Rejected, 500: Failure } },
+
+        handler: (event) => {
+          if (event.context.validated.query.q === "") {
+            event.res.status = 400;
+            return { reason: "empty query" };
+          }
+
+          event.res.status = 500;
+          return { status: 500 as const, message: "search is down" };
+        },
+      });
+      const custom = defineEndpoint({
+        method: "POST",
+        validate: { body: Title, response: { 400: Rejected }, onError: () => ({ status: 422 }) },
+
+        handler: async (event) => {
+          await event.req.json();
+          event.res.status = 400;
+          return { reason: "duplicate title" };
+        },
+      });
+      const plain = defineEndpoint({
+        method: "POST",
+        raw: {
+          body: { "text/csv": true },
+          response: {
+            415: { "text/plain": true },
+            500: {
+              "application/json": { type: "object", properties: { retry: { type: "boolean" } } },
+            },
+          },
+        },
+
+        handler: async (event) =>
+          (await event.req.text())
+            ? Response.json({ retry: true }, { status: 500 })
+            : new Response("send text/csv", { status: 415 }),
+      });
+      const failed = defineEndpoint({
+        head: {
+          validate: { response: { 500: Failure } },
+          handler: (event) => {
+            event.res.status = 500;
+            return { status: 500 as const, message: "" };
+          },
+        },
+      });
+
+      const { document } = await generate([
+        { route: "/issues", handler: listIssues },
+        { route: "/declared", handler: declared },
+        { route: "/custom", handler: custom },
+        { route: "/plain", handler: plain },
+        { route: "/failed", method: "HEAD", handler: failed },
+      ]);
+      const served = await Promise.all(
+        ["/declared?q=", "/declared?q=a"].map(async (path) => {
+          const response = await declared.fetch(`http://localhost${path}`);
+          return [response.status, await response.json()];
+        }),
+      );
+
+      const rejected = {
+        type: "object",
+        properties: { reason: { type: "string" } },
+        required: ["reason"],
+        additionalProperties: false,
+      };
+      const alongside = (schema: object, name: string) => ({
+        content: { "application/json": { schema: { anyOf: [schema, toRef(name)] } } },
+      });
+      expect(served).toEqual([
+        [400, { reason: "empty query" }],
+        [500, { status: 500, message: "search is down" }],
+      ]);
+      expect(document.paths["/issues"]!.get!.responses).toEqual({
+        "500": internalErrorResponse,
+        "default": {},
+      });
+      expect(document.paths["/declared"]!.get!.responses).toEqual({
+        "400": alongside(rejected, "ValidationError"),
+        "500": alongside(
+          {
+            type: "object",
+            properties: { status: { type: "number", const: 500 }, message: { type: "string" } },
+            required: ["status", "message"],
+            additionalProperties: false,
+          },
+          "InternalServerError",
+        ),
+      });
+      expect(document.paths["/custom"]!.post!.responses!["400"]).toEqual(
+        alongside(rejected, "HTTPError"),
+      );
+      expect(document.paths["/plain"]!.post!.responses).toMatchObject({
+        "415": {
+          content: { "text/plain": {}, "application/json": { schema: toRef("HTTPError") } },
+        },
+        "500": alongside(
+          { type: "object", properties: { retry: { type: "boolean" } } },
+          "InternalServerError",
+        ),
+      });
+      expect(document.paths["/failed"]!.head!.responses).toEqual({ "500": {} });
     });
 
     it("documents a 400 per validated part, left to the operation under onError", async () => {
@@ -1596,6 +2113,88 @@ describe("generateOpenAPIDocument", () => {
       expect(post.responses!["200"]).toEqual({
         content: { "text/event-stream": { itemSchema: { "type": "object", "x-seen": true } } },
       });
+    });
+
+    it("applies the operation hook, then the endpoint layers outermost first, leaving out a field an Operation Object does not have", async () => {
+      const endpoint = defineEndpoint({
+        openapi: { "summary": "top", "tags": ["top"], "x-owner": "issues" },
+
+        get: {
+          openapi: (op) => {
+            expectTypeOf(op).toEqualTypeOf<OperationObject>();
+            return {
+              ...op,
+              summary: `${op.summary} > method`,
+              tags: [...(op.tags ?? []), "method"],
+            };
+          },
+          handler: () => [],
+        },
+        post: { openapi: { description: "post" }, handler: () => null },
+      });
+      const misnamed = defineEndpoint({
+        method: "GET",
+        openapi: (op) => ({
+          ...op,
+          "x-internal": true,
+          "operationID": "listMisnamed",
+        }),
+
+        handler: () => [],
+      });
+
+      const { document, diagnostics } = await generate(
+        [
+          { route: "/issues", handler: endpoint },
+          { route: "/misnamed", handler: misnamed },
+        ],
+        {
+          hooks: {
+            operation(op, context) {
+              op.tags = ["hook", context.method];
+              op.summary = `${context.path} hook`;
+              if (context.path === "/misnamed") return { ...op, deprecate: true };
+            },
+          },
+        },
+      );
+
+      expect(() =>
+        defineEndpoint({
+          // @ts-expect-error: OpenAPI names the field operationId
+          openapi: { operationID: "x" },
+
+          handler: () => 1,
+        }),
+      ).toThrow(
+        new TypeError("defineEndpoint: openapi: 'operationID' is not an Operation Object field"),
+      );
+      expect(document.paths["/issues"]!.get).toMatchObject({
+        "summary": "top > method",
+        "tags": ["hook", "GET", "top", "method"],
+        "x-owner": "issues",
+      });
+      expect(document.paths["/issues"]!.post).toMatchObject({
+        summary: "top",
+        description: "post",
+        tags: ["hook", "POST", "top"],
+      });
+      expect(document.paths["/misnamed"]!.get).toEqual({
+        "summary": "/misnamed hook",
+        "tags": ["hook", "GET"],
+        "responses": { "500": internalErrorResponse, "default": {} },
+        "x-internal": true,
+      });
+      expect(diagnostics.filter((d) => d.code === "operation-field-unknown")).toEqual(
+        ["deprecate", "operationID"].map((field) => ({
+          code: "operation-field-unknown",
+          severity: "error",
+          route: "/misnamed",
+          method: "GET",
+          pointer: "/paths/~1misnamed/get",
+          message: `GET /misnamed is documented without '${field}', which is not an Operation Object field`,
+        })),
+      );
     });
 
     it("lets a function layer and the operation hook replace the operation", async () => {
@@ -2767,6 +3366,85 @@ describe("generateOpenAPIDocument", () => {
         );
         expect(diagnostics).toEqual([]);
       });
+
+      it("carry the unmarked definitions a component refers to into it, named apart from its own", async () => {
+        const Folder: z.ZodType = z.object({
+          get files() {
+            return z.array(
+              z
+                .object({
+                  get folder() {
+                    return Folder;
+                  },
+                })
+                .meta({ openapiRef: "File" }),
+            );
+          },
+        });
+
+        const rawFolder = {
+          type: "object",
+          properties: {
+            files: {
+              type: "array",
+              items: {
+                openapiRef: "RawFile",
+                type: "object",
+                properties: {
+                  folder: { $ref: "#" },
+                  siblings: { $ref: "#/properties/files" },
+                  kind: { $ref: "#/properties/files/items/$defs/root" },
+                },
+                $defs: { root: { type: "string" } },
+              },
+            },
+          },
+        };
+
+        const { document } = await generate([
+          { route: "/folders", handler: definePost(Folder) },
+          { route: "/raw", handler: rawPost(rawFolder) },
+        ]);
+
+        expect(document.components!.schemas!.RawFile).toEqual({
+          type: "object",
+          properties: {
+            folder: toRef("RawFile/$defs/root_2"),
+            siblings: toRef("RawFile/$defs/properties.files"),
+            kind: toRef("RawFile/$defs/root"),
+          },
+          $defs: {
+            "root": { type: "string" },
+            "root_2": {
+              type: "object",
+              properties: { files: { type: "array", items: toRef("RawFile") } },
+            },
+            "properties.files": { type: "array", items: toRef("RawFile") },
+          },
+        });
+        expect(document.paths["/folders"]!.post!.requestBody).toMatchObject({
+          content: {
+            "application/json": {
+              schema: { properties: { files: { type: "array", items: toRef("File") } } },
+            },
+          },
+        });
+        expect(JSON.stringify(document.paths)).not.toContain(
+          "#/paths/~1folders/post/requestBody/content/application~1json/schema/",
+        );
+        expect(document.components!.schemas!.File).toEqual({
+          type: "object",
+          properties: { folder: { $ref: "#/components/schemas/File/$defs/root" } },
+          required: ["folder"],
+          $defs: {
+            root: {
+              type: "object",
+              properties: { files: { type: "array", items: toRef("File") } },
+              required: ["files"],
+            },
+          },
+        });
+      });
     });
 
     describe("directions", () => {
@@ -3277,6 +3955,15 @@ interface ResponseBodyCase {
   readonly documented: ResponseObject;
   /** The codes of the diagnostics the document reports, none by default. */
   readonly reported?: readonly string[];
+}
+
+/** `schema`, converting to `output` in both directions. */
+function withJSONSchema(
+  schema: StandardSchemaV1,
+  output: Record<string, unknown>,
+): StandardSchemaV1 {
+  const jsonSchema = { input: () => output, output: () => output };
+  return { "~standard": { ...schema["~standard"], jsonSchema } } as StandardSchemaV1;
 }
 
 function getCodes(diagnostics: Diagnostic[]): string[] {

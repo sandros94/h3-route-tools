@@ -3,14 +3,16 @@ import { compareRoutes } from "rou3";
 
 import { resolveBodylessMediaType } from "../_internal/media-type.ts";
 import { withoutUndefined, isPlainObject } from "../_internal/object.ts";
-import { ENDPOINT_KEY, getEndpointDefinition } from "../definition.ts";
+import { ENDPOINT_KEY, getEndpointDefinition, isOperationField } from "../definition.ts";
 import type { OperationDefinition, RawMediaTypes } from "../endpoint.ts";
 import {
   COMPONENT_NAME,
   COMPONENT_REF_PREFIX,
+  DATA_KEYWORDS,
   OPENAPI_REF_KEY,
   extractComponents,
   resolveComponents,
+  resolveLocalRef,
 } from "./components.ts";
 import type { ComponentCollection, ExtractedSchema } from "./components.ts";
 import { DIAGNOSTIC_SEVERITY } from "./diagnostics.ts";
@@ -27,7 +29,7 @@ import type {
 import { isEqual, mergeObject, mergeOperation, setOwnProperty } from "./merge.ts";
 import { scanRoute, toTemplateKey } from "./paths.ts";
 import type { OpenAPIPath, RouteTemplate, RouteTemplateLoss } from "./paths.ts";
-import { resolvePointer, toPointer } from "./pointer.ts";
+import { getDescendant, toPointer } from "./pointer.ts";
 import type {
   ContentObject,
   HeaderObject,
@@ -98,7 +100,7 @@ export interface OpenAPIRouteEntry {
 export type SchemaPart = "params" | "query" | "headers" | "body" | "response";
 
 /**
- * Where a schema passed to the `schema` hook is documented. `vendor` is `undefined` for the JSON Schemas of `raw`. `mediaType` is set for bodies and responses, and `status` for responses and response headers, whose part is `headers`.
+ * Where a schema passed to the `schema` hook is documented. `vendor` is `undefined` for the JSON Schemas of `raw`. `mediaType` is set for request bodies, raw media types and a response schema whose values h3 sends with one media type. A response schema documented under several, such as a string or an object, has none. `status` is set for responses and response headers, whose part is `headers`.
  *
  * @example
  * const context: SchemaHookContext = { route: "/issues", path: "/issues", method: "POST", part: "body", direction: "input", vendor: "zod", mediaType: "application/json" };
@@ -190,11 +192,13 @@ export interface GeneratedOpenAPIDocument {
  *
  * A request body is `required` unless the endpoint accepts a request without one. That is the case for a raw body, never validated, or a schema that accepts `undefined` for a request without `Content-Type`.
  *
- * A response schema of strings, and `null`, is documented as `text/plain`. A schema of `null` only, a `204`, `205` or `304`, and every HEAD response are documented without content, as h3 and fetch send them. A HEAD registration of an endpoint answering GET documents its GET operation.
+ * A response is documented by the bodies h3 sends for its schema: the strings it allows as `text/plain`, its other values but `null` as `application/json`, and both for a schema allowing any value. A schema of `null` only, a `204`, `205` or `304`, and every HEAD response are documented without content, as h3 and fetch send them. A HEAD registration of an endpoint answering GET documents its GET operation.
+ *
+ * The `400`, `415` and `500` errors h3 answers on its own are documented under `application/json`, as `anyOf` with the JSON body the operation declares for the same status.
  *
  * A route is documented at the template of each route its optional syntax expands into, as rou3 adds them. An object-valued query param is documented as JSON, as the client sends it.
  *
- * An operation of the base document keeps its `operationId`. A generated operation sharing an `operationId` with the base document, or with an earlier generated one, is documented without it. A diagnostic about a location that a hook or a layer changes is dropped.
+ * An operation of the base document keeps its `operationId`. A generated operation sharing an `operationId` with the base document, or with an earlier generated one, is documented without it. A field that the `operation` hook or a function layer sets and that is not an Operation Object field is left out. A diagnostic about a location that a hook or a layer changes is dropped.
  *
  * @example
  * const { document, diagnostics } = await generateOpenAPIDocument(
@@ -475,46 +479,70 @@ export async function generateOpenAPIDocument(
       built.requestBody = { required, content };
     }
 
-    // The responses: each validated status by its schema, each raw one by its media types
+    // The errors h3 answers with on its own. A failed validation answers with the error of `validate.onError` when declared, which the operation documents itself, while an unreadable body stays a 400
+    const { params, query, headers, body, raw, onError } = operation;
+    const implicitErrors = new Map<string, ErrorSchemaName>();
+
+    if (!onError && (params || query || headers || body)) {
+      implicitErrors.set("400", "ValidationError");
+    } else if (body) {
+      implicitErrors.set("400", "HTTPError");
+    }
+
+    if (body || raw?.body) implicitErrors.set("415", "HTTPError");
+    implicitErrors.set("500", "InternalServerError");
+
+    // The responses: each validated status by the bodies h3 sends for its schema, each raw one by its media types, a JSON body of a status h3 answers an error with documented next to that error
     const responses: Record<string, ResponseObject> = {};
     const isBodyless = (status: string) => site.method === "HEAD" || NULL_BODY_STATUSES.has(status);
 
     for (const [status, schema] of Object.entries(operation.response ?? {})) {
-      if (isBodyless(status)) {
-        setOwnProperty(responses, { key: status, value: {} });
-        continue;
+      const responseContent: ContentObject = {};
+
+      if (!isBodyless(status)) {
+        const converted = convert(schema, { ...context, part: "response", status });
+        const jsonError = implicitErrors.get(status);
+        const jsonWithin = ["responses", status, "content", "application/json", "schema"];
+        // The hook sees the one media type h3 sends the schema's values with, none where it sends several
+        const sentAs = converted.failure
+          ? ["application/json"]
+          : Object.keys(toResponseBodies(converted.json));
+        const documented = documentConverted(converted, {
+          ...context,
+          part: "response",
+          within: jsonError ? [...jsonWithin, "anyOf", "0"] : jsonWithin,
+          ...(sentAs.length === 1 ? { mediaType: sentAs[0] } : {}),
+          status,
+        });
+        const bodies = converted.failure
+          ? { "application/json": documented }
+          : toResponseBodies(documented);
+
+        for (const [mediaType, json] of Object.entries(bodies)) {
+          const within = ["responses", status, "content", mediaType, "schema"];
+          const error = mediaType === "application/json" ? jsonError : undefined;
+          const at = error ? [...within, "anyOf", "0"] : within;
+          const placed = placeSchema(json, { ...context, part: "response", within: at });
+
+          setOwnProperty(responseContent, {
+            key: mediaType,
+            value: {
+              schema: error
+                ? {
+                    anyOf: [
+                      placed.schema,
+                      placeErrorSchema(error, { ...context, within: [...within, "anyOf", "1"] }),
+                    ],
+                  }
+                : placed.schema,
+            },
+          });
+        }
       }
 
-      const converted = convert(schema, { ...context, part: "response", status });
-      const kinds = toResponseBodyKinds(converted.json);
-      const mediaType = kinds.has("json")
-        ? "application/json"
-        : kinds.has("text")
-          ? "text/plain"
-          : undefined;
-
-      if (mediaType === undefined) {
-        setOwnProperty(responses, { key: status, value: {} });
-        continue;
-      }
-
-      const within = ["responses", status, "content", mediaType, "schema"];
-      const responseSchema = documentConverted(converted, {
-        ...context,
-        part: "response",
-        within,
-        mediaType,
-        status,
-      });
       setOwnProperty(responses, {
         key: status,
-        value: {
-          content: {
-            [mediaType]: {
-              schema: placeSchema(responseSchema, { ...context, part: "response", within }).schema,
-            },
-          },
-        },
+        value: Object.keys(responseContent).length > 0 ? { content: responseContent } : {},
       });
     }
 
@@ -528,6 +556,7 @@ export async function generateOpenAPIDocument(
         part: "response",
         within: ["responses", status, "content"],
         status,
+        error: implicitErrors.get(status),
       });
     }
 
@@ -597,20 +626,20 @@ export async function generateOpenAPIDocument(
       if (Object.keys(headers).length > 0) response.headers = headers;
     }
 
-    // The errors h3 answers with, and a `default` for an operation declaring no response. A failed validation answers with the error of `validate.onError` when declared, which the operation documents itself, while an unreadable body stays a 400
-    const { params, query, headers, body, raw, onError } = operation;
+    // The errors h3 answers with, under `application/json` of their status unless a declared JSON body documents them already, and a `default` for an operation declaring no response
+    for (const [status, name] of implicitErrors) {
+      const response = responses[status] ?? {};
+      setOwnProperty(responses, { key: status, value: response });
+      if (site.method === "HEAD" || Object.hasOwn(response.content ?? {}, "application/json")) {
+        continue;
+      }
 
-    if (!onError && (params || query || headers || body)) {
-      addErrorResponse(responses, { ...context, status: "400", name: "ValidationError" });
-    } else if (body) {
-      addErrorResponse(responses, { ...context, status: "400", name: "HTTPError" });
+      const within = ["responses", status, "content", "application/json", "schema"];
+      setOwnProperty((response.content ??= {}), {
+        key: "application/json",
+        value: { schema: placeErrorSchema(name, { ...context, within }) },
+      });
     }
-
-    if (body || raw?.body) {
-      addErrorResponse(responses, { ...context, status: "415", name: "HTTPError" });
-    }
-
-    addErrorResponse(responses, { ...context, status: "500", name: "InternalServerError" });
 
     if (!operation.response && !operation.responseHeaders && !raw?.response) {
       responses.default = {};
@@ -689,21 +718,43 @@ export async function generateOpenAPIDocument(
     let customized = built;
     const hook = options.hooks?.operation;
 
+    // The fields of a hook or a layer result that an Operation Object does not have, left out
+    const withoutUnknownFields = (result: OperationObject): OperationObject => {
+      const kept: OperationObject = {};
+
+      for (const [key, value] of Object.entries(result)) {
+        if (isOperationField(key)) {
+          setOwnProperty(kept, { key, value });
+          continue;
+        }
+
+        generator.report("operation-field-unknown", {
+          route: entry.route,
+          method,
+          pointer: toPointer(site.at),
+          message: `${method} ${path.path} is documented without '${key}', which is not an Operation Object field`,
+        });
+      }
+
+      return kept;
+    };
+
     if (hook) {
-      customized = hook(customized, { route: site.route, path: path.path, method }) ?? customized;
+      customized = withoutUnknownFields(
+        hook(customized, { route: site.route, path: path.path, method }) ?? customized,
+      );
     }
 
     for (const layer of operation.openapi) {
-      customized =
-        typeof layer === "function" ? layer(customized) : mergeOperation(customized, layer);
+      customized = withoutUnknownFields(
+        typeof layer === "function" ? layer(customized) : mergeOperation(customized, layer),
+      );
     }
 
     for (const { code, within, message } of pending) {
-      const pointer = toPointer(within);
-
       if (
-        !isEqual(resolvePointer(baseline, { pointer }), {
-          to: resolvePointer(customized, { pointer }),
+        !isEqual(getDescendant(baseline, { segments: within }), {
+          to: getDescendant(customized, { segments: within }),
         })
       ) {
         continue;
@@ -903,7 +954,11 @@ interface ConvertedSchema {
   readonly failure?: Omit<PendingDiagnostic, "within">;
 }
 
-type ResponseBodyKind = "text" | "empty" | "json";
+type ResponseMediaType = "application/json" | "text/plain";
+
+type BodyKind = "json" | "text";
+
+type BodyKindParts = { readonly [K in BodyKind]?: SchemaObject };
 
 function convert(
   schema: StandardSchemaV1,
@@ -1150,10 +1205,19 @@ function reportUnresolvedParameter({ pending }: BuildContext, { name }: { name: 
   });
 }
 
+/**
+ * Documents raw media types into `content`. With `error`, a JSON schema is documented next to the error h3 answers with on its own, as `anyOf`.
+ */
 function documentRawContent(
   content: ContentObject,
   rawMediaTypes: RawMediaTypes | undefined,
-  { part, within, status, ...context }: BuildContext & SchemaSite,
+  {
+    part,
+    within,
+    status,
+    error,
+    ...context
+  }: BuildContext & SchemaSite & { error?: ErrorSchemaName },
 ): void {
   for (const [mediaType, rawSchema] of Object.entries(rawMediaTypes ?? {})) {
     if (Object.hasOwn(content, mediaType)) continue;
@@ -1165,42 +1229,41 @@ function documentRawContent(
 
     const field = SEQUENTIAL_MEDIA_TYPES.has(mediaType) ? "itemSchema" : "schema";
     const fieldWithin = [...within, mediaType, field];
+    const withError = error && mediaType === "application/json" ? error : undefined;
+    const at = withError ? [...fieldWithin, "anyOf", "0"] : fieldWithin;
     const schema = runSchemaHook(withoutDefaultDialect(structuredClone(rawSchema)), {
       ...context,
       part,
-      within: fieldWithin,
+      within: at,
       mediaType,
       status,
       direction: toDirection(part),
       vendor: undefined,
     });
+    const placed = placeSchema(schema, { ...context, part, within: at }).schema;
     setOwnProperty(content, {
       key: mediaType,
-      value: { [field]: placeSchema(schema, { ...context, part, within: fieldWithin }).schema },
+      value: {
+        [field]: withError
+          ? {
+              anyOf: [
+                placed,
+                placeErrorSchema(withError, { ...context, within: [...fieldWithin, "anyOf", "1"] }),
+              ],
+            }
+          : placed,
+      },
     });
   }
 }
 
-function addErrorResponse(
-  responses: Record<string, ResponseObject>,
-  { status, name, ...context }: BuildContext & { status: string; name: ErrorSchemaName },
-): void {
-  if (Object.hasOwn(responses, status)) return;
-
-  if (context.site.method === "HEAD") {
-    responses[status] = {};
-    return;
-  }
-
-  const within = ["responses", status, "content", "application/json", "schema"];
+/** Places the schema of an error h3 answers with on its own at `within`, as a reference to its shared component. */
+function placeErrorSchema(
+  name: ErrorSchemaName,
+  { within, ...context }: BuildContext & { within: readonly string[] },
+): SchemaObject {
   const schema = { ...ERROR_SCHEMAS[name], [OPENAPI_REF_KEY]: name };
-  responses[status] = {
-    content: {
-      "application/json": {
-        schema: placeSchema(schema, { ...context, part: "response", within }).schema,
-      },
-    },
-  };
+  return placeSchema(schema, { ...context, part: "response", within }).schema;
 }
 
 function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
@@ -1216,26 +1279,165 @@ function sortResponses<T>(responses: Record<string, T>): Record<string, T> {
   return sorted;
 }
 
-/** How h3 sends what a response schema describes: a string as text, `null` as an empty body. */
-function toResponseBodyKinds(schema: unknown): Set<ResponseBodyKind> {
-  if (!isPlainObject(schema)) return new Set(["json"]);
-  const alternatives = [schema.anyOf, schema.oneOf].find(Array.isArray);
+/**
+ * The parts of a response schema by the media type h3 sends each with: a string as `text/plain`, any other value but `null`, which h3 sends as an empty body, as `application/json`. A schema allowing any value has both parts. A local reference, a JSON Pointer or an anchor, is split by the kinds of the schema it points to. A schema constrained only by `not`, `if`, a `$dynamicRef`, which the document leaves out, or a reference it cannot resolve has both parts. A schema named with {@link OPENAPI_REF_KEY}, and a schema with a local reference into its own root, which a part would change, are not split: each part is the whole schema.
+ */
+function toResponseBodies(schema: SchemaObject): Partial<Record<ResponseMediaType, SchemaObject>> {
+  const parts = splitByBodyKind(schema, { root: schema, resolving: [] });
+  const { json, text } = refersToOwnRoot(schema)
+    ? withoutUndefined({ json: parts.json && schema, text: parts.text && schema })
+    : parts;
+  const bodies: Partial<Record<ResponseMediaType, SchemaObject>> = {};
 
-  if (alternatives && alternatives.length > 0) {
-    return new Set(alternatives.flatMap((alternative) => [...toResponseBodyKinds(alternative)]));
+  if (json !== undefined) bodies["application/json"] = json;
+  if (text !== undefined) bodies["text/plain"] = text;
+
+  return bodies;
+}
+
+/** Whether a local reference of `schema` resolves into the root of its schema resource rather than into one of its `$defs`. */
+function refersToOwnRoot(schema: unknown, base: unknown = schema): boolean {
+  if (Array.isArray(schema)) return schema.some((entry) => refersToOwnRoot(entry, base));
+  if (!isPlainObject(schema)) return false;
+
+  const resource = typeof schema.$id === "string" ? schema : base;
+  if (typeof schema.$ref === "string") {
+    const location = resolveLocalRef(resource, { ref: schema.$ref });
+    if (location && location.definition === undefined) return true;
   }
 
-  const toKind = (value: unknown): ResponseBodyKind =>
-    value === null ? "empty" : typeof value === "string" ? "text" : "json";
-  if (Object.hasOwn(schema, "const")) return new Set([toKind(schema.const)]);
-  if (Array.isArray(schema.enum) && schema.enum.length > 0) return new Set(schema.enum.map(toKind));
-  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-
-  return new Set(
-    types.map((type): ResponseBodyKind =>
-      type === "null" ? "empty" : type === "string" ? "text" : "json",
-    ),
+  return Object.entries(schema).some(
+    ([keyword, value]) => !DATA_KEYWORDS.has(keyword) && refersToOwnRoot(value, resource),
   );
+}
+
+function splitByBodyKind(
+  schema: SchemaObject,
+  { root, resolving }: { root: SchemaObject; resolving: readonly unknown[] },
+): BodyKindParts {
+  if (!isPlainObject(schema)) return schema ? { json: schema, text: { type: "string" } } : {};
+
+  // A schema named as a component is documented whole, under each kind it allows
+  const name = schema[OPENAPI_REF_KEY];
+  if (typeof name === "string" && COMPONENT_NAME.test(name) && typeof schema.$id !== "string") {
+    const { json, text } = splitByBodyKind(withoutMark(schema), { root, resolving });
+    return withoutUndefined({ json: json && schema, text: text && schema });
+  }
+
+  // A local reference in a schema declaring `$id` resolves against that schema
+  const base = typeof schema.$id === "string" ? schema : root;
+  const split = (subschema: SchemaObject) => splitByBodyKind(subschema, { root: base, resolving });
+
+  const toKind = (value: unknown): BodyKind | undefined =>
+    value === null ? undefined : typeof value === "string" ? "text" : "json";
+
+  if (Object.hasOwn(schema, "const")) {
+    const kind = toKind(schema.const);
+    return kind ? { [kind]: schema } : {};
+  }
+
+  const types =
+    schema.type === undefined
+      ? undefined
+      : Array.isArray(schema.type)
+        ? schema.type
+        : [schema.type];
+  const values = Array.isArray(schema.enum) && schema.enum.length > 0 ? schema.enum : undefined;
+
+  if (types || values) {
+    const narrow = (kind: BodyKind): SchemaObject | undefined => {
+      const kindTypes = types?.filter((type) =>
+        kind === "text" ? type === "string" : type !== "string" && type !== "null",
+      );
+      const kindValues = values?.filter((value) => toKind(value) === kind);
+      if (kindTypes?.length === 0 || kindValues?.length === 0) return undefined;
+      if (kindTypes?.length === types?.length && kindValues?.length === values?.length) {
+        return schema;
+      }
+
+      return {
+        ...withoutMark(schema),
+        ...(kindTypes && { type: kindTypes.length === 1 ? kindTypes[0] : kindTypes }),
+        ...(kindValues && { enum: kindValues }),
+      };
+    };
+
+    return withoutUndefined({ json: narrow("json"), text: narrow("text") });
+  }
+
+  // A value of `anyOf` or `oneOf` is of each kind one of its schemas allows
+  const alternativesKey = (["anyOf", "oneOf"] as const).find(
+    (key) => Array.isArray(schema[key]) && schema[key].length > 0,
+  );
+
+  if (alternativesKey) {
+    const alternatives = schema[alternativesKey] as SchemaObject[];
+    const parts = alternatives.map(split);
+    const { [alternativesKey]: _, ...siblings } = withoutMark(schema);
+
+    const combine = (kind: BodyKind): SchemaObject | undefined => {
+      const kept = parts.flatMap((part) => (part[kind] === undefined ? [] : [part[kind]]));
+      if (kept.length === 0) return undefined;
+      if (
+        kept.length === alternatives.length &&
+        kept.every((part, i) => part === alternatives[i])
+      ) {
+        return schema;
+      }
+
+      const [only] = kept;
+      return kept.length === 1 && isPlainObject(only) && Object.keys(siblings).length === 0
+        ? only
+        : { ...siblings, [alternativesKey]: kept };
+    };
+
+    return withoutUndefined({ json: combine("json"), text: combine("text") });
+  }
+
+  // A value of `allOf` is of each kind all of its schemas allow
+  if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
+    const schemas = schema.allOf as SchemaObject[];
+    const parts = schemas.map(split);
+    const { allOf: _, ...siblings } = withoutMark(schema);
+
+    const intersect = (kind: BodyKind): SchemaObject | undefined => {
+      if (parts.some((part) => part[kind] === undefined)) return undefined;
+      if (parts.every((part, i) => part[kind] === schemas[i])) return schema;
+      return { ...siblings, allOf: parts.map((part) => part[kind]) };
+    };
+
+    return withoutUndefined({ json: intersect("json"), text: intersect("text") });
+  }
+
+  // A value of a local reference is of each kind the schema it points to allows. A reference cycling back to one it follows, and a `$dynamicRef`, which the document leaves out, allow any value
+  const target =
+    typeof schema.$ref === "string"
+      ? resolveLocalRef(base, { ref: schema.$ref })?.chain.at(-1)
+      : undefined;
+
+  if ((isPlainObject(target) || typeof target === "boolean") && !resolving.includes(target)) {
+    const parts = splitByBodyKind(target, { root: base, resolving: [...resolving, target] });
+    const { $ref: _, ...siblings } = withoutMark(schema);
+
+    const follow = (kind: BodyKind): SchemaObject | undefined => {
+      const part = parts[kind];
+      if (part === undefined) return undefined;
+      if (part === target) return schema;
+
+      return Object.keys(siblings).length === 0 && isPlainObject(part)
+        ? part
+        : { ...siblings, allOf: [part] };
+    };
+
+    return withoutUndefined({ json: follow("json"), text: follow("text") });
+  }
+
+  return { json: schema, text: { ...withoutMark(schema), type: "string" } };
+}
+
+function withoutMark(schema: JSONSchemaDocument): JSONSchemaDocument {
+  const { [OPENAPI_REF_KEY]: _, ...rest } = schema;
+  return rest;
 }
 
 function toDirection(part: SchemaPart): SchemaDirection {

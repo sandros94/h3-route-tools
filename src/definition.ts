@@ -20,6 +20,7 @@ import type {
   SingleEndpointDefinition,
   StatusSchemas,
 } from "./endpoint.ts";
+import type { OperationObject } from "./openapi/types.ts";
 
 const VERSION = 1;
 
@@ -70,6 +71,20 @@ const isSharedValidateKey = createKeyPredicate<SharedValidate>({
 });
 const isResponseKey = createKeyPredicate<ResponseDescriptor>({ headers: true, body: true });
 const isRawKey = createKeyPredicate<EndpointRaw>({ body: true, response: true });
+const isFixedOperationField = createKeyPredicate<OperationObject>({
+  tags: true,
+  summary: true,
+  description: true,
+  externalDocs: true,
+  operationId: true,
+  parameters: true,
+  requestBody: true,
+  responses: true,
+  callbacks: true,
+  deprecated: true,
+  security: true,
+  servers: true,
+});
 
 /**
  * The own property of an endpoint handler that holds its definition.
@@ -101,6 +116,17 @@ export function getEndpointDefinition(handler: unknown): EndpointDefinition | un
   return definition?.version === VERSION
     ? (definition as unknown as EndpointDefinition)
     : undefined;
+}
+
+/**
+ * Whether a key is a field of an OpenAPI 3.2 Operation Object: one of its fixed fields, or a specification extension (`x-*`).
+ *
+ * @example
+ * isOperationField("operationId"); // true
+ * isOperationField("operationID"); // false
+ */
+export function isOperationField(key: string): boolean {
+  return isFixedOperationField(key) || key.startsWith("x-");
 }
 
 /**
@@ -464,8 +490,15 @@ function parseOpenAPIOverrides(
   { at }: ParseOptions,
 ): readonly OpenAPIOperationOverride[] {
   if (value === undefined) return [];
-  if (typeof value === "function" || isObject(value)) return [value as OpenAPIOperationOverride];
-  refuse({ at, reason: "is not an object or a function" });
+  if (typeof value === "function") return [value as OpenAPIOperationOverride];
+  if (!isObject(value)) refuse({ at, reason: "is not an object or a function" });
+  assertKnownKeys(value, {
+    at,
+    isKnownKey: isOperationField,
+    reason: "is not an Operation Object field",
+  });
+
+  return [value as OpenAPIOperationOverride];
 }
 
 function parseMiddleware(value: unknown, { at }: ParseOptions): readonly Middleware[] {

@@ -26,15 +26,15 @@ export function toPointerSegments(pointer: string): string[] | undefined {
 }
 
 /**
- * Reads the value at an RFC 6901 JSON Pointer, `undefined` when there is none.
+ * Reads the value under path segments, `undefined` when there is none.
  *
  * @example
- * resolvePointer({ $defs: { a: true } }, { pointer: "/$defs/a" }); // true
+ * getDescendant({ $defs: { a: true } }, { segments: ["$defs", "a"] }); // true
  */
-export function resolvePointer(root: unknown, { pointer }: { pointer: string }): unknown {
-  const segments = toPointerSegments(pointer);
-  if (!segments) return undefined;
-
+export function getDescendant(
+  root: unknown,
+  { segments }: { segments: readonly string[] },
+): unknown {
   let node = root;
   for (const segment of segments) {
     node = getChild(node, { segment });
