@@ -13,13 +13,15 @@ valibot throws for `v.transform` on the output side only, and for `v.check` on b
 ArkType never throws through `~standard.jsonSchema`: a type it cannot represent (`Date`, the output of a morph) is documented as `{}`, with no diagnostic.
 
 ```ts
-libraryOptions: {
-  zod: {
-    unrepresentable: ({ zodSchema }) =>
-      zodSchema._zod.def.type === "date" ? { type: "string", format: "date-time" } : "throw",
-  },
+import type { core } from "zod";
+
+const unrepresentable: core.UnrepresentableHandler = ({ zodSchema }) =>
+  zodSchema._zod.def.type === "date" ? { type: "string", format: "date-time" } : "throw";
+
+const libraryOptions = {
+  zod: { unrepresentable },
   valibot: { errorMode: "ignore" },
-}
+};
 ```
 
 - **Instead:** the converter's options through `libraryOptions`, a `hooks.schema`, or the endpoint's `openapi` override.
