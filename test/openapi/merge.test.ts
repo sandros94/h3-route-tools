@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { OPERATION_MERGE_RULES, mergeOperation } from "../../src/openapi/merge.ts";
-import type { OperationObject } from "../../src/openapi/types.ts";
+import { mergeObject, mergeOperation } from "../../src/openapi/merge.ts";
+import type { OperationObject, PathItemObject } from "../../src/openapi/types.ts";
 
 const generated: OperationObject = {
   tags: ["issues"],
@@ -27,26 +27,6 @@ const generated: OperationObject = {
   security: [{ bearer: [] }],
 };
 
-describe("OPERATION_MERGE_RULES", () => {
-  it("lists every rule the merge applies", () => {
-    expect(OPERATION_MERGE_RULES).toEqual({
-      fields: {
-        tags: "concat-unique",
-        parameters: "merge-by-location",
-        schema: "replace",
-        itemSchema: "replace",
-        example: "replace",
-        value: "replace",
-        dataValue: "replace",
-      },
-      object: "deep-merge",
-      array: "replace",
-      scalar: "replace",
-      undefined: "remove",
-    });
-  });
-});
-
 describe("mergeOperation", () => {
   it("scalar: the patch replaces", () => {
     expect(mergeOperation(generated, { summary: "Manual" }).summary).toBe("Manual");
@@ -57,6 +37,7 @@ describe("mergeOperation", () => {
     const merged = mergeOperation(generated, {
       responses: { "200": { description: "The issue" }, "404": { description: "Missing" } },
     });
+
     expect(merged.responses).toEqual({
       "200": {
         description: "The issue",
@@ -86,12 +67,15 @@ describe("mergeOperation", () => {
       parameters: [
         { name: "id", in: "query", description: "Legacy id", schema: { type: "number" } },
         { name: "x-trace", in: "header" },
+        { $ref: "#/components/parameters/Page" },
       ],
     });
+
     expect(merged.parameters).toEqual([
       { name: "id", in: "path", required: true, schema: { type: "integer" } },
       { name: "id", in: "query", description: "Legacy id", schema: { type: "number" } },
       { name: "x-trace", in: "header" },
+      { $ref: "#/components/parameters/Page" },
     ]);
   });
 
@@ -104,6 +88,7 @@ describe("mergeOperation", () => {
         },
       },
     });
+
     expect(merged.requestBody).toEqual({
       required: true,
       content: {
@@ -138,6 +123,7 @@ describe("mergeOperation", () => {
         },
       },
     );
+
     expect(merged.requestBody).toMatchObject({
       content: { "application/json": { example: { title: "b" } } },
     });
@@ -153,17 +139,30 @@ describe("mergeOperation", () => {
       summary: undefined,
       responses: { "400": undefined },
     });
+
     expect(merged).not.toHaveProperty("summary");
     expect(Object.keys(merged.responses!)).toEqual(["200"]);
+  });
+
+  it("undefined: leaves out the fields of a new value that remove nothing", () => {
+    const merged = mergeOperation(
+      { responses: {} },
+      { callbacks: { onEvent: undefined }, responses: { "200": { description: undefined } } },
+    );
+
+    expect(Object.keys(merged.callbacks!)).toEqual([]);
+    expect(Object.keys(merged.responses!["200"]!)).toEqual([]);
   });
 
   it("parameters of a link: deep-merged like any object", () => {
     const base: OperationObject = {
       responses: { "200": { links: { a: { operationId: "x", parameters: { x: "1", y: "2" } } } } },
     };
+
     const merged = mergeOperation(base, {
       responses: { "200": { links: { a: { parameters: { x: "9" } } } } },
     });
+
     expect(merged.responses!["200"]).toEqual({
       links: { a: { operationId: "x", parameters: { x: "9", y: "2" } } },
     });
@@ -176,13 +175,16 @@ describe("mergeOperation", () => {
       tags: ["x"],
       security: [{ bearer: [] }],
     };
+
     const merged = mergeOperation(
       { responses: { "200": { links: { a: { parameters: { y: "2" } } } } }, security: [] },
       patch,
     );
+
     patch.responses["200"].links.a.parameters.x = "mutated";
     patch.parameters[0]!.schema.type = "mutated";
     patch.security[0]!.bearer.push("mutated" as never);
+
     expect(merged).toEqual({
       responses: { "200": { links: { a: { parameters: { y: "2", x: "9" } } } } },
       parameters: [{ name: "q", in: "query", schema: { type: "string" } }],
@@ -194,15 +196,44 @@ describe("mergeOperation", () => {
   it("never mutates its inputs", () => {
     const before = structuredClone(generated);
     const patch = { tags: ["x"], responses: { "200": { description: "ok" } } };
+
     mergeOperation(generated, patch);
+
     expect(generated).toEqual(before);
     expect(patch).toEqual({ tags: ["x"], responses: { "200": { description: "ok" } } });
   });
 
   it("defines keys from data as own properties", () => {
     const patch = JSON.parse('{"responses":{"__proto__":{"description":"odd"}}}');
+
     const merged = mergeOperation(generated, patch);
+
     expect(Object.hasOwn(merged.responses!, "__proto__")).toBe(true);
     expect(Object.getPrototypeOf(merged.responses)).toBe(Object.prototype);
+  });
+});
+
+describe("mergeObject", () => {
+  it("merges a patch into any OpenAPI object, by the rules of an operation, a value its field strategy cannot combine replaced", () => {
+    const pathItem: PathItemObject = {
+      summary: "Issues",
+      get: { tags: ["issues"], responses: {} },
+    };
+
+    const merged = mergeObject(pathItem, { get: { tags: ["admin"], deprecated: true } });
+    // @ts-expect-error: `tags` is a list, which this base breaks
+    const tags = mergeObject<OperationObject>({ tags: "issues" }, { tags: ["admin"] });
+    const links = mergeObject<OperationObject>(
+      // @ts-expect-error: `parameters` is a list, which this base breaks
+      { parameters: { x: "1" } },
+      { parameters: [{ name: "x", in: "query" }] },
+    );
+
+    expect(merged).toEqual({
+      summary: "Issues",
+      get: { tags: ["issues", "admin"], responses: {}, deprecated: true },
+    });
+    expect(tags).toEqual({ tags: ["admin"] });
+    expect(links).toEqual({ parameters: [{ name: "x", in: "query" }] });
   });
 });

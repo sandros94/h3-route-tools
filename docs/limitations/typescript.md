@@ -7,10 +7,14 @@ Describes TypeScript 7.0.2.
 Fetch `Headers` lowercases header names, so header schemas declare lowercase names: a required schema key `"X-Tenant"` never matches and always answers `400`. The client types the names as the schema declares them, since a plain record type has no case-insensitive keys, and calls send them lowercase.
 
 ```ts
-validate: {
-  headers: z.object({ "x-tenant": z.string() });
-}
-$fetch("/me", { headers: { "x-tenant": "acme" } }); // "X-Tenant" does not satisfy the schema
+const me = defineEndpoint({
+  method: "GET",
+  validate: { headers: z.object({ "x-tenant": z.string() }) },
+
+  handler: (event) => getEndpointInput(event).headers["x-tenant"],
+});
+
+await $fetch("/me", { headers: { "x-tenant": "acme" } }); // "X-Tenant" does not satisfy the schema
 ```
 
 An optional declared header written in another case is not type-checked: it passes as an undeclared header, and the server answers `400` to a value its schema rejects.

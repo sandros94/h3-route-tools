@@ -1,6 +1,6 @@
 import type {
   OpenAPIBaseDocument,
-  OpenAPIGeneratorConfig,
+  OpenAPIGeneratorOptions,
   OpenAPIPatch,
 } from "h3-route-tools/openapi";
 
@@ -23,7 +23,7 @@ export type OpenAPIDocumentPatch = OpenAPIPatch<OpenAPIBaseDocument>;
  * @example
  * const config: OpenAPIConfig = { document: { tags: [{ name: "catalog" }] } };
  */
-export type OpenAPIConfig = Omit<Partial<OpenAPIGeneratorConfig>, "document"> & {
+export type OpenAPIConfig = Omit<Partial<OpenAPIGeneratorOptions>, "document"> & {
   document?: OpenAPIDocumentPatch;
 };
 

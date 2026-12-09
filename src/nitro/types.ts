@@ -3,13 +3,13 @@ import type {
   EndpointRoute,
   EndpointsDefinition,
   InferRoutes,
-  OperationKey,
-  RecordNeeds,
-  RouteIssues,
   RoutePath,
 } from "h3-route-tools";
-import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch";
+import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch/internal";
+import type { OperationKey, RecordNeeds, RouteIssues } from "h3-route-tools/internal";
 import type { HTTPMethod } from "nitro/h3";
+
+import type { Flat } from "../_internal/types.ts";
 
 /**
  * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a file without a method suffix), each as the type of its module.
@@ -19,18 +19,16 @@ import type { HTTPMethod } from "nitro/h3";
  */
 export type RouteFiles = { readonly [path: string]: { readonly [method: string]: unknown } };
 
-type IsAny<T> = [0] extends [1 & T] ? true : false;
-
 /**
  * The default export of a handler module, `unknown` when the module has none or when the module or its default export is `any`, which is the type of an import TypeScript resolves no types for.
  *
  * @example
  * type Handler = HandlerOf<typeof import("./server/routes/notes/index.get.ts")>;
  */
-export type HandlerOf<Module> =
-  IsAny<Module> extends true
+export type HandlerOf<TModule> =
+  IsAny<TModule> extends true
     ? unknown
-    : Module extends { readonly default: infer Handler }
+    : TModule extends { readonly default: infer Handler }
       ? IsAny<Handler> extends true
         ? unknown
         : Handler
@@ -42,36 +40,12 @@ export type HandlerOf<Module> =
  * @example
  * type Endpoint = EndpointOf<HandlerOf<typeof import("./server/routes/notes/index.get.ts")>>;
  */
-export type EndpointOf<Handler> =
-  IsAny<Handler> extends true
+export type EndpointOf<THandler> =
+  IsAny<THandler> extends true
     ? never
-    : Handler extends { readonly "~endpoint": object }
-      ? Handler
+    : THandler extends { readonly "~endpoint": object }
+      ? THandler
       : never;
-
-type ModuleEndpoint<Module> = EndpointOf<HandlerOf<Module>>;
-
-/**
- * The handler of a module the route map types, as `EndpointRoute` types a handler: an endpoint by its operations, a plain handler by its return for every method. `never` for a module without types or whose default export is no handler.
- */
-type ModuleHandler<Module> =
-  HandlerOf<Module> extends (...args: never[]) => unknown ? HandlerOf<Module> : never;
-
-type Flat<T> = { [K in keyof T]: T[K] };
-
-type Answered<Path extends string, Module, Method> = Method extends HTTPMethod
-  ? [ModuleHandler<Module>] extends [never]
-    ? never
-    : EndpointOperation<ModuleHandler<Module>, Path, Method>
-  : never;
-
-type MethodFiles<Path extends string, Methods> = {
-  [M in keyof Methods as [Answered<Path, Methods[M], M>] extends [never] ? never : M]: Answered<
-    Path,
-    Methods[M],
-    M
-  >;
-};
 
 /**
  * The methods nitro serves by the method files of a path, before its file without a method suffix and the registered routes of the path: the method of each file, and HEAD by a GET file.
@@ -80,52 +54,9 @@ type MethodFiles<Path extends string, Methods> = {
  * @example
  * type Served = FileMethods<{ GET: typeof import("./server/routes/notes/index.get.ts") }>; // "GET" | "HEAD"
  */
-export type FileMethods<Methods> =
-  | Extract<keyof Methods, HTTPMethod>
-  | ("GET" extends keyof Methods ? "HEAD" : never);
-
-type Untyped<Methods, Typed> = Exclude<
-  FileMethods<Methods>,
-  keyof Typed | ("GET" extends keyof Typed ? "HEAD" : never)
->;
-
-// HEAD is left to the GET operation, as a route without its own HEAD operation answers it
-type Expanded<Route, Covered extends PropertyKey> = Omit<Route, "*" | Covered> & {
-  [M in Exclude<HTTPMethod, keyof Route | Covered | "HEAD">]: Route["*" & keyof Route];
-};
-
-type BehindMethodFiles<Route, Methods, Typed> = "*" extends keyof Route
-  ? [Untyped<Methods, Typed>] extends [never]
-    ? Omit<Route, FileMethods<Methods>>
-    : Expanded<Route, FileMethods<Methods>>
-  : Omit<Route, FileMethods<Methods>>;
-
-type AllMethodsFile<Path extends string, Methods, Typed> = "" extends keyof Methods
-  ? [ModuleHandler<Methods[""]>] extends [never]
-    ? {}
-    : BehindMethodFiles<EndpointRoute<ModuleHandler<Methods[""]>, Path>, Methods, Typed>
-  : {};
-
-type Registration<Methods> = "" extends keyof Methods ? "*" : Extract<keyof Methods, HTTPMethod>;
-
-type Marker<Registration> = "*" extends Registration ? {} : { "~registered": Registration };
-
-type PathRoute<Path extends string, Methods> =
-  MethodFiles<Path, Methods> extends infer Typed
-    ? Flat<Typed & AllMethodsFile<Path, Methods, Typed> & Marker<Registration<Methods>>>
-    : never;
-
-type FileRoutes<Files> = { [P in keyof Files & string]: PathRoute<P, Files[P]> };
-
-type ServedWhole<Files, Path> = Path extends keyof Files
-  ? "" extends keyof Files[Path]
-    ? true
-    : false
-  : false;
-
-type Remaining<Files, Path, Methods> = Path extends keyof Files & string
-  ? BehindMethodFiles<Methods, Files[Path], MethodFiles<Path, Files[Path]>>
-  : Methods;
+export type FileMethods<TMethods> =
+  | Extract<keyof TMethods, HTTPMethod>
+  | ("GET" extends keyof TMethods ? "HEAD" : never);
 
 /**
  * The routes of the registered records nitro serves next to an app's handler files: a record route a file without a method suffix serves the path of is left out, and one sharing its path with method files keeps the methods they leave.
@@ -136,25 +67,11 @@ type Remaining<Files, Path, Methods> = Path extends keyof Files & string
  *   RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>
  * >;
  */
-export type UnshadowedRoutes<Files, Registered> = {
-  [P in keyof Registered as ServedWhole<Files, P> extends true ? never : P]: Remaining<
-    Files,
+export type UnshadowedRoutes<TFiles, TRegistered> = {
+  [P in keyof TRegistered as IsServedWhole<TFiles, P> extends true ? never : P]: RemainingRoute<
+    TFiles,
     P,
-    Registered[P]
-  >;
-};
-
-type RegistrationOf<Map, Path> = Path extends keyof Map
-  ? Map[Path] extends { readonly "~registered": infer R }
-    ? R
-    : "*"
-  : never;
-
-type MergeRoutes<A, B> = {
-  [P in keyof A | keyof B]: Flat<
-    Omit<P extends keyof A ? A[P] : {}, "~registered"> &
-      Omit<P extends keyof B ? B[P] : {}, "~registered"> &
-      Marker<RegistrationOf<A, P> | RegistrationOf<B, P>>
+    TRegistered[P]
   >;
 };
 
@@ -171,183 +88,315 @@ type MergeRoutes<A, B> = {
  *   RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>
  * >;
  */
-export type NitroRoutes<Files extends RouteFiles, Registered = {}> = MergeRoutes<
-  FileRoutes<Files>,
-  UnshadowedRoutes<Files, Registered>
+export type NitroRoutes<TFiles extends RouteFiles, TRegistered = {}> = MergeRoutes<
+  FileRoutes<TFiles>,
+  UnshadowedRoutes<TFiles, TRegistered>
 >;
 
-type RecordOf<Module> =
-  HandlerOf<Module> extends { readonly "~endpoints": EndpointsDefinition }
-    ? HandlerOf<Module>
-    : never;
-
 /**
- * The routes of a module registered with `routeTools.register`, mounted under `Route` as nitro serves them: those of its default export when it is a `defineEndpoints` record, an open one included, each with the params of its full path, else none.
+ * The routes of a module registered with `routeTools.register`, mounted under `TRoute` as nitro serves them: those of its default export when it is a `defineEndpoints` record, an open one included, each with the params of its full path, else none.
  *
  * @example
  * type Api = RegisteredRoutes<"/api", typeof import("./server/lib/api.ts")>;
  */
-export type RegisteredRoutes<Route extends RoutePath, Module> = [RecordOf<Module>] extends [never]
+export type RegisteredRoutes<TRoute extends RoutePath, TModule> = [ModuleRecord<TModule>] extends [
+  never,
+]
   ? {}
-  : InferRoutes<{ [K in Route]: RecordOf<Module> }>;
+  : InferRoutes<{ [K in TRoute]: ModuleRecord<TModule> }>;
 
 /**
- * `unknown` when the default export of a module registered with `routeTools.register` is a `defineEndpoints` record whose params schemas fit the full paths of their endpoints under `Route`, else an object whose keys name the module and each mismatch: a key a schema requires that no path captures, or one of the checks of `RouteIssues` on the full paths.
+ * `unknown` when the default export of a module registered with `routeTools.register` is a `defineEndpoints` record whose params schemas fit the full paths of their endpoints under `TRoute`, else an object whose keys name the module and each mismatch: a key a schema requires that no path captures, or one of the checks of `RouteIssues` on the full paths.
  *
  * @example
  * undefined as unknown satisfies RecordIssues<"/api", "./server/lib/api.ts", typeof import("./server/lib/api.ts")>;
  */
-export type RecordIssues<Route extends string, Handler extends string, Module> = [
-  RecordOf<Module>,
+export type RecordIssues<TRoute extends string, THandler extends string, TModule> = [
+  ModuleRecord<TModule>,
 ] extends [never]
-  ? RecordIssue<Route, Handler>
+  ? NotRecordIssue<TRoute, THandler>
   : BothIssues<
-      NeedsIssue<Route, Handler, RecordNeeds<{ [K in Route]: RecordOf<Module> }>>,
-      Registered<Route, RouteIssues<{ [K in Route]: RecordOf<Module> }>[Route]>
+      RecordNeedsIssue<TRoute, THandler, RecordNeeds<{ [K in TRoute]: ModuleRecord<TModule> }>>,
+      PrefixedIssues<TRoute, RouteIssues<{ [K in TRoute]: ModuleRecord<TModule> }>[TRoute]>
     >;
 
-type Registered<Route extends string, I> = unknown extends I
-  ? unknown
-  : { [K in keyof I & string as `routeTools.register '${Route}': ${K}`]: never };
-
-type RecordIssue<Route extends string, Handler extends string> = {
-  [
-    K in `routeTools.register '${Route}': the default export of '${Handler}' is not a defineEndpoints record: serve a plain handler as a route file`
-  ]: never;
-};
-
-type NeedsIssue<Route extends string, Handler extends string, Needs extends string> = [
-  Needs,
-] extends [never]
-  ? unknown
-  : {
-      [
-        K in `routeTools.register '${Route}': params schema key '${Needs}' in '${Handler}' is not a param of its path`
-      ]: never;
-    };
-
-type EndpointNeeds<Path extends string, E> = RecordNeeds<{ [K in Path]: E }>;
-
-type NeedsCheck<Path extends string, Needs extends string> = [Needs] extends [never]
-  ? unknown
-  : { [K in `params schema key '${Needs}' is not a param of '${Path}'`]: never };
-
 /**
- * `unknown` when the `validate.params` schema of a handler module's endpoint matches the params of `Path`, else an object whose keys name each mismatch: a param of `Path` missing from the schema, a schema key that accepts no string, or a schema key `Path` does not capture.
+ * `unknown` when the `validate.params` schema of a handler module's endpoint matches the params of `TPath`, else an object whose keys name each mismatch: a param of `TPath` missing from the schema, a schema key that accepts no string, or a schema key `TPath` does not capture.
  *
  * @example
  * undefined as unknown satisfies ParamsIssues<"/notes/:id", typeof import("./server/routes/notes/[id].ts")>;
  */
-export type ParamsIssues<Path extends string, Module> = [ModuleEndpoint<Module>] extends [never]
+export type ParamsIssues<TPath extends string, TModule> = [ModuleEndpoint<TModule>] extends [never]
   ? unknown
   : BothIssues<
-      RouteIssues<{ [K in Path]: ModuleEndpoint<Module> }>[Path],
-      NeedsCheck<Path, EndpointNeeds<Path, ModuleEndpoint<Module>>>
+      RouteIssues<{ [K in TPath]: ModuleEndpoint<TModule> }>[TPath],
+      NeedsIssue<TPath, EndpointNeeds<TPath, ModuleEndpoint<TModule>>>
     >;
 
-type BothIssues<A, B> = unknown extends A ? B : unknown extends B ? A : Flat<A & B>;
+/**
+ * `unknown` when nitro serves every path of a module registered with `routeTools.register` under `TRoute` by the record, else an object whose keys name each record path and method another nitro route serves first: a route of `TFiles`, which maps each path to the methods it is registered for (`""` for every method), a GET route serving HEAD too, or the route of a record registered under one of the prefixes of `TRecords`. A route takes a record path when it walks the record's prefix on the same rou3 nodes and either matches every path of the record path off the record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the routes of one node. A route for every method ending in a bare `**` on that catch-all, or a record on it, ties with the record, nitro serving the one registered first, and is named too. At the base root, where a record registered at `/` lands, nitro chains them instead, each serving the requests the ones before it leave unhandled or answer with a `404` response, so such a route is not named. Under a prefix with params, a route with a static segment for a param of the prefix takes only some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of the same path as a record path is left to {@link UnshadowedRoutes}.
+ *
+ * @example
+ * undefined as unknown satisfies ShadowIssues<"/api", typeof import("./server/lib/api.ts"), { "/api/health": "GET" }, never>;
+ */
+export type ShadowIssues<TRoute extends RoutePath, TModule, TFiles, TRecords extends string> = [
+  Shadows<TRoute, RegisteredRoutes<TRoute, TModule>, TFiles, TRecords>,
+] extends [never]
+  ? unknown
+  : { [K in Shadows<TRoute, RegisteredRoutes<TRoute, TModule>, TFiles, TRecords>]: never };
 
-type Wildcard<S> = S extends "**" | `**:${string}` ? true : false;
+/**
+ * `unknown` when the endpoint of a method file (`notes.get.ts`) answers the method nitro registers the file for, and declares no operation for a method nitro never routes to it, else an object whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET file. An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file whose endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD operation in a GET file passes next to a HEAD file of the same path, which nitro routes HEAD to instead.
+ *
+ * @example
+ * undefined as unknown satisfies MethodIssues<"/notes", "GET", typeof import("./server/routes/notes/index.get.ts")>;
+ */
+export type MethodIssues<TPath extends string, TMethod extends string, TModule> = [
+  ModuleEndpoint<TModule>,
+] extends [never]
+  ? unknown
+  : [MethodIssue<TPath, TMethod, keyof EndpointRoute<ModuleEndpoint<TModule>, TPath>>] extends [
+        never,
+      ]
+    ? unknown
+    : {
+        [
+          Message in MethodIssue<
+            TPath,
+            TMethod,
+            keyof EndpointRoute<ModuleEndpoint<TModule>, TPath>
+          >
+        ]: never;
+      };
 
-type Dynamic<S> = S extends `:${string}` ? true : false;
+// #region internal
 
-type MinOneSegment<P> = P extends [] ? false : P extends ["**"] ? false : true;
+type IsAny<T> = [0] extends [1 & T] ? true : false;
 
-/** Whether the node segments `F` match every path of the node segments `P`. */
-type Covers<F, P> = F extends [infer FH extends string, ...infer FR]
+type ModuleEndpoint<TModule> = EndpointOf<HandlerOf<TModule>>;
+
+/**
+ * The handler of a module the route map types, as `EndpointRoute` types a handler: an endpoint by its operations, a plain handler by its return for every method. `never` for a module without types or whose default export is no handler.
+ */
+type ModuleHandler<TModule> =
+  HandlerOf<TModule> extends (...args: never[]) => unknown ? HandlerOf<TModule> : never;
+
+type AnsweredOperation<TPath extends string, TModule, TMethod> = TMethod extends HTTPMethod
+  ? [ModuleHandler<TModule>] extends [never]
+    ? never
+    : EndpointOperation<ModuleHandler<TModule>, TPath, TMethod>
+  : never;
+
+type MethodFileOperations<TPath extends string, TMethods> = {
+  [
+    M in keyof TMethods as [AnsweredOperation<TPath, TMethods[M], M>] extends [never] ? never : M
+  ]: AnsweredOperation<TPath, TMethods[M], M>;
+};
+
+type UntypedMethods<TMethods, TTyped> = Exclude<
+  FileMethods<TMethods>,
+  keyof TTyped | ("GET" extends keyof TTyped ? "HEAD" : never)
+>;
+
+// HEAD is left to the GET operation, as a route without its own HEAD operation answers it
+type ExpandedRoute<TRoute, TCovered extends PropertyKey> = Omit<TRoute, "*" | TCovered> & {
+  [M in Exclude<HTTPMethod, keyof TRoute | TCovered | "HEAD">]: TRoute["*" & keyof TRoute];
+};
+
+type BehindMethodFiles<TRoute, TMethods, TTyped> = "*" extends keyof TRoute
+  ? [UntypedMethods<TMethods, TTyped>] extends [never]
+    ? Omit<TRoute, FileMethods<TMethods>>
+    : ExpandedRoute<TRoute, FileMethods<TMethods>>
+  : Omit<TRoute, FileMethods<TMethods>>;
+
+type AllMethodsFile<TPath extends string, TMethods, TTyped> = "" extends keyof TMethods
+  ? [ModuleHandler<TMethods[""]>] extends [never]
+    ? {}
+    : BehindMethodFiles<EndpointRoute<ModuleHandler<TMethods[""]>, TPath>, TMethods, TTyped>
+  : {};
+
+type FileRegistration<TMethods> = "" extends keyof TMethods
+  ? "*"
+  : Extract<keyof TMethods, HTTPMethod>;
+
+type RegisteredMarker<TRegistered> = "*" extends TRegistered ? {} : { "~registered": TRegistered };
+
+type PathRoute<TPath extends string, TMethods> =
+  MethodFileOperations<TPath, TMethods> extends infer Typed
+    ? Flat<
+        Typed &
+          AllMethodsFile<TPath, TMethods, Typed> &
+          RegisteredMarker<FileRegistration<TMethods>>
+      >
+    : never;
+
+type FileRoutes<TFiles> = { [P in keyof TFiles & string]: PathRoute<P, TFiles[P]> };
+
+type IsServedWhole<TFiles, TPath> = TPath extends keyof TFiles
+  ? "" extends keyof TFiles[TPath]
+    ? true
+    : false
+  : false;
+
+type RemainingRoute<TFiles, TPath, TMethods> = TPath extends keyof TFiles & string
+  ? BehindMethodFiles<TMethods, TFiles[TPath], MethodFileOperations<TPath, TFiles[TPath]>>
+  : TMethods;
+
+type RegistrationOf<TRoutes, TPath> = TPath extends keyof TRoutes
+  ? TRoutes[TPath] extends { readonly "~registered": infer R }
+    ? R
+    : "*"
+  : never;
+
+type MergeRoutes<TLeft, TRight> = {
+  [P in keyof TLeft | keyof TRight]: Flat<
+    Omit<P extends keyof TLeft ? TLeft[P] : {}, "~registered"> &
+      Omit<P extends keyof TRight ? TRight[P] : {}, "~registered"> &
+      RegisteredMarker<RegistrationOf<TLeft, P> | RegistrationOf<TRight, P>>
+  >;
+};
+
+type ModuleRecord<TModule> =
+  HandlerOf<TModule> extends { readonly "~endpoints": EndpointsDefinition }
+    ? HandlerOf<TModule>
+    : never;
+
+type PrefixedIssues<TRoute extends string, TIssues> = unknown extends TIssues
+  ? unknown
+  : { [K in keyof TIssues & string as `routeTools.register '${TRoute}': ${K}`]: never };
+
+type NotRecordIssue<TRoute extends string, THandler extends string> = {
+  [
+    K in `routeTools.register '${TRoute}': the default export of '${THandler}' is not a defineEndpoints record: serve a plain handler as a route file`
+  ]: never;
+};
+
+type RecordNeedsIssue<TRoute extends string, THandler extends string, TNeeds extends string> = [
+  TNeeds,
+] extends [never]
+  ? unknown
+  : {
+      [
+        K in `routeTools.register '${TRoute}': params schema key '${TNeeds}' in '${THandler}' is not a param of its path`
+      ]: never;
+    };
+
+type EndpointNeeds<TPath extends string, TEndpoint> = RecordNeeds<{ [K in TPath]: TEndpoint }>;
+
+type NeedsIssue<TPath extends string, TNeeds extends string> = [TNeeds] extends [never]
+  ? unknown
+  : { [K in `params schema key '${TNeeds}' is not a param of '${TPath}'`]: never };
+
+type BothIssues<TLeft, TRight> = unknown extends TLeft
+  ? TRight
+  : unknown extends TRight
+    ? TLeft
+    : Flat<TLeft & TRight>;
+
+type IsWildcard<TSegment> = TSegment extends "**" | `**:${string}` ? true : false;
+
+type IsDynamic<TSegment> = TSegment extends `:${string}` ? true : false;
+
+type HasMinOneSegment<TPath> = TPath extends [] ? false : TPath extends ["**"] ? false : true;
+
+/** Whether the node segments `TFile` match every path of the node segments `TPath`. */
+type IsCovering<TFile, TPath> = TFile extends [infer FH extends string, ...infer FR]
   ? FH extends "**"
     ? true
     : FH extends `**:${string}`
-      ? MinOneSegment<P>
-      : P extends [infer PH extends string, ...infer PR]
-        ? Wildcard<PH> extends true
+      ? HasMinOneSegment<TPath>
+      : TPath extends [infer PH extends string, ...infer PR]
+        ? IsWildcard<PH> extends true
           ? false
-          : Dynamic<FH> extends true
-            ? Covers<FR, PR>
-            : Dynamic<PH> extends true
+          : IsDynamic<FH> extends true
+            ? IsCovering<FR, PR>
+            : IsDynamic<PH> extends true
               ? false
               : FH extends PH
-                ? Covers<FR, PR>
+                ? IsCovering<FR, PR>
                 : false
         : false
-  : P extends []
+  : TPath extends []
     ? true
     : false;
 
 /**
  * How rou3 ranks a route ending in a catch-all against the record's bare `**` on the same node: a bare `**` ties with it, a `**:name` (or `:name+`, which rou3 adds as one) outranks it on one segment or more, a `*` or a `:name(.*)` outranks it on every path.
  */
-type CatchAll<F extends string> = F extends `${string}/**`
+type CatchAllKind<TFile extends string> = TFile extends `${string}/**`
   ? "bare"
-  : F extends `${string}/**:${string}` | `${string}/:${string}+`
+  : TFile extends `${string}/**:${string}` | `${string}/:${string}+`
     ? "named"
     : "any";
 
 /**
- * Whether nitro's router serves every path of the record path `P` by the route `F`, both as node segments, before the route of the record, which is the wildcard of the node its prefix `N` lands on: `F` walks the prefix on the same nodes, then sits below it, or on it but off its wildcard, and matches every path of `P`, or ends on that wildcard and outranks the record there (`K`, see {@link CatchAll}). A bare `**` there takes the methods it is registered for, which {@link FileShadows} narrows.
+ * Whether nitro's router serves every path of the record path `TPath` by the route `TFile`, both as node segments, before the route of the record, which is the wildcard of the node its prefix `TDepth` lands on: `TFile` walks the prefix on the same nodes, then sits below it, or on it but off its wildcard, and matches every path of `TPath`, or ends on that wildcard and outranks the record there (`TKind`, see {@link CatchAllKind}). A bare `**` there takes the methods it is registered for, which {@link FileShadows} narrows.
  */
-type Takes<F, P, N extends unknown[], K> = N extends [unknown, ...infer NR]
-  ? F extends [infer FH extends string, ...infer FR]
-    ? P extends [infer PH extends string, ...infer PR]
-      ? Dynamic<PH> extends true
-        ? Dynamic<FH> extends true
-          ? Takes<FR, PR, NR, K>
+type IsTaking<TFile, TPath, TDepth extends unknown[], TKind> = TDepth extends [unknown, ...infer NR]
+  ? TFile extends [infer FH extends string, ...infer FR]
+    ? TPath extends [infer PH extends string, ...infer PR]
+      ? IsDynamic<PH> extends true
+        ? IsDynamic<FH> extends true
+          ? IsTaking<FR, PR, NR, TKind>
           : false
         : FH extends PH
-          ? Takes<FR, PR, NR, K>
+          ? IsTaking<FR, PR, NR, TKind>
           : false
       : false
     : false
-  : F extends [infer FH extends string, ...infer FR]
-    ? Wildcard<FH> extends true
+  : TFile extends [infer FH extends string, ...infer FR]
+    ? IsWildcard<FH> extends true
       ? FR extends []
-        ? K extends "named"
-          ? MinOneSegment<P>
+        ? TKind extends "named"
+          ? HasMinOneSegment<TPath>
           : true
         : false
-      : Covers<F, P>
-    : P extends []
+      : IsCovering<TFile, TPath>
+    : TPath extends []
       ? true
       : false;
 
-/** Whether the node segments `F` end on the wildcard of the node the prefix segments `N` land on. */
-type SameNodes<F, N> = N extends [infer NH extends string, ...infer NR]
-  ? F extends [infer FH extends string, ...infer FR]
-    ? (Dynamic<NH> extends true ? Dynamic<FH> : FH extends NH ? true : false) extends true
-      ? SameNodes<FR, NR>
+/** Whether the node segments `TFile` end on the wildcard of the node the prefix segments `TNodeSegments` land on. */
+type IsOnCatchAll<TFile, TNodeSegments> = TNodeSegments extends [
+  infer NH extends string,
+  ...infer NR,
+]
+  ? TFile extends [infer FH extends string, ...infer FR]
+    ? (IsDynamic<NH> extends true ? IsDynamic<FH> : FH extends NH ? true : false) extends true
+      ? IsOnCatchAll<FR, NR>
       : false
     : false
-  : F extends [infer FH extends string]
-    ? Wildcard<FH>
+  : TFile extends [infer FH extends string]
+    ? IsWildcard<FH>
     : false;
 
-/** Whether the route `F` ends on the catch-all of the record under the prefix segments `N`. */
-type OnRecordCatchAll<F extends string, N extends unknown[]> = true extends (
-  RouteNodes<F> extends infer FN extends string
+/** Whether the route `TFile` ends on the catch-all of the record under the prefix segments `TDepth`. */
+type IsOnRecordCatchAll<TFile extends string, TDepth extends unknown[]> = true extends (
+  RouteNodes<TFile> extends infer FN extends string
     ? FN extends unknown
-      ? SameNodes<Segments<FN>, N>
+      ? IsOnCatchAll<Segments<FN>, TDepth>
       : never
     : never
 )
   ? true
   : false;
 
-// The methods a route registered for `Methods` takes from the record: a bare `**` on the record's
+// The methods a route registered for `TMethods` takes from the record: a bare `**` on the record's
 // catch-all ties with the record for every method, which `CatchAllTies` reports instead
-type TakingMethods<F extends string, Methods, N extends unknown[]> =
-  CatchAll<F> extends "bare"
-    ? OnRecordCatchAll<F, N> extends true
-      ? Exclude<Methods, "">
-      : Methods
-    : Methods;
+type TakingMethods<TFile extends string, TMethods, TDepth extends unknown[]> =
+  CatchAllKind<TFile> extends "bare"
+    ? IsOnRecordCatchAll<TFile, TDepth> extends true
+      ? Exclude<TMethods, "">
+      : TMethods
+    : TMethods;
 
-type Untaken<F extends string, P extends string, N extends unknown[]> =
-  RouteNodes<P> extends infer PN extends string
+type UntakenNodes<TFile extends string, TPath extends string, TDepth extends unknown[]> =
+  RouteNodes<TPath> extends infer PN extends string
     ? PN extends unknown
       ? true extends (
-          RouteNodes<F> extends infer FN extends string
+          RouteNodes<TFile> extends infer FN extends string
             ? FN extends unknown
-              ? Takes<Segments<FN>, Segments<PN>, N, CatchAll<F>>
+              ? IsTaking<Segments<FN>, Segments<PN>, TDepth, CatchAllKind<TFile>>
               : never
             : never
         )
@@ -356,129 +405,114 @@ type Untaken<F extends string, P extends string, N extends unknown[]> =
       : never
     : never;
 
-type TakesRoute<F extends string, P extends string, N extends unknown[]> =
-  IsOpaqueRoute<F> extends true
+type IsTakingRoute<TFile extends string, TPath extends string, TDepth extends unknown[]> =
+  IsOpaqueRoute<TFile> extends true
     ? false
-    : IsOpaqueRoute<P> extends true
+    : IsOpaqueRoute<TPath> extends true
       ? false
-      : [Untaken<F, P, N>] extends [never]
+      : [UntakenNodes<TFile, TPath, TDepth>] extends [never]
         ? true
         : false;
 
-// The methods nitro serves by a route registered for `Method`, `"*"` for every method: a GET route
+// The methods nitro serves by a route registered for `TMethod`, `"*"` for every method: a GET route
 // also serves HEAD, by itself or by the HEAD route of the same pattern
-type ServedMethods<Method> = Method extends ""
+type ServedMethods<TMethod> = TMethod extends ""
   ? "*"
-  : Method extends "GET"
+  : TMethod extends "GET"
     ? "GET" | "HEAD"
-    : Method;
+    : TMethod;
 
-type ShadowedMethods<Operations, Served> = "*" extends Served
-  ? Operations
-  : Operations extends "*"
-    ? Served
-    : Extract<Operations, Served>;
+type ShadowedMethods<TOperations, TServed> = "*" extends TServed
+  ? TOperations
+  : TOperations extends "*"
+    ? TServed
+    : Extract<TOperations, TServed>;
 
 type ShadowMessage<
-  Prefix extends string,
-  Path extends string,
-  Method,
-  By extends string,
-> = Method extends "*"
-  ? `routeTools.register '${Prefix}': nitro serves '${Path}' by ${By}, never by this record`
-  : `routeTools.register '${Prefix}': nitro serves ${Method & string} '${Path}' by ${By}, never by this record`;
+  TPrefix extends string,
+  TPath extends string,
+  TMethod,
+  TBy extends string,
+> = TMethod extends "*"
+  ? `routeTools.register '${TPrefix}': nitro serves '${TPath}' by ${TBy}, never by this record`
+  : `routeTools.register '${TPrefix}': nitro serves ${TMethod & string} '${TPath}' by ${TBy}, never by this record`;
 
-type FileShadows<Prefix extends string, Routes, Files, N extends unknown[]> = {
-  [P in keyof Routes & string]: {
-    [F in keyof Files & string]: F extends P
+type FileShadows<TPrefix extends string, TRoutes, TFiles, TDepth extends unknown[]> = {
+  [P in keyof TRoutes & string]: {
+    [F in keyof TFiles & string]: F extends P
       ? never
-      : TakesRoute<F, P, N> extends true
+      : IsTakingRoute<F, P, TDepth> extends true
         ? ShadowMessage<
-            Prefix,
+            TPrefix,
             P,
-            ShadowedMethods<keyof Routes[P], ServedMethods<TakingMethods<F, Files[F], N>>>,
+            ShadowedMethods<keyof TRoutes[P], ServedMethods<TakingMethods<F, TFiles[F], TDepth>>>,
             `the route '${F}'`
           >
         : never;
-  }[keyof Files & string];
-}[keyof Routes & string];
+  }[keyof TFiles & string];
+}[keyof TRoutes & string];
 
-type RecordShadows<Prefix extends string, Routes, Records extends string, N extends unknown[]> = {
-  [P in keyof Routes & string]: {
-    [R in Records]: OnRecordCatchAll<`${R extends "/" ? "" : R}/**`, N> extends true
+type RecordShadows<
+  TPrefix extends string,
+  TRoutes,
+  TRecords extends string,
+  TDepth extends unknown[],
+> = {
+  [P in keyof TRoutes & string]: {
+    [R in TRecords]: IsOnRecordCatchAll<`${R extends "/" ? "" : R}/**`, TDepth> extends true
       ? never
-      : TakesRoute<`${R extends "/" ? "" : R}/**`, P, N> extends true
-        ? ShadowMessage<Prefix, P, "*", `the record '${R}'`>
+      : IsTakingRoute<`${R extends "/" ? "" : R}/**`, P, TDepth> extends true
+        ? ShadowMessage<TPrefix, P, "*", `the record '${R}'`>
         : never;
-  }[Records];
-}[keyof Routes & string];
+  }[TRecords];
+}[keyof TRoutes & string];
 
 type TieMessage<
-  Prefix extends string,
-  By extends string,
-> = `routeTools.register '${Prefix}': ${By} shares this record's catch-all, nitro serves only the one registered first`;
+  TPrefix extends string,
+  TBy extends string,
+> = `routeTools.register '${TPrefix}': ${TBy} shares this record's catch-all, nitro serves only the one registered first`;
 
-// Routes for every method ending in a bare `**` on the record's catch-all, and records on it
-type CatchAllTies<Prefix extends string, Files, Records extends string, N extends unknown[]> =
+// Routes for every method ending in a bare `**` on the record's catch-all, and records on it. At
+// the base root nitro chains such routes instead, each serving the requests the ones before it
+// leave unhandled or answer with a 404 response, so a record registered at `/` has no tie
+type CatchAllTies<
+  TPrefix extends string,
+  TFiles,
+  TRecords extends string,
+  TDepth extends unknown[],
+> =
   | {
-      [F in keyof Files & string]: "" extends Files[F]
-        ? CatchAll<F> extends "bare"
-          ? OnRecordCatchAll<F, N> extends true
-            ? TieMessage<Prefix, `the route '${F}'`>
+      [F in keyof TFiles & string]: "" extends TFiles[F]
+        ? CatchAllKind<F> extends "bare"
+          ? IsOnRecordCatchAll<F, TDepth> extends true
+            ? TieMessage<TPrefix, `the route '${F}'`>
             : never
           : never
         : never;
-    }[keyof Files & string]
+    }[keyof TFiles & string]
   | {
-      [R in Records]: OnRecordCatchAll<`${R extends "/" ? "" : R}/**`, N> extends true
-        ? TieMessage<Prefix, `the record '${R}'`>
+      [R in TRecords]: IsOnRecordCatchAll<`${R extends "/" ? "" : R}/**`, TDepth> extends true
+        ? TieMessage<TPrefix, `the record '${R}'`>
         : never;
-    }[Records];
+    }[TRecords];
 
-type Shadows<Prefix extends string, Routes, Files, Records extends string> =
-  | FileShadows<Prefix, Routes, Files, Segments<Prefix>>
-  | RecordShadows<Prefix, Routes, Records, Segments<Prefix>>
-  | CatchAllTies<Prefix, Files, Records, Segments<Prefix>>;
-
-/**
- * `unknown` when nitro serves every path of a module registered with `routeTools.register` under `Route` by the record, else an object whose keys name each record path and method another nitro route serves first: a route of `Files`, which maps each path to the methods it is registered for (`""` for every method), a GET route serving HEAD too, or the route of a record registered under one of the prefixes of `Records`. A route takes a record path when it walks the record's prefix on the same rou3 nodes and either matches every path of the record path off the record's catch-all, or ends on that catch-all and outranks the record there as rou3 ranks the routes of one node. A route for every method ending in a bare `**` on that catch-all, or a record on it, ties with the record, nitro serving the one registered first, and is named too. Under a prefix with params, a route with a static segment for a param of the prefix takes only some of the paths and is not reported, nor is a route rou3 matches by a regex. A file route of the same path as a record path is left to {@link UnshadowedRoutes}.
- *
- * @example
- * undefined as unknown satisfies ShadowIssues<"/api", typeof import("./server/lib/api.ts"), { "/api/:id": "GET" }, never>;
- */
-export type ShadowIssues<Route extends RoutePath, Module, Files, Records extends string> = [
-  Shadows<Route, RegisteredRoutes<Route, Module>, Files, Records>,
-] extends [never]
-  ? unknown
-  : { [K in Shadows<Route, RegisteredRoutes<Route, Module>, Files, Records>]: never };
+type Shadows<TPrefix extends string, TRoutes, TFiles, TRecords extends string> =
+  | FileShadows<TPrefix, TRoutes, TFiles, Segments<TPrefix>>
+  | RecordShadows<TPrefix, TRoutes, TRecords, Segments<TPrefix>>
+  | (TPrefix extends "/" ? never : CatchAllTies<TPrefix, TFiles, TRecords, Segments<TPrefix>>);
 
 // The operations the methods nitro routes to a method file reach: its own, and HEAD for a GET file
-type Reached<Method, Operations> =
-  | OperationKey<Operations, Method>
-  | (Method extends "GET" ? OperationKey<Operations, "HEAD"> : never);
+type ReachedOperations<TMethod, TOperations> =
+  | OperationKey<TOperations, TMethod>
+  | (TMethod extends "GET" ? OperationKey<TOperations, "HEAD"> : never);
 
-type MethodIssue<Path extends string, Method extends string, Operations> =
-  | (Exclude<Operations, Reached<Method, Operations>> extends infer Unreached extends string
-      ? `'${Path}' is registered for ${Method}, which never reaches the ${Unreached} operation of its endpoint`
+type MethodIssue<TPath extends string, TMethod extends string, TOperations> =
+  | (Exclude<TOperations, ReachedOperations<TMethod, TOperations>> extends infer Unreached extends
+      string
+      ? `'${TPath}' is registered for ${TMethod}, which never reaches the ${Unreached} operation of its endpoint`
       : never)
-  | ([OperationKey<Operations, Method>] extends [never]
-      ? `'${Path}' is registered for ${Method}, which its endpoint does not answer`
+  | ([OperationKey<TOperations, TMethod>] extends [never]
+      ? `'${TPath}' is registered for ${TMethod}, which its endpoint does not answer`
       : never);
 
-/**
- * `unknown` when the endpoint of a method file (`notes.get.ts`) answers the method nitro registers the file for, and declares no operation for a method nitro never routes to it, else an object whose keys name each issue. nitro routes its own method to a method file, and HEAD to a GET file. An endpoint serves HEAD by its GET operation when it declares no HEAD one, so a HEAD file whose endpoint answers GET only passes. A plain handler is not checked. An endpoint with a HEAD operation in a GET file passes next to a HEAD file of the same path, which nitro routes HEAD to instead.
- *
- * @example
- * undefined as unknown satisfies MethodIssues<"/notes", "GET", typeof import("./server/routes/notes/index.get.ts")>;
- */
-export type MethodIssues<Path extends string, Method extends string, Module> = [
-  ModuleEndpoint<Module>,
-] extends [never]
-  ? unknown
-  : [MethodIssue<Path, Method, keyof EndpointRoute<ModuleEndpoint<Module>, Path>>] extends [never]
-    ? unknown
-    : {
-        [
-          Message in MethodIssue<Path, Method, keyof EndpointRoute<ModuleEndpoint<Module>, Path>>
-        ]: never;
-      };
+// #endregion

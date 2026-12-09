@@ -37,7 +37,8 @@
     "unicorn/filename-case": ["error", { "case": "kebabCase" }],
     "vitest/require-top-level-describe": "error",
     "oxc/only-used-in-recursion": "off",
-    "typescript/unbound-method": "off"
+    "typescript/unbound-method": "off",
+    "vitest/expect-expect": "error"
   },
 
   "overrides": [
@@ -50,8 +51,8 @@
       "rules": { "unicorn/filename-case": ["error", { "case": "camelCase" }] }
     },
     {
-      "files": ["test/**/*.types.test.ts"],
-      "rules": { "vitest/expect-expect": "off" }
+      "files": ["**/test/**"],
+      "rules": { "unicorn/no-thenable": "off" }
     }
   ]
 }

@@ -6,12 +6,18 @@ import type { EndpointSchemas } from "h3-route-tools/nuxt/runtime";
  * Pass the path as a string literal: the call is replaced at build time, and any other use fails the build.
  *
  * @example
- * const { POST } = useEndpointSchemas("/api/issues");
+ * const { POST } = getEndpointSchemas("/api/issues");
  * const result = await POST.json["~standard"].validate(form);
  */
-export function useEndpointSchemas<P extends keyof EndpointSchemas>(path: P): EndpointSchemas[P];
-export function useEndpointSchemas(path: string): never {
+export function getEndpointSchemas<TPath extends keyof EndpointSchemas>(
+  path: TPath,
+): EndpointSchemas[TPath];
+
+export function getEndpointSchemas(path: string): never {
   throw new TypeError(
-    `useEndpointSchemas('${path}'): this call was not rewritten at build time. Call it in a <script> block or a JavaScript or TypeScript module, with \`routeTools.experimental.clientSchemas\` enabled in your \`nuxt.config.ts\`.`,
+    `getEndpointSchemas('${path}'): this call was not rewritten at build time. Call it in a <script> block or a JavaScript or TypeScript module, with \`routeTools.experimental.clientSchemas\` enabled in your \`nuxt.config.ts\`.`,
   );
 }
+
+/** @deprecated Use {@link getEndpointSchemas}. */
+export const useEndpointSchemas: typeof getEndpointSchemas = getEndpointSchemas;

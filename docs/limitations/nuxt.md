@@ -12,6 +12,13 @@ Nuxt types each handler file once per method it is registered for, and a file wi
 - **Instead:** write those paths out, or use `$endpointFetch`, whose path argument completes every route pattern.
 - **Upstream:** a method argument for Nuxt's request type extractors, form bodies kept by the stock extractor, and path completions for the routes of the `ServerRoutes` augmentation.
 
+## Required query and headers in Nuxt's `$fetch`
+
+Nuxt's typed `$fetch` and `useFetch` make the options argument required only for a route whose body is required. A route whose query or headers are required takes a call without options, such as `$fetch("/api/search")` on an endpoint requiring `q`, which the server then answers with a 400. Once a `query` or `headers` option is passed, its required keys are typed.
+
+- **Instead:** `$endpointFetch`, `useRequestEndpointFetch` and `useEndpointFetch` require the options argument wherever the query, headers or body are required.
+- **Upstream:** Nuxt requiring `query` and `headers` where the route requires them, as it requires `body`.
+
 ## HEAD of a GET file in Nuxt's `$fetch`
 
 Nuxt's request type extractors receive no method. The generated checks refuse a method file whose endpoint declares an operation nitro never routes to the file, so the one method file holding two operations is a GET file (`items.get.ts`) whose endpoint declares HEAD next to GET. The module's extractors read it by its GET operation, and Nuxt's `$fetch` types a HEAD request to the file by that operation, as fetchdts answers HEAD on every GET route. The query and headers of the endpoint's own HEAD operation are not typed there.
@@ -28,7 +35,7 @@ Nuxt's request type extractors receive no method, so they read a method file's e
 
 ## Error bodies of method files in Nuxt's route types
 
-Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file whose endpoint declares error responses (400 and up), a route holding only their bodies as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
+Nuxt generates the route types of a method file (`orders.post.ts`) itself. It asks the server builder, through the `server:routes` hook, which types read a handler's `body`, `query`, `headers` and `response`. The hook has no entry for the error body. The module's `ServerRoutes` augmentation adds, for each method file, a route holding only its endpoint's error bodies (400 and up, declared and implicit) as the `errorResponse` of the file's method, so `TypedServerError` reads them as it does for every other route. Two gaps remain:
 
 - `useFetch` types its `error` as `NuxtError<unknown>` in every one of Nuxt's `UseFetch` overloads, never by `TypedServerError`.
 - Nuxt's route types carry the error bodies of method files only through the module's augmentation, since the `server:routes` hook reports none.
@@ -40,7 +47,7 @@ Nuxt generates the route types of a method file (`orders.post.ts`) itself. It as
 
 Nuxt's typed `$fetch` and `useFetch` accept no `QUERY` method (its method list and fetchdts 0.2.0 both lack it).
 
-- **Instead:** use `$endpointFetch`, `useRequestEndpointFetch` or `useEndpointFetch`, which type QUERY. ofetch sends its body as [Body serialization](./ofetch.md#body-serialization) says.
+- **Instead:** use `$endpointFetch`, `useRequestEndpointFetch` or `useEndpointFetch`, which type QUERY. ofetch sends its body as [QUERY body](./ofetch.md#query-body) says.
 - **Upstream:** `QUERY` in Nuxt's server route methods, and in fetchdts' `HTTPMethod`, which constrains Nuxt's accessors.
 
 ## `useFetch` options typed by another client
@@ -71,9 +78,9 @@ With rspack, the modules of Nuxt's build dir live under `node_modules/.virtual/`
 - **Instead:** import the name explicitly in the endpoint file, such as `import { NoteText } from "~~/shared/utils/notes"`.
 - **Upstream:** Nuxt's auto-import transform reaching the modules of its build dir under rspack, as its default `imports.transform.include` does under Vite and webpack.
 
-## `useEndpointSchemas` in a `.vue` file with `>` in a `<script>` attribute
+## `getEndpointSchemas` in a `.vue` file with `>` in a `<script>` attribute
 
-The module finds the `<script>` blocks of a `.vue` file as Nuxt does, ending the opening tag at its first `>`. A `>` inside an attribute value, as in `generic="T extends Record<string, unknown>"`, cuts the tag short, so the block cannot be parsed and a `.vue` file using `useEndpointSchemas` fails the build.
+The module finds the `<script>` blocks of a `.vue` file as Nuxt does, ending the opening tag at its first `>`. A `>` inside an attribute value, as in `generic="T extends Record<string, unknown>"`, cuts the tag short, so the block cannot be parsed and a `.vue` file using `getEndpointSchemas` fails the build.
 
 - **Instead:** keep `>` out of the attribute, such as with a type alias: `generic="T extends Fields"`, with `type Fields = Record<string, unknown>` declared in a `<script lang="ts">` block.
 - **Upstream:** Nuxt's `SFC_SCRIPT_RE` reading quoted attribute values.

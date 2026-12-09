@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const schemas = useEndpointSchemas("/api/protected");
+const schemas = getEndpointSchemas("/api/protected");
 </script>
 
 <template>

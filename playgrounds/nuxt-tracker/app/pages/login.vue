@@ -1,21 +1,24 @@
 <script setup lang="ts">
 const { fetch: refreshSession } = useUserSession();
+
 const error = ref<string>();
 
-async function login(event: SubmitEvent) {
+async function logIn(event: SubmitEvent) {
   const form = event.currentTarget;
   if (!(form instanceof HTMLFormElement)) return;
 
   const fields = new FormData(form);
-  const res = await $endpointFetch.raw("/api/auth/login", {
+  const response = await $endpointFetch.raw("/api/auth/login", {
     method: "POST",
     body: { username: String(fields.get("username")), password: String(fields.get("password")) },
     ignoreResponseError: true,
   });
-  if (res.status !== 200) {
-    error.value = res._data?.message;
+
+  if (response.status !== 200) {
+    error.value = response._data?.message;
     return;
   }
+
   await refreshSession();
   await navigateTo("/");
 }
@@ -24,7 +27,7 @@ async function login(event: SubmitEvent) {
 <template>
   <main>
     <h1>Log in</h1>
-    <form @submit.prevent="login">
+    <form @submit.prevent="logIn">
       <input name="username" placeholder="Username" autocomplete="username" required />
       <input
         name="password"

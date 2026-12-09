@@ -1,12 +1,13 @@
 /*
- * Builds and serves the nitro fixture app `test/nitro/fixtures/app/` in-process through the public
- * `nitro/builder` API, for the `test/nitro/*.e2e.test.ts` files. Each app gets its own build and
- * output dirs under the gitignored `test/nitro/.tmp/`, its root dir stays the fixture. Call the
- * helpers in a `describe` body: they close and remove what they create after that suite.
+ * Creates, builds and serves the nitro fixture app `test/nitro/fixtures/app/` in-process through the
+ * public `nitro/builder` API, for the nitro module tests in `test/nitro/` and the typed e2e tests in
+ * `test/nitro/fixtures/app/`. Each app gets its own build and output dirs under the gitignored
+ * `test/nitro/.tmp/`, its root dir stays the fixture. Call the helpers in a `describe` body: they
+ * close and remove what they create after that suite. A config nitro refuses rejects before anything
+ * is created, so a test may await that rejection.
  */
 import { randomUUID } from "node:crypto";
 import { cp, readFile, readdir, rm } from "node:fs/promises";
-import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -19,14 +20,15 @@ import {
   startPreview,
 } from "nitro/builder";
 import type { Nitro, NitroConfig } from "nitro/types";
+import { join, relative } from "pathe";
 import { afterAll } from "vitest";
 
 import type { RouteToolsOptions } from "../../src/nitro/options.ts";
 
-/** The fixture app the nitro module e2e tests run against. */
+/** The fixture app the nitro module tests run against. */
 export const fixtureDir = fileURLToPath(new URL("./fixtures/app", import.meta.url));
-
 const tmpDir = fileURLToPath(new URL("./.tmp", import.meta.url));
+
 const GENERATOR_MARKERS =
   /generateOpenAPIDocument|path-template-conflict|is registered for every method/;
 
@@ -37,8 +39,8 @@ export type FixtureConfig = NitroConfig & { routeTools?: RouteToolsOptions };
 export interface FixtureApp {
   readonly nitro: Nitro;
   readonly rootDir: string;
-  /** Requests a path of the app, in-process. */
-  fetch(path: string, init?: RequestInit): Promise<Response>;
+  /** Requests a path or a URL of the app, or a request to it, in-process. */
+  fetch(input: Request | URL | string, init?: RequestInit): Promise<Response>;
 }
 
 /**
@@ -51,16 +53,20 @@ export async function createFixture(
   config: FixtureConfig = {},
   { rootDir = fixtureDir }: { rootDir?: string } = {},
 ): Promise<Nitro> {
-  const dir = join(tmpDir, randomUUID());
-  afterAll(() => rm(dir, { recursive: true, force: true }));
+  const workDir = join(tmpDir, randomUUID());
+
   const nitro = await createNitro({
     logLevel: 1,
     ...config,
     rootDir,
-    buildDir: join(dir, ".nitro"),
-    output: { dir: join(dir, ".output") },
+    buildDir: join(workDir, ".nitro"),
+    output: { dir: join(workDir, ".output") },
   });
-  afterAll(() => nitro.close());
+  afterAll(async () => {
+    await nitro.close();
+    await rm(workDir, { recursive: true, force: true });
+  });
+
   return nitro;
 }
 
@@ -75,13 +81,14 @@ export async function createFixture(
 export async function buildFixture(config: FixtureConfig = {}): Promise<FixtureApp> {
   const nitro = await createFixture(config);
   await buildApp(nitro);
+
   const preview = await startPreview({ rootDir: fixtureDir, outputDir: nitro.options.output.dir });
   afterAll(() => preview.close());
+
   return {
     nitro,
     rootDir: fixtureDir,
-    fetch: async (path, init) =>
-      preview.fetch(new Request(new URL(path, "http://localhost"), init)),
+    fetch: async (input, init) => preview.fetch(toRequest(input, init)),
   };
 }
 
@@ -118,46 +125,81 @@ export async function serveFixture(
     recursive: true,
     filter: (source) => !relative(fixtureDir, source).split(/[\\/]/).includes("node_modules"),
   });
+
   const nitro = await createFixture({ ...config, dev: true }, { rootDir });
-  let pending: { resolve: () => void; reject: (cause: unknown) => void } | undefined;
-  nitro.hooks.hook("dev:reload", () => pending?.resolve());
-  nitro.hooks.hook("dev:error", (cause) => pending?.reject(cause));
+  let pendingReload: { resolve: () => void; reject: (cause: unknown) => void } | undefined;
+  nitro.hooks.hook("dev:reload", () => pendingReload?.resolve());
+  nitro.hooks.hook("dev:error", (cause) => pendingReload?.reject(cause));
   const reloaded = () =>
     new Promise<void>((resolve, reject) => {
-      pending = { resolve, reject };
+      pendingReload = { resolve, reject };
     });
+
   const server = createDevServer(nitro);
   afterAll(() => server.close());
+
   await prepare(nitro);
   const ready = reloaded();
   await build(nitro);
   await ready;
+
   return {
     nitro,
     rootDir,
     reloaded,
-    fetch: async (path, init) => server.fetch(new Request(new URL(path, "http://localhost"), init)),
+    fetch: async (input, init) => server.fetch(toRequest(input, init)),
   };
 }
 
 /**
- * The script files under `dir` that hold the OpenAPI generator, relative to `dir`.
+ * Reads the OpenAPI document a build of the fixture prerendered into its public dir.
  *
  * @example
- * expect(await generatorFiles(join(nitro.options.output.dir, "server"))).toEqual([]);
+ * const document = await readPrerenderedDocument(app.nitro);
+ * expect(Object.keys(document.paths)).toContain("/notes");
  */
-export async function generatorFiles(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-  const found: string[] = [];
-  for (const entry of entries) {
+export async function readPrerenderedDocument(nitro: Nitro): Promise<any> {
+  const { publicDir } = nitro.options.output;
+  return JSON.parse(await readFile(join(publicDir, "_openapi.json"), "utf8"));
+}
+
+/**
+ * Reads the status, the body and the `x-middleware` header a response of the fixture carries,
+ * the header listing the middleware of the record that served it.
+ *
+ * @example
+ * expect(await readTracedResponse(app.fetch("/api/projects"))).toEqual([200, "[]", "api"]);
+ */
+export async function readTracedResponse(
+  response: Promise<Response>,
+): Promise<[status: number, body: string, middleware: string | null]> {
+  const served = await response;
+  return [served.status, await served.text(), served.headers.get("x-middleware")];
+}
+
+/**
+ * Finds the script files under `dir` that hold the OpenAPI generator, relative to `dir`.
+ *
+ * @example
+ * expect(await findGeneratorFiles(join(nitro.options.output.dir, "server"))).toEqual([]);
+ */
+export async function findGeneratorFiles(dir: string): Promise<string[]> {
+  const generatorFiles: string[] = [];
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.m?js$/.test(entry.name)) continue;
     const path = join(entry.parentPath, entry.name);
-    if (
-      entry.isFile() &&
-      /\.m?js$/.test(entry.name) &&
-      GENERATOR_MARKERS.test(await readFile(path, "utf8"))
-    ) {
-      found.push(relative(dir, path));
+
+    if (GENERATOR_MARKERS.test(await readFile(path, "utf8"))) {
+      generatorFiles.push(relative(dir, path));
     }
   }
-  return found;
+
+  return generatorFiles;
+}
+
+/** A request of `input`, a path resolved against `http://localhost`. */
+function toRequest(input: Request | URL | string, init?: RequestInit): Request {
+  return input instanceof Request
+    ? new Request(input, init)
+    : new Request(new URL(input, "http://localhost"), init);
 }

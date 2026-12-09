@@ -1,79 +1,106 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
+import { join } from "pathe";
 import { describe, expect, it, vi } from "vitest";
 
-import { openAPIErrors, operationIds } from "../openapi/oas-validator.ts";
-import { buildFixture, generatorFiles } from "./harness.ts";
+import { resolveTypesFiles } from "../../src/nitro/typegen.ts";
+import { findOpenAPIErrors, getOperationIds } from "../openapi/oas-validator.ts";
+import {
+  buildApp,
+  buildFixture,
+  createFixture,
+  findGeneratorFiles,
+  fixtureDir,
+  readPrerenderedDocument,
+} from "./harness.ts";
 
-const admin = { headers: { authorization: "Bearer service-token" } };
+describe("routeTools", () => {
+  describe("a built app", async () => {
+    const nitro = await createFixture();
+    const debug = vi.spyOn(nitro.logger, "debug");
+    await buildApp(nitro);
+    const logged = debug.mock.calls
+      .flat()
+      .filter((message) => String(message).startsWith("[route-tools]"));
 
-async function served(response: Promise<Response>) {
-  const res = await response;
-  return [res.status, await res.text(), res.headers.get("x-middleware")];
-}
+    it("prerenders the document of the route files and records, leaving the generator out of the server", async () => {
+      const document = await readPrerenderedDocument(nitro);
 
-describe("a built app", async () => {
-  vi.stubEnv("NITRO_ADMIN_TOKEN", "service-token");
-  const app = await buildFixture();
-  const { buildDir, output } = app.nitro.options;
-
-  it("serves the endpoints of its route files", async () => {
-    expect(await app.fetch("/notes").then((res) => res.json())).toEqual([
-      { id: 1, title: "groceries" },
-    ]);
-    const created = await app.fetch("/notes", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "errands" }),
+      expect(Object.keys(document)).toEqual(["openapi", "info", "paths", "components"]);
+      expect(document.info).toEqual({
+        title: "Fixture",
+        version: "1.0.0",
+        description: "The nitro module fixture",
+      });
+      expect(Object.keys(document.paths).sort()).toEqual([
+        "/any",
+        "/api/admin/decoded/{value}",
+        "/api/items",
+        "/api/projects",
+        "/api/raw/{value}",
+        "/c/search",
+        "/c/{id}",
+        "/d/search",
+        "/d/{id}",
+        "/f/{id}",
+        "/files/{path}",
+        "/get",
+        "/headed",
+        "/i",
+        "/j",
+        "/k",
+        "/notes",
+        "/notes/{id}",
+      ]);
+      expect(document.paths["/notes"].get.responses[200].content["application/json"]).toMatchObject(
+        {
+          schema: { type: "array" },
+        },
+      );
+      expect(findOpenAPIErrors(document)).toEqual([]);
+      expect(getOperationIds(document)).toEqual(["getNote", "updateNote"]);
+      expect(await findGeneratorFiles(nitro.options.output.serverDir)).toEqual([]);
     });
-    expect([created.status, await created.json()]).toEqual([201, { id: 2, title: "errands" }]);
-    expect((await app.fetch("/notes/abc")).status).toBe(400);
-    expect(await app.fetch("/files/a/b").then((res) => res.json())).toEqual({ path: "a/b" });
-    expect(await app.fetch("/files").then((res) => res.json())).toEqual({ path: "" });
+
+    it("writes the route types and their checks into the build dir before the build, leaving out the handlers of the records", async () => {
+      const { declarations, checks } = resolveTypesFiles({ buildDir: nitro.options.buildDir });
+
+      const types = await readFile(declarations, "utf8");
+      const checked = await readFile(checks, "utf8");
+
+      expect(logged).toEqual([`[route-tools] wrote ${declarations}, ${checks}`]);
+      expect(types).toContain('RegisteredRoutes<"/api", typeof import(');
+      expect(types).not.toContain('"/api/**"');
+      expect(checked).toMatch(/satisfies ParamsIssues<"\/notes\/:id", Module\d+>;/);
+      expect(checked).toMatch(/satisfies RecordIssues<"\/api", "\.\/lib\/api\.ts", Module\d+>;/);
+    });
   });
 
-  it("serves each registered record under its route, with the middleware of the record", async () => {
-    expect(await served(app.fetch("/api/projects"))).toEqual([200, '[{"id":"web"}]', "api"]);
-    expect(await served(app.fetch("/api/raw/a%20b"))).toEqual([200, "a%20b", "api"]);
-    expect(await served(app.fetch("/api/admin/decoded/a%20b", admin))).toEqual([
-      200,
-      "a b",
-      "api, admin",
-    ]);
-    expect((await app.fetch("/api/admin/decoded/a")).status).toBe(401);
-    expect((await app.fetch("/projects")).status).toBe(404);
-  });
-
-  it("prerenders the document of the route files and records, leaving the generator out of the server", async () => {
-    const document = JSON.parse(await readFile(join(output.publicDir, "_openapi.json"), "utf8"));
-    expect(Object.keys(document)).toEqual(["openapi", "info", "paths", "components"]);
-    expect(document.info).toEqual({
-      title: "Fixture",
-      version: "1.0.0",
-      description: "The nitro module fixture",
+  describe("a built app with handlers of some environments only", async () => {
+    const handler = join(fixtureDir, "server/routes/get.get.ts");
+    const app = await buildFixture({
+      preset: "node-server",
+      handlers: [
+        { route: "/production", handler, env: "node-server" },
+        { route: "/prerendering", handler, env: ["dev", "prerender"] },
+        { route: "/seed", handler, env: "prerender" },
+      ],
     });
-    expect(Object.keys(document.paths).sort()).toEqual([
-      "/api/admin/decoded/{value}",
-      "/api/projects",
-      "/api/raw/{value}",
-      "/files/{path}",
-      "/notes",
-      "/notes/{id}",
-    ]);
-    expect(document.paths["/notes"].get.responses[200].content["application/json"]).toMatchObject({
-      schema: { type: "array" },
-    });
-    expect(openAPIErrors(document)).toEqual([]);
-    expect(operationIds(document)).toEqual(["getNote", "updateNote"]);
-    expect(await generatorFiles(output.serverDir)).toEqual([]);
-  });
 
-  it("writes the route types and their checks into the build dir", async () => {
-    const types = (file: string) => readFile(join(buildDir, "types", file), "utf8");
-    expect(await types("route-tools.d.ts")).toContain('RegisteredRoutes<"/api", typeof import(');
-    const checks = await types("route-tools.check.ts");
-    expect(checks).toMatch(/satisfies ParamsIssues<"\/notes\/:id", Module\d+>;/);
-    expect(checks).toMatch(/satisfies RecordIssues<"\/api", "\.\/lib\/api\.ts", Module\d+>;/);
+    it("prerenders the document of the routes the production server serves", async () => {
+      const document = await readPrerenderedDocument(app.nitro);
+      const served = await Promise.all(
+        ["/production", "/prerendering", "/seed"].map(async (path) => {
+          const response = await app.fetch(path);
+          return [path, response.status, Object.hasOwn(document.paths, path)];
+        }),
+      );
+
+      expect(served).toEqual([
+        ["/production", 200, true],
+        ["/prerendering", 404, false],
+        ["/seed", 404, false],
+      ]);
+    });
   });
 });

@@ -7,6 +7,29 @@
 export type DiagnosticSeverity = "error" | "warning" | "info";
 
 /**
+ * Something the generator could not document exactly. `pointer` is the RFC 6901 JSON Pointer of the affected location in the document.
+ *
+ * @example
+ * const diagnostic: Diagnostic = { code: "missing-response", severity: "info", route: "/issues", method: "GET", pointer: "/paths/~1issues/get/responses", message: "GET /issues declares no response" };
+ */
+export interface Diagnostic {
+  readonly code: DiagnosticCode;
+  readonly severity: DiagnosticSeverity;
+  readonly route?: string;
+  readonly method?: string;
+  readonly pointer?: string;
+  readonly message: string;
+}
+
+/**
+ * Severity overrides per diagnostic code, `off` to drop the code.
+ *
+ * @example
+ * const diagnostics: DiagnosticConfig = { "missing-response": "off", "undocumented-route": "warning" };
+ */
+export type DiagnosticConfig = { readonly [C in DiagnosticCode]?: DiagnosticSeverity | "off" };
+
+/**
  * The default severity of every diagnostic code, `off` for the codes reported only when enabled:
  *
  * - `method-unresolved`: an all-method registration of an endpoint answering every method
@@ -24,6 +47,7 @@ export type DiagnosticSeverity = "error" | "warning" | "info";
  * - `component-name-invalid`: a component name OpenAPI rejects, its schema inlined
  * - `path-template-conflict`: a route naming the params of an earlier template differently, or sharing the template and a method with an earlier route that matches other paths. It is not documented.
  * - `operation-id-conflict`: an `operationId` the base document or an earlier generated operation already documents, left out
+ * - `operation-field-unknown`: a field that is not an Operation Object field, which the `operation` hook or a function layer sets, left out
  * - `parameters-unsupported`: a headers schema without properties, not documented
  * - `header-parameter-ignored`: an `accept`, `content-type` or `authorization` header, which OpenAPI ignores as a parameter
  * - `response-headers-unsupported`: a response headers schema without properties, not documented
@@ -50,6 +74,7 @@ export const DIAGNOSTIC_SEVERITY = {
   "component-name-invalid": "error",
   "path-template-conflict": "error",
   "operation-id-conflict": "error",
+  "operation-field-unknown": "error",
   "parameters-unsupported": "warning",
   "header-parameter-ignored": "info",
   "response-headers-unsupported": "warning",
@@ -67,29 +92,6 @@ export const DIAGNOSTIC_SEVERITY = {
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_SEVERITY;
 
 /**
- * Something the generator could not document exactly. `pointer` is the RFC 6901 JSON Pointer of the affected location in the document.
- *
- * @example
- * const diagnostic: Diagnostic = { code: "missing-response", severity: "info", route: "/issues", method: "GET", pointer: "/paths/~1issues/get/responses", message: "GET /issues declares no response" };
- */
-export interface Diagnostic {
-  readonly code: DiagnosticCode;
-  readonly severity: DiagnosticSeverity;
-  readonly route?: string;
-  readonly method?: string;
-  readonly pointer?: string;
-  readonly message: string;
-}
-
-/**
- * Severity overrides per diagnostic code, `off` to drop the code.
- *
- * @example
- * const diagnostics: DiagnosticConfig = { "missing-response": "off", "undocumented-route": "warning" };
- */
-export type DiagnosticConfig = { readonly [C in DiagnosticCode]?: DiagnosticSeverity | "off" };
-
-/**
  * Formats diagnostics one per line, as `<severity> <code> <message>`, with the document location they affect.
  *
  * @example
@@ -97,9 +99,9 @@ export type DiagnosticConfig = { readonly [C in DiagnosticCode]?: DiagnosticSeve
  */
 export function formatDiagnostics(diagnostics: readonly Diagnostic[]): string {
   return diagnostics
-    .map(
-      ({ severity, code, message, pointer }) =>
-        `${severity} ${code} ${message}${pointer === undefined ? "" : ` (at #${pointer})`}`,
-    )
+    .map(({ severity, code, message, pointer }) => {
+      const location = pointer === undefined ? "" : ` (at #${pointer})`;
+      return `${severity} ${code} ${message}${location}`;
+    })
     .join("\n");
 }

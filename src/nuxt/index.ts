@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import {
   addImports,
   addServerImports,
@@ -12,27 +10,31 @@ import {
   updateTemplates,
 } from "@nuxt/kit";
 import type {} from "@nuxt/nitro-v3-server/augments";
-import type { Nuxt } from "@nuxt/schema";
+import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
 import {
-  moduleHandlers,
-  registeredRecords,
+  getModuleHandlers,
+  getTypedRoutes,
   renderChecks,
   renderDeclarations,
+  renderHeader,
+  resolveRegisteredRecords,
   routeToolsServer,
-  typedRoutes,
-} from "h3-route-tools/nitro";
-import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
+} from "h3-route-tools/nitro/internal";
+import { join } from "pathe";
 
 import { setupNuxtFetch, setupServerRoutes } from "./nuxt-fetch.ts";
-import { nitroOptions, resolveModuleOptions } from "./options.ts";
-import type { AppImportName, ModuleOptions, ResolvedModuleOptions } from "./options.ts";
+import { resolveModuleOptions, toNitroOptions } from "./options.ts";
+import type { AppImportName, ModuleOptions } from "./options.ts";
 import { setupClientSchemas } from "./schemas/index.ts";
+import { MACRO_NAMES } from "./schemas/macro.ts";
 
 export type {
+  AppImportName,
   AutoImportName,
   ModuleOptions,
   NuxtOpenAPIMode,
   NuxtOpenAPIOptions,
+  ServerImportName,
 } from "./options.ts";
 export type { RegisterEntry } from "h3-route-tools/nitro";
 export type {
@@ -54,8 +56,8 @@ export type {
 } from "./request-types.ts";
 
 const TYPES_MODULE = "h3-route-tools/nuxt";
-const DECLARATIONS = "route-tools/routes.d.ts";
-const CHECKS = "route-tools/routes.check.ts";
+const DECLARATIONS_TEMPLATE = "route-tools/routes.d.ts";
+const CHECKS_TEMPLATE = "route-tools/routes.check.ts";
 
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key:
@@ -64,7 +66,7 @@ const CHECKS = "route-tools/routes.check.ts";
  * - It checks the params schemas, the methods of method files, and the record paths other routes take.
  * - It auto-imports the endpoint clients in the app, as `routeTools.autoImports` lists them: `$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` typed by the endpoint client, and the `endpointClient` add-on of `createUseFetch`. It auto-imports the endpoint helpers in the server.
  * - It serves the `defineEndpoints` records of `routeTools.register` under their routes, and an OpenAPI document with `routeTools.openapi`.
- * - It makes the endpoints' input schemas available in the app through `useEndpointSchemas`, unless `routeTools.experimental.clientSchemas` is `false`.
+ * - It makes the endpoints' input schemas available in the app through `getEndpointSchemas`, unless `routeTools.experimental.clientSchemas` is `false`.
  *
  * A `register` handler path resolves against the app's root dir, as Nuxt resolves the paths of a layer's config. A layer names its own files through its `#layers/<name>` alias.
  *
@@ -84,119 +86,130 @@ const CHECKS = "route-tools/routes.check.ts";
  */
 export default defineNuxtModule<ModuleOptions>({
   meta: { name: "route-tools", configKey: "routeTools", compatibility: { nuxt: ">=4.7.0" } },
-  async setup(raw, nuxt) {
+  async setup(moduleOptions, nuxt) {
     if (getNitroVersion(nuxt) !== 3) {
       throw new Error(
         "h3-route-tools/nuxt needs Nuxt on nitro v3: declare `nitro` in the dependencies of the root package.json",
       );
     }
-    const options = resolveModuleOptions(raw);
+
+    const options = resolveModuleOptions(moduleOptions);
+    const { autoImports, experimental } = options;
     const resolver = createResolver(import.meta.url);
+
     if (options.openapi || options.register.length > 0) {
       nuxt.options.nitro.modules = [...(nuxt.options.nitro.modules ?? []), routeToolsServer];
-      nuxt.options.nitro.routeTools = nitroOptions(options);
+      nuxt.options.nitro.routeTools = toNitroOptions(options);
     }
-    await setupImports(nuxt, { options, resolver });
-    const from = join(nuxt.options.buildDir, "route-tools");
-    const generated = [
-      ...setupTypes(nuxt, { from }),
-      ...setupNuxtFetch(nuxt, { routes, records, from }),
-    ];
-    if (options.experimental.clientSchemas) {
-      setupClientSchemas(nuxt, {
-        routes,
-        records,
-        runtime: await resolver.resolvePath("./runtime/app/schemas"),
-        autoImported: options.autoImports.app.includes("useEndpointSchemas"),
+
+    const clientPath = await resolver.resolvePath("./runtime/app/client");
+    const useEndpointFetchPath = await resolver.resolvePath("./runtime/app/use-endpoint-fetch");
+    const schemasPath = await resolver.resolvePath("./runtime/app/schemas");
+    const importSources: Record<AppImportName, string> = {
+      $endpointFetch: clientPath,
+      useRequestEndpointFetch: clientPath,
+      useEndpointFetch: useEndpointFetchPath,
+      endpointClient: clientPath,
+      getEndpointSchemas: schemasPath,
+      useEndpointSchemas: schemasPath,
+    };
+    const endpointUseFetchPath = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
+    // Without the client schemas, nothing rewrites `getEndpointSchemas` calls
+    const appImports = autoImports.app.filter(
+      (name) => !MACRO_NAMES.includes(name) || experimental.clientSchemas,
+    );
+    addImports(
+      appImports.map((name) => ({
+        name,
+        from: importSources[name],
+        ...(name === "useEndpointFetch" && { typeFrom: endpointUseFetchPath }),
+      })),
+    );
+    addServerImports(autoImports.server.map((name) => ({ name, from: "h3-route-tools" })));
+
+    if (autoImports.app.includes("useEndpointFetch")) {
+      nuxt.options.optimization.keyedComposables.push({
+        name: "useEndpointFetch",
+        source: useEndpointFetchPath,
+        argumentLength: 3,
       });
     }
-    setupServerRoutes(nuxt, { routes, own });
+
+    const templatesDir = join(nuxt.options.buildDir, "route-tools");
+    addTypeTemplate(
+      {
+        filename: DECLARATIONS_TEMPLATE,
+        dependsOn: [],
+        getContents: () =>
+          renderDeclarations(useTypedRoutes(), {
+            from: templatesDir,
+            records: useRegisteredRecords(),
+            typesModule: TYPES_MODULE,
+          }),
+      },
+      { nuxt: true, nitro: true },
+    );
+    addTemplate({
+      filename: CHECKS_TEMPLATE,
+      write: true,
+      dependsOn: [],
+      getContents: () =>
+        renderChecks(useTypedRoutes(), {
+          from: templatesDir,
+          records: useRegisteredRecords(),
+          typesModule: TYPES_MODULE,
+        }) ?? `${renderHeader(TYPES_MODULE)}\n`,
+    });
+    nuxt.hook("prepare:types", ({ serverTsConfig }) => {
+      (serverTsConfig.include ??= []).push(`./${CHECKS_TEMPLATE}`);
+    });
+    const regeneratedTemplates = [
+      DECLARATIONS_TEMPLATE,
+      CHECKS_TEMPLATE,
+      ...setupNuxtFetch(nuxt, {
+        routes: useTypedRoutes,
+        records: useRegisteredRecords,
+        from: templatesDir,
+      }),
+    ];
+
+    if (experimental.clientSchemas) {
+      setupClientSchemas(nuxt, {
+        routes: useTypedRoutes,
+        records: useRegisteredRecords,
+        autoImported: appImports.filter((name) => MACRO_NAMES.includes(name)),
+      });
+    }
+
+    setupServerRoutes(nuxt, {
+      routes: useTypedRoutes,
+      own: () => {
+        const nitro = tryUseNitro();
+        return nitro ? getModuleHandlers(nitro) : [];
+      },
+    });
     if (!nuxt.options.dev) return;
+
     nuxt.hook("nitro:init", (nitro) => {
       nitro.hooks.hook("compiled", () =>
         updateTemplates({
-          filter: ({ filename }) =>
-            generated.some((name) => filename === name || filename.startsWith(`${name}/`)),
+          filter: ({ filename }) => regeneratedTemplates.includes(filename),
         }),
       );
     });
   },
 });
 
-async function setupImports(
-  nuxt: Nuxt,
-  {
-    options: { autoImports, experimental },
-    resolver,
-  }: { options: ResolvedModuleOptions; resolver: ReturnType<typeof createResolver> },
-): Promise<void> {
-  const client = await resolver.resolvePath("./runtime/app/client");
-  const composable = await resolver.resolvePath("./runtime/app/use-endpoint-fetch");
-  const schemas = await resolver.resolvePath("./runtime/app/schemas");
-  const sources: Record<AppImportName, string> = {
-    $endpointFetch: client,
-    useRequestEndpointFetch: client,
-    useEndpointFetch: composable,
-    endpointClient: client,
-    useEndpointSchemas: schemas,
-  };
-  const typed = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
-  // Without the client schemas, nothing rewrites `useEndpointSchemas` calls
-  const app = autoImports.app.filter(
-    (name) => name !== "useEndpointSchemas" || experimental.clientSchemas,
-  );
-  addImports(
-    app.map((name) => ({
-      name,
-      from: sources[name],
-      ...(name === "useEndpointFetch" && { typeFrom: typed }),
-    })),
-  );
-  addServerImports(autoImports.server.map((name) => ({ name, from: "h3-route-tools" })));
-  if (autoImports.app.includes("useEndpointFetch")) {
-    nuxt.options.optimization.keyedComposables.push({
-      name: "useEndpointFetch",
-      source: composable,
-      argumentLength: 3,
-    });
-  }
-}
+// #region internal
 
-function setupTypes(nuxt: Nuxt, { from }: { from: string }): string[] {
-  addTypeTemplate(
-    {
-      filename: DECLARATIONS,
-      dependsOn: [],
-      getContents: () =>
-        renderDeclarations(routes(), { from, records: records(), typesModule: TYPES_MODULE }),
-    },
-    { nuxt: true, nitro: true },
-  );
-  addTemplate({
-    filename: CHECKS,
-    write: true,
-    dependsOn: [],
-    getContents: () =>
-      renderChecks(routes(), { from, records: records(), typesModule: TYPES_MODULE }) ??
-      `// Generated by ${TYPES_MODULE}. Do not edit.\n`,
-  });
-  nuxt.hook("prepare:types", ({ serverTsConfig }) => {
-    (serverTsConfig.include ??= []).push(`./${CHECKS}`);
-  });
-  return [DECLARATIONS, CHECKS];
-}
-
-function routes(): ServedRoute[] {
+function useTypedRoutes(): ServedRoute[] {
   const nitro = tryUseNitro();
-  return nitro ? typedRoutes(nitro) : [];
+  return nitro ? getTypedRoutes(nitro) : [];
 }
 
-function own(): string[] {
+function useRegisteredRecords(): RegisteredRecord[] {
   const nitro = tryUseNitro();
-  return nitro ? moduleHandlers(nitro) : [];
+  return nitro ? resolveRegisteredRecords(nitro) : [];
 }
 
-function records(): RegisteredRecord[] {
-  const nitro = tryUseNitro();
-  return nitro ? registeredRecords(nitro) : [];
-}
+// #endregion

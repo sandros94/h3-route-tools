@@ -1,23 +1,39 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
-import type { NuxtConfig } from "@nuxt/schema";
-import { $fetch, setup, useTestContext } from "@nuxt/test-utils/e2e";
+import { $fetch, setup } from "@nuxt/test-utils/e2e";
+import { join } from "pathe";
 import { describe, expect, it } from "vitest";
 
-import type { ModuleOptions } from "../../src/nuxt/options.ts";
-
-const nuxtConfig: NuxtConfig & { routeTools: ModuleOptions } = {
-  routeTools: { openapi: { mode: "jit" } },
-};
+import { FIXTURE_DIR, useNuxtOptions } from "./harness.ts";
+import type { FixtureConfig } from "./harness.ts";
 
 describe("an app built with the OpenAPI mode jit", async () => {
-  await setup({ rootDir: fileURLToPath(new URL("./fixtures/app", import.meta.url)), nuxtConfig });
+  const nuxtConfig: FixtureConfig = {
+    routeTools: {
+      openapi: {
+        mode: "jit",
+        route: "/docs.json",
+        diagnostics: { "undocumented-route": "warning" },
+        failOn: "warn",
+      },
+    },
+  };
+  await setup({ rootDir: FIXTURE_DIR, nuxtConfig });
 
-  it("generates the document on request instead of prerendering it", async () => {
-    const output = useTestContext().nuxt!.options.nitro.output!.dir!;
-    expect(existsSync(join(output, "public/_openapi.json"))).toBe(false);
-    expect(await $fetch("/_openapi.json")).toMatchObject({ info: { title: "Fixture" } });
+  it("generates the document on request instead of prerendering it, on the OpenAPI options it passes to nitro", async () => {
+    const { nitro } = useNuxtOptions();
+
+    expect(existsSync(join(nitro.output!.dir!, "public/docs.json"))).toBe(false);
+    expect(await $fetch("/docs.json")).toMatchObject({ info: { title: "Fixture" } });
+    expect(nitro.routeTools).toEqual({
+      openapi: {
+        route: "/docs.json",
+        mode: "jit",
+        document: { info: { title: "Fixture", version: "2.0.0" } },
+        diagnostics: { "undocumented-route": "warning" },
+        failOn: "warn",
+      },
+      register: [{ route: "/api/catalog", handler: "#layers/catalog/server/reviews" }],
+    });
   });
 });

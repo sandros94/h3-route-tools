@@ -1,6 +1,12 @@
+import type {
+  ErrorWire,
+  InvalidBodyErrorWire,
+  UnhandledErrorWire,
+  ValidationErrorWire,
+} from "h3-route-tools";
 import { expectTypeOf } from "vitest";
 
-import type { TypedServerError } from "#app";
+import type { NuxtError, TypedServerError } from "#app";
 
 type Product = { sku: string; name: string; price: number; stock: number };
 
@@ -26,7 +32,25 @@ export async function checkNuxtFetch() {
     await $fetch("/api/orders", { method: "POST", body: { sku: "mug", quantity: 2 } }),
   ).toEqualTypeOf<{ id: string; sku: string; quantity: number }>();
 
-  expectTypeOf<TypedServerError<"/api/orders", "post">>().toEqualTypeOf<{ message: string }>();
+  expectTypeOf<TypedServerError<"/api/orders", "post">>().toEqualTypeOf<
+    | { message: string }
+    | ValidationErrorWire
+    | InvalidBodyErrorWire
+    | ErrorWire
+    | UnhandledErrorWire
+  >();
+  // A methodless file, out of Nuxt's route list, typed by the module's augmentation alone
+  expectTypeOf<TypedServerError<"/api/catalog/mug", "get">>().toEqualTypeOf<
+    { message: string } | ValidationErrorWire | UnhandledErrorWire
+  >();
+
+  // Nuxt types useFetch's error as NuxtError<unknown> in every overload, never by TypedServerError
+  const { error } = await useFetch("/api/orders", {
+    method: "POST",
+    body: { sku: "mug", quantity: 2 },
+  });
+
+  expectTypeOf(error.value).toEqualTypeOf<NuxtError<unknown> | undefined>();
 
   await $fetch("/api/orders", {
     method: "POST",

@@ -1,26 +1,34 @@
 <script setup lang="ts">
-const route = useRoute();
-const id = route.params.id as string;
+import type { TypedServerError } from "nuxt/app";
 
-const { data: poll, error: failed } = await useFetch(`/api/polls/${id}`);
-if (failed.value) {
+const { id } = useRoute("polls-id").params;
+
+const { data: poll, error: pollError } = await useFetch(`/api/polls/${id}`);
+
+if (pollError.value) {
   throw createError({
-    status: failed.value.status,
-    statusText: failed.value.statusText,
+    status: pollError.value.status,
+    statusText: pollError.value.statusText,
     fatal: true,
   });
 }
-const total = computed(() => poll.value?.options.reduce((sum, { votes }) => sum + votes, 0) ?? 0);
+
+const totalVotes = computed(
+  () => poll.value?.options.reduce((sum, { votes }) => sum + votes, 0) ?? 0,
+);
+
 const error = ref<string>();
 
 async function vote(option: number) {
   error.value = undefined;
+
   try {
     poll.value = await $fetch(`/api/polls/${id}/votes`, {
       method: "POST",
       body: { option },
       onResponseError({ response }) {
-        error.value = response._data?.message;
+        const body: TypedServerError<"/api/polls/:id/votes", "post"> = response._data;
+        error.value = body.message;
       },
     });
   } catch (cause) {
@@ -40,7 +48,7 @@ async function vote(option: number) {
       <li v-for="(option, index) in poll.options" :key="index" class="flex items-center gap-3">
         <UButton v-if="poll.status === 'open'" size="sm" @click="vote(index)">Vote</UButton>
         <span class="flex-1">{{ option.label }}: {{ option.votes }}</span>
-        <meter :value="option.votes" :max="total || 1" />
+        <meter :value="option.votes" :max="totalVotes || 1" />
       </li>
     </ul>
     <p v-if="error" class="text-error">{{ error }}</p>

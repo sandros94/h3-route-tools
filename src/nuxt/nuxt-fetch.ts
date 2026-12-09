@@ -1,16 +1,17 @@
 import { addTypeTemplate } from "@nuxt/kit";
 import type { Nuxt, ServerRouteHandler } from "@nuxt/schema";
-import { moduleType, renderRouteFiles } from "h3-route-tools/nitro";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
+import { renderHeader, renderModuleType, renderRouteFiles } from "h3-route-tools/nitro/internal";
+import { normalize } from "pathe";
 
-const SERVER_ROUTES = "route-tools/server-routes.d.ts";
-const REQUEST_TYPES = "h3-route-tools/nuxt";
+const SERVER_ROUTES_TEMPLATE = "route-tools/server-routes.d.ts";
+const REQUEST_TYPES_MODULE = "h3-route-tools/nuxt";
 
 /**
  * Types Nuxt's `$fetch` and `useFetch` by the endpoint definitions through a `ServerRoutes` augmentation of the paths of the files without a method suffix and of the routes of the `routeTools.register` records the files leave, each module imported relative to `from`. Returns the templates of its own to regenerate after a rescan.
  *
  * @example
- * const templates = setupNuxtFetch(nuxt, { routes: () => typedRoutes(useNitro()), records: () => registeredRecords(useNitro()), from });
+ * const templates = setupNuxtFetch(nuxt, { routes: () => getTypedRoutes(useNitro()), records: () => resolveRegisteredRecords(useNitro()), from });
  */
 export function setupNuxtFetch(
   nuxt: Nuxt,
@@ -22,20 +23,38 @@ export function setupNuxtFetch(
 ): string[] {
   addTypeTemplate(
     {
-      filename: SERVER_ROUTES,
+      filename: SERVER_ROUTES_TEMPLATE,
       dependsOn: [],
-      getContents: () => renderServerRoutes(routes(), { from, records: records() }),
+      getContents: () => {
+        const files = renderRouteFiles(routes(), { from }).replace(/\n/g, "\n  ");
+        const registered = records().map(
+          ({ route, specifier }) =>
+            `RegisteredRoutes<${JSON.stringify(route)}, ${renderModuleType(specifier, { from })}>`,
+        );
+        const typeNames = [
+          "PreciseServerRoutes",
+          ...(registered.length > 0 ? ["RegisteredRoutes"] : []),
+        ];
+        const typeArguments = [files, ...(registered.length > 0 ? [registered.join(" & ")] : [])];
+        return `${renderHeader(REQUEST_TYPES_MODULE)}
+import type { ${typeNames.join(", ")} } from "h3-route-tools/nuxt";
+
+declare module "@nuxt/schema" {
+  interface ServerRoutes extends PreciseServerRoutes<${typeArguments.join(", ")}> {}
+}
+`;
+      },
     },
     { nuxt: true },
   );
-  return [SERVER_ROUTES];
+  return [SERVER_ROUTES_TEMPLATE];
 }
 
 /**
  * Edits Nuxt's `server:routes` list, which Nuxt types its `$fetch` and `useFetch` from: it reads the handler files through the extractors of `h3-route-tools/nuxt`, takes out the handlers of this module, listed by `own`, and takes out the files without a method suffix, which the augmentation of {@link setupNuxtFetch} types instead.
  *
  * @example
- * setupServerRoutes(nuxt, { routes: () => typedRoutes(useNitro()), own: () => moduleHandlers(useNitro()) });
+ * setupServerRoutes(nuxt, { routes: () => getTypedRoutes(useNitro()), own: () => getModuleHandlers(useNitro()) });
  */
 export function setupServerRoutes(
   nuxt: Nuxt,
@@ -44,33 +63,40 @@ export function setupServerRoutes(
   nuxt.hook("ready", () => {
     nuxt.hook("server:routes", (entries, context) => {
       context.requestTypes = {
-        module: REQUEST_TYPES,
+        module: REQUEST_TYPES_MODULE,
         body: "RequestBodyOf",
         query: "RequestQueryOf",
         headers: "RequestHeadersOf",
         response: "ResponseBodyOf",
       };
+
       const methodless = new Set(
         routes()
           .filter(({ method }) => method === "")
           .map(({ handler }) => handler),
       );
-      const kept = keptServerRoutes(entries, { own: new Set(own().map(normalize)), methodless });
-      entries.splice(0, entries.length, ...kept);
+      entries.splice(
+        0,
+        entries.length,
+        ...withoutHandlers(entries, { own: new Set(own().map(normalize)), methodless }),
+      );
     });
   });
 }
 
+// #region internal
+
 /**
  * The entries of Nuxt's `server:routes` list it can type: the handlers in `own` left out, and the files without a method suffix in `methodless` too, by their path with forward slashes.
  *
+ * @internal
  * @example
- * const kept = keptServerRoutes(entries, { own: new Set([documentHandler]), methodless: new Set([itemHandler]) });
+ * const kept = withoutHandlers(entries, { own: new Set([documentHandler]), methodless: new Set([itemHandler]) });
  */
-export function keptServerRoutes<Entry extends ServerRouteHandler>(
-  entries: readonly Entry[],
+export function withoutHandlers<TEntry extends ServerRouteHandler>(
+  entries: readonly TEntry[],
   { own, methodless }: { own: ReadonlySet<string>; methodless: ReadonlySet<string> },
-): Entry[] {
+): TEntry[] {
   return entries.filter(({ method, middleware, handler }) => {
     const path = normalize(handler);
     if (own.has(path)) return false;
@@ -78,32 +104,4 @@ export function keptServerRoutes<Entry extends ServerRouteHandler>(
   });
 }
 
-/**
- * The `ServerRoutes` augmentation typing the paths of the handler files without a method suffix and the routes of the registered `records` the files leave, every route file and record module imported relative to `from`.
- *
- * @example
- * const source = renderServerRoutes(routes, { from: join(nuxt.options.buildDir, "route-tools"), records });
- */
-export function renderServerRoutes(
-  routes: readonly ServedRoute[],
-  { from, records = [] }: { from: string; records?: readonly RegisteredRecord[] },
-): string {
-  const files = renderRouteFiles(routes, { from }).replace(/\n/g, "\n  ");
-  const registered = records.map(
-    ({ route, specifier }) =>
-      `RegisteredRoutes<${JSON.stringify(route)}, ${moduleType(specifier, { from })}>`,
-  );
-  const names = ["PreciseServerRoutes", ...(registered.length > 0 ? ["RegisteredRoutes"] : [])];
-  const args = [files, ...(registered.length > 0 ? [registered.join(" & ")] : [])];
-  return `// Generated by h3-route-tools/nuxt. Do not edit.
-import type { ${names.join(", ")} } from "h3-route-tools/nuxt";
-
-declare module "@nuxt/schema" {
-  interface ServerRoutes extends PreciseServerRoutes<${args.join(", ")}> {}
-}
-`;
-}
-
-function normalize(path: string): string {
-  return path.replace(/\\/g, "/");
-}
+// #endregion

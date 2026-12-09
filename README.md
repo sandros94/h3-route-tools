@@ -1,17 +1,144 @@
 # h3-route-tools
 
-Validation, typing and OpenAPI for [h3](https://h3.dev) v2, [nitro](https://nitro.build) v3 and [Nuxt](https://nuxt.com) endpoints. You define an endpoint once with [Standard Schema](https://standardschema.dev) validators (zod, valibot, ArkType, ...). The same definition validates requests and responses at runtime, types an ofetch client and a fetchdts route tree, and generates an OpenAPI 3.2 document.
+Validation, typing and OpenAPI for [h3](https://h3.dev) v2, [nitro](https://nitro.build) v3 and [Nuxt](https://nuxt.com) endpoints. You describe an endpoint once, with schemas from any [Standard Schema](https://standardschema.dev) library such as zod, valibot or ArkType. From that one definition, the endpoint validates its requests and responses, a client calling it gets its types, and an OpenAPI 3.2 document describes it.
 
 > [!NOTE]
-> This is experimental. The end goal is to migrate this logic upstream, you can follow the initial proposal [here](https://github.com/h3js/h3/issues/1437).
+> h3-route-tools is experimental. Its goal is to move this logic into h3 itself: you can follow [the proposal in h3's issues](https://github.com/h3js/h3/issues/1437).
 
-## Install
+## Contents
+
+- [Quick start](#quick-start)
+  - [Define your endpoints](#define-your-endpoints)
+  - [Call them with types](#call-them-with-types)
+  - [Read the OpenAPI document](#read-the-openapi-document)
+- [Installation](#installation)
+- [Endpoints](#endpoints)
+  - [Validate the params, query and headers](#validate-the-params-query-and-headers)
+  - [Read the request body](#read-the-request-body)
+  - [Validate the response](#validate-the-response)
+  - [Share schemas between methods](#share-schemas-between-methods)
+  - [Group endpoints under paths](#group-endpoints-under-paths)
+  - [Send raw bodies and streams](#send-raw-bodies-and-streams)
+  - [Errors an endpoint answers on its own](#errors-an-endpoint-answers-on-its-own)
+  - [Check access before validation](#check-access-before-validation)
+- [Typed client](#typed-client)
+  - [Type a fetchdts client](#type-a-fetchdts-client)
+- [OpenAPI](#openapi)
+  - [What the document holds](#what-the-document-holds)
+  - [Customize the document](#customize-the-document)
+- [nitro](#nitro)
+  - [Type the routes](#type-the-routes)
+  - [Module options](#module-options)
+  - [Serve a record next to file routes](#serve-a-record-next-to-file-routes)
+- [Nuxt](#nuxt)
+  - [Write server endpoints](#write-server-endpoints)
+  - [Call endpoints from the app](#call-endpoints-from-the-app)
+  - [Validate forms with the endpoint's schemas](#validate-forms-with-the-endpoints-schemas)
+- [Limitations](#limitations)
+
+## Quick start
+
+This walkthrough builds a small h3 app with zod, calls it from a typed client and serves its OpenAPI document. For a nitro or Nuxt app, install the package the same way, then follow [nitro](#nitro) or [Nuxt](#nuxt).
 
 ```sh
-pnpm add h3-route-tools h3
+pnpm add h3-route-tools h3 zod ofetch
 ```
 
-The other peers are optional, each needed by the entries listed:
+`ofetch` is needed only by the typed client. Any Standard Schema library works in place of zod.
+
+### Define your endpoints
+
+An endpoint declares the schemas of its request and its responses next to its handler. This server answers `GET /issues` with the list of issues and `POST /issues` with a new one:
+
+```ts
+// server.ts
+import { H3, serve } from "h3";
+import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
+import { defineOpenAPIHandler } from "h3-route-tools/openapi";
+import { z } from "zod";
+
+const Issue = z.object({ id: z.number(), title: z.string(), status: z.enum(["open", "closed"]) });
+type Issue = z.infer<typeof Issue>;
+
+const issues: Issue[] = [];
+
+export const endpoints = defineEndpoints({
+  "/issues": defineEndpoint({
+    get: {
+      validate: {
+        query: z.object({ status: z.enum(["open", "closed"]).optional() }),
+        response: z.array(Issue),
+      },
+      handler: (event) => {
+        const { status } = getEndpointInput(event).query;
+
+        return status ? issues.filter((issue) => issue.status === status) : issues;
+      },
+    },
+    post: {
+      validate: {
+        body: z.object({ title: z.string().trim().min(1) }),
+        response: { 201: Issue },
+      },
+      handler: async (event) => {
+        const { title } = await event.req.json();
+
+        const issue: Issue = { id: issues.length + 1, title, status: "open" };
+        issues.push(issue);
+        event.res.status = 201;
+
+        return issue;
+      },
+    },
+  }),
+});
+
+const app = new H3()
+  .register(endpoints)
+  .get(
+    "/_openapi.json",
+    defineOpenAPIHandler({ document: { info: { title: "Issues", version: "1.0.0" } } }),
+  );
+
+serve(app, { port: 3000 });
+```
+
+Each method of the endpoint has its own schemas under `validate` and its own `handler`:
+
+- `query` and `body` check the request. A request they refuse gets a `400` listing the issues, and the handler never runs for it.
+- The handler reads what the schemas returned: `getEndpointInput(event).query` for the query, `event.req.json()` for the JSON body. The `title` it gets is already trimmed.
+- `response` checks what the handler returns, for each status. A value the schema refuses answers `500`, and the issues stay on the server.
+
+`defineEndpoints` maps each path to its endpoint, and `register` adds them all to the app.
+
+### Call them with types
+
+The client takes its types from the server's definitions, so a change on the server shows up as a type error in the client:
+
+```ts
+// client.ts
+import type { InferRoutes } from "h3-route-tools";
+import { createEndpointFetch } from "h3-route-tools/fetch";
+
+import type { endpoints } from "./server.ts";
+
+const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({
+  baseURL: "http://localhost:3000",
+});
+
+const created = await $fetch("/issues", { method: "POST", body: { title: "Write the docs" } });
+const openIssues = await $fetch("/issues", { query: { status: "open" } });
+```
+
+`created` is typed as one issue and `openIssues` as a list of them. TypeScript refuses a call without a `title`, or with a `status` the query schema doesn't allow.
+
+### Read the OpenAPI document
+
+`GET /_openapi.json` answers with an OpenAPI 3.2 document of every endpoint on the app: the query, the body and each response status, plus the `400`, `415` and `500` responses an endpoint answers on its own. Tools such as Swagger UI or Scalar render it as interactive docs.
+
+## Installation
+
+`h3` is the only required peer. Each optional peer is needed by the entries listed next to it:
 
 | Peer        | Needed by                                           |
 | ----------- | --------------------------------------------------- |
@@ -20,88 +147,130 @@ The other peers are optional, each needed by the entries listed:
 | `nitro`     | `h3-route-tools/nitro`, the `h3-route-tools` bin    |
 | `@nuxt/kit` | `h3-route-tools/nuxt` (Nuxt 4.7 or later, nitro v3) |
 
+`h3-route-tools/nuxt` also needs `clickable-path`, `magic-string`, `oxc-walker`, `rolldown` and `unplugin`, which Nuxt ships.
+
 ## Endpoints
 
-`defineEndpoint` takes either one contract (`handler`, optionally bound to a `method`) or one definition per method (`get`, `post`, ...) under shared schemas. It returns a plain h3 handler. `defineEndpoints` registers a `{ "/path": endpoint }` record on an h3 app.
+`defineEndpoint` takes one contract, a `handler` optionally bound to a `method`, or one definition per method (`get`, `post`, …) under shared schemas. It returns a plain h3 handler. `defineEndpoints` maps paths to endpoints, as a record an h3 app registers.
+
+The examples in this reference build on this app, where names such as `listIssues` stand for your own code:
 
 ```ts
+// app.ts
 import { H3 } from "h3";
 import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
 import { z } from "zod";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.iso.datetime() });
 
-const projects = defineEndpoint({
-  method: "GET",
-
-  handler: () => listProjects(),
-});
-
-const issues = defineEndpoint({
-  validate: { params: z.object({ projectId: z.string().min(1) }) },
-
-  get: {
-    validate: {
-      query: z.object({ status: z.enum(["open", "closed"]).optional() }),
-      response: z.array(Issue),
-    },
-    handler: (event) => {
-      const { params, query } = getEndpointInput(event);
-      return listIssues(params.projectId, query.status);
-    },
-  },
-  post: {
-    validate: {
-      body: z.object({ title: z.string().min(1) }),
-      response: { 201: Issue, 404: z.object({ message: z.string() }) },
-    },
-    handler: async (event) => {
-      const { params, body } = getEndpointInput(event);
-      event.res.status = 201;
-      return createIssue(params.projectId, await body());
-    },
-  },
-});
+const NotFound = z.object({ message: z.string() });
 
 export const endpoints = defineEndpoints({
-  "/projects": projects,
-  "/projects/:projectId/issues": issues,
+  "/projects": defineEndpoint({
+    method: "GET",
+
+    handler: () => listProjects(),
+  }),
+  "/projects/:projectId/issues": defineEndpoint({
+    validate: { params: z.object({ projectId: z.string().min(1) }) },
+
+    get: {
+      validate: {
+        query: z.object({ status: z.enum(["open", "closed"]).optional() }),
+        response: z.array(Issue),
+      },
+      handler: (event) => {
+        const { params, query } = getEndpointInput(event);
+
+        return listIssues(params.projectId, query.status);
+      },
+    },
+    post: {
+      validate: {
+        body: z.object({ title: z.string().min(1) }),
+        response: { 201: Issue, 404: NotFound },
+      },
+      handler: async (event) => {
+        const { params, body } = getEndpointInput(event);
+
+        const issue = await createIssue(params.projectId, await body());
+        event.res.status = 201;
+
+        return issue;
+      },
+    },
+  }),
 });
 
 export const app = new H3().register(endpoints);
 ```
 
-- `validate.params`, `query` and `headers` are validated before the handler, and `getEndpointInput(event)` reads their OUTPUT in one call, next to a `body()` reader. `event.context.validated` holds the same values, for advanced uses.
-- `validate.body` is validated when the handler reads it: `await getEndpointInput(event).body()` resolves to the OUTPUT of the schema the request's media type matched, whatever its shape. `event.req.json()`, `text()` and `formData()` resolve to the OUTPUT of a JSON, text or form body, and a text or form OUTPUT that is not a string or form fields answers `500`. Read it through these or h3's `readBody`: Nuxt's auto-imported body readers skip the validation ([why](./docs/limitations/index.md#a-validated-body-is-read-through-the-request)). An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them. A bare schema means `application/json`. A map declares one schema per media type:
+A schema's _input_ is the value it accepts, and its _output_ the value it returns, after its defaults and transforms. Handlers read outputs, and the OpenAPI document describes requests by their schemas' input and responses by their output.
 
-  ```ts
-  body: {
-    "application/json": z.object({ title: z.string() }),
-    "application/merge-patch+json": z.object({ status: z.enum(["open", "closed"]) }),
-    "multipart/form-data": z.object({ file: z.file() }),
-  }
-  ```
+### Validate the params, query and headers
 
-- `validate.headers` declares lowercase header names, such as `"x-signature"`.
-- `validate.response` is a schema (status 200) or a map by status. The handler returns the schema INPUT and the OUTPUT is sent. A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, `set-cookie` as a list. They are sent as they are. A status without `body` declares no body schema and accepts a `Response`, a `ReadableStream` or a `Blob`, not a plain value. `body: z.unknown()` accepts any body, at the cost of the handler's return type for every status, since a return is not tied to its status. `body: z.never()` accepts none. `z.null()` declares a response without body. It also declares a redirect: its body, such as the HTML note of h3's `redirect()`, is validated as `null` and sent as is:
+`validate.params`, `query` and `headers` run before the handler. `getEndpointInput(event)` returns their outputs in one call, next to a `body()` reader, and `event.context.validated` holds the same values for advanced uses. `validate.headers` declares lowercase header names, such as `"x-signature"`.
 
-  ```ts
-  response: {
-    200: { headers: z.object({ etag: z.string() }), body: Issue },
-    302: { headers: z.object({ location: z.string().min(1) }), body: z.null() },
-  }
-  ```
+### Read the request body
 
-  The OpenAPI document lists each header, so patch `openapi.responses[status].headers` with the lowercase name.
+`validate.body` runs when the handler reads the body, through either of two readers:
 
-- In a multi-method endpoint, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones of the same status. `body` is declared per method, other than `get` and `head`.
-- `middleware` runs before the handler, on an endpoint, a method slot, or a whole record with `defineEndpoints(record, { middleware })`. A record can nest another record under its path.
-- The endpoints of a nested record receive the params of their full path, so an endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against the full path. A record whose params schemas require keys its paths do not capture is open: `register()` refuses it until a record nests it under a prefix capturing those keys.
+- `event.req.json()`, `text()` and `formData()` resolve to the output of a JSON, text or form body schema, typed as declared. They suit a handler that needs only the body.
+- `await getEndpointInput(event).body()` resolves to the output of the schema the request's media type matched, whatever its shape. It suits a handler that reads other parts too, or a body declared under several media types.
 
-`raw` declares the request bodies and response statuses sent as they are, by media type, never validated. A raw request body is read with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and a raw status takes a `Response` or a stream from the handler. The client types each raw status as ofetch reads its media type, next to a `validate.response`: without one, the handler's return types every status, so a call resolves to `unknown`. The OpenAPI document lists the media types, with an item schema for a sequential one when given a JSON Schema instead of `true`:
+A text or form output that isn't a string or form fields answers `500`. h3's `readBody` reads through the request as well, while Nuxt's auto-imported body readers skip the validation (see [why](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md#a-validated-body-is-read-through-the-request)).
+
+A bare schema means `application/json`. A map declares one schema per media type:
 
 ```ts
-// a download, typed as a `Blob` by the client
+body: {
+  "application/json": z.object({ title: z.string() }),
+  "application/merge-patch+json": z.object({ status: z.enum(["open", "closed"]) }),
+  "multipart/form-data": z.object({ file: z.file() }),
+}
+```
+
+An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them.
+
+### Validate the response
+
+`validate.response` is a schema, for status `200`, or a map by status. The handler returns the schema's input and the output is sent.
+
+```ts
+response: {
+  200: { headers: z.object({ etag: z.string() }), body: Issue },
+  302: { headers: z.object({ location: z.string().min(1) }) },
+}
+```
+
+- A status takes `{ headers, body }` to validate the headers sent with it too, by lowercase name, with `set-cookie` as a list. The headers are sent as they are. The OpenAPI document lists each one, so patch it through `openapi.responses[status].headers` under its lowercase name.
+- A status without `body` declares no body schema, and accepts a `Response`, a `ReadableStream` or a `Blob` from the handler, not a plain value. A redirect is declared by its headers alone, so `redirect()` and `Response.redirect()` are accepted.
+- `body: z.unknown()` accepts any body, at the cost of the handler's return type for every status, since a return isn't tied to its status. `body: z.never()` accepts none, and `z.null()` declares a response without a body.
+
+### Share schemas between methods
+
+In an endpoint with several methods, the top-level `validate` takes `params`, `query`, `headers`, `response` and `onError` for every method. A method's own `query`, `headers` or `onError` replaces the shared one, and its `response` statuses replace the shared ones with the same status. `body` is declared per method, other than `get` and `head`.
+
+### Group endpoints under paths
+
+A record can nest another record under its path, and `middleware` runs before the handler of an endpoint, a method, or a whole record:
+
+```ts
+const api = defineEndpoints({
+  "/projects": projects,
+  "/admin": defineEndpoints({ "/stats": stats }, { middleware: [requireAdmin] }),
+});
+```
+
+The endpoints of a nested record receive the params of their full path. An endpoint of a record nested under `/p/:tenant` declares `tenant` in its params schema, and each params schema is checked against its full path. A record whose params schemas require keys its paths don't capture is _open_: registering it with `register()` is a type error until a record nests it under a prefix capturing those keys.
+
+### Send raw bodies and streams
+
+`raw` declares the request bodies and the response statuses sent as they are, by media type, never validated. The handler reads a raw request body with `arrayBuffer()`, `bytes()`, `blob()` or `body`, and returns a `Response` or a stream for a raw status. The client types each raw status as ofetch reads its media type, next to a `validate.response`: without one, the handler's return types every status, so a call resolves to `unknown`. The OpenAPI document lists the media types, with an item schema for a sequential one when you give a JSON Schema instead of `true`.
+
+A download, typed as a `Blob` by the client:
+
+```ts
 const invoice = defineEndpoint({
   method: "GET",
   validate: { params: z.object({ id: z.string() }), response: { 404: NotFound } },
@@ -109,23 +278,33 @@ const invoice = defineEndpoint({
 
   handler: async (event) => {
     const file = await findInvoice(getEndpointInput(event).params.id);
+
     return new Response(file.stream(), { headers: { "content-type": "application/pdf" } });
   },
 });
+```
 
-// an upload: any other content type answers 415
+An upload, where any other content type answers `415`:
+
+```ts
 const avatar = defineEndpoint({
   method: "PUT",
   validate: { response: { 201: z.object({ size: z.number() }) } },
   raw: { body: { "image/*": true } },
 
   handler: async (event) => {
+    const image = await event.req.arrayBuffer();
+
     event.res.status = 201;
-    return { size: (await event.req.arrayBuffer()).byteLength };
+
+    return { size: image.byteLength };
   },
 });
+```
 
-// server-sent events, a byte stream on the client
+Server-sent events, a byte stream on the client:
+
+```ts
 const ticks = defineEndpoint({
   method: "GET",
   validate: { response: { 404: NotFound } },
@@ -135,11 +314,15 @@ const ticks = defineEndpoint({
     const stream = new EventStream(event);
     const timer = setInterval(() => stream.push({ event: "tick", data: String(Date.now()) }), 1000);
     stream.onClosed(() => clearInterval(timer));
+
     return stream;
   },
 });
+```
 
-// one status, two forms: a plain value is validated, a stream is sent raw
+One status in two forms, where a plain value is validated and a stream is sent raw:
+
+```ts
 const item = defineEndpoint({
   method: "GET",
   validate: { response: Item },
@@ -150,8 +333,11 @@ const item = defineEndpoint({
       ? new Response(itemLines(), { headers: { "content-type": "application/x-ndjson" } })
       : { id: 1, title: "Item" },
 });
+```
 
-// a JSON body validated next to a raw one
+A JSON body validated next to a raw one:
+
+```ts
 const imports = defineEndpoint({
   method: "POST",
   validate: { body: ImportRequest },
@@ -164,12 +350,15 @@ const imports = defineEndpoint({
 });
 ```
 
-What a request gets when it does not match:
+### Errors an endpoint answers on its own
 
-- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues`. `validate.onError` maps the failure to another error.
-- `415` for a body media type the endpoint does not declare, or a body without `content-type`.
-- `405` with an `Allow` header for a method the endpoint does not declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
-- `500` when the handler returns a value or headers its response schemas reject, or a plain value for a status `validate.response` declares no body schema for. The issues stay on the server.
+A request that doesn't match its endpoint gets:
+
+- `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues` (`ValidationErrorWire`), and when the body can't be read as its media type, without `data` (`InvalidBodyErrorWire`).
+- The error `validate.onError` returns, instead of a failed schema's `400`. Declare its status under `validate.response` to type it in the client and document it.
+- `415` for a body media type the endpoint doesn't declare, or a body without `content-type`.
+- `405` with an `Allow` header for a method the endpoint doesn't declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
+- `500` when the handler returns a value or headers its response schemas refuse, or a plain value for a status without a body schema. The issues stay on the server.
 
 ### Check access before validation
 
@@ -188,11 +377,9 @@ Put a check that must come before your schemas, such as a signed-in session, in 
 import { HTTPError, onRequest, useSession } from "h3";
 import type { H3Event } from "h3";
 
-const useUserSession = (event: H3Event) =>
-  useSession<{ userId?: number }>(event, { password: process.env.SESSION_PASSWORD! });
-
 const signedIn = onRequest(async (event) => {
   const { data } = await useUserSession(event);
+
   if (!data.userId) throw HTTPError.status(401, "Unauthorized", { message: "Sign in first" });
 });
 
@@ -204,18 +391,23 @@ const issues = defineEndpoint({
 
   handler: async (event) => {
     const { data } = await useUserSession(event);
-    return createIssue(data.userId!, await getEndpointInput(event).body());
+
+    return createIssue(data.userId!, await event.req.json());
   },
 });
+
+function useUserSession(event: H3Event) {
+  return useSession<{ userId?: number }>(event, { password: process.env.SESSION_PASSWORD! });
+}
 ```
 
-- Throw to refuse the request, and return nothing to let it through. A middleware that returns a value answers with it instead of the endpoint, unvalidated. `onRequest` ignores what its function returns, so a check written with it can never answer by mistake.
+- A middleware throws to refuse the request, and returns nothing to let it through. One that returns a value answers with it instead of the endpoint, unvalidated. `onRequest` ignores what its function returns, so a check written with it never answers by mistake.
 - h3 unseals a session once per request: the handler's `useUserSession` reuses the session the middleware read.
 - `defineEndpoints(record, { middleware: [signedIn] })` checks every endpoint of the record.
 
 ## Typed client
 
-`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. A path is a rou3 pattern filled with `routerParams`, or a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route, the response as it arrives over the wire. `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send. The request goes through ofetch as given.
+`createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. It takes a path as a rou3 pattern filled with `routerParams`, or as a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route the path reaches, the response as it arrives over the wire.
 
 ```ts
 import type { InferRoutes } from "h3-route-tools";
@@ -225,24 +417,30 @@ import { app, endpoints } from "./app.ts";
 
 const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({ fetch: app.request });
 
-const open = await $fetch("/projects/web/issues", { query: { status: "open" } });
+const openIssues = await $fetch("/projects/web/issues", { query: { status: "open" } });
 const created = await $fetch("/projects/:projectId/issues", {
   method: "POST",
   routerParams: { projectId: "web" },
   body: { title: "Typed client" },
 });
-const invalid = await $fetch.raw("/projects/web/issues", {
+const refused = await $fetch.raw("/projects/web/issues", {
   method: "POST",
   body: { title: "" },
   ignoreResponseError: true,
-}); // invalid.status and invalid._data are typed together, per status
+});
 ```
 
-Pass `baseURL` to call a remote server, `fetch` to call an h3 app in-process, or `$fetch` to build on an existing ofetch instance. A response from status 400 up throws a `FetchError` unless `ignoreResponseError` is set, while a lower one resolves. Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
+`refused.status` and `refused._data` are typed together, one pair per status.
 
-### fetchdts
+- Pass `baseURL` to call a remote server, `fetch` to call an h3 app in the same process, or `$fetch` to build on an existing ofetch instance. The request goes through ofetch as given.
+- A path with a hole (`` `/c/${id}` ``) is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, the options by all of them.
+- `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
+- A response from status `400` up throws a `FetchError` unless `ignoreResponseError` is set, and a lower one resolves. A status the route declares that the endpoint also answers on its own (`400`, `415`, `500`) is typed by either body, the declared one or h3's.
+- Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
 
-`h3-route-tools/fetchdts` projects a route map onto a [fetchdts](https://github.com/unjs/fetchdts) route tree, for clients typed by fetchdts such as Nuxt's `createUseFetch`.
+### Type a fetchdts client
+
+`h3-route-tools/fetchdts` projects a route map onto a [fetchdts](https://github.com/unjs/fetchdts) route tree, for clients typed by fetchdts such as Nuxt's `createUseFetch`:
 
 ```ts
 import type { TypedFetchResponseBody } from "fetchdts";
@@ -257,7 +455,7 @@ The tree leaves out `QUERY`, which fetchdts has no method for, and `CONNECT` and
 
 ## OpenAPI
 
-`h3-route-tools/openapi` generates an OpenAPI 3.2 document from the endpoints of an app. Requests are documented from the schemas' INPUT, responses from their OUTPUT, with the `400`, `415` and `500` responses the endpoints answer on their own.
+`h3-route-tools/openapi` generates an OpenAPI 3.2 document from the endpoints of an app. Requests are described by their schemas' input and responses by their output, with the `400`, `415` and `500` responses the endpoints answer on their own.
 
 Serve it from the app:
 
@@ -285,16 +483,23 @@ const { document, diagnostics } = await generateOpenAPIDocument(getRouteEntries(
 if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
 ```
 
-- Diagnostics report what could not be documented exactly, each with a code and a severity. The `diagnostics` option changes a code's severity or turns it `off`.
+### What the document holds
+
+- Diagnostics report what couldn't be documented exactly, each with a code and a severity. The `diagnostics` option changes a code's severity or turns it `off`.
 - A route is documented at the path template of each route its optional syntax expands into. `toOpenAPIPaths(route)` lists them, fullest first, and `toOpenAPIPath(route)` gives the fullest.
 - An `operationId` is unique across the document. The operations of the base document's `paths` keep theirs, and a generated operation repeating one is documented without it and reported as `operation-id-conflict`.
-- An endpoint's `openapi` field is merged over its generated operation, or, as a function, receives it and returns the final one.
-- A schema marked with the `openapiRef` metadata key (`OPENAPI_REF_KEY`) is documented once under `components.schemas`: `z.object({ ... }).meta({ openapiRef: "Issue" })`.
+- A response is documented by the bodies h3 sends for its schema: the strings it allows as `text/plain`, its other values as `application/json`, and both for a schema allowing any value. h3 sends `null` as an empty body. A schema named as a component, or referring to its own root (such as `z.json()`), is documented whole under each media type it allows.
+- The `400`, `415` and `500` an endpoint answers on its own are documented under `application/json`, as `anyOf` with the JSON body the endpoint declares for the same status.
+
+### Customize the document
+
+- An endpoint's `openapi` field is merged over its generated operation, or, as a function, receives it and returns the final one. `defineEndpoint` refuses an object holding a field an Operation Object doesn't have. Such a field, set by a function or by the `operation` hook, is left out and reported as `operation-field-unknown`.
+- A schema marked with the `openapiRef` metadata key (`OPENAPI_REF_KEY`) is documented once under `components.schemas`: `z.object({ … }).meta({ openapiRef: "Issue" })`.
 - zod and ArkType schemas convert natively, with converter options under `libraryOptions`. Other libraries go through the `jsonSchema` option, a converter for each vendor (`~standard.vendor`), such as valibot's `toStandardJsonSchema`. A vendor listed there converts through its converter, natively convertible schemas included.
 
 ## nitro
 
-Add the module and write route files whose default export is an endpoint:
+Add the module, then write route files whose default export is an endpoint:
 
 ```ts
 // nitro.config.ts
@@ -322,7 +527,9 @@ export default defineEndpoint({
 });
 ```
 
-The module writes the route types to `types/` in nitro's build dir (`node_modules/.nitro/types` by default). Include them in the tsconfig, and `createEndpointFetch()` is typed by every route without a type argument:
+### Type the routes
+
+The module writes the route types to `types/` in nitro's build dir, `node_modules/.nitro/types` by default. Include them in the tsconfig, and `createEndpointFetch()` is typed by every route without a type argument:
 
 ```json
 {
@@ -331,19 +538,33 @@ The module writes the route types to `types/` in nitro's build dir (`node_module
 }
 ```
 
-Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route, and that the endpoint of each method file (`notes.get.ts`) answers its method and declares no operation for a method nitro never routes to the file. A mismatch is a type error, as in a `defineEndpoints` record. A plain handler file is typed by its return for every method it serves, its request untyped. A handler module TypeScript resolves no types for, such as a JavaScript file of a package without declarations, is registered without operations, as in Nuxt's own route types.
+Next to them, `route-tools.check.ts` checks each `validate.params` schema against its file route. It also checks that the endpoint of each method file (`notes.get.ts`) answers its method and declares no operation for a method nitro never routes to the file. A mismatch is a type error, as in a `defineEndpoints` record.
+
+A plain handler file is typed by its return for every method it serves, with its request untyped. A handler module TypeScript resolves no types for, such as a JavaScript file of a package without declarations, is registered without operations, as in Nuxt's own route types.
+
+The `h3-route-tools nitro prepare [dir]` bin writes the route types without a build, for a typecheck in CI or a `postinstall`:
+
+```json
+{
+  "scripts": {
+    "typecheck": "h3-route-tools nitro prepare && tsc --noEmit"
+  }
+}
+```
+
+### Module options
 
 The `routeTools` options:
 
-- `openapi`: serves the document (`false` by default).
+- `openapi`: serves the document, `false` by default.
   - `route`: `/_openapi.json` by default.
   - `mode`: `auto` (default), `build` or `jit`. `build` prerenders a static file during `nitro build`, leaving the generator out of the server bundle. `jit` ships the generator and builds the document on the first request. `auto` is `build` for `nitro build` and `jit` for `nitro serve`. `nitro dev` always generates it on request.
   - `document`: the partial base document.
   - `diagnostics`: the severity of each diagnostic code, or `off`, as the generator takes it. `{ "undocumented-route": "warning" }` reports plain handlers.
-  - `failOn`: `error` (default), `warn` or `never`, fails a build that writes a static document.
-- `register`: serves `defineEndpoints` records under a route prefix.
+  - `failOn`: `error` (default), `warn` or `never`. It fails a build that writes a static document.
+- `register`: serves `defineEndpoints` records under a route prefix (see [Serve a record next to file routes](#serve-a-record-next-to-file-routes)). A `route` that doesn't start with `/`, repeats another entry's, or is a prefix rou3 refuses throws a `TypeError` at setup. A `handler` that doesn't resolve throws an `Error`.
 
-`defineOpenAPIConfig` declares the options a nitro config cannot hold, such as functions, in an `openapi.config` file of a scan dir, `server/openapi.config.ts` for the app. Each config file merges over the ones of later scan dirs, and over the inline options, the `diagnostics` code by code and `jsonSchema` and `libraryOptions` vendor by vendor:
+`defineOpenAPIConfig` declares the options a nitro config can't hold, such as functions, in an `openapi.config` file of a scan dir: `server/openapi.config.ts` for the app.
 
 ```ts
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
@@ -355,6 +576,10 @@ export default defineOpenAPIConfig({
   libraryOptions: { valibot: { errorMode: "ignore" } },
 });
 ```
+
+Each config file merges over the ones of later scan dirs, and over the inline options: `diagnostics` code by code, `jsonSchema` and `libraryOptions` vendor by vendor. Its `hooks` replace those of later scan dirs as a whole.
+
+### Serve a record next to file routes
 
 `register` serves a record next to the file routes, typed and documented with them:
 
@@ -376,17 +601,7 @@ export default defineEndpoints({
 });
 ```
 
-The check file also checks that each `register` module exports a `defineEndpoints` record whose params schemas fit the paths under its prefix, and that no other route nitro serves takes a path of the record for a method its endpoint answers, as a file route `server/api/[id].get.ts` takes `GET /api/projects`. The document leaves such an operation out, reported as `record-shadowed`.
-
-The `h3-route-tools nitro prepare [dir]` bin writes the route types without a build, for a typecheck in CI or a `postinstall`:
-
-```json
-{
-  "scripts": {
-    "typecheck": "h3-route-tools nitro prepare && tsc --noEmit"
-  }
-}
-```
+The check file also checks that each `register` module exports a `defineEndpoints` record whose params schemas fit the paths under its prefix. It checks too that no other route nitro serves takes a path of the record for a method its endpoint answers, as a file route `server/api/[id].get.ts` takes `GET /api/projects`. The document leaves such an operation out, reported as `record-shadowed`.
 
 ## Nuxt
 
@@ -402,9 +617,14 @@ export default defineNuxtConfig({
 });
 ```
 
-It types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, each method of a file without a method suffix on its own, the `register` records included. Nuxt's `TypedServerError` reads the declared error bodies (400 and up) of every endpoint, method files (`orders.post.ts`) included.
+The module types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, the `register` records included, and each method of a file without a method suffix on its own. Nuxt's `TypedServerError` reads the error bodies (`400` and up) of every endpoint, method files (`orders.post.ts`) included: the declared ones, and the `400`, `415` and `500` an endpoint answers on its own.
 
-It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus `autoImports`: `true` (default), `false`, or a list of names, and `experimental.clientSchemas`: `true` (default) or `false`.
+It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
+
+- `autoImports`: `true` (default), `false`, or a list of names.
+- `experimental.clientSchemas`: `true` (default) or `false`.
+
+### Write server endpoints
 
 The server auto-imports `defineEndpoint`, `defineEndpoints` and `getEndpointInput`:
 
@@ -421,6 +641,8 @@ export default defineEndpoint({
 
 To answer `401` before an endpoint validates its input, wrap a check such as nuxt-auth-utils' `requireUserSession` in an `onRequest` middleware (see [Check access before validation](#check-access-before-validation)).
 
+### Call endpoints from the app
+
 The app auto-imports the endpoint clients, typed by the app's endpoints:
 
 ```vue
@@ -429,15 +651,16 @@ const number = ref(1);
 const { data: issue } = useEndpointFetch("/api/projects/:id/issues/:number", {
   routerParams: { id: "web", number },
 });
+
 const api = useRequestEndpointFetch();
 const { data: me } = useAsyncData("me", () => api("/api/me"));
 </script>
 ```
 
-- `useEndpointFetch`: `useFetch` sending its requests through the endpoint client, and typed by it: a route pattern requires its `routerParams`, `QUERY` is accepted and `error.value.data` is typed by the route's error responses. The path may also be a concrete path, a ref or a getter. `routerParams` may be values, refs or getters, and a change refetches.
+- `useEndpointFetch`: `useFetch` sending its requests through the endpoint client, and typed by it. A route pattern requires its `routerParams`, `QUERY` is accepted, and `error.value.data` is typed by the route's error responses. The path may also be a concrete path, a ref or a getter. `routerParams` may be values, refs or getters, and a change refetches.
 - `$endpointFetch`: the endpoint client over Nuxt's `$fetch`.
-- `useRequestEndpointFetch()`: the endpoint client over `useRequestFetch()`, forwarding the request headers during SSR.
-- `endpointClient`: a `createUseFetch` add-on for your own composables, importable from `h3-route-tools/nuxt/runtime`. Nuxt types those composables, so `routerParams` is not checked there:
+- `useRequestEndpointFetch()`: the endpoint client over `useRequestFetch()`, forwarding the request headers during server rendering.
+- `endpointClient`: a `createUseFetch` add-on for your own composables, imported from `h3-route-tools/nuxt/runtime`. Nuxt types those composables, so `routerParams` isn't checked there:
 
   ```ts
   // app/composables/useLazyEndpointFetch.ts
@@ -446,36 +669,45 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
   export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
   ```
 
-### Client schemas
+### Validate forms with the endpoint's schemas
 
-Validate a form in the browser with the same schemas your endpoint validates on the server, before sending the request:
+`getEndpointSchemas` gives the app the schemas an endpoint validates on the server, so a form can check its values in the browser before sending them. This feature is experimental: `experimental.clientSchemas: false` turns it off.
 
 ```vue
 <script setup lang="ts">
-const { POST } = useEndpointSchemas("/api/issues");
-const schema = POST.json;
+const { POST } = getEndpointSchemas("/api/issues");
+
 const form = reactive({ title: "", priority: 1 });
-const issues = ref<readonly { message: string }[]>([]);
+const formIssues = ref<readonly { message: string }[]>([]);
 
 async function submit() {
-  const result = await schema["~standard"].validate(form);
-  issues.value = result.issues ?? [];
-  if (!result.issues) await $endpointFetch("/api/issues", { method: "POST", body: result.value });
+  const validation = await POST.json["~standard"].validate(form);
+  formIssues.value = validation.issues ?? [];
+  if (validation.issues) return;
+
+  await $endpointFetch("/api/issues", { method: "POST", body: validation.value });
 }
 </script>
 ```
 
-`useEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, ...), each with the `params`, `query`, `headers` and `body` its endpoint validates. `json`, `formData` and `text` are the body schemas for what you send: the one the endpoint validates a plain object sent by `$fetch`, a `FormData` or a string with. Each is the schema itself, so a library's own API, such as Formisch on a valibot schema, works on it. A shortcut is missing when the endpoint answers that kind of body with `415`, or when its schema cannot be shipped (see below).
+`getEndpointSchemas` returns a route's input schemas by method (`GET`, `POST`, …), each with the `params`, `query`, `headers` and `body` its endpoint validates:
 
-`body` holds every body schema, keyed by media type, for the media types the shortcuts don't cover, such as `application/merge-patch+json` or `application/x-www-form-urlencoded`. A body declared as a single schema is under `application/json`. `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method. Pass the route's pattern as a string literal, such as `"/api/polls/:id"`: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other use fails the build.
+- `json`, `formData` and `text` are the body schemas for what you send: the one the endpoint validates a plain object sent by `$fetch`, a `FormData` or a string with. Each is the schema itself, so a library's own API, such as Formisch on a valibot schema, works on it. A shortcut is missing when the endpoint answers that kind of body with `415`, or when its schema can't be shipped to the browser.
+- `body` holds every body schema, keyed by media type, for the media types the shortcuts don't cover, such as `application/merge-patch+json` or `application/x-www-form-urlencoded`. A body declared as a single schema is under `application/json`.
+- `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method.
 
-The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import is not available in the browser: a page calling `useEndpointSchemas` on that route fails to load, and the build warns at the call. Importing from a server route file fails the build.
+Pass the route's pattern as a string literal, such as `"/api/polls/:id"`: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other argument fails the build.
 
-A schema the module cannot read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](./docs/limitations/nuxt.md)). The feature is experimental: `experimental.clientSchemas: false` turns it off.
+The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import isn't available in the browser:
+
+- Used at the top level of the schemas, it makes a page calling `getEndpointSchemas` on that route fail to load.
+- Used inside a function, such as a refinement, it makes validating throw.
+
+The build warns at the call. Importing from a server route file fails the build. A schema the module can't read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nuxt.md)).
 
 ## Limitations
 
-What the library cannot type or document, and why, is listed in [docs/limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md).
+What the library can't type or document, and why, is listed in [the limitations docs](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md).
 
 ## License
 

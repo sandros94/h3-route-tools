@@ -5,5 +5,5 @@ export default defineEndpoint({
     response: SignUpIssues,
   },
 
-  handler: async (event) => signUpIssues(await event.req.json()),
+  handler: async (event) => checkSignUp(await event.req.json()),
 });

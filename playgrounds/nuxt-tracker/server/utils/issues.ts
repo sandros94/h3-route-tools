@@ -2,6 +2,9 @@ import { useDatabase } from "nitro/database";
 import { HTTPError } from "nitro/h3";
 import { z } from "zod";
 
+/** The route params of the routes under `/api/projects/:key/issues/:number`. */
+export const IssueParams = ProjectParams.extend({ number: z.coerce.number().int().positive() });
+
 /** An issue as the API answers it. */
 export const Issue = z.object({
   number: z.number(),
@@ -15,17 +18,10 @@ export const Issue = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
-
 type Issue = z.infer<typeof Issue>;
 
-/** A row of the `issueDetails` view: an issue with the usernames of its assignee and author. */
-export interface IssueRow extends Omit<Issue, "labels"> {
-  id: number;
-  projectId: number;
-  assigneeId: number | null;
-  authorId: number;
-  labels: string;
-}
+/** An issue as SQLite answers it, its labels a JSON array. */
+export type IssueRow = Omit<Issue, "labels"> & { labels: string };
 
 /** The fields of an issue a client sets, on create and on edit. */
 export const IssueFields = z.object({
@@ -37,29 +33,38 @@ export const IssueFields = z.object({
   assignee: z.string().nullable(),
 });
 
-/** An issue row, its labels parsed. */
-export function issueOf(row: IssueRow): Omit<IssueRow, "labels"> & Pick<Issue, "labels"> {
-  return { ...row, labels: JSON.parse(row.labels) as string[] };
+/** A new issue: its title, and the other fields, each one defaulted when left out. */
+export const NewIssue = IssueFields.extend({
+  body: IssueFields.shape.body.default(""),
+  priority: IssueFields.shape.priority.default("medium"),
+  labels: IssueFields.shape.labels.default([]),
+  assignee: IssueFields.shape.assignee.default(null),
+});
+
+/** The `404` of an issue number no issue of the project has. */
+export function createIssueNotFoundError(key: string, number: number): HTTPError {
+  return HTTPError.status(404, "Not Found", { message: `No issue ${key}-${number}` });
+}
+
+/** The `422` of an assignee no user is. */
+export function createUnknownAssigneeError(username: string): HTTPError {
+  return HTTPError.status(422, "Unprocessable Content", { message: `No user ${username}` });
 }
 
 /** The issue of a project by number, answering `404` when there is none. */
-export async function requireIssue(key: string, number: number) {
-  const { rows } = await useDatabase().sql<{ rows: IssueRow[] }> /* sql */ `
-    SELECT issueDetails.* FROM issueDetails JOIN projects ON projects.id = issueDetails.projectId
-    WHERE projects.key = ${key} AND issueDetails.number = ${number}
+export async function requireIssue(key: string, number: number): Promise<Issue> {
+  const { rows } = await useDatabase().sql<{ rows: IssueRow[] }>`
+    SELECT number, title, body, status, priority, labels, assignee, author, createdAt, updatedAt
+    FROM issueDetails
+    WHERE projectId = (SELECT id FROM projects WHERE key = ${key}) AND number = ${number}
   `;
-  if (!rows[0]) throw HTTPError.status(404, "Not Found", { message: `No issue ${key}-${number}` });
-  return issueOf(rows[0]);
+  const row = rows[0];
+  if (!row) throw createIssueNotFoundError(key, number);
+
+  return toIssue(row);
 }
 
-/** The id of the user a username names, `null` for `null`, answering `422` for an unknown one. */
-export async function assigneeId(username: string | null): Promise<number | null> {
-  if (username === null) return null;
-  const { rows } = await useDatabase().sql<{ rows: { id: number }[] }> /* sql */ `
-    SELECT id FROM users WHERE username = ${username}
-  `;
-  if (!rows[0]) {
-    throw HTTPError.status(422, "Unprocessable Content", { message: `No user ${username}` });
-  }
-  return rows[0].id;
+/** An issue row, its labels parsed. */
+export function toIssue(row: IssueRow): Issue {
+  return { ...row, labels: JSON.parse(row.labels) as string[] };
 }
