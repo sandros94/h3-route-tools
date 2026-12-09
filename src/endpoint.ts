@@ -1151,21 +1151,29 @@ type HasRequestSchema<TValidate> = [
   ? false
   : true;
 
-type ImplicitErrors<TValidate, TRaw> = ([BadRequests<TValidate>] extends [never]
-  ? {}
-  : { 400: BadRequests<TValidate> }) &
+// The 400 bodies are joined here, not in an alias of their own, so a hover lists them instead of naming that alias
+type ImplicitErrors<TValidate, TRaw> = (
+  | FailedValidation<TValidate>
+  | UnreadableBody<TValidate> extends infer BadRequest
+  ? [BadRequest] extends [never]
+    ? {}
+    : { 400: BadRequest }
+  : never) &
   ([SchemaOf<TValidate, "body"> | SchemaOf<TRaw, "body">] extends [never]
     ? {}
     : { 415: ErrorWire });
 
 // A failed validation answers with the error of `validate.onError` when declared, which the endpoint declares itself
-type BadRequests<TValidate> =
-  | (HasRequestSchema<TValidate> extends true
-      ? TValidate extends { onError: ValidationErrorHook }
-        ? never
-        : ValidationErrorWire
-      : never)
-  | ([SchemaOf<TValidate, "body">] extends [never] ? never : InvalidBodyErrorWire);
+type FailedValidation<TValidate> =
+  HasRequestSchema<TValidate> extends true
+    ? TValidate extends { onError: ValidationErrorHook }
+      ? never
+      : ValidationErrorWire
+    : never;
+
+type UnreadableBody<TValidate> = [SchemaOf<TValidate, "body">] extends [never]
+  ? never
+  : InvalidBodyErrorWire;
 
 type ClientRequest<TOperation> =
   TOperation extends OperationTypes<infer V>

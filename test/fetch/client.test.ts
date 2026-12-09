@@ -15,6 +15,7 @@ import { z } from "zod";
 import { defineEndpoint, getEndpointInput } from "../../src/endpoint.ts";
 import { createEndpointFetch } from "../../src/fetch/client.ts";
 import type {
+  EndpointErrors,
   EndpointFetch,
   EndpointFetchResponse,
   EndpointRoutes,
@@ -2142,7 +2143,9 @@ describe("createEndpointFetch", () => {
       }),
     });
 
-    const statusFetch = createEndpointFetch<InferRoutes<typeof statuses>>({
+    type StatusRoutes = InferRoutes<typeof statuses>;
+
+    const statusFetch = createEndpointFetch<StatusRoutes>({
       fetch: new H3({ silent: true }).register(statuses).request,
       retry: 0,
     });
@@ -2240,6 +2243,25 @@ describe("createEndpointFetch", () => {
       expectTypeOf(plain).toEqualTypeOf<"plain">();
     });
 
+    it("types the same errors by status with EndpointErrors, refusing a method the route does not answer", () => {
+      expectTypeOf<EndpointErrors<"/query", "GET", StatusRoutes>>().toEqualTypeOf<{
+        400: { message: string } | ValidationErrorWire;
+        500: { message: string } | UnhandledWire;
+      }>();
+      expectTypeOf<EndpointErrors<"/query", "HEAD", StatusRoutes>>().toEqualTypeOf<{
+        400: undefined;
+        500: undefined;
+      }>();
+      expectTypeOf<EndpointErrors<"/hooked", "post", StatusRoutes>>().toEqualTypeOf<{
+        400: InvalidBodyErrorWire;
+        415: HTTPErrorWire;
+        422: { message: string };
+        500: UnhandledWire;
+      }>();
+      // @ts-expect-error `/query` answers GET and HEAD only
+      expectTypeOf<EndpointErrors<"/query", "POST", StatusRoutes>>().toBeObject();
+    });
+
     it("resolves a route declaring no status below 400 to unknown, throwing its declared error", async () => {
       const proxied = await statusFetch("/proxied");
 
@@ -2326,6 +2348,10 @@ describe("createEndpointFetch", () => {
         expectTypeOf(redirection.status).toEqualTypeOf<302 | 0>();
         expectTypeOf(redirection._data).toEqualTypeOf<unknown>();
       }
+
+      expectTypeOf<EndpointErrors<"/moved", "GET", MovedRoutes>>().toEqualTypeOf<{
+        [status: number]: unknown;
+      }>();
 
       if (!direct.redirected && direct.status === 200) {
         expectTypeOf(direct._data).toEqualTypeOf<{ id: number } | undefined>();

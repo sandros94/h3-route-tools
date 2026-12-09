@@ -10,23 +10,23 @@
  */
 import { parseArgs } from "node:util";
 
-import type {
-  ErrorWire,
-  InvalidBodyErrorWire,
-  UnhandledErrorWire,
-  ValidationErrorWire,
-} from "h3-route-tools";
 import { createEndpointFetch } from "h3-route-tools/fetch";
-import type { EndpointFetchResponse } from "h3-route-tools/fetch";
+import type { EndpointErrors, EndpointFetchResponse } from "h3-route-tools/fetch";
 
-import type { APIError, AppRoutes, Bookmark } from "./src/app.ts";
+import type { AppRoutes, Bookmark } from "./src/app.ts";
 
-/** The error responses of the API, each status with the body it answers. */
-type ErrorResponse =
-  | EndpointFetchResponse<400, ValidationErrorWire | InvalidBodyErrorWire>
-  | EndpointFetchResponse<404 | 409, APIError>
-  | EndpointFetchResponse<415, ErrorWire>
-  | EndpointFetchResponse<500, UnhandledErrorWire>;
+/** The error responses the commands receive, each status with the body it answers. */
+type ErrorResponse = ResponsesOf<
+  | EndpointErrors<"/bookmarks", "GET", AppRoutes>
+  | EndpointErrors<"/bookmarks", "POST", AppRoutes>
+  | EndpointErrors<"/bookmarks/:id", "PATCH", AppRoutes>
+  | EndpointErrors<"/bookmarks/:id", "DELETE", AppRoutes>
+>;
+
+/** A response per status of each error map. */
+type ResponsesOf<TErrors> = TErrors extends unknown
+  ? { [S in keyof TErrors]: EndpointFetchResponse<S, TErrors[S]> }[keyof TErrors]
+  : never;
 
 const $fetch = createEndpointFetch<AppRoutes>({
   baseURL: process.env.BOOKMARKS_URL ?? "http://localhost:8787",

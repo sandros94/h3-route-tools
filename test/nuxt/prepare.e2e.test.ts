@@ -74,11 +74,14 @@ describe("a prepared app", () => {
     const { app, server } = resolveModuleOptions().autoImports;
 
     const listed = await prepareFixture({
-      routeTools: { autoImports: ["useEndpointFetch", "defineEndpoint"] },
+      routeTools: { autoImports: ["useEndpointFetch", "EndpointErrors", "defineEndpoint"] },
     });
     const none = await prepareFixture({ routeTools: { autoImports: false } });
 
-    expect(await readDeclaredImports(listed, "imports.d.ts", app)).toEqual(["useEndpointFetch"]);
+    expect(await readDeclaredImports(listed, "imports.d.ts", app)).toEqual([
+      "useEndpointFetch",
+      "EndpointErrors",
+    ]);
     expect(await readDeclaredImports(listed, "server-imports.d.ts", server)).toEqual([
       "defineEndpoint",
     ]);
@@ -105,8 +108,10 @@ async function prepareFixture(overrides: FixtureConfig = {}): Promise<string> {
   return buildDir;
 }
 
-/** The names of `names` a generated declaration file of the build dir's `types/` declares. */
+/** The names of `names` a generated declaration file of the build dir's `types/` declares, as values or types. */
 async function readDeclaredImports(buildDir: string, file: string, names: readonly string[]) {
   const source = await readFile(join(buildDir, "types", file), "utf8");
-  return names.filter((name) => source.includes(`  const ${name}: typeof import(`));
+  return names.filter((name) =>
+    new RegExp(`  (const ${name}: typeof import\\(|export type \\{ ${name} \\})`).test(source),
+  );
 }

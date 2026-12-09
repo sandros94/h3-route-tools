@@ -48,6 +48,30 @@ export type EndpointFetchResponse<TStatus, TData> = FetchResponse<TData> & {
 };
 
 /**
+ * The error responses (status `400` and up) a `TMethod` request to the route `TPath` receives, by status, each body as it arrives over the wire: the ones the operation declares, and the `400`, `415` and `500` the endpoint answers on its own, a status both have typed by either body. `TRoutes` defaults to the routes the nitro and Nuxt modules register.
+ *
+ * An error the definition can't tell, such as an `HTTPError` the handler throws with a status `validate.response` doesn't declare, is left out: declare its status to type it. An operation declaring a redirect maps every status to `unknown`, since its response may come from the redirect's target.
+ *
+ * @example
+ * type Errors = EndpointErrors<"/projects/:id/issues", "POST">;
+ * const toFieldErrors = (error: Errors[400]) => error.data?.issues ?? [];
+ */
+export type EndpointErrors<
+  TPath extends keyof TRoutes & string,
+  TMethod extends AnsweredMethod<TRoutes[TPath]> | Lowercase<AnsweredMethod<TRoutes[TPath]>>,
+  TRoutes = EndpointRoutes,
+> =
+  OperationAt<TRoutes, TPath, TMethod> extends infer TOperation
+    ? [Extract<keyof Responses<TOperation, true>, RedirectStatus>] extends [never]
+      ? {
+          [
+            S in ReceivedStatus<TOperation, true> as IsResolved<S> extends true ? never : S
+          ]: StatusBody<S, Responses<TOperation, true>[S], TMethod, "json">;
+        }
+      : { [status: number]: unknown }
+    : never;
+
+/**
  * A `$fetch` typed by a route map. Call it with a route path, as its rou3 pattern with `routerParams` or as a concrete path, then ofetch options. The route types `method`, `routerParams`, `query` and its alias `params`, `headers` and `body`.
  *
  * A call is typed by the path it sends: a pattern filled with its `routerParams`, or a concrete path. A hole (`${string}`) in it is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, `query`, `headers` and `body` by all of them.
@@ -889,6 +913,13 @@ type HoleFills<TNode, TSegments, TPrefix extends string> = TSegments extends [
 
 type MethodsAt<TRoutes, TPath extends string> = {
   [M in Exclude<HTTPMethod, ForbiddenMethod>]: [ReachedRoutes<TRoutes, TPath, M>] extends [never]
+    ? never
+    : M;
+}[Exclude<HTTPMethod, ForbiddenMethod>];
+
+/** The methods a route answers, by its own operations: HEAD by GET unless registered for HEAD, every method by a method-less one. */
+type AnsweredMethod<TMethods> = {
+  [M in Exclude<HTTPMethod, ForbiddenMethod>]: [AnsweringOperation<TMethods, M>] extends [never]
     ? never
     : M;
 }[Exclude<HTTPMethod, ForbiddenMethod>];

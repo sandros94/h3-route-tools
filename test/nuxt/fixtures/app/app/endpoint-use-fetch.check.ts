@@ -70,6 +70,12 @@ export async function checkEndpointUseFetch() {
     | { message: string }
     | undefined
   >();
+  expectTypeOf<EndpointErrors<"/api/catalog/search", "QUERY">>().toEqualTypeOf<{
+    400: ValidationErrorWire | InvalidBodyErrorWire;
+    404: { message: string };
+    415: ErrorWire;
+    500: UnhandledErrorWire;
+  }>();
 
   void useEndpointFetch("/api/catalog/search", {
     method: "QUERY",

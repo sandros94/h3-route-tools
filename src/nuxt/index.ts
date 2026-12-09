@@ -110,6 +110,7 @@ export default defineNuxtModule<ModuleOptions>({
       useRequestEndpointFetch: clientPath,
       useEndpointFetch: useEndpointFetchPath,
       endpointClient: clientPath,
+      EndpointErrors: clientPath,
       getEndpointSchemas: schemasPath,
       useEndpointSchemas: schemasPath,
     };
@@ -123,6 +124,7 @@ export default defineNuxtModule<ModuleOptions>({
         name,
         from: importSources[name],
         ...(name === "useEndpointFetch" && { typeFrom: endpointUseFetchPath }),
+        ...(name === "EndpointErrors" && { type: true }),
       })),
     );
     addServerImports(autoImports.server.map((name) => ({ name, from: "h3-route-tools" })));

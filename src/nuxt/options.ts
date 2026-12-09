@@ -11,6 +11,7 @@ const APP_IMPORT_NAMES = [
   "useRequestEndpointFetch",
   "useEndpointFetch",
   "endpointClient",
+  "EndpointErrors",
   "getEndpointSchemas",
   "useEndpointSchemas",
 ] as const;

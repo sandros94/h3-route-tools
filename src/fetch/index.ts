@@ -8,6 +8,7 @@ import type {
 
 export { createEndpointFetch } from "./client.ts";
 export type {
+  EndpointErrors,
   EndpointFetch,
   EndpointFetchOptions,
   EndpointFetchResponse,

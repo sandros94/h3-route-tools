@@ -436,6 +436,7 @@ const refused = await $fetch.raw("/projects/web/issues", {
 - A path with a hole (`` `/c/${id}` ``) is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, the options by all of them.
 - `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
 - A response from status `400` up throws a `FetchError` unless `ignoreResponseError` is set, and a lower one resolves. A status the route declares that the endpoint also answers on its own (`400`, `415`, `500`) is typed by either body, the declared one or h3's.
+- `EndpointErrors<path, method>` types a route's error responses (status `400` and up) by status, each body as it arrives, for your own error handling: `EndpointErrors<"/projects/:projectId/issues", "POST">[400]` is the body of its `400`. It takes the route map as a third argument, the routes the nitro and Nuxt modules register by default. An error the definition can't tell, such as an `HTTPError` the handler throws with a status it doesn't declare, is left out: declare the status under `validate.response` to type it.
 - Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
 
 ### Type a fetchdts client
@@ -617,7 +618,7 @@ export default defineNuxtConfig({
 });
 ```
 
-The module types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, the `register` records included, and each method of a file without a method suffix on its own. Nuxt's `TypedServerError` reads the error bodies (`400` and up) of every endpoint, method files (`orders.post.ts`) included: the declared ones, and the `400`, `415` and `500` an endpoint answers on its own.
+The module types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, the `register` records included, and each method of a file without a method suffix on its own. Nuxt's `TypedServerError` reads the error bodies (`400` and up) of every endpoint, method files (`orders.post.ts`) included: the declared ones, and the `400`, `415` and `500` an endpoint answers on its own. The auto-imported `EndpointErrors` type gives the same bodies by status (see [Call endpoints from the app](#call-endpoints-from-the-app)).
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
 
@@ -667,6 +668,16 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
   import { endpointClient } from "h3-route-tools/nuxt/runtime";
 
   export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
+  ```
+
+- `EndpointErrors<path, method>`: the type of a route's error responses by status, for helpers of your own reading them:
+
+  ```ts
+  type SignUpErrors = EndpointErrors<"/api/auth/signup", "POST">;
+
+  function toFieldErrors(error: SignUpErrors[400]) {
+    return error.data?.issues ?? [];
+  }
   ```
 
 ### Validate forms with the endpoint's schemas

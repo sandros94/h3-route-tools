@@ -13,6 +13,7 @@ import type { MaybeRefOrGetter } from "vue";
 import { $fetch } from "#build/fetch";
 
 export { getEndpointSchemas, useEndpointSchemas } from "./schemas.ts";
+export type { EndpointErrors } from "h3-route-tools/fetch";
 
 const endpointFetchByInstance = new WeakMap<FetchInstance, EndpointFetch<EndpointRoutes>>();
 const routerParamsByOptions = new WeakMap<object, ReactiveRouterParams | undefined>();
