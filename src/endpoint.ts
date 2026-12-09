@@ -19,6 +19,7 @@ import type { REFUSALS } from "./_internal/refusals.ts";
 import { isBodyValidated, shouldDecodeParams } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
+  Flat,
   InputOf,
   MaybePromise,
   OutputOf,
@@ -219,7 +220,7 @@ export type ValidatedInput<TValidate> = {
  * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
  */
 export type EndpointEvent<TValidate extends EndpointValidate = {}> = WithJSONBody<TValidate> & {
-  readonly context: { readonly validated: ValidatedInput<TValidate> };
+  readonly context: { readonly validated: Flat<ValidatedInput<TValidate>> };
 };
 
 /**
@@ -425,8 +426,8 @@ export type OperationWire<TOperation> =
         query: ClientInput<PartInput<V, "query">, "query">;
         headers: ClientInput<PartInput<V, "headers">, "headers">;
         body: BodyInput<V, St>;
-        response: MergedStatuses<SchemaWires<V, R>, RawWires<St>>;
-        errors: ImplicitErrors<V, St>;
+        response: Flat<MergedStatuses<SchemaWires<V, R>, RawWires<St>>>;
+        errors: Flat<ImplicitErrors<V, St>>;
       }
     : never;
 
@@ -1249,12 +1250,13 @@ type SingleOperations<
 type MethodOperationKey<TMethod extends HTTPMethod, TReturn> =
   IsAbsent<TReturn> extends true ? never : TMethod;
 
-type ResponseInput<TResponses> =
-  | ConstCompatible<InputOf<ValuesOf<BodyMap<TResponses>>>>
-  | Response
-  | HTTPResponse
-  | ReadableStream
-  | Blob;
+type ResponseInput<TResponses> = [TResponses] extends [unknown]
+  ? | ConstCompatible<InputOf<ValuesOf<BodyMap<TResponses>>>>
+    | Response
+    | HTTPResponse
+    | ReadableStream
+    | Blob
+  : never;
 
 type MultiOperations<
   TSharedValidate,

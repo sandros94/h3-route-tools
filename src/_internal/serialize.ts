@@ -23,11 +23,11 @@ export type Serialize<T> =
               : T extends []
                 ? []
                 : T extends [unknown, ...unknown[]]
-                  ? SerializeTuple<T>
+                  ? { [K in keyof T]: T[K] extends NonJSONPrimitive ? null : Serialize<T[K]> }
                   : T extends ReadonlyArray<infer U>
                     ? (U extends NonJSONPrimitive ? null : Serialize<U>)[]
                     : T extends object
-                      ? SerializeObject<T>
+                      ? { [K in keyof Omit<T, FilterKeys<T, NonJSONPrimitive>>]: Serialize<T[K]> }
                       : never;
 
 type JSONPrimitive = string | number | boolean | null;
@@ -40,11 +40,3 @@ type IsUnknown<T> = IsAny<T> extends true ? false : unknown extends T ? true : f
 type FilterKeys<T extends object, TFilter> = {
   [K in keyof T]: T[K] extends TFilter ? K : never;
 }[keyof T];
-
-type SerializeTuple<T extends [unknown, ...unknown[]]> = {
-  [K in keyof T]: T[K] extends NonJSONPrimitive ? null : Serialize<T[K]>;
-};
-
-type SerializeObject<T extends object> = {
-  [K in keyof Omit<T, FilterKeys<T, NonJSONPrimitive>>]: Serialize<T[K]>;
-};

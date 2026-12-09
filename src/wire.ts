@@ -142,16 +142,27 @@ type ToJSON<TJSON> = { toJSON(key: string): TJSON };
 
 type StringIn<T> = unknown extends T ? string : Extract<T, string>;
 
-type NumberOrBooleanOf<TString> =
-  | (`${number}` extends TString ? number : TString extends `${infer N extends number}` ? N : never)
-  | ("true" extends TString ? true : never)
-  | ("false" extends TString ? false : never);
+// Each union below sits in a resolving conditional, so editors list its members instead of naming its alias
+type NumberOrBooleanOf<TString> = [TString] extends [unknown]
+  ? | (`${number}` extends TString
+        ? number
+        : TString extends `${infer N extends number}`
+          ? N
+          : never)
+    | ("true" extends TString ? true : never)
+    | ("false" extends TString ? false : never)
+  : never;
 
-type Stringified<TString> =
-  | TString
-  | NumberOrBooleanOf<TString>
-  | (`${bigint}` extends TString ? bigint : TString extends `${infer B extends bigint}` ? B : never)
-  | ("null" extends TString ? null : never);
+type Stringified<TString> = [TString] extends [unknown]
+  ? | TString
+    | NumberOrBooleanOf<TString>
+    | (`${bigint}` extends TString
+        ? bigint
+        : TString extends `${infer B extends bigint}`
+          ? B
+          : never)
+    | ("null" extends TString ? null : never)
+  : never;
 
 type ClientJSON<T> = unknown extends T ? unknown : JSONOrToJSON<JSONNode<T>>;
 
@@ -167,9 +178,9 @@ type JSONNode<T> = T extends string | number | boolean | null | undefined
         : { [K in keyof T]: ClientJSON<T[K]> }
       : never;
 
-type JSONElement<TElement> =
-  | Exclude<ClientJSON<TElement>, undefined>
-  | (null extends TElement ? undefined : never);
+type JSONElement<TElement> = [TElement] extends [unknown]
+  ? Exclude<ClientJSON<TElement>, undefined> | (null extends TElement ? undefined : never)
+  : never;
 
 type HasMethods<T> = [
   {
@@ -195,18 +206,20 @@ type AnyLength<TScalar, V> = [TScalar] extends [never]
     ? never
     : readonly V[];
 
-type QueryScalar<TString> =
-  | TString
-  | NumberOrBooleanOf<TString>
-  | ("" extends TString ? null : never)
-  | (string extends TString ? PlainObject | ToJSON<unknown> : never);
+type QueryScalar<TString> = [TString] extends [unknown]
+  ? | TString
+    | NumberOrBooleanOf<TString>
+    | ("" extends TString ? null : never)
+    | (string extends TString ? PlainObject | ToJSON<unknown> : never)
+  : never;
 
-type QueryElement<TString> =
-  | TString
-  | NumberOrBooleanOf<TString>
-  | ("null" extends TString ? null : never)
-  | ("undefined" extends TString ? undefined : never)
-  | (string extends TString ? PlainObject | ToJSON<unknown> | readonly unknown[] : never);
+type QueryElement<TString> = [TString] extends [unknown]
+  ? | TString
+    | NumberOrBooleanOf<TString>
+    | ("null" extends TString ? null : never)
+    | ("undefined" extends TString ? undefined : never)
+    | (string extends TString ? PlainObject | ToJSON<unknown> | readonly unknown[] : never)
+  : never;
 
 type QueryElementOf<T> = T extends readonly (infer E)[] ? QueryElement<StringIn<E>> : never;
 
@@ -220,10 +233,11 @@ type QueryValue<T> = unknown extends T
         : never);
 
 /** An entry value of a form body, `TFile` standing for a file schema: a `Blob` in a `FormData`, `never` in a `URLSearchParams`. */
-type FormScalar<T, TFile> =
-  | Stringified<Extract<T, string>>
-  | (string extends Extract<T, string> ? PlainObject | ToJSON<unknown> : never)
-  | (File extends T ? TFile : never);
+type FormScalar<T, TFile> = [T] extends [unknown]
+  ? | Stringified<Extract<T, string>>
+    | (string extends Extract<T, string> ? PlainObject | ToJSON<unknown> : never)
+    | (File extends T ? TFile : never)
+  : never;
 
 type FormElementOf<T, TFile> = T extends readonly (infer E)[]
   ? unknown extends E
@@ -240,16 +254,17 @@ type FormValue<T, TFile> = unknown extends T
         ? undefined | readonly [] | AnyLength<FormScalar<T, TFile>, FormElementOf<T, TFile>>
         : never);
 
-type TextScalar<TString> =
-  | Stringified<TString>
-  | ("undefined" extends TString ? undefined : never)
-  | readonly [Exclude<Stringified<TString>, null>]
-  | ("" extends TString ? readonly [] : never)
-  | (string extends TString ? object : never);
+type TextScalar<TString> = [TString] extends [unknown]
+  ? | Stringified<TString>
+    | ("undefined" extends TString ? undefined : never)
+    | readonly [Exclude<Stringified<TString>, null>]
+    | ("" extends TString ? readonly [] : never)
+    | (string extends TString ? object : never)
+  : never;
 
-type PathValue<T> =
-  | Exclude<TextValue<T>, null | undefined>
-  | (undefined extends T ? undefined : never);
+type PathValue<T> = [T] extends [unknown]
+  ? Exclude<TextValue<T>, null | undefined> | (undefined extends T ? undefined : never)
+  : never;
 
 /**
  * A header value: `null` and `undefined` reach the server as the text `"null"` and `"undefined"`, so they stand for a schema's literal of that text only.
@@ -269,9 +284,14 @@ type TextValue<T> = unknown extends T
     ? never
     : TextScalar<Extract<T, string>>;
 
-type StringQueryOf<TQuery, TOutput> = {
-  [K in keyof TQuery]: StringQueryValue<TQuery[K], K extends keyof TOutput ? TOutput[K] : unknown>;
-};
+type StringQueryOf<TQuery, TOutput> = [TQuery] extends [unknown]
+  ? {
+      [K in keyof TQuery]: StringQueryValue<
+        TQuery[K],
+        K extends keyof TOutput ? TOutput[K] : unknown
+      >;
+    }
+  : never;
 
 type StringQueryValue<V, TOutput> = unknown extends V
   ? CoercedString<NonNullable<TOutput>>

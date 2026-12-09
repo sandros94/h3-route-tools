@@ -89,9 +89,8 @@ export type RouteParams<TPath extends string> =
  * @example
  * type Issues = EndpointRoute<typeof import("./server/api/issues").default, "/api/issues">;
  */
-export type EndpointRoute<TEndpoint, TPath extends string> = {
-  [M in keyof WireOf<TEndpoint>]: OnPath<WireOf<TEndpoint>[M], TPath>;
-};
+export type EndpointRoute<TEndpoint, TPath extends string> =
+  WireOf<TEndpoint> extends infer W ? { [M in keyof W]: OnPath<W[M], TPath> } : never;
 
 /**
  * The key of the operation that answers `TMethod` among the keys `TOperations`, as an endpoint dispatches a request. That is the method's own, GET for a HEAD without its own, else `"*"`, and `never` when none answers.
@@ -318,9 +317,14 @@ type ClientParams<TDeclared, TPath extends string> = unknown extends TDeclared
     ? TDeclared
     : Flat<Omit<ClientInput<PathParams<TPath>, "path">, keyof TDeclared> & TDeclared>;
 
-type OnPath<TOperation, TPath extends string> = {
-  [K in keyof TOperation]: K extends "params" ? ClientParams<TOperation[K], TPath> : TOperation[K];
-};
+// A mapped type inside a resolving conditional, so editors list the operation instead of naming this alias
+type OnPath<TOperation, TPath extends string> = [TOperation] extends [unknown]
+  ? {
+      [K in keyof TOperation]: K extends "params"
+        ? ClientParams<TOperation[K], TPath>
+        : TOperation[K];
+    }
+  : never;
 
 type MountBase<TPrefix extends string> = TPrefix extends "" | "/"
   ? ""

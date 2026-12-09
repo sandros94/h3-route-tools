@@ -9,13 +9,14 @@ import type { HTTPResponse } from "h3";
  */
 export type MaybePromise<T> = T | Promise<T>;
 
+// A conditional that resolves before display, so editors list the properties instead of naming this alias
 /**
  * An object type with its intersections merged into one object, as editors show it.
  *
  * @example
  * type Item = Flat<{ id: number } & { title: string }>; // { id: number; title: string }
  */
-export type Flat<T> = { [K in keyof T]: T[K] };
+export type Flat<T> = [T] extends [infer U] ? { [K in keyof U]: U[K] } : never;
 
 /**
  * The union of an object type's property values.
