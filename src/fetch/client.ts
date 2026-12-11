@@ -3,9 +3,20 @@ import { ofetch } from "ofetch";
 import type { $Fetch, FetchOptions, FetchResponse, MappedResponseType, ResponseType } from "ofetch";
 import { addRoute, createRouter, findRoute } from "rou3";
 
+import type { JSONMediaType, MatchedMediaType } from "../_internal/media-type.ts";
 import type { Flat, ForbiddenMethod } from "../_internal/types.ts";
 import type { MethodName } from "../endpoint.ts";
-import type { UnhandledErrorWire } from "../wire.ts";
+import type { TypedSearchParams, UnhandledErrorWire } from "../wire.ts";
+import type {
+  CheckContentType,
+  IsEmptyHeaderValue,
+  IsURLEncodedForm,
+  ContentTypeOf,
+  NamesOf,
+  ReadHeaders,
+  RefusalsOf,
+  SpelledHeaders,
+} from "./headers.ts";
 import type {
   FilledPath,
   IsResolved,
@@ -76,7 +87,7 @@ export type EndpointErrors<
  *
  * A call is typed by the path it sends: a pattern filled with its `routerParams`, or a concrete path. A hole (`${string}`) in it is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, `query`, `headers` and `body` by all of them.
  *
- * A body is typed per declared media type: a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types. Any other media type needs its lowercase `content-type` header. Headers the route does not declare are passed as sent.
+ * A body is typed per declared media type: a JSON value for JSON, a `FormData` or `URLSearchParams` for the form types. A `content-type` the call sets, a literal, must reach the body's media type as h3 reads it: in any case, around whitespace and parameters. A JSON value needs none when `application/json` reaches its schema, and a form class sent without one sets its own, as does a string in a `QUERY` or `OPTIONS` call. Header names are read in any case, and headers the route does not declare are passed as sent.
  *
  * `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
  *
@@ -93,9 +104,18 @@ export interface EndpointFetch<TRoutes> {
     TResponseType extends ResponseType = "json",
     TIgnoreResponseError extends boolean = false,
     const TParams extends EndpointRouterParams = {},
+    const THeaders = never,
   >(
     path: PathInput<TRoutes, TPath, TMethod>,
-    ...options: CallArgs<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>
+    ...options: CallArgs<
+      TRoutes,
+      TPath,
+      TMethod,
+      TResponseType,
+      TIgnoreResponseError,
+      TParams,
+      THeaders
+    >
   ): Promise<
     CallBody<
       ReachedOperation<TRoutes, SentPath<TRoutes, TPath, TMethod, TParams>, TMethod>,
@@ -110,9 +130,18 @@ export interface EndpointFetch<TRoutes> {
     TResponseType extends ResponseType = "json",
     TIgnoreResponseError extends boolean = false,
     const TParams extends EndpointRouterParams = {},
+    const THeaders = never,
   >(
     path: PathInput<TRoutes, TPath, TMethod>,
-    ...options: CallArgs<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>
+    ...options: CallArgs<
+      TRoutes,
+      TPath,
+      TMethod,
+      TResponseType,
+      TIgnoreResponseError,
+      TParams,
+      THeaders
+    >
   ): Promise<
     CallResponse<
       ReachedOperation<TRoutes, SentPath<TRoutes, TPath, TMethod, TParams>, TMethod>,
@@ -169,7 +198,7 @@ export interface FetchInstance {
 export type EndpointRouterParams = Readonly<Record<string, Stringable | undefined>>;
 
 /**
- * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules. ofetch serializes no `QUERY` body, so a `QUERY` call sends a body fetch takes as is, under its `content-type`.
+ * Creates a `$fetch` typed by a route map, as `InferRoutes` or a generated route module declares it. Without a type argument, it is typed by {@link EndpointRoutes}. Requests go through ofetch, which sends the body and the headers by its own rules. ofetch serializes no `QUERY` or `OPTIONS` body, so such a call sends a body fetch takes as is, under its `content-type`.
  *
  * A call with `routerParams` fills its path as a rou3 pattern, by the keys rou3 reads. Unnamed captures take `"0"`, `"1"` and so on, and a bare `**` takes `_` too. An optional param, segment or group whose params are all `undefined` is left out. Each filled segment is percent-encoded.
  *
@@ -425,11 +454,35 @@ type CallArgs<
   TResponseType,
   TIgnoreResponseError,
   TParams,
+  THeaders,
 > =
-  {} extends CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, {}>
-    ? [options?: CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>]
-    : [options: CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, TParams>];
+  {} extends CallOptions<TRoutes, TPath, TMethod, TResponseType, TIgnoreResponseError, {}, never>
+    ? [
+        options?: CallOptions<
+          TRoutes,
+          TPath,
+          TMethod,
+          TResponseType,
+          TIgnoreResponseError,
+          TParams,
+          THeaders
+        >,
+      ]
+    : [
+        options: CallOptions<
+          TRoutes,
+          TPath,
+          TMethod,
+          TResponseType,
+          TIgnoreResponseError,
+          TParams,
+          THeaders
+        >,
+      ];
 
+/**
+ * The options of a call. `THeaders`, the headers record the call passes, is inferred from the `headers` of the last member, and read as `Headers` reads it.
+ */
 type CallOptions<
   TRoutes,
   TPath extends string,
@@ -437,6 +490,7 @@ type CallOptions<
   TResponseType,
   TIgnoreResponseError,
   TParams,
+  THeaders,
   TSent extends string = SentPath<TRoutes, TPath, TMethod, TParams>,
   TReached = ReachedRoutes<TRoutes, TSent, Upper<TMethod>>,
 > = Omit<FetchOptions, "method" | "params" | "query" | "headers" | "body" | Typing> &
@@ -444,10 +498,10 @@ type CallOptions<
   ([TReached] extends [never]
     ? UnmatchedOptions<TRoutes, TSent, TMethod>
     : (Upper<TMethod> extends "GET" ? { method?: TMethod } : { method: TMethod }) &
-        Flat<ReachedOptions<TRoutes, TReached, TMethod>>) & {
+        Flat<ReachedOptions<TRoutes, TReached, TMethod, ReadHeaders<THeaders>>>) & {
     responseType?: TResponseType;
     ignoreResponseError?: TIgnoreResponseError;
-  };
+  } & { headers?: THeaders | HeadersInit };
 
 /**
  * The options of a call reaching no operation: ofetch's own for a path no route matches or one a route may or may not match, which {@link PathInput} refuses, else a `method` the path answers.
@@ -494,11 +548,11 @@ type UnknownParams<TPassed, TParams> = {
 };
 
 /** The `query`, `body` and `headers` of a call, which satisfy every route it may reach. */
-type ReachedOptions<TRoutes, TReached, TMethod> = (
+type ReachedOptions<TRoutes, TReached, TMethod, TRead> = (
   TReached extends unknown
     ? (
         options: QueryOption<Part<OperationAt<TRoutes, TReached, TMethod>, "query">> &
-          BodyOption<OperationAt<TRoutes, TReached, TMethod>, TMethod>,
+          BodyOption<OperationAt<TRoutes, TReached, TMethod>, TMethod, TRead>,
       ) => void
     : never
 ) extends (options: infer Options) => void
@@ -514,61 +568,178 @@ type QueryOption<TQuery> = (unknown extends TQuery
   params?: unknown extends TQuery ? FetchOptions["query"] : TQuery;
 };
 
-/** The `body` and `headers` of a call. ofetch serializes no `QUERY` body, so a `QUERY` call sends a body fetch takes. */
-type BodyOption<TOperation, TMethod> =
+/** The `body` and `headers` of a call. ofetch sends a JSON value as JSON for a POST, PUT, PATCH or DELETE call only, and hands any other body to fetch as it is. */
+type BodyOption<TOperation, TMethod, TRead> =
   Upper<TMethod> extends "GET" | "HEAD"
-    ? { body?: never } & HeadersOption<Part<TOperation, "headers">, {}>
+    ? { body?: never } & HeadersOption<Part<TOperation, "headers">, {}, TRead>
     : unknown extends Part<TOperation, "body">
       ? {
-          body?: Upper<TMethod> extends "QUERY" ? BodyInit : FetchOptions["body"];
-        } & HeadersOption<Part<TOperation, "headers">, {}>
+          body?: Upper<TMethod> extends SerializingMethod ? FetchOptions["body"] : BodyInit;
+        } & HeadersOption<Part<TOperation, "headers">, {}, TRead>
       : Part<TOperation, "body"> extends infer Bodies
-        ? {
-            [K in keyof Bodies]: Upper<TMethod> extends "QUERY"
-              ? QueryMediaOption<K, Bodies[K], Part<TOperation, "headers">>
-              : MediaOption<K, Bodies[K], Part<TOperation, "headers">>;
-          }[keyof Bodies]
+        ? | {
+              [K in keyof Bodies]: MediaOption<
+                K,
+                Bodies[K],
+                keyof Bodies,
+                Part<TOperation, "headers">,
+                TRead,
+                Upper<TMethod> extends SerializingMethod ? true : false
+              >;
+            }[keyof Bodies]
+          | BodilessOption<Bodies, Part<TOperation, "headers">, TRead>
         : never;
 
 /**
- * The `body` and `headers` of a call sending `TBody` as the media type `K`: a JSON value is sent as ofetch sends it, a form class sets its own content type, any other media type needs its `content-type`.
+ * A call without a body or a content-type, which the endpoint validates with the schema JSON falls under, else the first declared one, when that schema takes `undefined`. The types can't tell which key is declared first, so without a JSON one every schema must take it.
  */
-type MediaOption<K, TBody, TDeclared> = (undefined extends TBody
-  ? { body?: TBody }
-  : { body: TBody }) &
-  // the media types ofetch sends a JSON value body as, or that take it
-  (K extends "application/json" | "application/*" | "*/*"
-    ? HeadersOption<TDeclared, { "content-type"?: ContentType<"application/json"> }>
-    : // the media types a body value kind sets on its own: `FormData` and `URLSearchParams`
-      K extends "multipart/form-data" | "application/x-www-form-urlencoded"
-      ? HeadersOption<TDeclared, { "content-type"?: never }>
-      : HeadersOption<TDeclared, { "content-type": ContentType<K> }>);
+type BodilessOption<Bodies, TDeclared, TRead> = (
+  MatchedMediaType<keyof Bodies, "application/json"> extends infer R
+    ? [R] extends [never]
+      ? undefined extends Bodies[keyof Bodies]
+        ? true
+        : false
+      : undefined extends Bodies[R & keyof Bodies]
+        ? true
+        : false
+    : never
+) extends true
+  ? { body?: undefined } & HeadersOption<TDeclared, { "content-type"?: never }, TRead>
+  : never;
+
+/** The methods ofetch sends a JSON value body of as JSON. */
+type SerializingMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
- * The `body` and `headers` of a `QUERY` call sending `TBody` as the media type `K`, which ofetch hands to fetch as given: a form class sets its own content type, any other body is one fetch takes, under its `content-type`.
+ * The `body` and `headers` of a call sending `TBody` as the media type `K`, one of the route's `TKeys`. A content-type the call sets must be one h3 routes to `K`. With `TSerialized`, ofetch sends a JSON value as JSON, under `application/json` unless the call sets another JSON media type. A form class sets its own content type.
  */
-type QueryMediaOption<K, TBody, TDeclared> = K extends
-  | "multipart/form-data"
-  | "application/x-www-form-urlencoded"
-  | "*/*"
-  ? MediaOption<K, TBody, TDeclared>
-  : (undefined extends TBody ? { body?: BodyInit } : { body: BodyInit }) &
-      HeadersOption<TDeclared, { "content-type": ContentType<K> }>;
+type MediaOption<K, TBody, TKeys, TDeclared, TRead, TSerialized> = K extends "multipart/form-data"
+  ? BodyField<TBody> & HeadersOption<TDeclared, { "content-type"?: never }, TRead>
+  : K extends "application/x-www-form-urlencoded"
+    ? | (BodyField<TBody> &
+          HeadersOption<TDeclared, { "content-type"?: RoutedContentType<K, TKeys, TRead> }, TRead>)
+      | (TSerialized extends true
+          ? BodyField<FormEntries<TBody>> &
+              HeadersOption<TDeclared, { "content-type": FormContentType<TRead> }, TRead>
+          : never)
+    : TSerialized extends false
+      ? SentBodyOption<
+          K,
+          BodyInit | Extract<TBody, undefined>,
+          TKeys,
+          TDeclared,
+          TRead,
+          "text/plain"
+        >
+      : [TBody] extends [BodyInit]
+        ? SentBodyOption<K, TBody, TKeys, TDeclared, TRead, "application/json">
+        : K extends JSONMediaType | "*/*"
+          ? | (BodyField<Exclude<TBody, Exclude<BodyInit, string>>> &
+                HeadersOption<TDeclared, JSONContentTypeOption<K, TKeys, TRead>, TRead>)
+            | (K extends "*/*"
+                ? SentBodyOption<K, BodyInit, TKeys, TDeclared, TRead, "application/json">
+                : never)
+          : SentBodyOption<K, TBody, TKeys, TDeclared, TRead, "application/json">;
 
 /**
- * The `headers` of a call: an open record typing the declared headers and `TExtra`, required when either requires a header, else a `Headers` instance too (any `HeadersInit` when neither types any header).
+ * The `body` and `headers` of a call sending `TBody` as fetch takes it: under a content-type h3 routes to `K`, or without one for a body fetch sets one for that h3 routes to `K`, a string under `TString`, a `URLSearchParams` and a `FormData` under their form types. A `FormData` goes without a content-type only, since fetch sends it under the call's content-type without its boundary.
  */
-type HeadersOption<TDeclared, TExtra> = (
+type SentBodyOption<K, TBody, TKeys, TDeclared, TRead, TString extends string> =
+  | (BodyField<Exclude<TBody, FormData>> &
+      HeadersOption<TDeclared, { "content-type": RoutedContentType<K, TKeys, TRead> }, TRead>)
+  | ImpliedBodyOption<K, Extract<TBody, string>, TKeys, TDeclared, TRead, TString>
+  | ImpliedBodyOption<
+      K,
+      Extract<TBody, URLSearchParams>,
+      TKeys,
+      TDeclared,
+      TRead,
+      "application/x-www-form-urlencoded"
+    >
+  | ImpliedBodyOption<K, Extract<TBody, FormData>, TKeys, TDeclared, TRead, "multipart/form-data">;
+
+/** The `body` and `headers` of a call sending a `TBody` without a content-type, which fetch sends under `TImplied`, when h3 routes `TImplied` to `K`. */
+type ImpliedBodyOption<K, TBody, TKeys, TDeclared, TRead, TImplied extends string> = [
+  TBody,
+] extends [never]
+  ? never
+  : MatchedMediaType<TKeys, TImplied> extends infer R
+    ? [R] extends [never]
+      ? never
+      : R extends K
+        ? { body: TBody } & HeadersOption<TDeclared, { "content-type"?: never }, TRead>
+        : never
+    : never;
+
+type BodyField<TBody> = undefined extends TBody ? { body?: TBody } : { body: TBody };
+
+/** The content-type of a JSON body: optional when `application/json`, which ofetch sends without one, reaches `K`. */
+type JSONContentTypeOption<K, TKeys, TRead> =
+  MatchedMediaType<TKeys, "application/json"> extends infer R
+    ? [R] extends [never]
+      ? { "content-type": JSONContentType<K, TKeys, TRead, false> }
+      : R extends K
+        ? { "content-type"?: JSONContentType<K, TKeys, TRead, true> }
+        : { "content-type": JSONContentType<K, TKeys, TRead, false> }
+    : never;
+
+/** The content-type of a JSON body, an empty one too when `TDefaulted`, as ofetch sends `application/json` instead. */
+type JSONContentType<K, TKeys, TRead, TDefaulted> = [ContentTypeOf<TRead>] extends [never]
+  ? ContentTypeHint<TDefaulted extends true ? "application/json" : K>
+  : ContentTypeOf<TRead> extends infer V extends string
+    ? V extends unknown
+      ? TDefaulted extends true
+        ? IsEmptyHeaderValue<V> extends true
+          ? V
+          : CheckContentType<V, K, TKeys, true>
+        : CheckContentType<V, K, TKeys, true>
+      : never
+    : never;
+
+/** The content-type a call sets for `K`, checked once the call sets one. */
+type RoutedContentType<K, TKeys, TRead> = [ContentTypeOf<TRead>] extends [never]
+  ? ContentTypeHint<K>
+  : ContentTypeOf<TRead> extends infer V extends string
+    ? V extends unknown
+      ? CheckContentType<V, K, TKeys>
+      : never
+    : never;
+
+/** The content-type ofetch sends a plain object as a form under: `application/x-www-form-urlencoded` as written. */
+type FormContentType<TRead> = [ContentTypeOf<TRead>] extends [never]
+  ? "application/x-www-form-urlencoded"
+  : ContentTypeOf<TRead> extends infer V extends string
+    ? IsURLEncodedForm<V> extends true
+      ? V
+      : `'${V}' is not 'application/x-www-form-urlencoded' as written, which ofetch sends an object as a form under`
+    : never;
+
+/** The plain object ofetch sends as a form, one string per key: `URLSearchParams` stringifies a list and `undefined`. */
+type FormEntries<TBody> =
+  TBody extends TypedSearchParams<infer TEntries>
+    ? { [P in keyof TEntries]: Exclude<TEntries[P], readonly unknown[] | undefined> }
+    : never;
+
+/**
+ * The `headers` of a call: an open record typing the declared headers and `TExtra`, required when either requires a header, else a `Headers` instance too (a list of entries too when neither types any header). The record the call passes, read into `TRead`, is read as `Headers` reads it: names in any case, values fetch takes.
+ */
+type HeadersOption<TDeclared, TExtra, TRead> = (
   unknown extends TDeclared ? TExtra : TDeclared & TExtra
 ) extends infer Merged
   ? {} extends Merged
     ? unknown extends TDeclared
       ? [keyof TExtra] extends [never]
-        ? { headers?: HeadersInit }
-        : { headers?: (Flat<Merged> & OpenHeaders<Merged>) | Headers }
-      : { headers?: (Flat<Merged> & OpenHeaders<Merged>) | Headers }
-    : { headers: Flat<Merged> & OpenHeaders<Merged> }
+        ? {
+            headers?: [string, string][] | Headers | HeadersRecord<{}, TRead>;
+          }
+        : { headers?: HeadersRecord<Merged, TRead> | Headers }
+      : { headers?: HeadersRecord<Merged, TRead> | Headers }
+    : { headers: HeadersRecord<Merged, TRead> }
   : never;
+
+type HeadersRecord<TExpected, TRead> = Flat<SpelledHeaders<TExpected, NamesOf<TRead>>> &
+  OpenHeaders<TExpected> &
+  RefusalsOf<TRead>;
 
 /**
  * Headers a route does not declare, which reach it as sent: any value but `null` and `undefined` (sent as their text), `null` too when a declared literal takes it.
@@ -577,7 +748,8 @@ type OpenHeaders<THeaders> = {
   readonly [name: string]: {} | Extract<THeaders[keyof THeaders], null>;
 };
 
-type ContentType<K> = K extends `${infer Type}/*`
+/** The content-type a call needs for `K`, shown before the call sets one. */
+type ContentTypeHint<K> = K extends `${infer Type}/*`
   ? `${Type}/${string}`
   : (K & string) | `${K & string};${string}`;
 

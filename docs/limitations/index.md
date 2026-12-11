@@ -57,6 +57,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [Route params a path template cannot express](./openapi.md#route-params-a-path-template-cannot-express)
 - [Our choices](#our-choices)
   - [Concrete paths that may or may not reach a route](#concrete-paths-that-may-or-may-not-reach-a-route)
+  - [A content-type the types cannot read](#a-content-type-the-types-cannot-read)
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
   - [Media type keys are lowercase](#media-type-keys-are-lowercase)
   - [Errors are the platform's](#errors-are-the-platforms)
@@ -83,6 +84,22 @@ Some routes match paths types cannot predict: a regex constraint (`/u/:id(\d+)`)
 await $fetch("/u/:id(\\d+)", { routerParams: { id: 12 } }); // typed
 await $fetch("/u/12"); // type error: '/u/12' may or may not match '/u/:id(\d+)': call the route with routerParams
 ```
+
+### A content-type the types cannot read
+
+The typed client checks a call's `content-type` as fetch and h3 read it: the media type before its parameters, in any case and trimmed, under any spelling of the header name, routed to one of the media types the route declares. The types can only read a literal. A `content-type` typed `string` or as a template, such as `` `text/${string}` ``, is refused, since the types can't know the media type it holds. A `Headers` instance carries no types for its values: it is accepted where the route requires no `content-type`, and its `content-type` reaches h3 unchecked. A `Blob` doesn't carry its `type` in its type either, so a `Blob` body needs its `content-type` set in the call, even when fetch would send the `Blob`'s own.
+
+```ts
+const type: string = "text/csv";
+await $fetch("/reports", { method: "POST", headers: { "content-type": type }, body: csv }); // type error
+await $fetch("/notes", {
+  method: "POST",
+  headers: new Headers({ "content-type": "text/plain" }),
+  body: { text: "a" },
+}); // 415
+```
+
+- **Instead:** pass the `content-type` as a literal in a headers record, or cast a value you checked, such as `type as "text/csv"`. Set a `Blob`'s `content-type` in the call.
 
 ### Bodies are decoded as UTF-8
 

@@ -29,13 +29,16 @@ export interface EndpointUseFetch {
     TData = ResponseData<TPath, TMethod>,
     TPickKeys extends KeysOf<TData> = KeysOf<TData>,
     TDefault = undefined,
+    const THeaders = never,
   >(
     path: MaybeRefOrGetter<
       TPath extends ClientArgs<TPath, TMethod>[0] ? TPath : ClientArgs<TPath, TMethod>[0]
     >,
     ...options: OptionArgs<
-      Tail<ClientArgs<TPath, TMethod>>,
-      ComposableOptions<TPath, TMethod, TData, TPickKeys, TDefault>
+      Tail<ClientArgs<TPath, TMethod, THeaders>>,
+      ComposableOptions<TPath, TMethod, TData, TPickKeys, TDefault> & {
+        headers?: MaybeRefOrGetter<THeaders | HeadersInit>;
+      }
     >
   ): AsyncData<
     PickFrom<TData, TPickKeys> | TDefault,
@@ -53,9 +56,11 @@ export declare const useEndpointFetch: EndpointUseFetch;
 
 // #region internal
 
-type ClientArgs<TPath extends string, TMethod extends FetchMethodName> = Parameters<
-  typeof endpointFetch<TPath, TMethod>
->;
+type ClientArgs<
+  TPath extends string,
+  TMethod extends FetchMethodName,
+  THeaders = never,
+> = Parameters<typeof endpointFetch<TPath, TMethod, "json", false, {}, THeaders>>;
 
 type ResponseData<TPath extends string, TMethod extends FetchMethodName> = Awaited<
   ReturnType<typeof endpointFetch<TPath, TMethod>>

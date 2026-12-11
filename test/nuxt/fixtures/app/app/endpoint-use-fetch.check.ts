@@ -85,6 +85,23 @@ export async function checkEndpointUseFetch() {
     headers: { "content-type": "application/json" },
   });
 
+  // headers read as fetch and h3 read them: names in any case, a content-type with parameters, values of any kind
+  void useEndpointFetch("/api/catalog/search", {
+    method: "QUERY",
+    body: JSON.stringify({ text: "mug" }),
+    headers: { "Content-Type": "Application/JSON; charset=utf-8", "x-attempt": 2 },
+  });
+
+  void useEndpointFetch("/api/catalog/search", {
+    method: "QUERY",
+    body: JSON.stringify({ text: "mug" }),
+    // @ts-expect-error a media range, which h3 answers with a 415
+    headers: { "content-type": "application/*" },
+  });
+
+  // @ts-expect-error a character beyond Latin-1, which fetch's Headers refuses
+  void useEndpointFetch("/api/health", { headers: { "x-note": "€" } });
+
   const { data: picked } = useEndpointFetch("/api/catalog/mug", { pick: ["name"] });
 
   expectTypeOf(picked.value).toEqualTypeOf<{ name: string } | undefined>();

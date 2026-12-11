@@ -14,6 +14,14 @@ const MEDIA_TYPE_KEY = /^[\w!#$%&'*+.^`|~-]+\/[\w!#$%&'*+.^`|~-]+$/;
 export type BodyKind = "json" | "urlencoded" | "form-data" | "text";
 
 /**
+ * The media type keys whose body the client sends as JSON: `application/json`, a `+json` type, or the `application/*` range taking them.
+ *
+ * @example
+ * const type: JSONMediaType = "application/merge-patch+json";
+ */
+export type JSONMediaType = "application/json" | `${string}+json` | "application/*";
+
+/**
  * Whether `S` is an RFC 9110 token: one or more letters, digits or ``!#$%&'*+-.^_`|~``. A string that is not one literal, such as `string`, counts as one.
  *
  * @example
@@ -28,6 +36,22 @@ export type IsToken<S extends string> = string extends S
         : IsToken<Rest>
       : false
     : false;
+
+/**
+ * The declared media type (or range) {@link matchMediaType} picks for `TMediaType`, a lowercase media type without parameters, `never` when none applies.
+ *
+ * @example
+ * type Picked = MatchedMediaType<"application/*" | "text/csv", "application/json">; // "application/*"
+ */
+export type MatchedMediaType<TDeclared, TMediaType extends string> = TMediaType extends TDeclared
+  ? TMediaType
+  : TMediaType extends `${infer Type}/${string}`
+    ? `${Type}/*` extends TDeclared
+      ? `${Type}/*`
+      : "*/*" extends TDeclared
+        ? "*/*"
+        : never
+    : never;
 
 /**
  * Picks the declared media type (or range) that applies to a media type, as h3's `requireContentType` returns it (lowercase, without parameters): an exact key first, then a `type/*` range, then the match-all range. Returns the matching key, or `undefined`.

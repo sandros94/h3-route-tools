@@ -14,7 +14,7 @@ import type {
 } from "h3";
 
 import { createEndpointHandler } from "./_internal/dispatch.ts";
-import type { IsToken } from "./_internal/media-type.ts";
+import type { IsToken, JSONMediaType } from "./_internal/media-type.ts";
 import { createRecord } from "./_internal/object.ts";
 import type { REFUSALS } from "./_internal/refusals.ts";
 import { isBodyValidated, shouldDecodeParams } from "./_internal/route-meta.ts";
@@ -860,8 +860,6 @@ export function getEndpointInput<TEvent extends H3Event>(event: TEvent): Endpoin
 
 type Schema = StandardSchemaV1;
 
-type JSONMediaType = "application/json" | `${string}+json` | "application/*";
-
 type BodySchemas<TBody> = TBody extends Schema ? { readonly "application/json": TBody } : TBody;
 
 type JSONBodySchema<TBody> = ValuesOf<
@@ -1069,7 +1067,9 @@ type SchemaBodyInput<TValidate> = [SchemaOf<TValidate, "body">] extends [never]
     ? {
         [M in keyof B]: M extends JSONMediaType
           ? ClientInput<InputOf<B[M]>, "json">
-          : MediaBody<M, B[M]>;
+          : M extends "*/*"
+            ? ClientInput<InputOf<B[M]>, "json"> | BodyInit
+            : MediaBody<M, B[M]>;
       }
     : never;
 

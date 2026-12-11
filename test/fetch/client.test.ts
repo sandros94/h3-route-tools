@@ -1988,7 +1988,76 @@ describe("createEndpointFetch", () => {
 
         handler: () => "lit" as const,
       }),
+      "/plain": defineEndpoint({
+        method: "GET",
+
+        handler: (event) => event.req.headers.get("x-count") ?? "none",
+      }),
+      "/range": defineEndpoint({
+        method: "POST",
+        validate: { body: { "text/*": z.string() } },
+
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "range" as const;
+        },
+      }),
+      "/any": defineEndpoint({
+        method: "POST",
+        validate: { body: { "*/*": z.union([z.object({ a: z.number() }), z.string()]) } },
+
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "any" as const;
+        },
+      }),
+      "/urlencoded": defineEndpoint({
+        method: "POST",
+        validate: { body: { "application/x-www-form-urlencoded": z.object({ name: z.string() }) } },
+
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "urlencoded" as const;
+        },
+      }),
+      "/search": defineEndpoint({
+        method: "QUERY",
+        validate: { body: { "text/*": z.string() } },
+
+        handler: async (event) => {
+          await getEndpointInput(event).body();
+          return "search" as const;
+        },
+      }),
+      "/filter": defineEndpoint({
+        method: ["QUERY", "OPTIONS"],
+        validate: { body: z.object({ q: z.string() }).optional() },
+
+        handler: async (event) => (await getEndpointInput(event).body())?.q ?? "all",
+      }),
+      "/label": defineEndpoint({
+        method: "POST",
+        validate: { body: z.union([z.string(), z.object({ text: z.string() })]) },
+
+        handler: async (event) => {
+          const label = await event.req.json();
+          return typeof label === "string" ? label : label.text;
+        },
+      }),
+      "/import": defineEndpoint({
+        method: "POST",
+        raw: { body: { "application/json": true } },
+
+        handler: async (event) => {
+          await event.req.arrayBuffer();
+          return "import" as const;
+        },
+      }),
     });
+
+    /** A signed token as long as one a test pastes in, over the length a character-by-character type check reaches. */
+    const SIGNED_TOKEN =
+      "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.sig";
 
     /** A form the `/form` schema takes. */
     function namedForm(): TypedFormData<{ name: string }> {
@@ -2056,6 +2125,201 @@ describe("createEndpointFetch", () => {
         // @ts-expect-error a string body is sent as JSON, which the JSON schema rejects
         await readStatus(mediaFetch("/mixed", { method: "POST", body: "a,b" })),
       ).toBe(400);
+    });
+
+    it("takes a content-type as h3 reads it: in any case, around whitespace and parameters, under any spelling of its name", async () => {
+      const sent = await Promise.all([
+        mediaFetch("/text", {
+          method: "POST",
+          headers: { "content-type": "Text/Plain ; charset=utf-8" },
+          body: "hi",
+        }),
+        mediaFetch("/text", {
+          method: "POST",
+          headers: { "Content-Type": " text/plain " },
+          body: "hi",
+        }),
+        mediaFetch("/range", {
+          method: "POST",
+          headers: { "content-type": "TEXT/CSV" },
+          body: "a,b",
+        }),
+        mediaFetch("/range", { method: "POST", headers: { "content-type": "text/a*" }, body: "a" }),
+      ]);
+
+      expect(sent).toEqual(["text", "text", "range", "range"]);
+      expectTypeOf(sent).toEqualTypeOf<["text", "text", "range", "range"]>();
+    });
+
+    it("refuses a content-type h3 refuses or routes to another schema", async () => {
+      const statuses = await Promise.all([
+        readStatus(
+          mediaFetch("/range", {
+            method: "POST",
+            // @ts-expect-error a media range, which h3 answers with a 415
+            headers: { "content-type": "text/*" },
+            body: "a",
+          }),
+        ),
+        readStatus(
+          mediaFetch("/range", {
+            method: "POST",
+            // @ts-expect-error no subtype, which h3 answers with a 422
+            headers: { "content-type": "text/" },
+            body: "a",
+          }),
+        ),
+        readStatus(
+          mediaFetch("/mixed", {
+            method: "POST",
+            // @ts-expect-error a media type `/mixed` does not declare
+            headers: { "content-type": "text/plain" },
+            body: "a",
+          }),
+        ),
+        readStatus(
+          mediaFetch("/text", {
+            method: "POST",
+            // @ts-expect-error both spellings of the name, which Headers joins into one invalid value
+            headers: { "content-type": "text/plain", "Content-Type": "text/plain" },
+            body: "a",
+          }),
+        ),
+      ]);
+      const unread = (contentType: string) =>
+        mediaFetch("/range", {
+          method: "POST",
+          // @ts-expect-error a content-type that is no literal, which the types cannot read
+          headers: { "content-type": contentType },
+          body: "a",
+        });
+
+      expect(statuses).toEqual([415, 422, 415, 422]);
+      expect(await unread("text/plain")).toBe("range");
+      await expect(
+        mediaFetch("/text", {
+          method: "POST",
+          // @ts-expect-error a character beyond Latin-1, which fetch's Headers refuses
+          headers: { "content-type": "text/plain;€" },
+          body: "a",
+        }),
+      ).rejects.toBeInstanceOf(TypeError);
+    });
+
+    it("sends a JSON value or any body under a content-type to `*/*`", async () => {
+      const json = await mediaFetch("/any", { method: "POST", body: { a: 1 } });
+      const text = await mediaFetch("/any", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "a",
+      });
+
+      expect([json, text]).toEqual(["any", "any"]);
+      expectTypeOf(json).toEqualTypeOf<"any">();
+      expectTypeOf(text).toEqualTypeOf<"any">();
+      // @ts-expect-error a Blob without a type is sent without a content-type
+      expect(await readStatus(mediaFetch("/any", { method: "POST", body: new Blob(["a"]) }))).toBe(
+        415,
+      );
+      expect(
+        await readStatus(
+          // @ts-expect-error fetch sends a FormData under a content-type the call sets, without its boundary
+          mediaFetch("/any", {
+            method: "POST",
+            headers: { "content-type": "multipart/form-data" },
+            body: new FormData(),
+          }),
+        ),
+      ).toBe(400);
+    });
+
+    it("sends a string to a JSON schema as the JSON text ofetch sends it as", async () => {
+      const text = await mediaFetch("/label", { method: "POST", body: JSON.stringify("urgent") });
+      const imported = await mediaFetch("/import", { method: "POST", body: JSON.stringify([1]) });
+
+      expect([text, imported]).toEqual(["urgent", "import"]);
+      expectTypeOf(imported).toEqualTypeOf<"import">();
+    });
+
+    it("takes the content-types ofetch fills in or reads: an empty one for JSON, the form type for a plain object", async () => {
+      const json = await mediaFetch("/mixed", {
+        method: "POST",
+        headers: { "content-type": "" },
+        body: { a: 1 },
+      });
+      const params = await mediaFetch("/urlencoded", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: new URLSearchParams({ name: "Ada" }),
+      });
+      const object = await mediaFetch("/urlencoded", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: { name: "Ada" },
+      });
+
+      expect([json, params, object]).toEqual(["mixed", "urlencoded", "urlencoded"]);
+      expectTypeOf(object).toEqualTypeOf<"urlencoded">();
+      expect(
+        await readStatus(
+          // @ts-expect-error ofetch sends an object as a form only under the form type as written
+          mediaFetch("/urlencoded", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8" },
+            body: { name: "Ada" },
+          }),
+        ),
+      ).toBe(400);
+    });
+
+    it("takes a body fetch sets the content-type of, when it reaches the schema", async () => {
+      const found = await mediaFetch("/search", { method: "QUERY", body: "mug" });
+
+      expect(found).toBe("search");
+      expectTypeOf(found).toEqualTypeOf<"search">();
+    });
+
+    it("leaves an optional body out of a call ofetch does not serialize the body of", async () => {
+      const filtered = await Promise.all([
+        mediaFetch("/filter", { method: "OPTIONS" }),
+        mediaFetch("/filter", { method: "QUERY" }),
+        mediaFetch("/filter", { method: "QUERY", headers: { "content-type": "application/json" } }),
+        mediaFetch("/filter", {
+          method: "QUERY",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ q: "mug" }),
+        }),
+      ]);
+
+      expect(filtered).toEqual(["all", "all", "all", "mug"]);
+      expectTypeOf(filtered).toEqualTypeOf<[string, string, string, string]>();
+    });
+
+    it("reads header names in any case, takes values only known at run time, and refuses a value fetch's Headers throws on", async () => {
+      const token = ["Bearer", "t"].join(" ");
+      const count = [1, 2].length;
+      const auth = await mediaFetch("/auth", {
+        headers: { "X-A": `id-${count}`, "authorization": SIGNED_TOKEN },
+      });
+      const plain = await mediaFetch("/plain", {
+        headers: { "authorization": token, "range": `bytes=0-${count}`, "x-count": count },
+      });
+
+      expect([auth, plain]).toEqual(["auth", "2"]);
+      expectTypeOf(auth).toEqualTypeOf<"auth">();
+      expectTypeOf(plain).toEqualTypeOf<string>();
+      await expect(
+        // @ts-expect-error a character beyond Latin-1, which fetch's Headers refuses
+        mediaFetch("/auth", { headers: { "x-a": "€" } }),
+      ).rejects.toBeInstanceOf(TypeError);
+      await expect(
+        // @ts-expect-error a space in a header name, which fetch's Headers refuses
+        mediaFetch("/plain", { headers: { "x count": "1" } }),
+      ).rejects.toBeInstanceOf(TypeError);
+      // @ts-expect-error a control character, which an HTTP field value cannot carry
+      const unsent = () => mediaFetch("/auth", { headers: { "x-a": "a\u000bb" } });
+
+      expect(unsent).toBeTypeOf("function");
     });
 
     it("keeps the headers record open and takes a Headers instance where nothing is required", async () => {

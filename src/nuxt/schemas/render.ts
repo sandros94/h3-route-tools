@@ -5,7 +5,7 @@ import type { SchemaExtraction, SchemaImport, SchemaSlot } from "./extract.ts";
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u;
 
-/** The body shortcuts, each with the media type `fetch` sends that kind of body as: a plain object through `$fetch`, a `FormData`, a string. */
+/** The body shortcuts, each with the media type its body is sent as: JSON, a `FormData`, and a string as fetch sends one, `text/plain`. */
 const BODY_SHORTCUTS = [
   ["json", "application/json"],
   ["formData", "multipart/form-data"],
@@ -23,7 +23,7 @@ export interface RefusedSchema {
 }
 
 /**
- * Renders the client module of a route path of an endpoint or record file: the imports and top-level declarations the schemas of its operations need, then a default export of `{ [method]: { params, query, headers, body, json, formData, text } }`, `body` keyed by media type. `json`, `formData` and `text` are the schemas of `body` the server validates a JSON, `FormData` or string body with, left out when it answers that body with `415`. Returns the names those schemas use without the file importing them in `globals`, with the offset of their first use.
+ * Renders the client module of a route path of an endpoint or record file: the imports and top-level declarations the schemas of its operations need, then a default export of `{ [method]: { params, query, headers, body, json, formData, text } }`, `body` keyed by media type. `json`, `formData` and `text` are the schemas of `body` the server validates a JSON, `FormData` or `text/plain` body with, left out when it answers that body with `415`. Returns the names those schemas use without the file importing them in `globals`, with the offset of their first use.
  * `resolve` gives the specifier to import each dependency from, and `code` is the file's source, which the names the module adds do not clash with.
  * For each name the file uses without importing it, the module logs a dev-only console warning naming `file` when the name is undefined where it runs.
  *
