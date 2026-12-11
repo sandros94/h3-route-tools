@@ -11,6 +11,7 @@ describe("matchMediaType", () => {
     ["application/*"],
     ["text/*", "application/merge-patch+json"],
     ["*/*"],
+    ["application/*+json"],
     ["multipart/form-data", "application/x-www-form-urlencoded"],
   ];
   const contentTypes = [
@@ -18,6 +19,7 @@ describe("matchMediaType", () => {
     "APPLICATION/JSON; charset=utf-8",
     "application/jsonx",
     "application/merge-patch+json",
+    "application/*+json",
     "text/plain",
     "text/html;q=1",
     "multipart/form-data; boundary=x",

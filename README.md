@@ -230,6 +230,8 @@ body: {
 }
 ```
 
+A key is a lowercase media type without parameters, or a range: `text/*` or `*/*`. A `*` anywhere else is part of the media type, as h3 matches it, so `application/*+json` takes only a request sent as `application/*+json`.
+
 An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them.
 
 ### Validate the response

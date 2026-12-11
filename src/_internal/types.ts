@@ -19,6 +19,16 @@ export type MaybePromise<T> = T | Promise<T>;
 export type Flat<T> = [T] extends [infer U] ? { [K in keyof U]: U[K] } : never;
 
 /**
+ * The union of the characters of a string literal.
+ *
+ * @example
+ * type Digit = Characters<"0123456789">; // "0" | "1" | … | "9"
+ */
+export type Characters<S extends string, TFound = never> = S extends `${infer C}${infer Rest}`
+  ? Characters<Rest, TFound | C>
+  : TFound;
+
+/**
  * The union of an object type's property values.
  *
  * @example

@@ -345,6 +345,24 @@ describe("defineEndpoint", () => {
       });
     });
 
+    it("matches a key with `*` inside its type or subtype as that exact media type, as h3 does", async () => {
+      const endpoint = defineEndpoint({
+        method: "POST",
+        validate: { body: { "application/*+json": z.object({ title: z.string() }) } },
+
+        handler: (event) => event.req.json(),
+      });
+      const toTypedRequest = (type: string) =>
+        toRequest("/", toJSONInit({ title: "a" }, { headers: { "content-type": type } }));
+
+      expect(await (await endpoint.fetch(toTypedRequest("application/*+json"))).json()).toEqual({
+        title: "a",
+      });
+      expect((await endpoint.fetch(toTypedRequest("application/merge-patch+json"))).status).toBe(
+        415,
+      );
+    });
+
     it("validates a request without body and content-type as undefined, which json() refuses without a schema", async () => {
       const required = defineEndpoint({
         method: "POST",
@@ -3746,16 +3764,28 @@ describe("defineEndpoint", () => {
         "validate.body: 'application/json ' is not a media type: declare it without parameters or whitespace",
       ],
       [
-        "a body media range with a wildcard subtype suffix",
-        // @ts-expect-error a body media range with a wildcard subtype suffix
-        () => defineEndpoint({ validate: { body: { "application/*+json": Body } }, handler }),
-        "validate.body: 'application/*+json' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
-      ],
-      [
         "a body media range with a wildcard type",
         // @ts-expect-error a body media range with a wildcard type
         () => defineEndpoint({ validate: { body: { "*/json": Body } }, handler }),
-        "validate.body: '*/json' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
+        "validate.body: '*/json' is not a media type: `*` as the type matches no request, declare `*/*` or name the type",
+      ],
+      [
+        "a body media type with a character outside the token grammar",
+        // @ts-expect-error a body media type with a character outside the token grammar
+        () => defineEndpoint({ validate: { body: { "application/json(x)": Body } }, handler }),
+        "validate.body: 'application/json(x)' is not a media type: its type and subtype take one or more letters, digits or !#$%&'*+-.^_`|~",
+      ],
+      [
+        "a body media type with a non-ASCII character",
+        // @ts-expect-error a body media type with a non-ASCII character
+        () => defineEndpoint({ validate: { body: { "text/café": Body } }, handler }),
+        "validate.body: 'text/café' is not a media type: its type and subtype take one or more letters, digits or !#$%&'*+-.^_`|~",
+      ],
+      [
+        "a body media type without a subtype",
+        // @ts-expect-error a body media type without a subtype
+        () => defineEndpoint({ validate: { body: { "text/": Body } }, handler }),
+        "validate.body: 'text/' is not a media type: its type and subtype take one or more letters, digits or !#$%&'*+-.^_`|~",
       ],
       [
         "an uppercase body media type",
@@ -3770,10 +3800,11 @@ describe("defineEndpoint", () => {
         "raw.response.200: 'Text/CSV' is not a media type: declare it lowercase",
       ],
       [
-        "a raw media range with a partial wildcard",
-        // @ts-expect-error a raw media range with a partial wildcard
-        () => defineEndpoint({ raw: { response: { 200: { "text/event-*": true } } }, handler }),
-        "raw.response.200: 'text/event-*' is not a media type: `*` stands only for a whole subtype (type/*) or for both (*/*)",
+        "a raw response media type list",
+        () =>
+          // @ts-expect-error a raw response media type list
+          defineEndpoint({ raw: { response: { 200: { "text/csv,text/plain": true } } }, handler }),
+        "raw.response.200: 'text/csv,text/plain' is not a media type: its type and subtype take one or more letters, digits or !#$%&'*+-.^_`|~",
       ],
       [
         "a raw body media type with parameters",

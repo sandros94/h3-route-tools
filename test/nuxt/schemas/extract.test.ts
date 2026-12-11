@@ -345,18 +345,16 @@ export default defineEndpoint({ method: "POST", validate: { body: Body }, handle
   });
 
   it("refuses the body keys defineEndpoint refuses, with its hint", () => {
-    const wildcard = "`*` stands only for a whole subtype (type/*) or for both (*/*)";
-
     const { reasons } = renderSchemas(`
       import { z } from "zod";
       export default defineEndpoint({
         method: "POST",
         validate: {
           body: {
-            "application/*+json": z.object({}),
             "*/json": z.object({}),
             "json": z.object({}),
             "Application/JSON": z.object({}),
+            "text/café": z.string(),
           },
         },
         handler: () => null,
@@ -364,10 +362,10 @@ export default defineEndpoint({ method: "POST", validate: { body: Body }, handle
     `);
 
     expect(reasons).toEqual([
-      `\`body\` has a key that is not a media type: ${wildcard}`,
-      `\`body\` has a key that is not a media type: ${wildcard}`,
+      "`body` has a key that is not a media type: `*` as the type matches no request, declare `*/*` or name the type",
       "`body` has a key that is not a media type",
       "`body` has a key that is not a media type: declare it lowercase",
+      "`body` has a key that is not a media type: its type and subtype take one or more letters, digits or !#$%&'*+-.^_`|~",
     ]);
   });
 

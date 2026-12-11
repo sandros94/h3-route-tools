@@ -14,6 +14,7 @@ import type {
 } from "h3";
 
 import { createEndpointHandler } from "./_internal/dispatch.ts";
+import type { IsToken } from "./_internal/media-type.ts";
 import { createRecord } from "./_internal/object.ts";
 import type { REFUSALS } from "./_internal/refusals.ts";
 import { isBodyValidated, shouldDecodeParams } from "./_internal/route-meta.ts";
@@ -885,15 +886,17 @@ type HasRawResponse<TRaw> = TRaw extends { response: infer R }
 
 type Parameterized<K> = K extends `${string}${";" | " " | "\t" | "\n" | "\r"}${string}` ? K : never;
 
-type Unmatchable<K> = K extends "*/*"
-  ? never
-  : K extends `${infer Type}/*`
-    ? Type extends `${string}*${string}`
-      ? K
-      : never
-    : K extends `${string}*${string}`
-      ? K
-      : never;
+type Unmatchable<K> = K extends "*/*" ? never : K extends `*/${string}` ? K : never;
+
+// Keys made of RFC 9110 tokens, each part checked by character. `Parameterized` alone refuses a key with parameters
+type TokenKeys<K> =
+  K extends Parameterized<K>
+    ? K
+    : K extends `${infer Type}/${infer Subtype}`
+      ? [IsToken<Type>, IsToken<Subtype>] extends [true, true]
+        ? K
+        : never
+      : K;
 
 type Refusal<K extends keyof typeof REFUSALS> = (typeof REFUSALS)[K];
 
@@ -908,7 +911,8 @@ type CheckMediaTypes<T> = UnknownKeys<T, MediaType, Refusal<"mediaType">> &
     Exclude<keyof T, Unmatchable<keyof T>>,
     `${Refusal<"mediaType">}: ${Refusal<"mediaTypeWildcard">}`
   > &
-  UnknownKeys<T, LowercaseKeys<T>, `${Refusal<"mediaType">}: ${Refusal<"mediaTypeCase">}`>;
+  UnknownKeys<T, LowercaseKeys<T>, `${Refusal<"mediaType">}: ${Refusal<"mediaTypeCase">}`> &
+  UnknownKeys<T, TokenKeys<keyof T>, `${Refusal<"mediaType">}: ${Refusal<"mediaTypeToken">}`>;
 
 type CanTake<TValidate, TItem> = unknown extends TValidate
   ? true
