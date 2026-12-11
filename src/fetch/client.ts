@@ -48,7 +48,7 @@ export type EndpointFetchResponse<TStatus, TData> = FetchResponse<TData> & {
 };
 
 /**
- * The error responses (status `400` and up) a `TMethod` request to the route `TPath` receives, by status, each body as it arrives over the wire: the ones the operation declares, and the `400`, `415` and `500` the endpoint answers on its own, a status both have typed by either body. `TRoutes` defaults to the routes the nitro and Nuxt modules register.
+ * The error responses (status `400` and up) a `TMethod` request to the route `TPath` receives, by status, each body as it arrives over the wire: the ones the operation declares, and the `400`, `415`, `422` and `500` the endpoint answers on its own, a status both have typed by either body. `TRoutes` defaults to the routes the nitro and Nuxt modules register.
  *
  * An error the definition can't tell, such as an `HTTPError` the handler throws with a status `validate.response` doesn't declare, is left out: declare its status to type it. An operation declaring a redirect maps every status to `unknown`, since its response may come from the redirect's target.
  *
@@ -707,7 +707,7 @@ type Responses<TOperation, TIgnoreResponseError> = TIgnoreResponseError extends 
  *
  * @internal
  * @example
- * type Received = MergedResponses<{ 400: Rejected }, ImplicitResponses<Operations["POST"]>>; // { 400: Rejected | ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 500: UnhandledErrorWire }
+ * type Received = MergedResponses<{ 400: Rejected }, ImplicitResponses<Operations["POST"]>>; // { 400: Rejected | ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 422: ErrorWire; 500: UnhandledErrorWire }
  */
 export type MergedResponses<TDeclared, TImplicit> = [TDeclared] extends [never]
   ? never
@@ -726,7 +726,7 @@ type DeclaredResponses<TOperation> = TOperation extends { readonly response: inf
  *
  * @internal
  * @example
- * type Errors = ImplicitResponses<Operations["POST"]>; // { 400: ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 500: UnhandledErrorWire }
+ * type Errors = ImplicitResponses<Operations["POST"]>; // { 400: ValidationErrorWire | InvalidBodyErrorWire; 415: ErrorWire; 422: ErrorWire; 500: UnhandledErrorWire }
  */
 export type ImplicitResponses<TOperation> = (TOperation extends { readonly errors?: infer Errors }
   ? NonNullable<Errors>

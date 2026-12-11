@@ -134,7 +134,7 @@ const openIssues = await $fetch("/issues", { query: { status: "open" } });
 
 ### Read the OpenAPI document
 
-`GET /_openapi.json` answers with an OpenAPI 3.2 document of every endpoint on the app: the query, the body and each response status, plus the `400`, `415` and `500` responses an endpoint answers on its own. Tools such as Swagger UI or Scalar render it as interactive docs.
+`GET /_openapi.json` answers with an OpenAPI 3.2 document of every endpoint on the app: the query, the body and each response status, plus the `400`, `415`, `422` and `500` responses an endpoint answers on its own. Tools such as Swagger UI or Scalar render it as interactive docs.
 
 ## Installation
 
@@ -359,6 +359,7 @@ A request that doesn't match its endpoint gets:
 - `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues` (`ValidationErrorWire`), and when the body can't be read as its media type, without `data` (`InvalidBodyErrorWire`).
 - The error `validate.onError` returns, instead of a failed schema's `400`. Declare its status under `validate.response` to type it in the client and document it.
 - `415` for a body media type the endpoint doesn't declare, or a body without `content-type`.
+- `422` for a `content-type` that isn't a media type, such as `json`.
 - `405` with an `Allow` header for a method the endpoint doesn't declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas refuse, or a plain value for a status without a body schema. The issues stay on the server.
 
@@ -368,7 +369,7 @@ An endpoint answers a request in this order:
 
 1. `middleware`, outermost first: the record's, then the endpoint's.
 2. The method (`405`), then the method's own `middleware`.
-3. The body's media type (`415`).
+3. The body's media type (`415`, or `422` when it isn't one).
 4. `validate.params`, `query` and `headers` (`400`).
 5. The handler. The body is validated when the handler reads it, so `body()` rejects in a middleware of an endpoint with a body schema.
 6. `validate.response` (`500`).
@@ -437,7 +438,7 @@ const refused = await $fetch.raw("/projects/web/issues", {
 - Pass `baseURL` to call a remote server, `fetch` to call an h3 app in the same process, or `$fetch` to build on an existing ofetch instance. The request goes through ofetch as given.
 - A path with a hole (`` `/c/${id}` ``) is typed by every route it may reach, as rou3 tries a static segment before a dynamic one: the response by each of them, the options by all of them.
 - `method` takes every method but `CONNECT` and `TRACE`, which Fetch refuses to send.
-- A response from status `400` up throws a `FetchError` unless `ignoreResponseError` is set, and a lower one resolves. A status the route declares that the endpoint also answers on its own (`400`, `415`, `500`) is typed by either body, the declared one or h3's.
+- A response from status `400` up throws a `FetchError` unless `ignoreResponseError` is set, and a lower one resolves. A status the route declares that the endpoint also answers on its own (`400`, `415`, `422`, `500`) is typed by either body, the declared one or h3's.
 - `EndpointErrors<path, method>` types a route's error responses (status `400` and up) by status, each body as it arrives, for your own error handling: `EndpointErrors<"/projects/:projectId/issues", "POST">[400]` is the body of its `400`. It takes the route map as a third argument, the routes the nitro and Nuxt modules register by default. An error the definition can't tell, such as an `HTTPError` the handler throws with a status it doesn't declare, is left out: declare the status under `validate.response` to type it.
 - Without a type argument, the client is typed by the `EndpointRoutes` interface, which the nitro and Nuxt modules augment.
 
@@ -458,7 +459,7 @@ The tree leaves out `QUERY`, which fetchdts has no method for, and `CONNECT` and
 
 ## OpenAPI
 
-`h3-route-tools/openapi` generates an OpenAPI 3.2 document from the endpoints of an app. Requests are described by their schemas' input and responses by their output, with the `400`, `415` and `500` responses the endpoints answer on their own.
+`h3-route-tools/openapi` generates an OpenAPI 3.2 document from the endpoints of an app. Requests are described by their schemas' input and responses by their output, with the `400`, `415`, `422` and `500` responses the endpoints answer on their own.
 
 Serve it from the app:
 
@@ -492,7 +493,7 @@ if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
 - A route is documented at the path template of each route its optional syntax expands into. `toOpenAPIPaths(route)` lists them, fullest first, and `toOpenAPIPath(route)` gives the fullest.
 - An `operationId` is unique across the document. The operations of the base document's `paths` keep theirs, and a generated operation repeating one is documented without it and reported as `operation-id-conflict`.
 - A response is documented by the bodies h3 sends for its schema: the strings it allows as `text/plain`, its other values as `application/json`, and both for a schema allowing any value. h3 sends `null` as an empty body. A schema named as a component, or referring to its own root (such as `z.json()`), is documented whole under each media type it allows.
-- The `400`, `415` and `500` an endpoint answers on its own are documented under `application/json`, as `anyOf` with the JSON body the endpoint declares for the same status.
+- The `400`, `415`, `422` and `500` an endpoint answers on its own are documented under `application/json`, as `anyOf` with the JSON body the endpoint declares for the same status.
 
 ### Customize the document
 
@@ -620,7 +621,7 @@ export default defineNuxtConfig({
 });
 ```
 
-The module types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, the `register` records included, and each method of a file without a method suffix on its own. Nuxt's `TypedServerError` reads the error bodies (`400` and up) of every endpoint, method files (`orders.post.ts`) included: the declared ones, and the `400`, `415` and `500` an endpoint answers on its own. The auto-imported `EndpointErrors` type gives the same bodies by status (see [Call endpoints from the app](#call-endpoints-from-the-app)).
+The module types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, the `register` records included, and each method of a file without a method suffix on its own. Nuxt's `TypedServerError` reads the error bodies (`400` and up) of every endpoint, method files (`orders.post.ts`) included: the declared ones, and the `400`, `415`, `422` and `500` an endpoint answers on its own. The auto-imported `EndpointErrors` type gives the same bodies by status (see [Call endpoints from the app](#call-endpoints-from-the-app)).
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
 

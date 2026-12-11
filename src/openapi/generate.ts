@@ -194,7 +194,7 @@ export interface GeneratedOpenAPIDocument {
  *
  * A response is documented by the bodies h3 sends for its schema: the strings it allows as `text/plain`, its other values but `null` as `application/json`, and both for a schema allowing any value. A schema of `null` only, a `204`, `205` or `304`, and every HEAD response are documented without content, as h3 and fetch send them. A HEAD registration of an endpoint answering GET documents its GET operation.
  *
- * The `400`, `415` and `500` errors h3 answers on its own are documented under `application/json`, as `anyOf` with the JSON body the operation declares for the same status.
+ * The `400`, `415`, `422` and `500` errors h3 answers on its own are documented under `application/json`, as `anyOf` with the JSON body the operation declares for the same status.
  *
  * A route is documented at the template of each route its optional syntax expands into, as rou3 adds them. An object-valued query param is documented as JSON, as the client sends it.
  *
@@ -489,7 +489,11 @@ export async function generateOpenAPIDocument(
       implicitErrors.set("400", "HTTPError");
     }
 
-    if (body || raw?.body) implicitErrors.set("415", "HTTPError");
+    if (body || raw?.body) {
+      implicitErrors.set("415", "HTTPError");
+      implicitErrors.set("422", "HTTPError");
+    }
+
     implicitErrors.set("500", "InternalServerError");
 
     // The responses: each validated status by the bodies h3 sends for its schema, each raw one by its media types, a JSON body of a status h3 answers an error with documented next to that error

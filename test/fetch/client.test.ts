@@ -952,6 +952,7 @@ describe("createEndpointFetch", () => {
       | EndpointFetchResponse<409, "">
       | EndpointFetchResponse<400, ValidationErrorWire | InvalidBodyErrorWire>
       | EndpointFetchResponse<415, HTTPErrorWire>
+      | EndpointFetchResponse<422, HTTPErrorWire>
       | EndpointFetchResponse<500, UnhandledWire>
     >();
     expect(response._data).toMatchObject({ message: "Project not found" });
@@ -2197,6 +2198,13 @@ describe("createEndpointFetch", () => {
         body: { a: "x" },
         ignoreResponseError: true,
       });
+      const malformedType = await statusFetch.raw("/hooked", {
+        method: "POST",
+        // @ts-expect-error a content-type that is no media type, which h3 answers with a 422
+        headers: { "content-type": "json" },
+        body: { a: 1 },
+        ignoreResponseError: true,
+      });
       const plain = await statusFetch("/plain");
 
       expect([plainResponse.status, plainResponse._data]).toEqual([200, "plain"]);
@@ -2232,11 +2240,15 @@ describe("createEndpointFetch", () => {
         422,
         expect.objectContaining({ status: 422, message: "Unprocessable Content" }),
       ]);
+      expect([malformedType.status, malformedType._data]).toEqual([
+        422,
+        expect.objectContaining({ status: 422, message: "Malformed Content-Type header" }),
+      ]);
       expectTypeOf(hooked).toEqualTypeOf<
         | EndpointFetchResponse<200, "hooked">
         | EndpointFetchResponse<400, InvalidBodyErrorWire>
         | EndpointFetchResponse<415, HTTPErrorWire>
-        | EndpointFetchResponse<422, { message: string }>
+        | EndpointFetchResponse<422, { message: string } | HTTPErrorWire>
         | EndpointFetchResponse<500, UnhandledWire>
       >();
       expect(plain).toBe("plain");
@@ -2255,7 +2267,7 @@ describe("createEndpointFetch", () => {
       expectTypeOf<EndpointErrors<"/hooked", "post", StatusRoutes>>().toEqualTypeOf<{
         400: InvalidBodyErrorWire;
         415: HTTPErrorWire;
-        422: { message: string };
+        422: { message: string } | HTTPErrorWire;
         500: UnhandledWire;
       }>();
       // @ts-expect-error `/query` answers GET and HEAD only

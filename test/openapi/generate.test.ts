@@ -1838,11 +1838,11 @@ describe("generateOpenAPIDocument", () => {
       handler: async (event) => ({ id: 1, ...(await event.req.json()) }),
     });
 
-    it("documents the 400, 415 and 500 h3 answers with, under shared components", async () => {
+    it("documents the 400, 415, 422 and 500 h3 answers with, under shared components", async () => {
       const { document } = await generate([{ route: "/issues", handler: validated }]);
 
       const responses = document.paths["/issues"]!.post!.responses!;
-      expect(Object.keys(responses)).toEqual(["200", "400", "415", "500"]);
+      expect(Object.keys(responses)).toEqual(["200", "400", "415", "422", "500"]);
       expect(responses["400"]).toEqual({
         content: {
           "application/json": { schema: { $ref: "#/components/schemas/ValidationError" } },
@@ -1851,6 +1851,7 @@ describe("generateOpenAPIDocument", () => {
       expect(responses["415"]).toEqual({
         content: { "application/json": { schema: { $ref: "#/components/schemas/HTTPError" } } },
       });
+      expect(responses["422"]).toEqual(responses["415"]);
       expect(document.components).toEqual({ schemas: ERROR_SCHEMAS });
     });
 
@@ -2015,6 +2016,7 @@ describe("generateOpenAPIDocument", () => {
               content: { "application/json": { schema: { type: "object" } } },
             },
             "415": undefined,
+            "422": undefined,
           },
         },
         validate: { body: Title.meta({ openapiRef: "Title" }), response: Issue },

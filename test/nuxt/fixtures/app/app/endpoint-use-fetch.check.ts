@@ -74,6 +74,7 @@ export async function checkEndpointUseFetch() {
     400: ValidationErrorWire | InvalidBodyErrorWire;
     404: { message: string };
     415: ErrorWire;
+    422: ErrorWire;
     500: UnhandledErrorWire;
   }>();
 

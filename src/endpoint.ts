@@ -414,7 +414,7 @@ export interface EndpointDefinition<
  *
  * - `params`, `query`, `headers` and `body`: the client inputs, `unknown` when undeclared. `body` is keyed by media type.
  * - `response`: the body the client receives for each status, or `default` without a response schema.
- * - `errors`: the errors the endpoint answers on its own. That is a `400` for a request failing its schemas or with an unreadable body, or the status `onError` returns instead. A body of an undeclared media type gets a `415`.
+ * - `errors`: the errors the endpoint answers on its own. That is a `400` for a request failing its schemas or with an unreadable body, or the status `onError` returns instead. A body of an undeclared media type gets a `415`, and a `Content-Type` that is no media type a `422`.
  *
  * @example
  * type Get = OperationWire<Operations["GET"]>;
@@ -1166,7 +1166,7 @@ type ImplicitErrors<TValidate, TRaw> = (
   : never) &
   ([SchemaOf<TValidate, "body"> | SchemaOf<TRaw, "body">] extends [never]
     ? {}
-    : { 415: ErrorWire });
+    : { 415: ErrorWire; 422: ErrorWire });
 
 // A failed validation answers with the error of `validate.onError` when declared, which the endpoint declares itself
 type FailedValidation<TValidate> =

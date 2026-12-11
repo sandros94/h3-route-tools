@@ -18,7 +18,7 @@ import type {
  * - A `204`, `205` or `304` response and every response of a HEAD operation have no body.
  * - `"*"` answers every method the route does not declare, but HEAD, which fetchdts answers by GET.
  * - `QUERY` is left out, which fetchdts has no method for, and so are `CONNECT` and `TRACE`, which Fetch refuses to send.
- * - Responses below status 400 become `response`, the others `errorResponse`, with the errors the route answers on its own (`400`, `415`, `500`), also where the operation declares their status. An operation declaring a redirect has both typed as `unknown`.
+ * - Responses below status 400 become `response`, the others `errorResponse`, with the errors the route answers on its own (`400`, `415`, `422`, `500`), also where the operation declares their status. An operation declaring a redirect has both typed as `unknown`.
  *
  * A route lands on the rou3 nodes its modifiers and groups expand into, and fetchdts matches a path against them by its own rules.
  *
