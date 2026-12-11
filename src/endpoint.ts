@@ -183,7 +183,7 @@ export type EndpointMethod = MethodName | readonly [MethodName, ...MethodName[]]
  * - `clone()` is a copy validating the same way.
  * - `arrayBuffer()`, `bytes()`, `blob()` and `body` read the raw body, never validated.
  *
- * `getEndpointInput(event).body()` resolves to the OUTPUT of any body schema, whatever its shape. For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()` or `formData()`, so it shares their rules. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
+ * `getEndpointInput(event).body()` resolves to the OUTPUT of any body schema, whatever its shape. For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()`, or through `formData()` with `{ type: "formData" }`, so it shares their rules. Without that option, it answers a `multipart/form-data` body with a `415`. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
  *
  * It stays assignable to h3's request. Like h3's own request proxies, `new Request(req)` and `fetch(req)` refuse it: build a new request from its `url`, `method`, `headers` and `body` instead.
  *

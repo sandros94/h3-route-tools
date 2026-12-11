@@ -931,6 +931,33 @@ describe("defineEndpoint", () => {
       expect((await endpoint.fetch(toUrlencodedRequest("tag=a"))).status).toBe(400);
     });
 
+    it('validates multipart bodies as h3\'s readBody parses them, only with `type: "formData"`', async () => {
+      const validate = { body: { "multipart/form-data": z.object({ tag: z.array(z.string()) }) } };
+      const asForm = defineEndpoint({
+        method: "POST",
+        validate,
+
+        handler: (event) => readBody(event, { type: "formData" }),
+      });
+      const asDefault = defineEndpoint({
+        method: "POST",
+        validate,
+
+        handler: (event) => readBody(event),
+      });
+      const toMultipartRequest = (...tags: string[]) => {
+        const form = new FormData();
+        for (const tag of tags) form.append("tag", tag);
+        return toRequest("/", { method: "POST", body: form });
+      };
+
+      expect(await (await asForm.fetch(toMultipartRequest("a", "b"))).json()).toEqual({
+        tag: ["a", "b"],
+      });
+      expect((await asForm.fetch(toMultipartRequest("a"))).status).toBe(400);
+      expect((await asDefault.fetch(toMultipartRequest("a", "b"))).status).toBe(415);
+    });
+
     it("returns the OUTPUT of a text body from req.text(), the bytes as sent from arrayBuffer()", async () => {
       const Comment = z.string().trim().min(1);
       const endpoint = defineEndpoint({
