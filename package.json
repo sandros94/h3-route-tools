@@ -36,7 +36,12 @@
       "import": "./dist/core/index.mjs"
     },
     "./internal": {
-      "types": "./dist/core/internal.d.mts"
+      "types": "./dist/core/internal.d.mts",
+      "import": "./dist/core/internal.mjs"
+    },
+    "./json-rpc": {
+      "types": "./dist/core/json-rpc.d.mts",
+      "import": "./dist/core/json-rpc.mjs"
     },
     "./fetch": {
       "types": "./dist/core/fetch/index.d.mts",
@@ -116,6 +121,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "arktype": "^2.2.10",
     "clickable-path": "^0.1.1",
+    "crossws": "^0.4.17",
     "fetchdts": "^0.2.2",
     "h3": "^2.1.2",
     "h3-copy": "npm:h3@2.0.7",

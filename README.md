@@ -9,6 +9,7 @@ Define an HTTP endpoint once for [h3](https://h3.dev) v2, [nitro](https://nitro.
 
 - [Installation](#installation) and [quick start](#quick-start)
 - [HTTP endpoints](#endpoints): [request bodies](#read-the-request-body), [responses](#validate-the-response), [raw data and streams](#send-raw-bodies-and-streams), [middleware](#check-access-before-validation) and [error reporting](#report-errors-with-their-request)
+- [JSON-RPC endpoints](#json-rpc-endpoints)
 - [Typed client](#typed-client) and [OpenAPI](#openapi)
 - [nitro](#nitro) and [Nuxt](#nuxt), including [client-side form validation](#validate-forms-with-the-endpoints-schemas)
 - [Playgrounds](#playgrounds), [migrating from 0.3](#migrating-from-03) and [limitations](#limitations)
@@ -489,6 +490,83 @@ export default definePlugin((nitroApp) => {
 - To change the error response itself, use nitro's `errorHandler` option.
 
 To trace errors with the rest of the request, turn on h3's tracing: `tracingChannel: { h3: true }` in the nitro config, or `new H3({ plugins: [tracingPlugin()] })` with `tracingPlugin` from `h3/tracing`. Each handler and middleware then runs inside the `h3.request` channel of `node:diagnostics_channel`, and one that fails publishes an `error` event with its `event` and `error` for your tracer to record. On an h3 app, the plugin hides the endpoints from the OpenAPI document (see [what to do instead](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/h3.md#tracingplugin-hides-the-endpoints)).
+
+## JSON-RPC endpoints
+
+`defineJSONRPCEndpoint(definition, options?)` serves [JSON-RPC 2.0](https://www.jsonrpc.org/specification) over HTTP by default. Choose WebSocket with `{ transport: "websocket" }`. The keys in `methods` name the calls. Write a method inline or use `defineJSONRPCMethod` to share one across endpoints.
+
+```ts
+import { H3 } from "h3";
+import { defineJSONRPCEndpoint, defineJSONRPCMethod, JSONRPCError } from "h3-route-tools/json-rpc";
+import type { InferJSONRPCMethods } from "h3-route-tools/json-rpc";
+import { z } from "zod";
+
+const ping = defineJSONRPCMethod({ handler: () => "pong" });
+const http = defineJSONRPCEndpoint({
+  methods: {
+    ping,
+    "issues.url": {
+      validate: {
+        params: z.object({ id: z.string().regex(/^\d+$/) }).transform(({ id }) => Number(id)),
+        result: z.instanceof(URL).transform((url) => url.href),
+      },
+      handler({ params }, event) {
+        if (params === 0) return new JSONRPCError({ code: 1001, message: "No issue zero" });
+        return new URL(`/issues/${params}`, event.url);
+      },
+    },
+  },
+});
+
+const socket = defineJSONRPCEndpoint(
+  {
+    methods: {
+      ping,
+      connection: { handler: (_call, peer) => peer.id },
+    },
+    onError({ method, source }, peer) {
+      console.error(peer.id, method, source);
+    },
+  },
+  { transport: "websocket", maxBatchSize: 10 },
+);
+
+export const app = new H3().post("/rpc", http).get("/ws", socket);
+export type Methods = InferJSONRPCMethods<typeof http>;
+export type SocketMethods = InferJSONRPCMethods<typeof socket>;
+// Methods["issues.url"] is { params: { id: string }, result: string }
+```
+
+Send `{ "jsonrpc": "2.0", "id": 1, "method": "issues.url", "params": { "id": "007" } }` to `/rpc`. The handler receives `7` and returns a `URL`. The result schema produces the string the client receives. Import `Methods` as a type in your own client. `InferJSONRPCMethods` also accepts the original method map.
+
+### Calls and middleware
+
+`handler(call, context)` and `middleware(call, context, next)` receive the HTTP `H3Event` or the `WebSocketPeer`. Omit the context argument in a reusable handler that needs neither. Annotate it to restrict a reusable method to one transport.
+
+1. `options.middleware` runs on the h3 route, once per HTTP request or WebSocket upgrade. Authenticate here or in `options.hooks.upgrade` for WebSocket.
+2. Each call supplies `method`, optional `id` and `params`. Without a schema, `params` is an object, an array or `undefined` when omitted. `validate.params` replaces that value with its output. Invalid params stop the call before RPC middleware.
+3. `definition.middleware` runs before the selected method's `middleware` and `handler`. Narrow `call.method` to read that method's params. Return `undefined` to continue or reuse the result of `await next()`. Any other return, even `false`, `0` or `null`, replaces the result.
+4. `validate.result` runs once on the final success. The handler returns the schema's input. Without a result schema the client type follows the handler's return, so middleware replacements must match it. Both schemas are optional.
+
+A successful `undefined` becomes `null`. Each reply uses native JSON serialization. A `Date` becomes a string. A cycle, `bigint` or omitted `result` fails only that call.
+
+### Errors and notifications
+
+Return `new JSONRPCError({ code, message, data })` for middleware to see via `await next()`. Throw it for middleware to catch. Both skip success validation and send the same error if not handled. Choose an integer outside `-32768` to `-32000`. Only `code`, `message` and optional `data` are public. Plain objects with these fields are successful results. Clients can narrow `JSONRPCErrorObject.data` by code.
+
+Params issues produce `-32602`. Result issues, unexpected exceptions (including thrown `HTTPError`s) and serialization failures produce `-32603`. The endpoint awaits `onError(failure, context)` privately. Reporting errors don't replace replies. Check `failure.kind` for `issues`, `exception`, `application` or `protocol`. Issues and causes can contain secrets. A parse failure has no method.
+
+Only an omitted `id` makes a notification. `0`, `""` and `null` require replies. After processing notifications, including failures, the endpoint sends no JSON-RPC response for them. If no replies remain, HTTP returns `204` and WebSocket sends nothing.
+
+### Transports and batches
+
+HTTP requires POST and `application/json`, `application/json-rpc` or a `+json` media type. For WebSockets, enable upgrades on the server and install h3's optional `crossws` peer for types. `options.hooks` accepts h3's WebSocket hooks except `message`.
+
+Both transports check `Origin` when present. `options.allowedOrigins` replaces the same-origin default with an origin, a list of origins or regular expressions, a predicate or `"*"`. Use explicit public origins behind a TLS-terminating proxy. This check doesn't configure CORS or authenticate callers.
+
+Batch entries run concurrently on one event or peer. Keep state local to each call. **There is no default batch limit.** Set `options.maxBatchSize` to bound calls per message, including notifications. `0` disables arrays (`-32005`), `1` accepts singleton batches and `Infinity` removes the limit. Set transport byte limits separately.
+
+An oversized batch runs no methods and gets one `-32010` error with `data: { limit }`. Both batch refusals use `id: null` and leave the socket open. Notification-only batches stay silent. [Clients can't match batch refusals to individual IDs](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md#a-rejected-json-rpc-batch-has-no-id).
 
 ## Typed client
 

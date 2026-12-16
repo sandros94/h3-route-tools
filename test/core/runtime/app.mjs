@@ -6,6 +6,7 @@ import { H3, bodyLimit } from "h3";
 import { z } from "zod";
 
 import { defineEndpoint, getEndpointInput } from "../../../dist/core/index.mjs";
+import { defineJSONRPCEndpoint, defineJSONRPCMethod } from "../../../dist/core/json-rpc.mjs";
 
 const Params = z.object({ id: z.coerce.number().int() });
 const Query = z.object({
@@ -22,6 +23,20 @@ const Event = z.object({ type: z.string(), amount: z.number() });
 const Item = z.object({ id: z.number().max(10), title: z.string() });
 
 export const app = new H3()
+  .post(
+    "/rpc",
+    defineJSONRPCEndpoint({
+      methods: {
+        lookup: defineJSONRPCMethod({
+          validate: {
+            params: Params,
+            result: Item.transform(({ id, title }) => [id, title]),
+          },
+          handler: async ({ params }) => ({ id: params.id, title: "Issue" }),
+        }),
+      },
+    }),
+  )
   .get(
     "/issues/:id",
     defineEndpoint({
