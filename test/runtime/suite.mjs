@@ -48,14 +48,12 @@ export const cases = {
       assertEqual([response.status, await response.text()], [200, ""]);
     },
   ],
-  "json OUTPUT, raw text, readBody untransformed": [
+  "validated JSON is shared with getEndpointInput": [
     "/issues",
     createJSONInit(rawIssue),
     async (response, assertEqual) => {
       assertEqual(await response.json(), {
         dueIsDate: true,
-        text: rawIssue,
-        readBody: { title: "caffè ☕", due: "2026-03-01" },
         again: "caffè ☕",
         request: true,
         method: "POST",
@@ -83,7 +81,7 @@ export const cases = {
     async (response, assertEqual) =>
       assertEqual([response.status, response.headers.get("allow")], [405, "POST"]),
   ],
-  "multipart validated, FormData returned": [
+  "multipart validated with repeated fields and a file": [
     "/uploads",
     createFormInit(["x", "y"]),
     async (response, assertEqual) => {
@@ -114,16 +112,16 @@ export const cases = {
       });
     },
   ],
-  "clone is validated like the request": [
+  "native clone and original both bypass validation": [
     "/clone",
     createJSONInit(rawIssue),
     async (response, assertEqual) =>
-      assertEqual(await response.json(), { dueIsDate: true, text: rawIssue }),
+      assertEqual(await response.json(), { dueIsDate: false, text: rawIssue }),
   ],
-  "invalid body read from a clone is a 400": [
+  "native clone reads invalid input": [
     "/clone",
     createJSONInit({ title: "" }),
-    async (response, assertEqual) => assertEqual(response.status, 400),
+    async (response, assertEqual) => assertEqual(response.status, 200),
   ],
   "arrayBuffer is raw and unvalidated": [
     "/raw",

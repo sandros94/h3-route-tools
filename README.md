@@ -81,7 +81,7 @@ export const endpoints = defineEndpoints({
         response: { 201: Issue },
       },
       handler: async (event) => {
-        const { title } = await event.req.json();
+        const { title } = await event.validated.body();
 
         const issue: Issue = { id: issues.length + 1, title, status: "open" };
         issues.push(issue);
@@ -105,8 +105,8 @@ serve(app, { port: 3000 });
 
 Each method of the endpoint has its own schemas under `validate` and its own `handler`:
 
-- `query` and `body` check the request. A request they refuse gets a `400` listing the issues, and the handler never runs for it.
-- The handler reads what the schemas returned: `getEndpointInput(event).query` for the query, `event.req.json()` for the JSON body. The `title` it gets is already trimmed.
+- A failed query check answers `400` before the handler runs. A failed body check answers `400` when the handler calls `await event.validated.body()`.
+- The handler reads the query from `getEndpointInput(event).query` and gets an already trimmed `title` from the body reader.
 - `response` checks what the handler returns, for each status. A value the schema refuses answers `500`, and the issues stay on the server.
 
 `defineEndpoints` maps each path to its endpoint, and `register` adds them all to the app.
@@ -209,16 +209,17 @@ A schema's _input_ is the value it accepts, and its _output_ the value it return
 
 ### Validate the params, query and headers
 
-`validate.params`, `query` and `headers` run before the handler. `getEndpointInput(event)` returns their outputs in one call, next to a `body()` reader, and `event.context.validated` holds the same values for advanced uses. `validate.headers` declares lowercase header names, such as `"x-signature"`.
+`validate.params`, `query` and `headers` run before endpoint middleware and the handler. Read their outputs on `event.validated`. Only the parts you declare are present. `validate.headers` takes lowercase header names, such as `"x-signature"`.
+
+`getEndpointInput(event)` combines these outputs with h3's values for parts without a schema. `decodeParams: true` decodes params once for the schema or the helper. The router's `event.context.params`, URL and request headers keep their original values.
+
+Migrating from `0.3`? Replace `event.context.validated` with `event.validated`. For reusable callbacks, `ValidatedEvent<{ params: { id: number } }>` describes the output they need. `ValidatedOutput<typeof validate>` derives the output from schemas.
 
 ### Read the request body
 
-`validate.body` runs when the handler reads the body, through either of two readers:
+Call `await event.validated.body()` for the output of the matched schema. With a body schema, `getEndpointInput(event).body()` is the same reader. Destructuring `const { body } = event.validated` reads nothing. The first call reads the current request. Middleware and the handler share one promise, even on failure. If nobody calls it, the body isn't validated.
 
-- `event.req.json()`, `text()` and `formData()` resolve to the output of a JSON, text or form body schema, typed as declared. They suit a handler that needs only the body.
-- `await getEndpointInput(event).body()` resolves to the output of the schema the request's media type matched, whatever its shape. It suits a handler that reads other parts too, or a body declared under several media types.
-
-A text or form output that isn't a string or form fields answers `500`. h3's `readBody` reads through the request as well, while Nuxt's auto-imported body readers skip the validation (see [why](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md#a-validated-body-is-read-through-the-request)).
+**Migrating from `0.3`:** replace `event.req.json()`, `text()`, `formData()` and `readBody(event)` with `await event.validated.body()` wherever you rely on validation. Native readers bypass the endpoint schema and consume the stream. Reading the request first can leave nothing for validation. Without a body schema, the helper's `body()` uses h3's `readBody(event)`.
 
 A bare schema means `application/json`. A map declares one schema per media type:
 
@@ -233,6 +234,29 @@ body: {
 A key is a lowercase media type without parameters, or a range: `text/*` or `*/*`. A `*` anywhere else is part of the media type, as h3 matches it, so `application/*+json` takes only a request sent as `application/*+json`.
 
 An endpoint answering only GET or HEAD declares no body, raw or validated, since Fetch sends none with them.
+
+To verify a webhook before parsing its JSON, give that media type a parser:
+
+```ts
+import type { BodyParser } from "h3-route-tools";
+
+const parseWebhook: BodyParser = async (req, event) => {
+  const bytes = await req.arrayBuffer();
+  await verifySignature(bytes, req.headers.get("x-signature"), event);
+  return JSON.parse(new TextDecoder().decode(bytes));
+};
+
+const webhook = defineEndpoint({
+  method: "POST",
+  validate: { body: { "application/json": { schema: Webhook, parse: parseWebhook } } },
+
+  handler: async (event) => processWebhook(await event.validated.body()),
+});
+```
+
+`parse(req, event)` receives the native request and the original h3 event, without `validated`. The endpoint neither buffers nor clones the request for you. The parser can read a stream instead. Its return value always goes through the schema. `BodyParser` returns `unknown` by default. Use `BodyParser<z.input<typeof Webhook>>` to check a parser's return type too.
+
+The client and OpenAPI use the schema's input. A parser doesn't teach the client how to serialize a custom format. Describe what callers send, not an intermediate value only the server sees.
 
 ### Validate the response
 
@@ -348,7 +372,7 @@ const imports = defineEndpoint({
   handler: async (event) =>
     event.req.headers.get("content-type") === "application/octet-stream"
       ? importBytes(await event.req.bytes())
-      : importFrom(await event.req.json()),
+      : importFrom(await event.validated.body()),
 });
 ```
 
@@ -357,27 +381,30 @@ const imports = defineEndpoint({
 A request that doesn't match its endpoint gets:
 
 - `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues` (`ValidationErrorWire`), and when the body can't be read as its media type, without `data` (`InvalidBodyErrorWire`).
-- The error `validate.onError` returns, instead of a failed schema's `400`. Declare its status under `validate.response` to type it in the client and document it.
-- `415` for a body media type the endpoint doesn't declare, or a body without `content-type`.
+- `validate.onError({ source, issues })` can return an `HTTPError` or choose `status`, `statusText`, `message`, `headers`, `data` and top-level `body` fields. `source` names the failed request part. `_source` is deprecated. Declare a custom status under `validate.response` to type it in the client and document it.
+- `415` for an undeclared body media type or an announced body without `content-type`. The validated reader also rejects [unannounced bytes](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md#native-readers-bypass-validation).
 - `422` for a `content-type` that isn't a media type, such as `json`.
 - `405` with an `Allow` header for a method the endpoint doesn't declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas refuse, or a plain value for a status without a body schema. The issues stay on the server.
+
+A parser, schema or validation hook that throws an `HTTPError` keeps that error. Other exceptions from them become unhandled `500` errors. `validate.onError` runs only for issues a request schema reports, not exceptions. Issues can contain input values. Return only the details you want to share.
 
 ### Check access before validation
 
 An endpoint answers a request in this order:
 
-1. `middleware`, outermost first: the record's, then the endpoint's.
-2. The method (`405`), then the method's own `middleware`.
-3. The body's media type (`415`, or `422` when it isn't one).
-4. `validate.params`, `query` and `headers` (`400`).
-5. The handler. The body is validated when the handler reads it, so `body()` rejects in a middleware of an endpoint with a body schema.
-6. `validate.response` (`500`).
+1. The method (`405`) and the body's media type (`415` or `422`).
+2. `validate.params`, `query` and `headers` (`400`).
+3. Endpoint middleware, outermost record first, then the endpoint's, then the selected method's.
+4. The handler.
+5. `validate.response` (`500`).
 
-Put a check that must come before your schemas, such as a signed-in session, in `middleware`. A guest then gets `401` instead of `400` or `415`, and your schemas never run for them, database lookups in async checks included. h3's `onRequest` turns the check into a middleware:
+Middleware can now authorize with `event.validated.params.id`. It shares the handler's lazy `body()` reader. Shared middleware sees a union of the operations it serves. Check `"body" in event.validated` when only some methods declare one.
+
+To authenticate before any of these checks, register middleware on the h3 app. A guest then gets `401` before `400` or `415`:
 
 ```ts
-import { HTTPError, onRequest, useSession } from "h3";
+import { H3, HTTPError, onRequest, useSession } from "h3";
 import type { H3Event } from "h3";
 
 const signedIn = onRequest(async (event) => {
@@ -390,14 +417,14 @@ const issues = defineEndpoint({
   method: "POST",
   validate: { body: z.object({ title: z.string().min(1) }) },
 
-  middleware: [signedIn],
-
   handler: async (event) => {
     const { data } = await useUserSession(event);
 
-    return createIssue(data.userId!, await event.req.json());
+    return createIssue(data.userId!, await event.validated.body());
   },
 });
+
+const app = new H3().use("/issues", signedIn).post("/issues", issues);
 
 function useUserSession(event: H3Event) {
   return useSession<{ userId?: number }>(event, { password: process.env.SESSION_PASSWORD! });
@@ -406,7 +433,7 @@ function useUserSession(event: H3Event) {
 
 - A middleware throws to refuse the request, and returns nothing to let it through. One that returns a value answers with it instead of the endpoint, unvalidated. `onRequest` ignores what its function returns, so a check written with it never answers by mistake.
 - h3 unseals a session once per request: the handler's `useUserSession` reuses the session the middleware read.
-- `defineEndpoints(record, { middleware: [signedIn] })` checks every endpoint of the record.
+- `defineEndpoints(record, { middleware: [signedIn] })` checks every endpoint of the record **after** non-body validation.
 
 ## Typed client
 
@@ -644,7 +671,7 @@ export default defineEndpoint({
 });
 ```
 
-To answer `401` before an endpoint validates its input, wrap a check such as nuxt-auth-utils' `requireUserSession` in an `onRequest` middleware (see [Check access before validation](#check-access-before-validation)).
+To answer `401` before an endpoint validates its input, call nuxt-auth-utils' `requireUserSession` in nitro middleware, not endpoint middleware (see [Check access before validation](#check-access-before-validation)).
 
 ### Call endpoints from the app
 

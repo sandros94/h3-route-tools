@@ -900,7 +900,17 @@ describe("generateOpenAPIDocument", () => {
     it("documents each media type in the input direction, required", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
-        validate: { body: { "application/json": Title, "multipart/form-data": Title } },
+        validate: {
+          body: {
+            "application/json": {
+              schema: Title,
+              parse: () => {
+                throw new Error("must not run while documenting");
+              },
+            },
+            "multipart/form-data": Title,
+          },
+        },
 
         handler: () => null,
       });
@@ -1006,7 +1016,7 @@ describe("generateOpenAPIDocument", () => {
           method: "POST",
           validate: { body: schema },
 
-          handler: async (event) => (await event.req.json()) ?? null,
+          handler: async (event) => (await event.validated.body()) ?? null,
         });
 
         const { requestBody } = await generateRequestBody({ body: schema });
@@ -1021,7 +1031,7 @@ describe("generateOpenAPIDocument", () => {
         method: "POST",
         validate: { body: Title },
 
-        handler: async (event) => event.req.json(),
+        handler: async (event) => event.validated.body(),
       });
 
       const { requestBody } = await generateRequestBody({ body: Title });
@@ -1835,7 +1845,7 @@ describe("generateOpenAPIDocument", () => {
       method: "POST",
       validate: { query: z.object({ dry: z.string().optional() }), body: Title, response: Issue },
 
-      handler: async (event) => ({ id: 1, ...(await event.req.json()) }),
+      handler: async (event) => ({ id: 1, ...(await event.validated.body()) }),
     });
 
     it("documents the 400, 415, 422 and 500 h3 answers with, under shared components", async () => {
@@ -1863,7 +1873,7 @@ describe("generateOpenAPIDocument", () => {
         validate: { query: z.object({ q: z.string() }), response: { 400: Rejected, 500: Failure } },
 
         handler: (event) => {
-          if (event.context.validated.query.q === "") {
+          if (event.validated.query.q === "") {
             event.res.status = 400;
             return { reason: "empty query" };
           }
@@ -1877,7 +1887,7 @@ describe("generateOpenAPIDocument", () => {
         validate: { body: Title, response: { 400: Rejected }, onError: () => ({ status: 422 }) },
 
         handler: async (event) => {
-          await event.req.json();
+          await event.validated.body();
           event.res.status = 400;
           return { reason: "duplicate title" };
         },
@@ -2021,7 +2031,7 @@ describe("generateOpenAPIDocument", () => {
         },
         validate: { body: Title.meta({ openapiRef: "Title" }), response: Issue },
 
-        handler: async (event) => ({ id: 1, ...(await event.req.json()) }),
+        handler: async (event) => ({ id: 1, ...(await event.validated.body()) }),
       });
 
       const { document } = await generate([{ route: "/issues", handler: endpoint }], {
@@ -2050,7 +2060,7 @@ describe("generateOpenAPIDocument", () => {
 
         handler: async (event) => {
           event.res.status = 201;
-          return { id: 1, ...(await event.req.json()) };
+          return { id: 1, ...(await event.validated.body()) };
         },
       });
 
@@ -2632,7 +2642,10 @@ describe("generateOpenAPIDocument", () => {
         method: "POST",
         validate: { body: z.object({ author: User, reviewer: User }), response: Node },
 
-        handler: async (event) => ({ name: (await event.req.json()).author.id, children: [] }),
+        handler: async (event) => ({
+          name: (await event.validated.body()).author.id,
+          children: [],
+        }),
       });
 
       const keyed = {
@@ -3459,7 +3472,7 @@ describe("generateOpenAPIDocument", () => {
           method: "POST",
           validate: { body: ArkUser, response: ArkUser },
 
-          handler: async (event) => event.req.json(),
+          handler: async (event) => event.validated.body(),
         });
         const point = {
           openapiRef: "Point",
@@ -3516,7 +3529,7 @@ describe("generateOpenAPIDocument", () => {
           method: "POST",
           validate: { body: Page, response: Users },
 
-          handler: async (event) => (await event.req.json()).users,
+          handler: async (event) => (await event.validated.body()).users,
         });
 
         const { document, diagnostics } = await generate([
@@ -4020,7 +4033,7 @@ function definePost(body: StandardSchemaV1) {
     validate: { body },
 
     handler: async (event) => {
-      await event.req.json();
+      await event.validated.body();
       return null;
     },
   });

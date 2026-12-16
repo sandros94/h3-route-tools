@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { FetchError } from "ofetch";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
@@ -11,8 +13,20 @@ type Note = { id: number; title: string };
 describe("routeTools", () => {
   describe("a built app, called by createEndpointFetch", async () => {
     vi.stubEnv("NITRO_ADMIN_TOKEN", ADMIN_TOKEN);
-    const app = await buildFixture();
+    const app = await buildFixture({
+      handlers: [
+        {
+          route: "/subrequest",
+          handler: fileURLToPath(new URL("./lib/subrequest.ts", import.meta.url)),
+        },
+      ],
+    });
     const $fetch = createEndpointFetch({ fetch: app.fetch, baseURL: "http://localhost", retry: 0 });
+
+    it("keeps parent validation out of a nitro subrequest's inherited context", async () => {
+      const response = await app.fetch("/subrequest?scope=parent");
+      expect(await response.json()).toEqual(["parent", "child"]);
+    });
 
     it("serves the endpoints of its route files", async () => {
       const notes = await $fetch("/notes");

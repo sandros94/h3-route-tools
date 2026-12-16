@@ -105,7 +105,7 @@ const issue = defineEndpoint({
   validate: { params: z.object({ id: z.string(), number: z.coerce.number() }), response: Issue },
 
   handler: (event) => ({
-    id: event.context.validated.params.number,
+    id: event.validated.params.number,
     title: "Bug",
     createdAt: new Date(0),
   }),
@@ -436,7 +436,7 @@ describe("ToFetchdts", () => {
       },
 
       handler: (event) => {
-        const { to } = event.context.validated.query;
+        const { to } = event.validated.query;
         if (to === "away") return redirect("/item");
         if (to !== "missing") return { id: 1 };
 

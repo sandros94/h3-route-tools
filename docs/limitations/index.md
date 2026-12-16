@@ -61,7 +61,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
   - [Media type keys are lowercase](#media-type-keys-are-lowercase)
   - [Errors are the platform's](#errors-are-the-platforms)
-  - [A validated body is read through the request](#a-validated-body-is-read-through-the-request)
+  - [Native readers bypass validation](#native-readers-bypass-validation)
   - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
   - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
   - [The JIT document imports every handler](#the-jit-document-imports-every-handler)
@@ -117,11 +117,13 @@ The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and
 
 - **Instead:** tell a failed request apart with `instanceof FetchError` (ofetch) or `HTTPError.isError` (h3).
 
-### A validated body is read through the request
+### Native readers bypass validation
 
-An endpoint validates its body when the handler reads it with `getEndpointInput(event).body()` or through the request: `event.req.json()`, `text()` or `formData()`, or h3's `readBody`, which reads `event.req`. A reader that takes the raw bytes gets them unvalidated: `event.req.arrayBuffer()`, `bytes()` and `blob()`, and Nuxt's auto-imported `readBody`, `readRawBody`, `readFormData`, `readMultipartFormData` and `readValidatedBody`, which read a clone of the request as bytes.
+Neither `event.req` nor h3's or Nuxt's body readers run the endpoint's parser or schema. A native read can consume the stream before the validated reader gets to it. Cloning a large upload can buffer the entire body for the slower reader.
 
-- **Instead:** read the body with `event.req.json()`, `text()` or `formData()`, or with `getEndpointInput(event).body()` next to the params, query and headers.
+Without `Content-Type`, a nonzero `Content-Length` or a `Transfer-Encoding` gets a `415` before endpoint middleware runs. With neither header the stream might be empty. The validated reader rejects the first bytes with `415`, or validates `undefined` if the stream ends empty. Native readers don't check those bytes.
+
+- **Instead:** use `await event.validated.body()` in endpoint middleware or the handler. To verify the original bytes, supply a `parse(req, event)` alongside the schema. For a raw upload that always requires a media type, require the header before consuming the stream.
 
 ### Defaults that change what a call resolves to
 

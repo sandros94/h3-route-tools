@@ -16,7 +16,7 @@ export default defineEndpoint({
   },
 
   handler: async (event) => {
-    const { username, password } = await event.req.json();
+    const { username, password } = await event.validated.body();
 
     const user = await tryAddUser(username, await hashPassword(password));
     if (!user) throw HTTPError.status(409, "Conflict", { message: `${username} is taken` });

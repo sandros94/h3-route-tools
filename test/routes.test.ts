@@ -23,12 +23,12 @@ const ServedIssue = z.object({ id: z.number(), title: z.string() });
 const projectIssues = defineEndpoint({
   validate: { params: z.object({ project: z.string() }) },
 
-  get: { handler: (event) => [{ id: 1, title: event.context.validated.params.project }] },
+  get: { handler: (event) => [{ id: 1, title: event.validated.params.project }] },
   post: {
     validate: { body: z.object({ title: z.string() }), response: { 201: ServedIssue } },
     handler: async (event) => {
       event.res.status = 201;
-      return { id: 2, title: (await event.req.json()).title };
+      return { id: 2, title: (await event.validated.body()).title };
     },
   },
 });
@@ -96,17 +96,17 @@ describe("defineEndpoints", () => {
           .strict(),
       },
 
-      handler: (event) => event.context.validated.params,
+      handler: (event) => event.validated.params,
     });
     const numbered = defineEndpoint({
       validate: { params: z.object({ 0: z.string() }).strict() },
 
-      handler: (event) => event.context.validated.params,
+      handler: (event) => event.validated.params,
     });
     const maybeTenant = defineEndpoint({
       validate: { params: z.object({ tenant: z.string().optional(), id: z.string() }) },
 
-      handler: (event) => event.context.validated.params,
+      handler: (event) => event.validated.params,
     });
 
     const app = new H3().register(
@@ -123,7 +123,7 @@ describe("defineEndpoints", () => {
     const coerced = defineEndpoint({
       validate: { params: z.object({ id: z.coerce.number() }) },
 
-      handler: (event) => event.context.validated.params,
+      handler: (event) => event.validated.params,
     });
     const numeric = defineEndpoint({
       validate: { params: z.object({ id: z.number() }) },
@@ -244,7 +244,7 @@ describe("defineEndpoints", () => {
     const byTenant = defineEndpoint({
       validate: { params: z.object({ tenant: z.string(), id: z.string() }).strict() },
 
-      handler: (event) => event.context.validated.params,
+      handler: (event) => event.validated.params,
     });
     const tenant = defineEndpoints({ "/x/:id": byTenant });
     const app = defineEndpoints({ "/p/:tenant": tenant });
@@ -286,12 +286,12 @@ describe("defineEndpoints", () => {
         "/projects/:project/issues": defineEndpoint({
           validate: { params: z.object({ project: z.string() }) },
 
-          get: { handler: (event) => [event.context.validated.params.project] },
+          get: { handler: (event) => [event.validated.params.project] },
           post: {
             validate: { body: z.object({ title: z.string() }), response: { 201: ServedIssue } },
             handler: async (event) => {
               event.res.status = 201;
-              return { id: 2, title: (await event.req.json()).title };
+              return { id: 2, title: (await event.validated.body()).title };
             },
           },
         }),
@@ -299,7 +299,7 @@ describe("defineEndpoints", () => {
           method: "QUERY",
           validate: { body: z.object({ q: z.string() }) },
 
-          handler: async (event) => [(await event.req.json()).q],
+          handler: async (event) => [(await event.validated.body()).q],
         }),
         "/composed": defineEndpoint({
           validate: { query: Limit, response: { 404: NotFound } },
@@ -307,7 +307,7 @@ describe("defineEndpoints", () => {
           get: {
             handler: (event) => {
               event.res.status = 404;
-              return { message: `limit ${event.context.validated.query.limit}` };
+              return { message: `limit ${event.validated.query.limit}` };
             },
           },
           delete: { handler: () => new Response(null, { status: 204 }) },
@@ -493,7 +493,7 @@ function createNameEndpoint(options: { decodeParams?: boolean } = {}) {
     ...options,
     validate: { params: z.object({ name: z.string() }) },
 
-    handler: (event) => event.context.validated.params,
+    handler: (event) => event.validated.params,
   });
 }
 

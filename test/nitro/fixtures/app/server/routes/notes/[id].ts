@@ -10,7 +10,7 @@ export default defineEndpoint({
     openapi: { operationId: "getNote" },
     validate: { response: { 200: Note, 404: v.object({ message: v.string() }) } },
     handler: (event) => {
-      const note = notes.find(({ id }) => id === event.context.validated.params.id);
+      const note = notes.find(({ id }) => id === event.validated.params.id);
       if (note) return note;
 
       event.res.status = 404;
@@ -22,8 +22,8 @@ export default defineEndpoint({
     openapi: { operationId: "updateNote" },
     validate: { body: NewNote, response: Note },
     handler: async (event) => ({
-      id: event.context.validated.params.id,
-      title: (await event.req.json()).title,
+      id: event.validated.params.id,
+      title: (await event.validated.body()).title,
     }),
   },
 });

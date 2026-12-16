@@ -21,7 +21,7 @@ describe("ERROR_SCHEMAS", () => {
     validate: { body: z.object({ tags: z.array(z.object({ name: z.string() })) }) },
 
     handler: async (event) => {
-      const { tags } = await event.req.json();
+      const { tags } = await event.validated.body();
       if (tags.length === 0) throw new Error("no tags");
       return tags;
     },
@@ -30,7 +30,7 @@ describe("ERROR_SCHEMAS", () => {
     method: "POST",
     validate: { body: v.object({ tags: v.array(v.object({ name: v.string() })) }) },
 
-    handler: async (event) => (await event.req.json()).tags,
+    handler: async (event) => (await event.validated.body()).tags,
   });
 
   it("describes the error bodies h3 answers", async () => {

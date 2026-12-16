@@ -7,6 +7,8 @@ import { withoutUndefined } from "./_internal/object.ts";
 import { REFUSALS } from "./_internal/refusals.ts";
 import type {
   AnyEndpoint,
+  BodyDescriptor,
+  BodyParser,
   EndpointDefinition,
   EndpointRaw,
   MethodEndpointDefinition,
@@ -69,6 +71,7 @@ const isSharedValidateKey = createKeyPredicate<SharedValidate>({
   response: true,
   onError: true,
 });
+const isBodyKey = createKeyPredicate<BodyDescriptor>({ schema: true, parse: true });
 const isResponseKey = createKeyPredicate<ResponseDescriptor>({ headers: true, body: true });
 const isRawKey = createKeyPredicate<EndpointRaw>({ body: true, response: true });
 const isFixedOperationField = createKeyPredicate<OperationObject>({
@@ -113,6 +116,7 @@ export function getEndpointDefinition(handler: unknown): EndpointDefinition | un
     ENDPOINT_KEY
   ];
 
+  // SAFETY: the versioned marker identifies the normalized definition across package copies.
   return definition?.version === VERSION
     ? (definition as unknown as EndpointDefinition)
     : undefined;
@@ -135,7 +139,7 @@ export function isOperationField(key: string): boolean {
  * @example
  * const definition = parseEndpointDefinition({ method: "GET", handler: () => "ok" });
  */
-export function parseEndpointDefinition(input: object): EndpointDefinition {
+export function parseEndpointDefinition(input: unknown): EndpointDefinition {
   const def = requireObject(input, { at: "" });
 
   if (def.handler !== undefined) {
@@ -311,6 +315,7 @@ function parseOperation(
     parseOptionalSchema(validate.query, { at: `${validateAt}query.` }) ?? topLevel.query;
   const headers =
     parseOptionalSchema(validate.headers, { at: `${validateAt}headers.` }) ?? topLevel.headers;
+  const parsers: Record<string, BodyParser> = {};
   const body =
     validate.body === undefined
       ? undefined
@@ -321,7 +326,17 @@ function parseOperation(
             isKnownKey: isMediaTypeKey,
             reason: REFUSALS.mediaType,
             explain: explainMediaTypeKey,
-            parseEntry: requireSchema,
+            parseEntry(entry, { at, key }) {
+              if (isSchema(entry)) return entry;
+              const descriptor = requireObject(entry, { at });
+              assertKnownKeys(descriptor, { at, isKnownKey: isBodyKey, reason: REFUSALS.bodyKey });
+              const schema = requireSchema(descriptor.schema, { at: `${at}schema.` });
+              const { parse } = descriptor;
+              if (typeof parse !== "function")
+                refuse({ at: `${at}parse.`, reason: "is not a function" });
+              parsers[key] = parse as BodyParser;
+              return schema;
+            },
           });
 
   const own = parseResponses(validate.response, { at: `${validateAt}response.` });
@@ -367,6 +382,7 @@ function parseOperation(
       query,
       headers,
       body,
+      bodyParsers: Object.keys(parsers).length ? Object.freeze(parsers) : undefined,
       response: mergeStatuses(topLevel.responses.response, own.response),
       responseHeaders: mergeStatuses(topLevel.responses.responseHeaders, own.responseHeaders),
       raw,
@@ -453,7 +469,9 @@ function parseRecord<T>(
   {
     parseEntry,
     ...check
-  }: KnownKeysOptions & { parseEntry: (entry: unknown, options: ParseOptions) => T },
+  }: KnownKeysOptions & {
+    parseEntry: (entry: unknown, options: ParseOptions & { key: string }) => T;
+  },
 ): Readonly<Record<string, T>> {
   const record = requireObject(value, { at: check.at });
   assertKnownKeys(record, check);
@@ -461,7 +479,7 @@ function parseRecord<T>(
     Object.fromEntries(
       toDefinedEntries(record).map(([key, entry]) => [
         key,
-        parseEntry(entry, { at: `${check.at}${key}.` }),
+        parseEntry(entry, { at: `${check.at}${key}.`, key }),
       ]),
     ),
   );

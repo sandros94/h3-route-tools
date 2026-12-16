@@ -29,6 +29,6 @@ function createOperation(parts: Partial<OperationDefinition>): OperationDefiniti
 }
 
 function callGetHandler(operation: OperationDefinition, url: string) {
-  const handleGet = createOperationHandler(operation, { method: ["GET"], middleware: [] });
+  const handleGet = createOperationHandler(operation, { middleware: [] });
   return handleGet(new H3Event(new Request(url)));
 }

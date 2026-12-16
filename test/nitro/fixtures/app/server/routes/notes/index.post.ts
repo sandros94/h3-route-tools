@@ -7,7 +7,7 @@ export default defineEndpoint({
   validate: { body: NewNote, response: { 201: Note } },
 
   handler: async (event) => {
-    const { title } = await event.req.json();
+    const { title } = await event.validated.body();
 
     event.res.status = 201;
 

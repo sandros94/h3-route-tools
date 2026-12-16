@@ -13,6 +13,7 @@ export const REFUSALS = {
   validateKey: "is not a validate key",
   sharedValidateKey: "is not a shared validate key",
   rawKey: "is not a raw key",
+  bodyKey: "is not a body descriptor key",
   responseKey: "is not a response key",
   statusCode: "is not a status code",
   emptyDescriptor: "declares neither headers nor body",

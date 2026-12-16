@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { APIError } from "../../utils/errors.ts";
 import { requireOwnLink } from "../../utils/links.ts";
-import { requireUserSession, signedIn } from "../../utils/session.ts";
+import { requireUserSession } from "../../utils/session.ts";
 
 /** One click of the report. */
 const Click = z.object({
@@ -30,8 +30,6 @@ export default defineEndpoint({
   raw: {
     response: { 200: { "application/x-ndjson": z.toJSONSchema(Click, { io: "output" }) } },
   },
-
-  middleware: [signedIn],
 
   handler: async (event) => {
     const { user } = await requireUserSession(event);

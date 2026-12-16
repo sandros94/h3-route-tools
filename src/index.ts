@@ -8,6 +8,8 @@ export { getEndpointDefinition } from "./definition.ts";
 export { defineEndpoint, getEndpointInput } from "./endpoint.ts";
 export type {
   AnyEndpoint,
+  BodyDescriptor,
+  BodyParser,
   Endpoint,
   EndpointClientRequest,
   EndpointDefinition,
@@ -16,7 +18,7 @@ export type {
   EndpointInput,
   EndpointMethod,
   EndpointRaw,
-  EndpointRequest,
+  EndpointMiddleware,
   EndpointResponse,
   EndpointTypes,
   EndpointValidate,
@@ -43,7 +45,9 @@ export type {
   SingleEndpointDef,
   StatusResponses,
   StatusSchemas,
+  ValidatedEvent,
   ValidatedInput,
+  ValidatedOutput,
   ValidationErrorHook,
 } from "./endpoint.ts";
 export { defineEndpoints } from "./routes.ts";

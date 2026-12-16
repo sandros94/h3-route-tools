@@ -1,11 +1,17 @@
 import type { H3, H3Plugin, HTTPMethod, Middleware } from "h3";
 import type { InferRouteParams } from "rou3";
 
+import { createEndpointHandler } from "./_internal/dispatch.ts";
 import { resolveRecordPath, toRecordBase } from "./_internal/record-path.ts";
-import { toOperationsMeta } from "./_internal/route-meta.ts";
 import type { Flat, UnionToIntersection } from "./_internal/types.ts";
 import { getEndpointDefinition } from "./definition.ts";
-import type { AnyEndpoint } from "./endpoint.ts";
+import type {
+  AnyEndpoint,
+  EndpointEvent,
+  EndpointMiddleware,
+  EndpointValidate,
+  ValidatedEvent,
+} from "./endpoint.ts";
 import type { ClientInput, ResponseWire } from "./wire.ts";
 
 const ENDPOINTS_KEY = "~endpoints";
@@ -142,11 +148,9 @@ export type EndpointRecord = {
  * @example
  * const options: EndpointsOptions = { middleware: [requireAdmin] };
  */
-export interface EndpointsOptions {
-  /**
-   * Runs before every endpoint of the record checks the method and validates the request, nested records included, outermost first. A middleware that returns a value answers instead of the endpoint, as h3 middleware does, and its value skips the endpoint's `validate.response`.
-   */
-  middleware?: Middleware[];
+export interface EndpointsOptions<TRecord extends EndpointRecord = EndpointRecord> {
+  /** Runs after request validation, outermost record first. Returning a value skips the handler and response validation. */
+  middleware?: EndpointMiddleware<RecordEvent<TRecord>>[];
 }
 
 /**
@@ -257,31 +261,46 @@ export type RecordNeeds<TRecord, TBase extends string = ""> = RoutePath extends 
  */
 export function defineEndpoints<const TRecord extends EndpointRecord>(
   routes: TRecord & RouteIssues<TRecord>,
-  { middleware = [] }: EndpointsOptions = {},
+  { middleware = [] }: EndpointsOptions<NoInfer<TRecord>> = {},
 ): [RecordNeeds<TRecord>] extends [never]
   ? EndpointsPlugin<TRecord>
   : OpenEndpoints<TRecord, RecordNeeds<TRecord>> {
   const definition: EndpointsDefinition<TRecord> = Object.freeze({
     routes: Object.freeze({ ...routes }),
-    middleware: Object.freeze([...middleware]),
+    // Only the matched operation invokes these callbacks, with its own validated event.
+    middleware: Object.freeze([...middleware]) as readonly Middleware[],
   });
 
   const plugin = (app: H3) => {
     for (const route of flattenRoutes(definition, { base: "", middleware: [] })) {
-      app.all(route.path, route.endpoint, {
-        middleware: route.middleware,
-        meta: toOperationsMeta(getEndpointDefinition(route.endpoint)),
-      });
+      const handler = route.middleware.length
+        ? createEndpointHandler(getEndpointDefinition(route.endpoint), {
+            middleware: route.middleware,
+          })
+        : route.endpoint;
+      app.all(route.path, handler);
     }
   };
 
   return Object.defineProperty(plugin, ENDPOINTS_KEY, {
     value: definition,
     enumerable: true,
-  }) as EndpointsPlugin<TRecord> as never;
+  }) as never;
 }
 
 // #region internal
+
+type OperationEvent<T> = T extends { validate: infer V extends EndpointValidate }
+  ? EndpointEvent<V>
+  : never;
+
+type TargetEvent<T> = T extends { readonly "~endpoints": { readonly routes: infer R } }
+  ? RecordEvent<R>
+  : T extends { readonly "~endpoint": { readonly "~types"?: { operations: infer O } } }
+    ? OperationEvent<O[keyof O]>
+    : never;
+
+type RecordEvent<T> = RoutePath extends keyof T ? ValidatedEvent : TargetEvent<T[keyof T]>;
 
 type HandlerWire<THandler> = THandler extends (...args: never[]) => infer R
   ? {

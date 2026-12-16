@@ -51,6 +51,8 @@ import type {
   ClientInput,
   EndpointClientRequest,
   EndpointEvent,
+  EndpointMiddleware,
+  ValidatedEvent,
   EndpointWire,
   InferRoutes,
   ResponseWire,
@@ -201,12 +203,12 @@ describe("defineEndpoint", () => {
   });
 
   describe("middleware", () => {
-    it("runs around the whole operation, before the method gate", async () => {
+    it("runs after the method gate and non-body validation", async () => {
       const calls: string[] = [];
       const seen: unknown[] = [];
-      const outer: Middleware = async (event, next) => {
+      const outer: EndpointMiddleware = async (event, next) => {
         calls.push("outer:in");
-        seen.push(event.context.validated);
+        seen.push(event.validated);
 
         try {
           return await next();
@@ -234,12 +236,53 @@ describe("defineEndpoint", () => {
       await endpoint.fetch(toRequest("/?limit=5"));
 
       expect(calls).toEqual(["outer:in", "inner", "handler", "outer:out"]);
-      expect(seen).toEqual([undefined]);
+      expect(seen).toEqual([{ query: { limit: 5 } }]);
 
       calls.length = 0;
 
       expect((await endpoint.fetch(toRequest("/", { method: "POST" }))).status).toBe(405);
-      expect(calls).toEqual(["outer:in", "inner", "outer:out"]);
+      expect(calls).toEqual([]);
+    });
+
+    it("types reusable middleware by the required outputs and leaves h3 transport unchanged", async () => {
+      const authorize = (event: ValidatedEvent<{ params: { id: number } }>) => {
+        expect(getRouterParam(event, "id")).toBe("7");
+        expect(getQuery(event).limit).toBe("2");
+        expect(event.req.headers.get("x-tenant")).toBe("acme");
+        if (event.validated.params.id !== 7) throw new HTTPError({ status: 403 });
+      };
+      const endpoint = defineEndpoint({
+        validate: { params: Params, query: Query, headers: Headers },
+
+        middleware: [
+          authorize,
+          (event) => {
+            expectTypeOf(event.validated.query.limit).toEqualTypeOf<number>();
+            event.req.headers.set("x-tenant", "updated");
+          },
+        ],
+
+        handler: (event) => [
+          event.validated.headers["x-tenant"],
+          event.req.headers.get("x-tenant"),
+        ],
+      });
+      const response = await fetchApp(new H3().get("/:id", endpoint), "/7?limit=2", {
+        headers: { "x-tenant": "acme" },
+      });
+      expect(await response.json()).toEqual(["ACME", "updated"]);
+      defineEndpoint({
+        validate: { params: z.object({ id: z.string() }) },
+        // @ts-expect-error a string id cannot satisfy authorize
+        middleware: [authorize],
+        handler: () => null,
+      });
+      defineEndpoint({
+        // @ts-expect-error neither method validates params
+        middleware: [authorize],
+        get: { handler: () => null },
+        post: { handler: () => null },
+      });
     });
 
     it("can answer instead of the handler", async () => {
@@ -302,7 +345,7 @@ describe("defineEndpoint", () => {
         method: "POST",
         validate: { body: Body },
 
-        handler: async (event) => (await event.req.json()).title,
+        handler: async (event) => (await event.validated.body()).title,
       });
       const init = toJSONInit(
         { title: "a", due: "2026-01-01" },
@@ -326,8 +369,8 @@ describe("defineEndpoint", () => {
         handler: async (event) => {
           const type = event.req.headers.get("content-type");
           return type === "application/merge-patch+json"
-            ? event.req.json()
-            : { text: await event.req.text(), type };
+            ? event.validated.body()
+            : { text: await event.validated.body(), type };
         },
       });
       const patch = toJSONInit(
@@ -350,7 +393,7 @@ describe("defineEndpoint", () => {
         method: "POST",
         validate: { body: { "application/*+json": z.object({ title: z.string() }) } },
 
-        handler: (event) => event.req.json(),
+        handler: (event) => event.validated.body(),
       });
       const toTypedRequest = (type: string) =>
         toRequest("/", toJSONInit({ title: "a" }, { headers: { "content-type": type } }));
@@ -363,12 +406,12 @@ describe("defineEndpoint", () => {
       );
     });
 
-    it("validates a request without body and content-type as undefined, which json() refuses without a schema", async () => {
+    it("validates a request without body and content-type as undefined", async () => {
       const required = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
-        handler: (event) => event.req.json(),
+        handler: (event) => event.validated.body(),
       });
 
       expect((await required.fetch(toRequest("/", { method: "POST" }))).status).toBe(400);
@@ -377,7 +420,7 @@ describe("defineEndpoint", () => {
         method: "POST",
         validate: { body: z.object({ title: z.string() }).default({ title: "none" }) },
 
-        handler: async (event) => (await event.req.json()).title,
+        handler: async (event) => (await event.validated.body()).title,
       });
 
       expect(await (await optional.fetch(toRequest("/", { method: "POST" }))).text()).toBe("none");
@@ -387,26 +430,15 @@ describe("defineEndpoint", () => {
       );
 
       expect(await announcedEmpty.text()).toBe("none");
-
-      const upload = defineEndpoint({
-        method: "POST",
-        raw: { body: { "application/octet-stream": true } },
-
-        handler: (event) => event.req.json(),
-      });
-      const unvalidated = await upload.fetch(toRequest("/", { method: "POST" }));
-
-      expect(unvalidated.status).toBe(400);
-      expect(await unvalidated.json()).toMatchObject({ message: "Invalid JSON body" });
     });
 
-    it("refuses a body without content-type with 415, announced before the handler runs, else once read", async () => {
+    it("refuses announced bytes without content-type before the handler and unannounced bytes on validated reads", async () => {
       const unannounced = { method: "POST", body: new TextEncoder().encode("{}") };
       const reading = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
-        handler: (event) => event.req.json(),
+        handler: (event) => event.validated.body(),
       });
       const readingBytes = defineEndpoint({
         method: "POST",
@@ -424,8 +456,8 @@ describe("defineEndpoint", () => {
       const response = await reading.fetch(toRequest("/", unannounced));
 
       expect(response.status).toBe(415);
-      expect((await readingBytes.fetch(toRequest("/", unannounced))).status).toBe(415);
-      expect((await upload.fetch(toRequest("/", unannounced))).status).toBe(415);
+      expect(await (await readingBytes.fetch(toRequest("/", unannounced))).text()).toBe("2");
+      expect(await (await upload.fetch(toRequest("/", unannounced))).text()).toBe("2");
       expect(await (await upload.fetch(toRequest("/", { method: "POST" }))).text()).toBe("0");
 
       const handler = vi.fn<() => string>(() => "ok");
@@ -457,7 +489,7 @@ describe("defineEndpoint", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
-    it("streams a body with content-type as it arrives, refusing the first bytes of one without with 415", async () => {
+    it("streams raw bodies without buffering and stops a validated read at the first unannounced bytes", async () => {
       const upload = defineEndpoint({
         method: "POST",
         raw: { body: { "application/octet-stream": true } },
@@ -482,12 +514,17 @@ describe("defineEndpoint", () => {
       const streamed = await upload.fetch(
         openUpload({ "content-type": "application/octet-stream" }),
       );
-      const unannounced = await upload.fetch(openUpload());
+      const checked = defineEndpoint({
+        method: "POST",
+        validate: { body: Body },
+        handler: (event) => event.validated.body(),
+      });
+      const unannounced = await checked.fetch(openUpload());
 
       expect(await streamed.text()).toBe("3");
       expect(unannounced.status).toBe(415);
       expect(await unannounced.json()).toMatchObject({
-        message: "Missing Content-Type. Expected one of: application/octet-stream",
+        message: "Missing Content-Type. Expected one of: application/json",
       });
     });
 
@@ -520,33 +557,21 @@ describe("defineEndpoint", () => {
       expect((await endpoint.fetch(toRequest("/", plainText))).status).toBe(415);
     });
 
-    it("refuses json(), text() and formData() on a raw media type with 415", async () => {
-      const readers = ["json", "text", "formData"] as const;
+    it("keeps native readers available on a raw media type", async () => {
+      const endpoint = defineEndpoint({
+        method: "POST",
+        validate: { body: Body },
+        raw: { body: { "application/octet-stream": true } },
 
-      for (const reader of readers) {
-        const endpoint = defineEndpoint({
-          method: "POST",
-          validate: { body: Body },
-          raw: { body: { "application/octet-stream": true } },
-
-          handler: (event) => event.req[reader](),
-        });
-
-        const response = await endpoint.fetch(
-          toRequest("/", {
-            method: "POST",
-            headers: { "content-type": "application/octet-stream" },
-            body: JSON.stringify({ title: 1, due: "never" }),
-          }),
-        );
-
-        expect(response.status).toBe(415);
-        expect(await response.json()).toMatchObject({
-          statusText: "Unsupported Media Type",
-          message:
-            "Unsupported Content-Type: application/octet-stream. Expected one of: application/json",
-        });
-      }
+        handler: (event) => event.req.json(),
+      });
+      const response = await endpoint.fetch(
+        toRequest(
+          "/",
+          toJSONInit({ raw: true }, { headers: { "content-type": "application/octet-stream" } }),
+        ),
+      );
+      expect(await response.json()).toEqual({ raw: true });
     });
 
     it("leaves requests alone without a body schema", async () => {
@@ -559,18 +584,20 @@ describe("defineEndpoint", () => {
   });
 
   describe("params, query and headers", () => {
-    it("stores each declared part's OUTPUT on context.validated", async () => {
+    it("stores each declared part's OUTPUT on the event, not its context", async () => {
+      let validated: unknown;
       let context: H3Event["context"] | undefined;
       const endpoint = defineEndpoint({
         validate: { params: Params, query: Query, headers: Headers },
 
         handler: (event) => {
-          expectTypeOf(event.context.validated).toEqualTypeOf<{
+          expectTypeOf(event.validated).toEqualTypeOf<{
             params: { id: number };
             query: { limit: number; since?: string | undefined };
             headers: { "x-tenant": string };
           }>();
           context = event.context;
+          validated = event.validated;
           return null;
         },
       });
@@ -578,7 +605,8 @@ describe("defineEndpoint", () => {
 
       await fetchApp(app, "/issues/7?limit=5", { headers: { "X-Tenant": "acme" } });
 
-      expect(context?.validated).toEqual({
+      expect(context?.validated).toBeUndefined();
+      expect(validated).toEqual({
         params: { id: 7 },
         query: { limit: 5 },
         headers: { "x-tenant": "ACME" },
@@ -593,19 +621,19 @@ describe("defineEndpoint", () => {
         validate: { query: Query },
 
         handler: (event) => {
-          expectTypeOf(event.context.validated).toEqualTypeOf<{
+          expectTypeOf(event.validated).toEqualTypeOf<{
             query: { limit: number; since?: string | undefined };
           }>();
-          validated = event.context.validated;
+          validated = event.validated;
           return null;
         },
       });
       const unvalidated = defineEndpoint({
         handler: (event) => {
           expectTypeOf(event).not.toBeAny();
-          expectTypeOf(event.context.validated).toEqualTypeOf<{}>();
+          expectTypeOf(event.validated).toEqualTypeOf<{}>();
           expectTypeOf(event.context.params).toEqualTypeOf<Record<string, string> | undefined>();
-          bare = event.context.validated;
+          bare = event.validated;
           return null;
         },
       });
@@ -623,7 +651,7 @@ describe("defineEndpoint", () => {
         validate: { query: z.object({ tag: z.array(z.string()) }) },
 
         handler: (event) => {
-          validated = event.context.validated;
+          validated = event.validated;
           return null;
         },
       });
@@ -858,14 +886,14 @@ describe("defineEndpoint", () => {
   });
 
   describe("body", () => {
-    it("resolves req.json() to the validated OUTPUT, as often as read", async () => {
+    it("shares the validated output across reads", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
         handler: async (event) => {
-          const first = await event.req.json();
-          const second = await event.req.json();
+          const first = await event.validated.body();
+          const second = await event.validated.body();
           expectTypeOf(first).toEqualTypeOf<{ title: string; due: Date }>();
           return {
             first: first.due instanceof Date,
@@ -883,15 +911,14 @@ describe("defineEndpoint", () => {
         same: true,
       });
     });
-
-    it("types req.json() as declared for an optional or nullable body, keeping the event an H3Event", async () => {
+    it("types optional and nullable outputs while keeping the event assignable to H3Event", async () => {
       const optional = defineEndpoint({
         method: "POST",
         validate: { body: Body.optional() },
 
         handler: async (event) => {
           const base: H3Event = event;
-          const body = await event.req.json();
+          const body = await event.validated.body();
           expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date } | undefined>();
           return body === undefined ? base.url.pathname : "read";
         },
@@ -902,11 +929,11 @@ describe("defineEndpoint", () => {
 
         handler: async (event) => {
           const base: H3Event = event;
-          expectTypeOf(await event.req.json()).toEqualTypeOf<{ title: string; due: Date } | null>();
-          expectTypeOf(() => event.req.clone().json()).returns.resolves.toEqualTypeOf<{
+          expectTypeOf(await event.validated.body()).toEqualTypeOf<{
             title: string;
             due: Date;
           } | null>();
+
           return base.url.pathname;
         },
       });
@@ -917,13 +944,12 @@ describe("defineEndpoint", () => {
       ).toBe("/a");
       expect(await (await nullable.fetch(toRequest("/b", toJSONInit(null)))).text()).toBe("/b");
     });
-
     it("refuses an invalid body with the same 400 as h3's validated handler", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
-        handler: (event) => event.req.json(),
+        handler: (event) => event.validated.body(),
       });
       const h3Handler = defineValidatedHandler({
         validate: { body: Body },
@@ -938,7 +964,6 @@ describe("defineEndpoint", () => {
       expect(ours.status).toBe(400);
       expect(await ours.json()).toEqual(await theirs.json());
     });
-
     it("passes the body source to validate.onError", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
@@ -947,7 +972,7 @@ describe("defineEndpoint", () => {
           onError: (result) => ({ status: 422, message: `${result._source}` }),
         },
 
-        handler: (event) => event.req.json(),
+        handler: (event) => event.validated.body(),
       });
 
       const response = await endpoint.fetch(toRequest("/", toJSONInit({ title: 1 })));
@@ -955,13 +980,12 @@ describe("defineEndpoint", () => {
       expect(response.status).toBe(422);
       expect(await response.json()).toMatchObject({ message: "body" });
     });
-
     it("refuses malformed JSON like h3", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
-        handler: (event) => event.req.json(),
+        handler: (event) => event.validated.body(),
       });
 
       const response = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: "{" }));
@@ -972,265 +996,6 @@ describe("defineEndpoint", () => {
         message: "Invalid JSON body",
       });
     });
-
-    it("returns the original text from req.text(), once the body is valid", async () => {
-      const raw = `{ "title" : "caffè ☕",\n  "due": "${DUE_DATE}" }  `;
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: Body },
-
-        handler: async (event) => ({ text: await event.req.text(), json: await event.req.json() }),
-      });
-
-      const response = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: raw }));
-
-      expect(await response.json()).toEqual({
-        text: raw,
-        json: { title: "caffè ☕", due: `${DUE_DATE}T00:00:00.000Z` },
-      });
-
-      const invalid = await endpoint.fetch(
-        toRequest("/", { ...toJSONInit(null), body: `{ "title": 1 }` }),
-      );
-
-      expect(invalid.status).toBe(400);
-    });
-
-    it("returns validated but untransformed data from h3's readBody, typed unknown", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: Body },
-
-        handler: async (event) => {
-          const body = await readBody(event);
-          expectTypeOf(body).toBeUnknown();
-          expectTypeOf(() => readBody<z.input<typeof Body>>(event)).returns.resolves.toEqualTypeOf<
-            { title: string; due: string } | undefined
-          >();
-          return body;
-        },
-      });
-
-      expect(
-        await (
-          await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })))
-        ).json(),
-      ).toEqual({
-        title: "a",
-        due: DUE_DATE,
-      });
-      expect((await endpoint.fetch(toRequest("/", toJSONInit({ title: "a" })))).status).toBe(400);
-    });
-
-    it("validates urlencoded bodies as h3's readBody parses them", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: {
-          body: { "application/x-www-form-urlencoded": z.object({ tag: z.array(z.string()) }) },
-        },
-
-        handler: (event) => readBody(event),
-      });
-      const toUrlencodedRequest = (body: string) =>
-        toRequest("/", { method: "POST", body: new URLSearchParams(body) });
-
-      expect(await (await endpoint.fetch(toUrlencodedRequest("tag=a&tag=b"))).json()).toEqual({
-        tag: ["a", "b"],
-      });
-      expect((await endpoint.fetch(toUrlencodedRequest("tag=a"))).status).toBe(400);
-    });
-
-    it('validates multipart bodies as h3\'s readBody parses them, only with `type: "formData"`', async () => {
-      const validate = { body: { "multipart/form-data": z.object({ tag: z.array(z.string()) }) } };
-      const asForm = defineEndpoint({
-        method: "POST",
-        validate,
-
-        handler: (event) => readBody(event, { type: "formData" }),
-      });
-      const asDefault = defineEndpoint({
-        method: "POST",
-        validate,
-
-        handler: (event) => readBody(event),
-      });
-      const toMultipartRequest = (...tags: string[]) => {
-        const form = new FormData();
-        for (const tag of tags) form.append("tag", tag);
-        return toRequest("/", { method: "POST", body: form });
-      };
-
-      expect(await (await asForm.fetch(toMultipartRequest("a", "b"))).json()).toEqual({
-        tag: ["a", "b"],
-      });
-      expect((await asForm.fetch(toMultipartRequest("a"))).status).toBe(400);
-      expect((await asDefault.fetch(toMultipartRequest("a", "b"))).status).toBe(415);
-    });
-
-    it("returns the OUTPUT of a text body from req.text(), the bytes as sent from arrayBuffer()", async () => {
-      const Comment = z.string().trim().min(1);
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: { "text/plain": Comment } },
-
-        handler: async (event) => [
-          await event.req.text(),
-          new TextDecoder().decode(await event.req.arrayBuffer()),
-        ],
-      });
-
-      const response = await endpoint.fetch(toRequest("/", { method: "POST", body: "  hello  " }));
-
-      expect(await response.json()).toEqual(["hello", "  hello  "]);
-      expect((await endpoint.fetch(toRequest("/", { method: "POST", body: "  " }))).status).toBe(
-        400,
-      );
-    });
-
-    it("refuses req.text() with a 500 when the text OUTPUT is no string", async () => {
-      const Csv = z.string().transform((csv) => csv.split(","));
-      const createCsvEndpoint = (handler: (event: H3Event) => unknown) =>
-        defineEndpoint({ method: "POST", validate: { body: { "text/csv": Csv } }, handler });
-      const createCsvRequest = () =>
-        toRequest("/", { method: "POST", headers: { "content-type": "text/csv" }, body: "a,b" });
-
-      const { app, errors } = createCapturingApp(createCsvEndpoint((event) => event.req.text()));
-
-      const textResponse = await app.fetch(createCsvRequest());
-
-      expect(textResponse.status).toBe(500);
-      expect(errors[0]?.message).toBe(
-        "req.text(): the body OUTPUT is not a string: read it with getEndpointInput(event).body()",
-      );
-
-      const bodyResponse = await createCsvEndpoint((event) => getEndpointInput(event).body()).fetch(
-        createCsvRequest(),
-      );
-
-      expect(await bodyResponse.json()).toEqual(["a", "b"]);
-    });
-
-    it("returns a FormData of the OUTPUT of a form body from req.formData()", async () => {
-      const Upload = z.object({
-        title: z.string().trim(),
-        note: z.string().optional(),
-        tags: z.array(z.string().toUpperCase()),
-        file: z.instanceof(File),
-      });
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: { "multipart/form-data": Upload } },
-
-        handler: async (event) => {
-          const form = await event.req.formData();
-          const file = form.get("file") as File;
-          return {
-            keys: [...form.keys()],
-            title: form.get("title"),
-            tags: form.getAll("tags"),
-            file: [file.name, await file.text()],
-            fresh: form !== (await event.req.formData()),
-          };
-        },
-      });
-      const form = new FormData();
-      form.append("title", "  a  ");
-      form.append("tags", "x");
-      form.append("tags", "y");
-      form.append("file", new Blob(["hello"]), "hello.txt");
-
-      const response = await endpoint.fetch(toRequest("/", { method: "POST", body: form }));
-
-      expect(await response.json()).toEqual({
-        keys: ["title", "tags", "tags", "file"],
-        title: "a",
-        tags: ["X", "Y"],
-        file: ["hello.txt", "hello"],
-        fresh: true,
-      });
-
-      form.delete("tags");
-      form.append("tags", "x");
-
-      expect((await endpoint.fetch(toRequest("/", { method: "POST", body: form }))).status).toBe(
-        400,
-      );
-    });
-
-    it("returns a FormData of the OUTPUT of a urlencoded body, empty for an absent one", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: {
-          body: {
-            "application/x-www-form-urlencoded": z.object({ q: z.string().trim() }).optional(),
-          },
-        },
-
-        handler: async (event) => [...(await event.req.formData()).entries()],
-      });
-      const toUrlencodedRequest = (body: string) =>
-        toRequest("/", {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body,
-        });
-
-      expect(await (await endpoint.fetch(toUrlencodedRequest("q=%20a%20"))).json()).toEqual([
-        ["q", "a"],
-      ]);
-      expect(await (await endpoint.fetch(toUrlencodedRequest(""))).json()).toEqual([]);
-    });
-
-    it("refuses req.formData() with a 500 when the form OUTPUT is no form fields", async () => {
-      const createFormApp = (schema: StandardSchemaV1) =>
-        createCapturingApp(
-          defineEndpoint({
-            method: "POST",
-            validate: { body: { "multipart/form-data": schema } },
-
-            handler: async (event) => [...(await event.req.formData()).keys()],
-          }),
-        );
-
-      const createQuantityRequest = () => {
-        const form = new FormData();
-        form.set("quantity", "3");
-        return toRequest("/", { method: "POST", body: form });
-      };
-
-      const Quantity = z.object({ quantity: z.string() });
-      class Fields {
-        constructor(readonly quantity: string) {}
-      }
-      const refused = [
-        z.object({ quantity: z.coerce.number() }),
-        Quantity.transform((fields) => [fields]),
-        z.object({ quantity: z.string().transform((n) => ({ n })) }),
-        Quantity.transform((fields) => new Fields(fields.quantity)),
-        Quantity.transform(() => null),
-      ];
-      const accepted = [
-        Quantity,
-        Quantity.transform((fields) => Object.assign(Object.create(null), fields)),
-        Quantity.transform((fields) => ({ ...fields, note: undefined })),
-      ];
-
-      for (const schema of refused) {
-        const { app, errors } = createFormApp(schema);
-
-        expect((await app.fetch(createQuantityRequest())).status).toBe(500);
-        expect(errors[0]?.message).toBe(
-          "req.formData(): the body OUTPUT is not form fields (strings, files or lists of them): read it with getEndpointInput(event).body()",
-        );
-      }
-
-      for (const schema of accepted) {
-        const { app } = createFormApp(schema);
-
-        expect(await (await app.fetch(createQuantityRequest())).json()).toEqual(["quantity"]);
-      }
-    });
-
     it("hands a form body schema exactly the fields sent, a repeated one as a list", async () => {
       const received: unknown[] = [];
       const Received: StandardSchemaV1 = {
@@ -1266,134 +1031,6 @@ describe("defineEndpoint", () => {
         { tag: ["a", "b"], q: "x" },
       ]);
     });
-
-    it("types req.json() per declared JSON media type, req.formData() and req.text() as h3 does", async () => {
-      const Form = z.object({ file: z.instanceof(File) });
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: {
-          body: {
-            "application/json": Body,
-            "application/merge-patch+json": z.object({ title: z.string().optional() }),
-            "multipart/form-data": Form,
-          },
-        },
-
-        handler: async (event) => {
-          if (event.req.headers.get("content-type")?.startsWith("multipart/form-data")) {
-            const form = await event.req.formData();
-            expectTypeOf(form).toEqualTypeOf<FormData>();
-            return (form.get("file") as File).name;
-          }
-
-          const body = await event.req.json();
-          const text = await event.req.text();
-          expectTypeOf(body).toEqualTypeOf<
-            { title: string; due: Date } | { title?: string | undefined }
-          >();
-          expectTypeOf(text).toEqualTypeOf<string>();
-          return { body, text };
-        },
-      });
-      const form = new FormData();
-      form.append("file", new Blob(["x"]), "a.txt");
-      const patch = toJSONInit(
-        { title: "b" },
-        { headers: { "content-type": "application/merge-patch+json" } },
-      );
-
-      const json = await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })));
-      const patched = await endpoint.fetch(toRequest("/", patch));
-      const uploaded = await endpoint.fetch(toRequest("/", { method: "POST", body: form }));
-
-      expect(await json.json()).toEqual({
-        body: { title: "a", due: new Date(DUE_DATE).toISOString() },
-        text: JSON.stringify({ title: "a", due: DUE_DATE }),
-      });
-      expect(await patched.json()).toEqual({ body: { title: "b" }, text: '{"title":"b"}' });
-      expect(await uploaded.text()).toBe("a.txt");
-    });
-
-    it("refuses req.json() on a body of another media type, typed as h3 does", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: { "text/plain": z.string() } },
-
-        handler: async (event) => {
-          const body = await event.req.json();
-          expectTypeOf(body).toEqualTypeOf<Awaited<ReturnType<H3Event["req"]["json"]>>>();
-          return body;
-        },
-      });
-
-      const response = await endpoint.fetch(toRequest("/", { method: "POST", body: "{}" }));
-
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ message: "Invalid JSON body" });
-    });
-
-    it("hands each raw reader its own copy of the bytes, a blob typed as sent", async () => {
-      const endpoint = defineEndpoint({
-        method: "POST",
-        validate: { body: Body.optional() },
-
-        handler: async (event) => {
-          new Uint8Array(await event.req.arrayBuffer()).fill(0);
-          (await event.req.bytes()).fill(0);
-          const blob = await event.req.blob();
-          return {
-            arrayBuffer: [...new Uint8Array(await event.req.arrayBuffer())],
-            bytes: [...(await event.req.bytes())],
-            type: blob.type,
-            size: blob.size,
-          };
-        },
-      });
-
-      const sent = await endpoint.fetch(toRequest("/", { ...toJSONInit(null), body: "{}" }));
-      const empty = await endpoint.fetch(toRequest("/", { method: "POST" }));
-
-      expect(await sent.json()).toEqual({
-        arrayBuffer: [123, 125],
-        bytes: [123, 125],
-        type: "application/json",
-        size: 2,
-      });
-      expect(await empty.json()).toEqual({ arrayBuffer: [], bytes: [], type: "", size: 0 });
-    });
-
-    it("refuses req.formData() on a body of another media type or a malformed form like h3", async () => {
-      const json = defineEndpoint({
-        method: "POST",
-        validate: { body: z.object({ title: z.string() }) },
-
-        handler: async (event) => [...(await event.req.formData()).keys()],
-      });
-      const form = defineEndpoint({
-        method: "POST",
-        validate: { body: { "multipart/form-data": z.object({ title: z.string() }) } },
-
-        handler: async (event) => [...(await event.req.formData()).keys()],
-      });
-
-      const fromJSON = await json.fetch(toRequest("/", toJSONInit({ title: "a" })));
-      const malformed = await form.fetch(
-        toRequest("/", {
-          method: "POST",
-          headers: { "content-type": "multipart/form-data; boundary=x" },
-          body: "not a form",
-        }),
-      );
-
-      for (const response of [fromJSON, malformed]) {
-        expect(response.status).toBe(400);
-        expect(await response.json()).toMatchObject({
-          statusText: "Bad Request",
-          message: "Invalid form data body",
-        });
-      }
-    });
-
     it("keeps the rest of the request working", async () => {
       let seen: unknown;
       const endpoint = defineEndpoint({
@@ -1414,7 +1051,7 @@ describe("defineEndpoint", () => {
             enumerable: Object.keys(event).includes("req"),
             tag: tagged.tag,
           };
-          return event.req.json();
+          return event.validated.body();
         },
       });
 
@@ -1434,7 +1071,6 @@ describe("defineEndpoint", () => {
         tag: "x",
       });
     });
-
     it("accepts a body on an operation answering a method with one", () => {
       expect(() =>
         defineEndpoint({ method: ["GET", "POST"], validate: { body: Body }, handler: () => null }),
@@ -1455,7 +1091,7 @@ describe("defineEndpoint", () => {
 
       handler: async (event) => {
         assertBodySize(event, 64);
-        return event.req.json();
+        return event.validated.body();
       },
     });
 
@@ -1495,6 +1131,31 @@ describe("defineEndpoint", () => {
       expect(formResponse.status).toBe(413);
     });
 
+    it("selects the parser for the current request at first read, not a previous request", async () => {
+      const endpoint = defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "application/json": Strict,
+            "text/plain": { schema: z.string(), parse: (req) => req.text() },
+          },
+        },
+
+        middleware: [
+          (event) => {
+            (event as { req: Request }).req = new Request(event.req.url, {
+              method: "POST",
+              body: "replacement",
+            });
+          },
+        ],
+
+        handler: (event) => event.validated.body(),
+      });
+      const response = await endpoint.fetch(toRequest("/", toJSONInit({ n: 1 })));
+      expect(await response.text()).toBe("replacement");
+    });
+
     it("validates the body of a request assigned to event.req", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
@@ -1504,7 +1165,7 @@ describe("defineEndpoint", () => {
           const { url, headers } = event.req;
           const body = JSON.stringify({ n: "evil" });
           (event as { req: Request }).req = new Request(url, { method: "POST", headers, body });
-          return event.req.json();
+          return event.validated.body();
         },
       });
 
@@ -1514,41 +1175,56 @@ describe("defineEndpoint", () => {
     });
   });
 
-  describe("req.clone()", () => {
-    it("validates the body read from a clone, like the request itself, typed alike", async () => {
+  describe("native body readers", () => {
+    it("keeps the original request and clone unvalidated, even for an invalid payload", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
         validate: { body: Body },
 
         handler: async (event) => {
-          const body = await event.req.clone().clone().json();
-          expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date }>();
-          return { due: body.due instanceof Date, original: (await event.req.json()).title };
+          const clone = event.req.clone();
+          expectTypeOf(event.req).toEqualTypeOf<H3Event["req"]>();
+          const data = await event.req.json();
+          expect(event.req.bodyUsed).toBe(true);
+          await expect(event.req.text()).rejects.toBeInstanceOf(TypeError);
+          await expect(event.validated.body()).rejects.toMatchObject({
+            status: 500,
+            unhandled: true,
+          });
+          return { data, clone: await clone.json() };
         },
       });
-
-      const valid = await endpoint.fetch(toRequest("/", toJSONInit({ title: "a", due: DUE_DATE })));
-
-      expect(await valid.json()).toEqual({ due: true, original: "a" });
-
-      const invalid = await endpoint.fetch(toRequest("/", toJSONInit({ title: 1, due: DUE_DATE })));
-
-      expect(invalid.status).toBe(400);
+      const response = await endpoint.fetch(toRequest("/", toJSONInit({ invalid: true })));
+      expect(await response.json()).toEqual({ data: { invalid: true }, clone: { invalid: true } });
     });
 
-    it("refuses an invalid body read as text from a clone", async () => {
+    it("leaves h3's readBody and native text and form parsing independent of the schema", async () => {
       const endpoint = defineEndpoint({
         method: "POST",
-        validate: { body: Body },
+        validate: { body: { "*/*": z.never() } },
 
-        handler: async (event) => event.req.clone().text(),
+        handler: async (event) => {
+          switch (event.url.pathname) {
+            case "/text":
+              return event.req.text();
+            case "/form":
+              return Object.fromEntries(await event.req.formData());
+            default:
+              return readBody(event);
+          }
+        },
       });
-
-      const response = await endpoint.fetch(
-        toRequest("/", toJSONInit({ title: 1, due: DUE_DATE })),
-      );
-
-      expect(response.status).toBe(400);
+      const form = new FormData();
+      form.set("id", "5");
+      expect(
+        await (await endpoint.fetch(toRequest("/form", { method: "POST", body: form }))).json(),
+      ).toEqual({ id: "5" });
+      expect(
+        await (await endpoint.fetch(toRequest("/text", { method: "POST", body: "raw" }))).text(),
+      ).toBe("raw");
+      expect(await (await endpoint.fetch(toRequest("/", toJSONInit({ id: 5 })))).json()).toEqual({
+        id: 5,
+      });
     });
   });
 
@@ -1736,12 +1412,12 @@ describe("defineEndpoint", () => {
       expect(post.headers.get("allow")).toBe("GET, HEAD");
     });
 
-    it("runs top-level middleware, then dispatches, then the method's middleware and validation", async () => {
+    it("dispatches and validates before running shared and method middleware", async () => {
       const calls: string[] = [];
       const createLayer =
-        (name: string): Middleware =>
+        (name: string): EndpointMiddleware<EndpointEvent<{ query: typeof Query }>> =>
         async (event, next) => {
-          calls.push(`${name}:${event.context.validated === undefined ? "raw" : "validated"}`);
+          calls.push(`${name}:${event.validated.query.limit}`);
           return next();
         };
       const endpoint = defineEndpoint({
@@ -1751,7 +1427,7 @@ describe("defineEndpoint", () => {
           validate: { query: Query },
           middleware: [createLayer("get")],
           handler: (event) => {
-            calls.push(`handler:${event.context.validated.query.limit}`);
+            calls.push(`handler:${event.validated.query.limit}`);
             return "ok";
           },
         },
@@ -1759,34 +1435,34 @@ describe("defineEndpoint", () => {
 
       await endpoint.fetch(toRequest("/?limit=5"));
 
-      expect(calls).toEqual(["top:raw", "get:raw", "handler:5"]);
+      expect(calls).toEqual(["top:5", "get:5", "handler:5"]);
 
       calls.length = 0;
 
       expect((await endpoint.fetch(toRequest("/", { method: "POST" }))).status).toBe(405);
-      expect(calls).toEqual(["top:raw"]);
+      expect(calls).toEqual([]);
 
       calls.length = 0;
 
       expect((await endpoint.fetch(toRequest("/?limit=500"))).status).toBe(400);
-      expect(calls).toEqual(["top:raw", "get:raw"]);
+      expect(calls).toEqual([]);
     });
 
     it("validates the shared params and each method's own parts", async () => {
       const endpoint = defineEndpoint({
         validate: { params: Params },
 
-        get: { handler: (event) => event.context.validated.params },
+        get: { handler: (event) => event.validated.params },
         put: {
           validate: { body: Body, onError: () => ({ status: 422 }) },
           handler: async (event) => {
-            expectTypeOf(event.context.validated).toEqualTypeOf<{
+            expectTypeOf(event.validated).toEqualTypeOf<{
               params: { id: number };
               body: () => Promise<{ title: string; due: Date }>;
             }>();
             return {
-              params: event.context.validated.params,
-              due: (await event.req.json()).due instanceof Date,
+              params: event.validated.params,
+              due: (await event.validated.body()).due instanceof Date,
             };
           },
         },
@@ -1892,7 +1568,7 @@ describe("defineEndpoint", () => {
             const { query, headers } = getEndpointInput(event);
             expectTypeOf(query).toEqualTypeOf<{ limit: number; since?: string | undefined }>();
             expectTypeOf(headers).toEqualTypeOf<{ "x-tenant": string }>();
-            expectTypeOf(event.context.validated).toEqualTypeOf<{
+            expectTypeOf(event.validated).toEqualTypeOf<{
               query: { limit: number; since?: string | undefined };
               headers: { "x-tenant": string };
             }>();
@@ -1924,11 +1600,11 @@ describe("defineEndpoint", () => {
           validate: { query: Page },
           handler: (event) => {
             expectTypeOf(getEndpointInput(event).query).toEqualTypeOf<{ page: number }>();
-            expectTypeOf(event.context.validated).toEqualTypeOf<{
+            expectTypeOf(event.validated).toEqualTypeOf<{
               params: { id: number };
               query: { page: number };
             }>();
-            return event.context.validated;
+            return event.validated;
           },
         },
       });
@@ -2097,7 +1773,7 @@ describe("defineEndpoint", () => {
         validate: { params: Params, response: TaggedIssue },
 
         handler(event) {
-          return { id: event.context.validated.params.id, status: "open", tags: [] };
+          return { id: event.validated.params.id, status: "open", tags: [] };
         },
       });
       defineEndpoint({
@@ -2138,12 +1814,12 @@ describe("defineEndpoint", () => {
         validate: { params: Params, response: { 200: TaggedIssue, 404: NotFound } },
 
         handler: (event) => {
-          if (event.context.validated.params.id === 0) {
+          if (event.validated.params.id === 0) {
             event.res.status = 404;
             return { message: "Issue not found" };
           }
 
-          if (event.context.validated.params.id < 0) return new Response(null, { status: 410 });
+          if (event.validated.params.id < 0) return new Response(null, { status: 410 });
           return { id: 1, status: "open", tags: [] };
         },
       });
@@ -2524,7 +2200,7 @@ describe("defineEndpoint", () => {
         },
 
         handler: async (event) => {
-          const { title } = (await event.req.json()) as { title: string };
+          const { title } = (await event.validated.body()) as { title: string };
           return { title: title === "sent" ? "bad" : title };
         },
       }),
@@ -2573,11 +2249,11 @@ describe("defineEndpoint", () => {
 
           get: {
             validate: { query: schema("q") },
-            handler: (event) => event.context.validated,
+            handler: (event) => event.validated,
           },
           post: {
             validate: { body: schema("title") },
-            handler: async (event) => event.req.json(),
+            handler: async (event) => event.validated.body(),
           },
         }),
       );
@@ -3109,11 +2785,11 @@ describe("defineEndpoint", () => {
             response: v.object({ id: v.number(), status: Status }),
           },
           handler: (event) => {
-            expectTypeOf(event.context.validated).toEqualTypeOf<{
+            expectTypeOf(event.validated).toEqualTypeOf<{
               params: { id: number };
               query: { status?: "open" | "closed" | undefined };
             }>();
-            const { params, query } = event.context.validated;
+            const { params, query } = event.validated;
             return { id: params.id, status: query.status ?? "open" };
           },
         },
@@ -3127,9 +2803,9 @@ describe("defineEndpoint", () => {
             response: v.object({ id: v.number(), at: v.date() }),
           },
           handler: async (event) => {
-            const body = await event.req.json();
+            const body = await event.validated.body();
             expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date }>();
-            const { params, query } = event.context.validated;
+            const { params, query } = event.validated;
             return { id: params.id + query.limit, at: body.due };
           },
         },
@@ -3169,11 +2845,11 @@ describe("defineEndpoint", () => {
             response: type({ id: "number", status: "'open' | 'closed'" }),
           },
           handler: (event) => {
-            expectTypeOf(event.context.validated.params.id).toEqualTypeOf<number>();
-            expectTypeOf(event.context.validated.query.status).toEqualTypeOf<
+            expectTypeOf(event.validated.params.id).toEqualTypeOf<number>();
+            expectTypeOf(event.validated.query.status).toEqualTypeOf<
               "open" | "closed" | undefined
             >();
-            const { params, query } = event.context.validated;
+            const { params, query } = event.validated;
             return { id: params.id, status: query.status ?? "open" };
           },
         },
@@ -3184,9 +2860,9 @@ describe("defineEndpoint", () => {
             response: type({ id: "number", at: "Date" }),
           },
           handler: async (event) => {
-            const body = await event.req.json();
+            const body = await event.validated.body();
             expectTypeOf(body).toEqualTypeOf<{ title: string; due: Date }>();
-            const { params, query } = event.context.validated;
+            const { params, query } = event.validated;
             return { id: params.id + query.limit, at: body.due };
           },
         },
@@ -3540,7 +3216,7 @@ describe("defineEndpoint", () => {
         get: {
           validate: { response: DatedIssue },
           handler: (event) => {
-            if (event.context.validated.query.limit > 0) {
+            if (event.validated.query.limit > 0) {
               return { id: 1, createdAt: new Date(0), tags: [] };
             }
 
@@ -3615,7 +3291,7 @@ describe("defineEndpoint", () => {
         },
 
         handler: async (event) => {
-          await event.req.json();
+          await event.validated.body();
           return null;
         },
       });
@@ -3898,6 +3574,26 @@ describe("defineEndpoint", () => {
         "raw.response.200: 'text/csv,text/plain' is not a media type: its type and subtype take one or more letters, digits or !#$%&'*+-.^_`|~",
       ],
       [
+        "a body parser that is not callable",
+        () =>
+          defineEndpoint({
+            // @ts-expect-error parse must be a function
+            validate: { body: { "text/csv": { schema: Body, parse: true } } },
+            handler,
+          }),
+        "validate.body.text/csv.parse: is not a function",
+      ],
+      [
+        "an unknown body descriptor key",
+        () =>
+          defineEndpoint({
+            // @ts-expect-error unknown body descriptor key
+            validate: { body: { "text/csv": { schema: Body, parse: () => null, typo: true } } },
+            handler,
+          }),
+        "validate.body.text/csv: 'typo' is not a body descriptor key",
+      ],
+      [
         "a raw body media type with parameters",
         // @ts-expect-error a raw body media type with parameters
         () => defineEndpoint({ raw: { body: { "text/plain; charset=utf-8": true } }, handler }),
@@ -4141,7 +3837,7 @@ describe("getEndpointInput", () => {
   });
 
   describe("body", () => {
-    it("resolves to the OUTPUT of the matched schema, validated once with req.json()", async () => {
+    it("shares the matched schema's output with event.validated.body()", async () => {
       const validate = vi.spyOn(Body["~standard"], "validate");
       const endpoint = defineEndpoint({
         method: "POST",
@@ -4149,7 +3845,7 @@ describe("getEndpointInput", () => {
 
         handler: async (event) => {
           const output = await getEndpointInput(event).body();
-          const json = await event.req.json();
+          const json = await event.validated.body();
           expectTypeOf(output).toEqualTypeOf<{ title: string; due: Date }>();
           expectTypeOf(json).toEqualTypeOf<{ title: string; due: Date }>();
 
@@ -4343,48 +4039,61 @@ describe("getEndpointInput", () => {
       expect(await response.json()).toEqual({ due: DUE_DATE });
     });
 
-    it("rejects in a middleware before the body schema validates, leaving the body to it", async () => {
-      const errors: unknown[] = [];
-      const tap: Middleware = async (event) => {
-        await getEndpointInput(event)
-          .body()
-          .catch((error: unknown) => errors.push(error));
-      };
-
+    it("shares the lazy reader across nested records, methods and their handlers", async () => {
+      const reads: unknown[] = [];
       const inner = defineEndpoints({
-        "/own": defineEndpoint({
-          method: "POST",
-          validate: { body: Body },
+        "/item": defineEndpoint({
+          middleware: [
+            (event) => {
+              expectTypeOf(event.validated).toEqualTypeOf<
+                | { body: () => Promise<{ title: string; due: Date }> }
+                | { query: { limit: number; since?: string } }
+              >();
+              if ("body" in event.validated) reads.push(event.validated.body());
+            },
+          ],
 
-          middleware: [tap],
-
-          handler: async (event) => (await getEndpointInput(event).body()).title,
-        }),
-        "/multi": defineEndpoint({
-          post: { validate: { body: Body }, handler: () => null },
-          put: { handler: () => null },
+          get: { validate: { query: Query }, handler: () => null },
+          post: {
+            validate: { body: Body },
+            middleware: [
+              (event) => {
+                expectTypeOf(event.validated.body).returns.resolves.toEqualTypeOf<{
+                  title: string;
+                  due: Date;
+                }>();
+                reads.push(getEndpointInput(event).body());
+              },
+            ],
+            handler: async (event) => {
+              reads.push(event.validated.body());
+              return (await event.validated.body()).title;
+            },
+          },
         }),
       });
-      const app = new H3().register(defineEndpoints({ "/r": inner }, { middleware: [tap] }));
-
-      const response = await fetchApp(app, "/r/own", toJSONInit({ title: "a", due: DUE_DATE }));
-
+      const routes = defineEndpoints(
+        { "/r": inner },
+        {
+          middleware: [
+            (event) => {
+              expectTypeOf(event.validated).toEqualTypeOf<
+                | { body: () => Promise<{ title: string; due: Date }> }
+                | { query: { limit: number; since?: string } }
+              >();
+              if ("body" in event.validated) reads.push(event.validated.body());
+            },
+          ],
+        },
+      );
+      const response = await fetchApp(
+        new H3().register(routes),
+        "/r/item",
+        toJSONInit({ title: "a", due: DUE_DATE }),
+      );
       expect(await response.text()).toBe("a");
-
-      await fetchApp(app, "/r/multi", toJSONInit({ title: "a", due: DUE_DATE }));
-
-      expect(errors).toHaveLength(3);
-
-      for (const error of errors) {
-        expect(error).toBeInstanceOf(TypeError);
-        expect(String(error)).toMatch(/getEndpointInput: body\(\) is read in the handler/);
-      }
-
-      errors.length = 0;
-
-      await fetchApp(app, "/r/multi", toJSONInit({ title: "a" }, { method: "PUT" }));
-
-      expect(errors).toEqual([]);
+      expect(reads).toHaveLength(4);
+      expect(new Set(reads).size).toBe(1);
     });
   });
 
@@ -4403,7 +4112,7 @@ describe("getEndpointInput", () => {
       expect(disabled.params()).toEqual({ name: "a%20b" });
     });
 
-    it("decodes them with decodeParams: true, leaving context.params raw and context.validated without them", async () => {
+    it("decodes them with decodeParams: true, leaving context.params raw", async () => {
       let context: H3Event["context"] | undefined;
       const endpoint = defineEndpoint({
         decodeParams: true,
@@ -4418,10 +4127,10 @@ describe("getEndpointInput", () => {
 
       expect(await response.json()).toEqual({ name: "a b%2Fc" });
       expect(context?.params).toEqual({ name: "a%20b%2Fc" });
-      expect(context?.validated).toEqual({});
+      expect(context?.validated).toBeUndefined();
     });
 
-    it("reads them by the same rule from endpoint middleware, before validation", async () => {
+    it("reads the validated params in middleware and otherwise respects decodeParams", async () => {
       const reads: [string, unknown][] = [];
       const createTap =
         (label: string): Middleware =>
@@ -4469,7 +4178,7 @@ describe("getEndpointInput", () => {
       await fetchApp(app, "/decoded/a%20b", { method: "PUT" });
 
       expect(reads).toEqual([
-        ["single", { id: "a b" }],
+        ["single", { id: "A B" }],
         ["handler", { id: "A B" }],
         ["raw:top", { id: "a%20b" }],
         ["raw:method", { id: "a%20b" }],
@@ -4530,8 +4239,8 @@ describe("EndpointEvent", () => {
   it("types a handler declared outside the call", async () => {
     type Validate = { params: typeof Params; body: typeof Body };
     const handler = async (event: EndpointEvent<Validate>) => ({
-      id: event.context.validated.params.id,
-      title: (await event.req.json()).title,
+      id: event.validated.params.id,
+      title: (await event.validated.body()).title,
     });
     const endpoint = defineEndpoint({
       method: "PUT",
@@ -4604,13 +4313,16 @@ function createCapturingApp(handler: AnyEndpoint): { app: H3; errors: HTTPError[
   return { app, errors };
 }
 
-/** Returns a handler storing `event.context.validated`, and a getter for the last value it stored. */
-function createValidatedProbe(): { validated: () => unknown; handler: (event: H3Event) => null } {
+/** Returns a handler storing `event.validated`, and a getter for the last value it stored. */
+function createValidatedProbe(): {
+  validated: () => unknown;
+  handler: (event: ValidatedEvent) => null;
+} {
   let validated: unknown;
   return {
     validated: () => validated,
     handler: (event) => {
-      validated = (event.context as { validated?: unknown }).validated;
+      validated = event.validated;
       return null;
     },
   };

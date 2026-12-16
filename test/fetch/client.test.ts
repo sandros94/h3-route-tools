@@ -36,7 +36,7 @@ const echoParams = defineEndpoint({ handler: (event) => getRouterParams(event) }
 const kind = defineEndpoint({
   validate: { params: z.object({ kind: z.enum(["bug", "task"]) }) },
 
-  handler: (event) => event.context.validated.params,
+  handler: (event) => event.validated.params,
 });
 
 const issues = defineEndpoint({
@@ -46,7 +46,7 @@ const issues = defineEndpoint({
     validate: {
       query: z.object({ limit: z.coerce.number(), tags: z.array(z.string()).optional() }),
     },
-    handler: (event) => event.context.validated,
+    handler: (event) => event.validated,
   },
   post: {
     validate: {
@@ -55,13 +55,13 @@ const issues = defineEndpoint({
       response: { 201: Issue, 404: NotFound, 409: z.null() },
     },
     handler: async (event) => {
-      if (event.context.validated.params.id !== "web") {
+      if (event.validated.params.id !== "web") {
         throw HTTPError.status(404, "Not Found", { message: "Project not found" });
       }
 
       event.res.status = 201;
 
-      return { id: 1, title: (await event.req.json()).title, createdAt: new Date(0) };
+      return { id: 1, title: (await event.validated.body()).title, createdAt: new Date(0) };
     },
   },
 });
@@ -69,7 +69,7 @@ const issues = defineEndpoint({
 const issue = defineEndpoint({
   validate: { params: z.object({ id: z.string(), number: z.coerce.number() }) },
 
-  get: { handler: (event) => event.context.validated.params },
+  get: { handler: (event) => event.validated.params },
   delete: {
     validate: { response: { 204: z.null() } },
     handler: (event) => {
@@ -102,7 +102,7 @@ const search = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }) },
 
-  handler: async (event) => ({ method: event.req.method, body: await event.req.json() }),
+  handler: async (event) => ({ method: event.req.method, body: await event.validated.body() }),
 });
 
 const anyJSON = defineEndpoint({
@@ -111,7 +111,7 @@ const anyJSON = defineEndpoint({
 
   handler: async (event) => ({
     type: event.req.headers.get("content-type"),
-    body: await event.req.json(),
+    body: await event.validated.body(),
   }),
 });
 
@@ -142,21 +142,21 @@ const notes = defineEndpoint({
     }),
   },
 
-  handler: (event) => event.req.json(),
+  handler: (event) => event.validated.body(),
 });
 
 const reminders = defineEndpoint({
   method: "POST",
   validate: { body: z.object({ at: z.date() }) },
 
-  handler: async (event) => (await event.req.json()).at.toISOString(),
+  handler: async (event) => (await event.validated.body()).at.toISOString(),
 });
 
 const tagged = defineEndpoint({
   method: "GET",
   validate: { query: z.object({ tag: z.union([z.string(), z.array(z.string())]).optional() }) },
 
-  handler: (event) => event.context.validated.query,
+  handler: (event) => event.validated.query,
 });
 
 const flags = defineEndpoint({
@@ -165,7 +165,7 @@ const flags = defineEndpoint({
     query: z.object({ draft: z.literal("true").optional(), q: z.literal("").optional() }),
   },
 
-  handler: (event) => event.context.validated.query,
+  handler: (event) => event.validated.query,
 });
 
 const upperHeaders = defineEndpoint({
@@ -236,7 +236,7 @@ const apiIssues = defineEndpoint({
     },
     handler: async (event) => {
       event.res.status = 201;
-      return { id: 2, title: (await event.req.json()).title, createdAt: new Date(0) };
+      return { id: 2, title: (await event.validated.body()).title, createdAt: new Date(0) };
     },
   },
 });
@@ -252,7 +252,7 @@ const apiIssue = defineEndpoint({
   get: {
     validate: { response: Issue },
     handler: (event) => ({
-      id: event.context.validated.params.number,
+      id: event.validated.params.number,
       title: "Bug",
       createdAt: new Date(0),
     }),
@@ -285,7 +285,9 @@ const apiSearch = defineEndpoint({
   method: "QUERY",
   validate: { body: z.object({ q: z.string() }), response: z.array(Issue) },
 
-  handler: async (event) => [{ id: 1, title: (await event.req.json()).q, createdAt: new Date(0) }],
+  handler: async (event) => [
+    { id: 1, title: (await event.validated.body()).q, createdAt: new Date(0) },
+  ],
 });
 const apiEvents = defineEndpoint({
   method: "GET",
@@ -2040,7 +2042,7 @@ describe("createEndpointFetch", () => {
         validate: { body: z.union([z.string(), z.object({ text: z.string() })]) },
 
         handler: async (event) => {
-          const label = await event.req.json();
+          const label = await event.validated.body();
           return typeof label === "string" ? label : label.text;
         },
       }),
@@ -2097,8 +2099,14 @@ describe("createEndpointFetch", () => {
       // @ts-expect-error the client would send application/json
       expect(await readStatus(mediaFetch("/patch", { method: "PATCH", body: { a: 1 } }))).toBe(415);
       expect(
-        // @ts-expect-error a Blob's type is not known to types
-        await readStatus(mediaFetch("/bin", { method: "POST", body: new Blob(["x"]) })),
+        await readStatus(
+          mediaFetch("/bin", {
+            method: "POST",
+            // @ts-expect-error a Blob's type is not known to types
+            headers: { "content-length": "1" },
+            body: new Blob(["x"]),
+          }),
+        ),
       ).toBe(415);
     });
 
@@ -2366,7 +2374,7 @@ describe("createEndpointFetch", () => {
         },
 
         handler: (event) => {
-          const { q } = event.context.validated.query;
+          const { q } = event.validated.query;
 
           if (q === "crash") throw new Error("Search crashed");
 
@@ -2557,7 +2565,7 @@ describe("createEndpointFetch", () => {
       },
 
       handler: (event) => {
-        const { to } = event.context.validated.query;
+        const { to } = event.validated.query;
         return to === "stay" ? { id: 1 } : redirect(`/${to}`);
       },
     });

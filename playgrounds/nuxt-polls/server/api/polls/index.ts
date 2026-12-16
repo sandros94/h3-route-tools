@@ -54,7 +54,7 @@ export default defineEndpoint({
       response: { 201: Poll },
     },
     handler: async (event) => {
-      const poll = await addPoll(await event.req.json());
+      const poll = await addPoll(await event.validated.body());
       event.res.status = 201;
 
       return poll;

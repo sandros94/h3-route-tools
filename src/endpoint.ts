@@ -10,14 +10,13 @@ import type {
   HTTPMethod,
   HTTPResponse,
   Middleware,
-  TypedServerRequest,
 } from "h3";
 
 import { createEndpointHandler } from "./_internal/dispatch.ts";
 import type { IsToken, JSONMediaType } from "./_internal/media-type.ts";
 import { createRecord } from "./_internal/object.ts";
 import type { REFUSALS } from "./_internal/refusals.ts";
-import { isBodyValidated, shouldDecodeParams } from "./_internal/route-meta.ts";
+import { shouldDecodeParams } from "./_internal/route-meta.ts";
 import type {
   ConstCompatible,
   Flat,
@@ -29,7 +28,7 @@ import type {
   Writable,
 } from "./_internal/types.ts";
 import type { ValidationSource } from "./_internal/validation.ts";
-import { ENDPOINT_KEY, parseEndpointDefinition } from "./definition.ts";
+import { parseEndpointDefinition } from "./definition.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
 import type { OperationObject } from "./openapi/types.ts";
@@ -51,6 +50,20 @@ import type {
  * const type: MediaType = "application/merge-patch+json";
  */
 export type MediaType = `${string}/${string}`;
+
+/**
+ * Reads an untrusted body before schema validation. The parser owns the native request stream.
+ *
+ * @example
+ * const readText: BodyParser<string> = (req) => req.text();
+ */
+export type BodyParser<TInput = unknown> = (req: Request, event: H3Event) => MaybePromise<TInput>;
+
+/** A media type with a custom parser. Clients use the schema's input, never the parser's return type. */
+export interface BodyDescriptor {
+  readonly schema: Schema;
+  readonly parse: BodyParser;
+}
 
 /**
  * Body schemas keyed by media type.
@@ -112,7 +125,7 @@ export type ValidationErrorHook = (
 export interface MethodValidate {
   query?: Schema;
   headers?: Schema;
-  body?: Schema | MediaTypeSchemas;
+  body?: Schema | { readonly [mediaType: MediaType]: Schema | BodyDescriptor };
   response?: Schema | StatusResponses;
   onError?: ValidationErrorHook;
 }
@@ -181,37 +194,23 @@ export type MethodName = HTTPMethod | Lowercase<HTTPMethod>;
 export type EndpointMethod = MethodName | readonly [MethodName, ...MethodName[]];
 
 /**
- * The request of an endpoint's handler event. Each reader validates the body once:
- *
- * - `json()` resolves to the OUTPUT of a JSON body schema.
- * - `text()` resolves to the OUTPUT of a text body schema, such as `text/plain` or `text/csv`, and to the text as sent for a body of another kind. An OUTPUT that is not a string rejects with a `500`.
- * - `formData()` resolves to a new `FormData` of the OUTPUT of a `multipart/form-data` or `application/x-www-form-urlencoded` body schema: a list becomes a repeated field, and an `undefined` field is left out. An OUTPUT whose fields are not strings, files or lists of them, as a coerced number, rejects with a `500`.
- * - `clone()` is a copy validating the same way.
- * - `arrayBuffer()`, `bytes()`, `blob()` and `body` read the raw body, never validated.
- *
- * `getEndpointInput(event).body()` resolves to the OUTPUT of any body schema, whatever its shape. For a media type declared under `raw.body`, `json()`, `text()` and `formData()` reject with a `415`. h3's `readBody(event)` reads through `text()`, or through `formData()` with `{ type: "formData" }`, so it shares their rules. Without that option, it answers a `multipart/form-data` body with a `415`. A request assigned to `event.req`, as h3's `assertBodySize` does, is validated the same way.
- *
- * It stays assignable to h3's request. Like h3's own request proxies, `new Request(req)` and `fetch(req)` refuse it: build a new request from its `url`, `method`, `headers` and `body` instead.
- *
- * @example
- * const title = async (req: EndpointRequest<{ title: string }>) => (await req.json()).title;
+ * The parts an endpoint can validate. Only declared parts are present.
  */
-export interface EndpointRequest<TJSON = unknown> extends Omit<
-  TypedServerRequest,
-  "json" | "clone"
-> {
-  json: (() => Promise<TJSON>) & TypedServerRequest["json"];
-  clone: (() => EndpointRequest<TJSON>) & TypedServerRequest["clone"];
+export interface ValidatedInput {
+  params?: unknown;
+  query?: unknown;
+  headers?: unknown;
+  body?: () => Promise<unknown>;
 }
 
 /**
  * The validated OUTPUT of the `params`, `query` and `headers` schemas, and a `body` reader resolving to the OUTPUT of the body schema the request matched.
  *
  * @example
- * type Parts = ValidatedInput<{ params: typeof IssueParams }>; // { params: { id: number } }
- * type Body = ValidatedInput<{ body: typeof NewIssue }>; // { body: () => Promise<{ title: string }> }
+ * type Parts = ValidatedOutput<{ params: typeof IssueParams }>; // { params: { id: number } }
+ * type Body = ValidatedOutput<{ body: typeof NewIssue }>; // { body: () => Promise<{ title: string }> }
  */
-export type ValidatedInput<TValidate> = {
+export type ValidatedOutput<TValidate> = {
   -readonly [
     K in keyof TValidate as K extends "params" | "query" | "headers" | "body" ? K : never
   ]-?: K extends "body"
@@ -220,14 +219,25 @@ export type ValidatedInput<TValidate> = {
 };
 
 /**
- * The event a handler receives: an h3 `H3Event` with the validated parts and the body reader on `context.validated`, and the JSON body OUTPUT behind `req.json()`.
+ * An h3 event with validated application data separate from the native request and router state.
  *
  * @example
- * const handler = (event: EndpointEvent<{ params: typeof IssueParams }>) => event.context.validated.params.id;
+ * const authorize = (event: ValidatedEvent<{ params: { id: number } }>) => check(event.validated.params.id);
  */
-export type EndpointEvent<TValidate extends EndpointValidate = {}> = WithJSONBody<TValidate> & {
-  readonly context: { readonly validated: Flat<ValidatedInput<TValidate>> };
+export type ValidatedEvent<T extends ValidatedInput = ValidatedInput> = H3Event & {
+  readonly validated: T;
 };
+
+/** The event a handler receives, inferred from the operation's validation schemas. */
+export type EndpointEvent<TValidate extends EndpointValidate = {}> = TValidate extends unknown
+  ? ValidatedEvent<Flat<ValidatedOutput<TValidate>>>
+  : never;
+
+/** An h3 middleware running after validation, with a lazy body reader when declared. */
+export type EndpointMiddleware<TEvent extends H3Event = ValidatedEvent> = (
+  event: TEvent,
+  next: Parameters<Middleware>[1],
+) => ReturnType<Middleware>;
 
 /**
  * What a handler may return. For a declared status, it is the INPUT of the status's response schema, a bare schema declaring status `200`. For a status without a schema or without a body, it is a `Response`, an h3 `HTTPResponse`, a `ReadableStream` or a `Blob`. Without a response schema, or for a raw status, it is anything.
@@ -264,12 +274,12 @@ export interface SingleEndpointDefinition<
   validate?: TValidate &
     CheckValidate<TValidate, EndpointValidate> &
     CheckBodyless<TValidate, TMethod> &
-    Pick<EndpointValidate, "onError">;
+    Pick<EndpointValidate, "onError" | "body">;
   raw?: TRaw & CheckRaw<TRaw> & CheckBodyless<TRaw, TMethod>;
   /**
-   * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
+   * Runs after the method, media type, params, query and headers checks. Returning a value skips the handler and response validation.
    */
-  middleware?: Middleware[];
+  middleware?: EndpointMiddleware<EndpointEvent<NoInfer<TValidate>>>[];
   openapi?: OpenAPIOperationOverride;
   handler: (event: EndpointEvent<TValidate>) => TReturn;
 }
@@ -304,12 +314,16 @@ export interface MethodEndpointDefinition<
   TReturn = unknown,
   TShared extends SharedValidate = SharedValidate,
 > {
-  validate?: TValidate & CheckValidate<TValidate, MethodValidate> & Pick<MethodValidate, "onError">;
+  validate?: TValidate &
+    CheckValidate<TValidate, MethodValidate> &
+    Pick<MethodValidate, "onError" | "body">;
   raw?: TRaw & CheckRaw<TRaw>;
   /**
-   * Runs once the request method matches, before the request is validated, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
+   * Runs after shared middleware with the same validated parts and lazy body reader. Returning a value skips the handler and response validation.
    */
-  middleware?: Middleware[];
+  middleware?: EndpointMiddleware<
+    EndpointEvent<MergedValidate<NoInfer<TShared>, NoInfer<TValidate>>>
+  >[];
   openapi?: OpenAPIOperationOverride;
   handler: (event: EndpointEvent<MergedValidate<TShared, TValidate>>) => TReturn;
 }
@@ -387,6 +401,8 @@ export interface OperationDefinition extends Readonly<
     Pick<SingleEndpointDefinition, "decodeParams">
 > {
   readonly body?: MediaTypeSchemas;
+  /** Custom readers of the normalized schemas, keyed by their declared media types. */
+  readonly bodyParsers?: Readonly<Record<MediaType, BodyParser>>;
   readonly response?: StatusSchemas;
   /** The response headers schema of each status, validated against the headers sent with it. */
   readonly responseHeaders?: StatusSchemas;
@@ -530,6 +546,7 @@ export interface MultiEndpointDefinition<
   TQueryValidate extends MethodValidate = MethodValidate,
   TQueryRaw extends EndpointRaw = EndpointRaw,
   TQueryReturn = unknown,
+  TKeys extends PropertyKey = Lowercase<HTTPMethod>,
 > {
   /**
    * Passes every method's params schema the route params decoded once, as h3's `getRouterParams(event, { decode: true })` reads them. An encoded `/` or `\` stays encoded. Defaults to `false`: the raw params, as `getRouterParams(event)` reads them.
@@ -539,9 +556,26 @@ export interface MultiEndpointDefinition<
     CheckValidate<TSharedValidate, SharedValidate, Refusal<"sharedValidateKey">> &
     Pick<SharedValidate, "onError">;
   /**
-   * Runs before the endpoint checks the method and validates the request, outermost first. A middleware that returns a value answers instead of the handler, as h3 middleware does, and its value skips `validate.response`.
+   * Runs after validation, before the selected method's middleware. Narrow the union of methods' validated parts before reading one only some declare.
    */
-  middleware?: Middleware[];
+  middleware?: EndpointMiddleware<
+    SharedEvent<
+      TSharedValidate,
+      {
+        get: TGetValidate;
+        head: THeadValidate;
+        patch: TPatchValidate;
+        post: TPostValidate;
+        put: TPutValidate;
+        delete: TDeleteValidate;
+        connect: TConnectValidate;
+        options: TOptionsValidate;
+        trace: TTraceValidate;
+        query: TQueryValidate;
+      },
+      TKeys
+    >
+  >[];
   openapi?: OpenAPIOperationOverride;
   get?: MethodEndpointDefinition<TGetValidate, TGetRaw, TGetReturn, TSharedValidate> &
     BodylessDef<TGetValidate, TGetRaw>;
@@ -723,46 +757,73 @@ export function defineEndpoint<
     | HandlerReturn<MergedValidate<TSharedValidate, TQueryValidate>, TQueryRaw>
     | Absent = Absent,
   const THandler = unknown,
+  const TKeys extends keyof MultiEndpointDefinition | "handler" | "method" | "raw" = never,
 >(
-  def:
-    | (SingleEndpointDefinition<TValidate, TMethod, TRaw, TReturn> & {
-        readonly handler: THandler;
-      } & NotMulti)
-    | (MultiEndpointDefinition<
-        TSharedValidate,
-        TGetValidate,
-        TGetRaw,
-        TGetReturn,
-        THeadValidate,
-        THeadRaw,
-        THeadReturn,
-        TPatchValidate,
-        TPatchRaw,
-        TPatchReturn,
-        TPostValidate,
-        TPostRaw,
-        TPostReturn,
-        TPutValidate,
-        TPutRaw,
-        TPutReturn,
-        TDeleteValidate,
-        TDeleteRaw,
-        TDeleteReturn,
-        TConnectValidate,
-        TConnectRaw,
-        TConnectReturn,
-        TOptionsValidate,
-        TOptionsRaw,
-        TOptionsReturn,
-        TTraceValidate,
-        TTraceRaw,
-        TTraceReturn,
-        TQueryValidate,
-        TQueryRaw,
-        TQueryReturn
-      > &
-        NotSingle &
-        SomeMethod),
+  // Infer the keys before the handlers' returns, so middleware can precede the methods it serves.
+  def: { [K in TKeys]?: unknown } & {
+    middleware?: EndpointMiddleware<
+      "handler" extends TKeys
+        ? EndpointEvent<NoInfer<TValidate>>
+        : SharedEvent<
+            TSharedValidate,
+            {
+              get: TGetValidate;
+              head: THeadValidate;
+              patch: TPatchValidate;
+              post: TPostValidate;
+              put: TPutValidate;
+              delete: TDeleteValidate;
+              connect: TConnectValidate;
+              options: TOptionsValidate;
+              trace: TTraceValidate;
+              query: TQueryValidate;
+            },
+            TKeys
+          >
+    >[];
+  } & (
+      | (Omit<SingleEndpointDefinition<TValidate, TMethod, TRaw, TReturn>, "middleware"> & {
+          readonly handler: THandler;
+        } & NotMulti)
+      | (Omit<
+          MultiEndpointDefinition<
+            TSharedValidate,
+            TGetValidate,
+            TGetRaw,
+            TGetReturn,
+            THeadValidate,
+            THeadRaw,
+            THeadReturn,
+            TPatchValidate,
+            TPatchRaw,
+            TPatchReturn,
+            TPostValidate,
+            TPostRaw,
+            TPostReturn,
+            TPutValidate,
+            TPutRaw,
+            TPutReturn,
+            TDeleteValidate,
+            TDeleteRaw,
+            TDeleteReturn,
+            TConnectValidate,
+            TConnectRaw,
+            TConnectReturn,
+            TOptionsValidate,
+            TOptionsRaw,
+            TOptionsReturn,
+            TTraceValidate,
+            TTraceRaw,
+            TTraceReturn,
+            TQueryValidate,
+            TQueryRaw,
+            TQueryReturn
+          >,
+          "middleware"
+        > &
+          NotSingle &
+          SomeMethod)
+    ),
 ): IsAbsent<TReturn> extends true
   ? // A handler typed `any`, such as Nuxt's auto-imported `defineEventHandler`, returns `unknown`
     [0] extends [1 & THandler]
@@ -805,24 +866,16 @@ export function defineEndpoint<
       >
   : Endpoint<SingleOperations<TValidate, TMethod, TRaw, TReturn>, "single">;
 
-export function defineEndpoint(def: object): AnyEndpoint {
-  const definition = parseEndpointDefinition(def);
-  const handler = createEndpointHandler(
-    definition,
-    def as Pick<MultiEndpointDefinition, "middleware">,
-  );
-  return Object.defineProperty(handler, ENDPOINT_KEY, {
-    value: definition,
-    enumerable: true,
-  }) as unknown as AnyEndpoint;
+export function defineEndpoint(def: unknown): AnyEndpoint {
+  return createEndpointHandler(parseEndpointDefinition(def));
 }
 
 /**
  * Reads the input of an endpoint's handler event in one call: the validated `params`, `query` and `headers`, a `body()` reader, and the request. Parts without a schema hold h3's values. Params without a schema are read as a params schema receives them: decoded once with `decodeParams: true`, raw otherwise.
  *
- * `body()` resolves to the OUTPUT of the body schema the request matched, whatever its media type and its shape, typed as the union of every body schema's OUTPUT. It validates once, sharing the result with `req.json()`. A body sent as a media type declared under `raw.body` rejects with a `415`: read it with `req.arrayBuffer()`, `req.bytes()`, `req.blob()` or `req.body`. Without a body schema, `body()` reads as h3's `readBody(event)`.
+ * `body()` resolves to the OUTPUT of the body schema the request matched, whatever its media type and its shape, typed as the union of every body schema's OUTPUT. It shares one promise with `event.validated.body()`. Native request readers bypass validation. A body sent as a media type declared under `raw.body` rejects with a `415`: read it with `req.arrayBuffer()`, `req.bytes()`, `req.blob()` or `req.body`. Without a body schema, `body()` reads as h3's `readBody(event)`.
  *
- * Endpoint and record `middleware` run before validation, so there every part is read this way, unvalidated. On an operation with a body schema, `body()` there rejects instead, since reading the body would leave none to validate.
+ * Endpoint and record middleware see the same outputs as the handler. On a plain h3 event all parts use h3's readers.
  *
  * @example
  * defineEndpoint({
@@ -836,8 +889,7 @@ export function defineEndpoint(def: object): AnyEndpoint {
  * });
  */
 export function getEndpointInput<TEvent extends H3Event>(event: TEvent): EndpointInput<TEvent> {
-  const validated: Partial<Record<"params" | "query" | "headers" | "body", unknown>> =
-    (event.context as { validated?: object }).validated ?? {};
+  const validated = (event as Partial<ValidatedEvent>).validated ?? {};
   return {
     params: Object.hasOwn(validated, "params")
       ? validated.params
@@ -846,17 +898,7 @@ export function getEndpointInput<TEvent extends H3Event>(event: TEvent): Endpoin
     headers: Object.hasOwn(validated, "headers")
       ? validated.headers
       : createRecord(event.req.headers),
-    body: Object.hasOwn(validated, "body")
-      ? validated.body
-      : async () => {
-          if (isBodyValidated(event)) {
-            throw new TypeError(
-              "getEndpointInput: body() is read in the handler, once its schema validated it: a middleware reading it would leave no body to validate",
-            );
-          }
-
-          return readBody(event);
-        },
+    body: validated.body ?? (() => readBody(event)),
     req: event.req,
   } as EndpointInput<TEvent>;
 }
@@ -865,21 +907,17 @@ export function getEndpointInput<TEvent extends H3Event>(event: TEvent): Endpoin
 
 type Schema = StandardSchemaV1;
 
-type BodySchemas<TBody> = TBody extends Schema ? { readonly "application/json": TBody } : TBody;
+type BodySchema<T> = T extends Schema ? T : T extends BodyDescriptor ? T["schema"] : never;
+
+type BodySchemas<TBody> = TBody extends Schema
+  ? { readonly "application/json": TBody }
+  : { [M in keyof TBody]: BodySchema<TBody[M]> };
 
 type JSONBodySchema<TBody> = ValuesOf<
   Pick<BodySchemas<TBody>, Extract<keyof BodySchemas<TBody>, JSONMediaType>>
 >;
 
 type OrUnknown<T> = [T] extends [never] ? unknown : T;
-
-type JSONBodyOutput<TValidate> = TValidate extends { body: infer B }
-  ? OutputOf<JSONBodySchema<B>>
-  : never;
-
-type WithJSONBody<TValidate> = [JSONBodyOutput<TValidate>] extends [never]
-  ? H3Event
-  : Omit<H3Event, "req"> & { readonly req: EndpointRequest<JSONBodyOutput<TValidate>> };
 
 type HasRawResponse<TRaw> = TRaw extends { response: infer R }
   ? [keyof R] extends [never]
@@ -967,7 +1005,15 @@ type CheckValidate<
   TMessage extends string = Refusal<"validateKey">,
 > = UnknownKeys<TValidate, keyof TKnown, TMessage> &
   (TValidate extends { body: infer B }
-    ? { body: B extends Schema ? {} : CheckMediaTypes<B> }
+    ? {
+        body: B extends Schema
+          ? {}
+          : CheckMediaTypes<B> & {
+              [M in keyof B]: B[M] extends Schema
+                ? {}
+                : UnknownKeys<B[M], keyof BodyDescriptor, Refusal<"bodyKey">>;
+            };
+      }
     : {}) &
   (TValidate extends { response: infer Rs }
     ? {
@@ -1321,7 +1367,15 @@ type MethodOperation<TMethod extends HTTPMethod, TSharedValidate, TValidate, TRa
         >;
       };
 
-type ValidatedOf<TEvent extends H3Event> = TEvent["context"] extends {
+type SharedEvent<
+  TShared extends SharedValidate,
+  TMethods extends Record<Lowercase<HTTPMethod>, MethodValidate>,
+  TKeys extends PropertyKey,
+> = {
+  [M in keyof TMethods & TKeys]: EndpointEvent<MergedValidate<TShared, TMethods[M]>>;
+}[keyof TMethods & TKeys];
+
+type ValidatedOf<TEvent extends H3Event> = TEvent extends {
   readonly validated: infer Parts;
 }
   ? Parts

@@ -20,13 +20,13 @@ const getIssue = defineEndpoint({
   method: "GET",
   validate: { params: z.object({ id: z.string() }), response: Issue },
 
-  handler: (event) => ({ id: Number(event.context.validated.params.id), title: "Bug" }),
+  handler: (event) => ({ id: Number(event.validated.params.id), title: "Bug" }),
 });
 const issues = defineEndpoint({
   get: { validate: { response: z.array(Issue) }, handler: () => [] },
   post: {
     validate: { body: Issue.omit({ id: true }), response: Issue },
-    handler: async (event) => ({ id: 1, ...(await event.req.json()) }),
+    handler: async (event) => ({ id: 1, ...(await event.validated.body()) }),
   },
 });
 const ping = defineEndpoint({ handler: () => "pong" });

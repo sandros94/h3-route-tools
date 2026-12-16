@@ -15,7 +15,7 @@ export default defineEndpoint({
   },
 
   handler: async (event) => {
-    const { sku, quantity } = await event.req.json();
+    const { sku, quantity } = await event.validated.body();
 
     const stock = products.find((product) => product.sku === sku)?.stock ?? 0;
 

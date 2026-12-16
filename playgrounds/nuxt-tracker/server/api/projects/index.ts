@@ -12,8 +12,6 @@ const NewProject = z.object({
 export default defineEndpoint({
   openapi: { tags: ["projects"] },
 
-  middleware: [signedIn],
-
   get: {
     openapi: { summary: "Every project" },
     validate: { response: { 200: z.array(Project), 401: APIError } },
@@ -33,7 +31,7 @@ export default defineEndpoint({
     },
     handler: async (event) => {
       const { user } = await requireUserSession(event);
-      const fields = await event.req.json();
+      const fields = await event.validated.body();
 
       const project = await tryAddProject(user.id, fields);
       if (!project) throw HTTPError.status(409, "Conflict", { message: `${fields.key} is taken` });

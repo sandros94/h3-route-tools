@@ -65,7 +65,8 @@ The nitro and Nuxt entries share the core's bundle and keep `h3-route-tools/*` e
 - Formatting is oxfmt (`.oxfmtrc.json`: 2 spaces, double quotes, semicolons, trailing commas). Linting is oxlint, type-aware (`.oxlintrc.json`).
 - Exported API carries JSDoc describing its usage, usually with an `@example`. A script or harness file starts with a block comment documenting how to run it and its flags.
 - Endpoint definitions order their keys `method`, `openapi`, `validate`, `raw`, `decodeParams`, then `middleware`, then `handler` or the methods (`get`, `head`, `post`, `put`, `patch`, `delete`, then the rest), with an empty line between those three groups. A method object keeps the same order without empty lines. Inside `validate`: `params`, `query`, `headers`, `body`, `response` (statuses ascending), `onError`.
-- A handler that needs only the body reads it with `event.req.json()`, `text()` or `formData()`. A handler reading other parts too, or a body declared under several media types, destructures `getEndpointInput(event)` and awaits `body()`.
+- Endpoint middleware and handlers read schema outputs on `event.validated`, including `await event.validated.body()`. Use `getEndpointInput(event)` to mix validated and raw parts. Native readers bypass validation and consume the stream. A custom `{ schema, parse }` entry reads the request in `parse(req, event)` before validation. Only the schema describes the client input and OpenAPI request.
+- Endpoint middleware runs after the method, media type, params, query and headers checks. For authentication before those checks use host middleware.
 
 ## Files that change together
 

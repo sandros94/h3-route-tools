@@ -14,8 +14,6 @@ export default defineEndpoint({
   openapi: { tags: ["issues"] },
   validate: { params: ProjectParams },
 
-  middleware: [signedIn],
-
   get: {
     openapi: { summary: "The issues of a project, newest first, filtered by the query" },
     validate: {
