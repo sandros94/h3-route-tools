@@ -131,6 +131,7 @@ describe("the package", () => {
       expect(Object.keys(packageJSON.exports)).toEqual([
         ".",
         "./internal",
+        "./json-rpc",
         "./fetch",
         "./fetch/internal",
         "./fetchdts",
@@ -147,7 +148,7 @@ describe("the package", () => {
     });
   });
 
-  describe.each(["core/index.mjs", "core/fetch/index.mjs"])("%s", (entry) => {
+  describe.each(["core/index.mjs", "core/fetch/index.mjs", "core/json-rpc.mjs"])("%s", (entry) => {
     it("is emitted as an entry chunk", () => {
       expect(chunks.get(entry)?.isEntry).toBe(true);
     });
@@ -162,6 +163,18 @@ describe("the package", () => {
       const modules = getReachableChunks(entry).flatMap((chunk) => chunk.moduleIds);
 
       expect(modules.filter((id) => id.startsWith(openapiDir))).toEqual([]);
+    });
+  });
+
+  describe("core/internal.mjs", () => {
+    it("exposes schema checks without loading h3 or a transport", async () => {
+      const entry = "core/internal.mjs";
+      expect(chunks.get(entry)?.isEntry).toBe(true);
+      expect((await readPackageJSON()).exports["./internal"]?.import).toBe(`./dist/${entry}`);
+
+      const reachable = getReachableChunks(entry);
+      const imports = reachable.flatMap((chunk) => [...chunk.imports, ...chunk.dynamicImports]);
+      expect(imports.filter((name) => !chunks.has(name))).toEqual([]);
     });
   });
 
