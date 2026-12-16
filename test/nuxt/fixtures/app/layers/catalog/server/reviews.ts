@@ -17,14 +17,14 @@ const productReviews = defineEndpoint({
 
   get: {
     handler: (event) => {
-      const { sku } = requireProduct(event.context.validated.params.sku);
+      const { sku } = requireProduct(event.validated.params.sku);
       return reviews.filter((review) => review.sku === sku);
     },
   },
   post: {
     validate: { body: z.object({ rating: z.number().int().min(1).max(5), text: z.string() }) },
     handler: async (event) => {
-      const review = { sku: event.context.validated.params.sku, ...(await event.req.json()) };
+      const review = { sku: event.validated.params.sku, ...(await event.validated.body()) };
       reviews.push(review);
       event.res.status = 201;
       return review;

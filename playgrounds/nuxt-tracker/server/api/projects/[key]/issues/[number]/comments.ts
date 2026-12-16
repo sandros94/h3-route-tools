@@ -13,8 +13,6 @@ export default defineEndpoint({
     }),
   },
 
-  middleware: [signedIn],
-
   get: {
     openapi: { summary: "The comments of an issue, oldest first" },
     validate: { response: { 200: z.array(IssueComment), 401: APIError, 404: APIError } },

@@ -12,6 +12,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [Route params arrive percent-encoded](./h3.md#route-params-arrive-percent-encoded)
   - [`mount()` under a param base](./h3.md#mount-under-a-param-base)
   - [`tracingPlugin` hides the endpoints](./h3.md#tracingplugin-hides-the-endpoints)
+  - [Error hooks don't receive the failed request part](./h3.md#error-hooks-dont-receive-the-failed-request-part)
 - [rou3](./rou3.md)
   - [Route expansions read on rou3's public API](./rou3.md#route-expansions-read-on-rou3s-public-api)
   - [Unnamed captures after a `**` a group names](./rou3.md#unnamed-captures-after-a--a-group-names)
@@ -61,7 +62,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
   - [Media type keys are lowercase](#media-type-keys-are-lowercase)
   - [Errors are the platform's](#errors-are-the-platforms)
-  - [A validated body is read through the request](#a-validated-body-is-read-through-the-request)
+  - [Native readers bypass validation](#native-readers-bypass-validation)
   - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
   - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
   - [The JIT document imports every handler](#the-jit-document-imports-every-handler)
@@ -117,11 +118,13 @@ The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and
 
 - **Instead:** tell a failed request apart with `instanceof FetchError` (ofetch) or `HTTPError.isError` (h3).
 
-### A validated body is read through the request
+### Native readers bypass validation
 
-An endpoint validates its body when the handler reads it with `getEndpointInput(event).body()` or through the request: `event.req.json()`, `text()` or `formData()`, or h3's `readBody`, which reads `event.req`. A reader that takes the raw bytes gets them unvalidated: `event.req.arrayBuffer()`, `bytes()` and `blob()`, and Nuxt's auto-imported `readBody`, `readRawBody`, `readFormData`, `readMultipartFormData` and `readValidatedBody`, which read a clone of the request as bytes.
+Neither `event.req` nor h3's or Nuxt's body readers run the endpoint's parser or schema. A native read can consume the stream before the validated reader gets to it. Cloning a large upload can buffer the entire body for the slower reader.
 
-- **Instead:** read the body with `event.req.json()`, `text()` or `formData()`, or with `getEndpointInput(event).body()` next to the params, query and headers.
+Without `Content-Type`, a nonzero `Content-Length` or a `Transfer-Encoding` gets a `415` before endpoint middleware runs. With neither header the stream might be empty. The validated reader rejects the first bytes with `415`, or validates `undefined` if the stream ends empty. Native readers don't check those bytes.
+
+- **Instead:** use `await event.validated.body()` in endpoint middleware or the handler. To verify the original bytes, supply a `parse(req, event)` alongside the schema. For a raw upload that always requires a media type, require the header before consuming the stream.
 
 ### Defaults that change what a call resolves to
 
@@ -199,8 +202,7 @@ A client schema keeps only the imports and top-level declarations its expression
 
 The client schemas modules are ordinary app code, which the builder and Nuxt build as every module of Nuxt's build dir. Each import a schema needs is kept as written, a relative one made absolute, and resolves as the app resolves it. A name the endpoint file uses without importing it gets the app's auto-import of that name (not with rspack, see [Auto-imports in the client schemas with rspack](./nuxt.md#auto-imports-in-the-client-schemas-with-rspack)), else the browser's global. Both then mean what they mean in the app, not on the server:
 
-- an import from a server handler (`server/api`, `routes`, `middleware`, `plugins`) or `#server` fails the build through Nuxt's import protection
-- a `server/utils` module imported explicitly ships to the browser, with what it imports, as from any app module
+- a direct import from a generated schema module into the app's or a layer's server directory, including `server/utils/`, fails the client build. The check covers paths and Nuxt aliases such as `#server`. It doesn't follow imports through a shared module or a package. Those dependencies can ship to the browser, even when the schema uses only one of their exports
 - `#imports` and nitro's runtime config resolve to the app's, and nitro's other runtime subpaths, such as `nitro/database`, to nitro's stubs, which warn and throw in the browser
 - a Node.js built-in is Vite's browser stub, which warns on use during dev and is empty in production. Webpack and rspack fail the build on it
 - a package is the copy the app resolves

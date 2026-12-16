@@ -22,7 +22,7 @@ export function checkClientSchemas() {
     sku: string;
   }>();
 
-  // every media type, the one whose schema imports a server util too
+  // every media type, including the schema imported from the catalog layer
   const notes = getEndpointSchemas("/api/notes");
 
   expectTypeOf<keyof (typeof notes)["POST"]["body"]>().toEqualTypeOf<

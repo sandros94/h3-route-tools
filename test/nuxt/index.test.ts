@@ -52,12 +52,13 @@ describe("default", () => {
       | "defineEndpoint"
       | "defineEndpoints"
       | "getEndpointInput"
+      | "getValidationFailure"
     >();
     await expect(
       // @ts-expect-error useFetch is Nuxt's own, not a name the module auto-imports
       routeTools({ autoImports: ["$endpointFetch", "useFetch"] }, createNuxt()),
     ).rejects.toThrow(
-      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, EndpointErrors, getEndpointSchemas, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput",
+      "routeTools.autoImports[1]: 'useFetch' is not one of $endpointFetch, useRequestEndpointFetch, useEndpointFetch, endpointClient, EndpointErrors, getEndpointSchemas, useEndpointSchemas, defineEndpoint, defineEndpoints, getEndpointInput, getValidationFailure",
     );
     await expect(
       // @ts-expect-error autoImports is a boolean or a list of names

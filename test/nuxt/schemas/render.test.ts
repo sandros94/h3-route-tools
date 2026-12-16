@@ -113,6 +113,28 @@ describe("renderSchemaModule", () => {
     expect([...admin.globals.keys()]).toEqual(["secretKey"]);
   });
 
+  it("unwraps descriptors returned by a factory in a media slot or an entire body map", async () => {
+    const { code, refused } = renderSchemas(`
+      import { z } from "zod";
+      const Object = z.object({ id: z.string().transform(Number) });
+      const signed = () => ({ schema: Object, parse: (req: Request) => req.json() });
+      const bodies = () => ({ "application/json": signed(), "application/custom+json": Object });
+      export default defineEndpoint({
+        post: { validate: { body: { "application/json": signed() } }, handler: () => null },
+        put: { validate: { body: bodies() }, handler: () => null },
+      });
+    `);
+
+    const { POST, PUT } = await loadSchemaModule(code);
+
+    expect(refused).toEqual([]);
+    expect(POST.json).toBe(POST.body["application/json"]);
+    expect(POST.json).toBe(PUT.body["application/custom+json"]);
+    expect(PUT.body["application/json"]).toBe(POST.json);
+    expect(POST.json.parse({ id: "42" })).toEqual({ id: 42 });
+    expect(Object.keys(PUT)).toEqual(["body"]);
+  });
+
   describe("body shortcuts", () => {
     it("keeps each library's schema as it is: an ArkType type callable, a valibot schema with its internals", async () => {
       const { code } = renderSchemas(`

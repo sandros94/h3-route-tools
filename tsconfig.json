@@ -23,7 +23,7 @@
   "exclude": [
     "node_modules",
     "dist",
-    "test/registry",
+    "test/core/registry",
     "src/nuxt/runtime/app",
     "test/nitro/fixtures/app",
     "test/nitro/.tmp",

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FIXTURE_DIR, buildFixture, removeBuildDirs } from "./harness.ts";
 
-const unreadRecords = fileURLToPath(new URL("../fixtures/unread-records/", import.meta.url));
+const unreadRecords = fileURLToPath(new URL("./fixtures/unread-records/", import.meta.url));
 
 describe("client schemas of a registered record the extraction cannot read", () => {
   afterAll(removeBuildDirs);

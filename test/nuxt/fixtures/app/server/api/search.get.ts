@@ -10,7 +10,7 @@ export default defineEndpoint({
   },
 
   handler: (event) => {
-    const { q, limit } = event.context.validated.query;
+    const { q, limit } = event.validated.query;
     return [{ sku: q, score: 1 }].slice(0, limit);
   },
 });

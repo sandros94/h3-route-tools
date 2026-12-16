@@ -13,7 +13,7 @@ export default defineEndpoint({
   },
 
   handler: (event) => {
-    const { kind } = event.context.validated.query;
+    const { kind } = event.validated.query;
 
     if (kind === "html") return redirect("/api/me");
     if (kind === "fail") return redirect("/api/missing");

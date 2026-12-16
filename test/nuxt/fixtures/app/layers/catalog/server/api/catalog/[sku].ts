@@ -13,11 +13,11 @@ export default defineEndpoint({
         404: z.object({ message: z.string() }),
       },
     },
-    handler: (event) => requireProduct(event.context.validated.params.sku),
+    handler: (event) => requireProduct(event.validated.params.sku),
   },
   put: {
     validate: { body: z.object({ price: z.number().positive(), stock: z.number().int().min(0) }) },
     handler: async (event) =>
-      Object.assign(requireProduct(event.context.validated.params.sku), await event.req.json()),
+      Object.assign(requireProduct(event.validated.params.sku), await event.validated.body()),
   },
 });

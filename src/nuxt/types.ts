@@ -5,7 +5,7 @@ import type { EndpointOf, HandlerOf, RouteFiles, UnshadowedRoutes } from "h3-rou
 import type { FileMethods } from "h3-route-tools/nitro/internal";
 import type { HTTPMethod } from "nitro/h3";
 
-import type { Flat } from "../_internal/types.ts";
+import type { Flat } from "../core/_internal/types.ts";
 
 export type {
   MethodIssues,

@@ -10,7 +10,7 @@ export default defineEndpoint({
   },
 
   handler: async (event) => {
-    const { username, password } = await event.req.json();
+    const { username, password } = await event.validated.body();
 
     const account = await tryLoadAccount(username);
     // An unknown username still hashes the password, so its refusal takes as long as a wrong password's

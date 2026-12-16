@@ -2,12 +2,21 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-import { addBuildPlugin, addTypeTemplate, updateTemplates, useLogger } from "@nuxt/kit";
+import {
+  addBuildPlugin,
+  addTypeTemplate,
+  getLayerDirectories,
+  resolveAlias,
+  updateTemplates,
+  useLogger,
+} from "@nuxt/kit";
 import type { Nuxt, NuxtHooks } from "@nuxt/schema";
 import { resolveModulePath } from "exsolve";
 import type { RegisteredRecord, ServedRoute } from "h3-route-tools/nitro";
 import { MODULE_EXTENSIONS, renderHeader } from "h3-route-tools/nitro/internal";
-import { dirname, isAbsolute, join, relative } from "pathe";
+import { ImpoundPlugin } from "impound";
+import type { ImpoundOptions } from "impound";
+import { dirname, isAbsolute, join, normalize, relative } from "pathe";
 import { transformSync } from "rolldown/utils";
 import { addRoute, createRouter, findRoute, routeNodeKeys } from "rou3";
 
@@ -41,7 +50,7 @@ export interface Generation {
 
 /**
  * Generates the client schemas, a module per route path of each endpoint or record file (`#build/route-tools/schemas/files/`) and one per route (`#build/route-tools/schemas/routes/`) with their types, and registers the build plugin for `getEndpointSchemas`.
- * Imports are kept as written, relative ones made absolute, so the builder and Nuxt resolve and protect them as app code. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `getEndpointSchemas` call of its route.
+ * The client build refuses direct imports from a layer's server directory in the generated schema modules. Dependencies of those imports follow the app's own rules. A schema the extraction cannot read is left out with a build warning. A name a schema uses that only the server auto-imports is reported at each `getEndpointSchemas` call of its route.
  * The schemas are generated with the app's first templates, then again after each nitro build during dev, which regenerates their templates when their contents changed.
  *
  * @example
@@ -186,6 +195,34 @@ export function setupClientSchemas(
       });
     });
   }
+
+  // Nuxt gives the builders a virtual id with the template's root-relative path encoded.
+  const files = join(nuxt.options.buildDir, TEMPLATES_DIR, "files") + "/";
+  const virtualFiles = `virtual:nuxt:${encodeURIComponent(relative(nuxt.options.rootDir, files) + "/")}`;
+  const servers = getLayerDirectories(nuxt).map(({ server }) => server);
+  const protection: ImpoundOptions = {
+    include: [/route-tools(?:\/|%2F)schemas/],
+    patterns: [
+      [
+        (id, importer) => {
+          if (!importer.startsWith(files) && !importer.includes(virtualFiles)) return false;
+
+          const path = normalize(resolveAlias(id, nuxt.options.alias));
+          return servers.some((server) => `${path}/`.startsWith(server));
+        },
+        "A client schema cannot import from a server directory. Move the schema to `shared/` and import it directly.",
+      ],
+    ],
+  };
+
+  addBuildPlugin(
+    {
+      vite: () => ImpoundPlugin.vite(protection),
+      webpack: () => ImpoundPlugin.webpack(protection),
+      rspack: () => ImpoundPlugin.rspack(protection),
+    },
+    { server: false, prepend: true },
+  );
 
   const routers = new WeakMap<Generation, ReturnType<typeof createRouter<string>>>();
   addBuildPlugin(

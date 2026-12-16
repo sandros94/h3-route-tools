@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { FetchError } from "ofetch";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
@@ -11,8 +13,21 @@ type Note = { id: number; title: string };
 describe("routeTools", () => {
   describe("a built app, called by createEndpointFetch", async () => {
     vi.stubEnv("NITRO_ADMIN_TOKEN", ADMIN_TOKEN);
-    const app = await buildFixture();
+    const app = await buildFixture({
+      plugins: [fileURLToPath(new URL("./lib/report-validation.ts", import.meta.url))],
+      handlers: [
+        {
+          route: "/subrequest",
+          handler: fileURLToPath(new URL("./lib/subrequest.ts", import.meta.url)),
+        },
+      ],
+    });
     const $fetch = createEndpointFetch({ fetch: app.fetch, baseURL: "http://localhost", retry: 0 });
+
+    it("keeps parent validation out of a nitro subrequest's inherited context", async () => {
+      const response = await app.fetch("/subrequest?scope=parent");
+      expect(await response.json()).toEqual(["parent", "child"]);
+    });
 
     it("serves the endpoints of its route files", async () => {
       const notes = await $fetch("/notes");
@@ -57,7 +72,14 @@ describe("routeTools", () => {
         [400, null],
         [404, null],
       ]);
-      expect((await app.fetch("/notes/abc")).status).toBe(400);
+    });
+
+    it("lets a nitro error hook report the failed request part", async () => {
+      const response = await app.fetch("/notes/abc");
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("x-validation-source")).toBe("params");
+      expect(await response.json()).not.toHaveProperty("data.source");
     });
 
     it("serves each registered record under its route, with the middleware of the record", async () => {

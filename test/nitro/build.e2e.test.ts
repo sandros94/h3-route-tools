@@ -4,7 +4,7 @@ import { join } from "pathe";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveTypesFiles } from "../../src/nitro/typegen.ts";
-import { findOpenAPIErrors, getOperationIds } from "../openapi/oas-validator.ts";
+import { findOpenAPIErrors, getOperationIds } from "../core/openapi/oas-validator.ts";
 import {
   buildApp,
   buildFixture,

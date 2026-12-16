@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { conflictingHandlers } from "../fixtures/conflicting-handlers/index.ts";
+import { conflictingHandlers } from "./fixtures/conflicting-handlers/index.ts";
 import { buildApp, createFixture } from "./harness.ts";
 import type { FixtureConfig } from "./harness.ts";
 

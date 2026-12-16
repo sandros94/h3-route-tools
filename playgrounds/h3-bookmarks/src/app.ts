@@ -50,7 +50,7 @@ const routes = defineEndpoints({
     post: {
       validate: { body: NewBookmark, response: { 201: Bookmark, 409: APIError } },
       handler: async (event) => {
-        const newBookmark = await event.req.json();
+        const newBookmark = await event.validated.body();
 
         const bookmark = await getBookmarkStore().add(newBookmark);
 
