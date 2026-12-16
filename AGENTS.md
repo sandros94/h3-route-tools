@@ -12,9 +12,9 @@ Validation, typing and OpenAPI for h3, nitro and Nuxt endpoints. An endpoint is 
 | Writing or changing tests, fixtures or harnesses                 | `test/AGENTS.md`                                                          |
 | Changing a playground                                            | `playgrounds/AGENTS.md`                                                   |
 
-## Mandatory: mirror upstream, don't extend it
+## Separate endpoint behavior from host behavior
 
-This library types and validates what h3, rou3, nitro, Nuxt, ofetch and fetchdts already do, and it's easy to overreach here. Before adding code, check that it closes a gap in our own contract, not one in theirs.
+This library tests proposals for h3 in real applications. An endpoint can implement a proposal before h3 ships it. Keep the change local to the endpoint and document where its contract differs from the host's.
 
 - Upstream runtime source in `node_modules` is the source of truth. It beats upstream docs, our tests and our memory, so verify a behavior there before modeling it.
 - Document an upstream limitation as a known limitation, with an upstream proposal when one fits. Never paper over it with our own shims, flags, normalizations or runtime patches.
@@ -25,7 +25,7 @@ This library types and validates what h3, rou3, nitro, Nuxt, ofetch and fetchdts
 - Build no feature for a single hypothetical case. Niche edges go in the limitations docs until a real consumer needs them.
 - When we can't know what the runtime will do, refuse with a type error or a throw instead of guessing.
 
-The test for any proposed fix: does it change what upstream does, or does it make our types and runtime tell the truth about what upstream does? Only the second belongs in this repo.
+Test both sides of the boundary. An improvement to our validators must not change what an ordinary h3 handler does.
 
 ## Entries
 

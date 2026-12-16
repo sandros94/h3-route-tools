@@ -5,7 +5,7 @@ import type { H3Event } from "h3";
 import type { OperationDefinition } from "../endpoint.ts";
 import { createRecord } from "./object.ts";
 import type { MaybePromise } from "./types.ts";
-import { chain } from "./validation.ts";
+import { chain, runValidation } from "./validation.ts";
 
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 
@@ -97,16 +97,18 @@ function validateAgainst(
   schema: StandardSchemaV1,
   { value, status, part = "body" }: { value: unknown; status: string; part?: "body" | "headers" },
 ): MaybePromise<unknown> {
-  return chain(schema["~standard"].validate(value), (result) => {
-    if (!result.issues) return result.value;
+  return runValidation(() =>
+    chain(schema["~standard"].validate(value), (result) => {
+      if (!result.issues) return result.value;
 
-    throw new HTTPError({
-      status: 500,
-      unhandled: true,
-      message: "Response validation failed",
-      data: { status: Number(status), part, issues: result.issues },
-    });
-  });
+      throw new HTTPError({
+        status: 500,
+        unhandled: true,
+        message: "Response validation failed",
+        data: { status: Number(status), part, issues: result.issues },
+      });
+    }),
+  );
 }
 
 function isResponse(value: unknown): value is Response | HTTPResponse {

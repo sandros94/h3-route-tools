@@ -680,6 +680,97 @@ describe("defineEndpoint", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("keeps the request source and the public error details chosen by the hook", async () => {
+      const endpoint = defineEndpoint({
+        validate: {
+          query: {
+            "~standard": {
+              version: 1,
+              vendor: "test",
+              validate: () => ({
+                issues: [{ message: "private" }],
+                source: "other",
+                _source: "other",
+              }),
+            },
+          },
+          onError: ({ source, _source }) => {
+            expectTypeOf(source).toEqualTypeOf<"params" | "query" | "headers" | "body">();
+            return {
+              status: 422,
+              headers: { "x-source": source },
+              data: null,
+              body: { field: _source },
+            };
+          },
+        },
+
+        handler: () => null,
+      });
+      const response = await endpoint.fetch(toRequest("/"));
+      expect(response.status).toBe(422);
+      expect(response.headers.get("x-source")).toBe("query");
+      expect(await response.json()).toMatchObject({ field: "query", data: null });
+    });
+
+    it.each(["schema", "hook", "response"])(
+      "keeps thrown %s errors private for the client",
+      async (part) => {
+        const cause = Object.assign(new Error("private"), {
+          status: 401,
+          headers: { "x-private": "secret" },
+          issues: [{ message: "not a public issue" }],
+        });
+        const fail = (): never => {
+          throw cause;
+        };
+        const onError = vi.fn<ValidationErrorHook>(fail);
+        const endpoint = defineEndpoint({
+          validate: {
+            query: part === "schema" ? z.unknown().transform(fail) : Query,
+            response: {
+              "~standard": { version: 1, vendor: "test", validate: () => Promise.reject(cause) },
+            },
+            onError,
+          },
+
+          handler: () => null,
+        });
+        const { app, errors } = createCapturingApp(endpoint);
+        const response = await fetchApp(app, part === "hook" ? "/?limit=99" : "/?limit=1");
+        expect(response.status).toBe(500);
+        expect(response.headers.has("x-private")).toBe(false);
+        expect(await response.text()).not.toContain("private");
+        expect(errors[0]?.cause).toBe(cause);
+        expect(onError).toHaveBeenCalledTimes(part === "hook" ? 1 : 0);
+      },
+    );
+
+    it("assimilates a schema thenable once even when its then method returns nothing", async () => {
+      let reads = 0;
+      const endpoint = defineEndpoint({
+        validate: {
+          query: {
+            "~standard": {
+              version: 1,
+              vendor: "test",
+              validate: () =>
+                ({
+                  get then() {
+                    reads++;
+                    return (resolve: (result: { value: number }) => void) => resolve({ value: 42 });
+                  },
+                }) as never,
+            },
+          },
+        },
+
+        handler: (event) => getEndpointInput(event).query,
+      });
+      expect(await (await endpoint.fetch(toRequest("/"))).json()).toBe(42);
+      expect(reads).toBe(1);
+    });
+
     it("throws an HTTPError validate.onError returns as is", async () => {
       const endpoint = defineEndpoint({
         validate: {

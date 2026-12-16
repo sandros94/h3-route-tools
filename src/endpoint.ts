@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { getQuery, getRouterParams, readBody } from "h3";
 import type {
+  ErrorDetails,
   EventHandler,
   EventHandlerRequest,
   EventHandlerWithFetch,
@@ -10,7 +11,6 @@ import type {
   HTTPResponse,
   Middleware,
   TypedServerRequest,
-  defineValidatedHandler,
 } from "h3";
 
 import { createEndpointHandler } from "./_internal/dispatch.ts";
@@ -28,6 +28,7 @@ import type {
   ValuesOf,
   Writable,
 } from "./_internal/types.ts";
+import type { ValidationSource } from "./_internal/validation.ts";
 import { ENDPOINT_KEY, parseEndpointDefinition } from "./definition.ts";
 import type { JSONSchemaDocument } from "./openapi/json-schema.ts";
 import type { OperationPatch } from "./openapi/merge.ts";
@@ -94,9 +95,13 @@ export type StatusResponses = { readonly [status: number]: Schema | ResponseDesc
  * @example
  * const onError: ValidationErrorHook = (result) => ({ status: 422, message: result.issues[0]?.message });
  */
-export type ValidationErrorHook = NonNullable<
-  NonNullable<Parameters<typeof defineValidatedHandler>[0]["validate"]>["onError"]
->;
+export type ValidationErrorHook = (
+  result: StandardSchemaV1.FailureResult & {
+    source: ValidationSource;
+    /** @deprecated Use `source`. */
+    _source: ValidationSource;
+  },
+) => ErrorDetails;
 
 /**
  * The schemas of one method in a multi-method endpoint. A bare `body` schema means `application/json`, and a bare `response` schema means status `200`.
