@@ -1,9 +1,9 @@
 import { ScopeTracker, isReferenceIdentifier, parseAndWalk, walk } from "oxc-walker";
 
-import { METHOD_BY_KEY } from "../../_internal/http-method.ts";
-import { explainMediaTypeKey, isMediaTypeKey } from "../../_internal/media-type.ts";
-import { resolveRecordPath, toRecordBase } from "../../_internal/record-path.ts";
-import type { ValidationSource } from "../../_internal/validation.ts";
+import { METHOD_BY_KEY } from "../../core/_internal/http-method.ts";
+import { explainMediaTypeKey, isMediaTypeKey } from "../../core/_internal/media-type.ts";
+import { resolveRecordPath, toRecordBase } from "../../core/_internal/record-path.ts";
+import type { ValidationSource } from "../../core/_internal/validation.ts";
 
 const FUNCTION_NODE = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 // The nodes writing to an existing binding: assignments, updates and the heads of `for…in` and `for…of`

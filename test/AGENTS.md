@@ -4,10 +4,10 @@ vitest runs three projects: `h3-route-tools` (every `test/**/*.test.ts` but the 
 
 ## Where tests go
 
-- Tests mirror `src/`: `src/a/b.ts` is tested in `test/a/b.test.ts`, with one top-level `describe` per export, named as the export.
+- Tests mirror `src/` under `core/`, `nitro/` and `nuxt/`. For example, `src/core/routes.ts` is tested in `test/core/routes.test.ts`, with one top-level `describe` per export, named as the export.
 - e2e tests and their harnesses sit beside the unit tests, in `test/nitro/` and `test/nuxt/`.
-- `test/registry/`: type tests for the route registry augmentation, with their own `tsconfig.json`.
-- `test/runtime/`: the runtime matrix (node, bun, deno, workerd), run against `dist/`.
+- `test/core/registry/`: type tests for the route registry augmentation, with their own `tsconfig.json`.
+- `test/core/runtime/`: the runtime matrix (node, bun, deno, workerd), run against `dist/`.
 
 ## What a test asserts
 
@@ -19,9 +19,11 @@ vitest runs three projects: `h3-route-tools` (every `test/**/*.test.ts` but the 
 
 ## Fixtures and harnesses
 
-- `test/fixtures/`: shared fixtures. `issue-api.ts` and `fetch-endpoints.ts` hold the endpoints of the core tests, `endpoint-types.ts` the type helpers of the endpoint tests. The broken `conflicting-handlers/` serves the nitro and Nuxt `failOn` tests and the nitro `routes.test.ts`, and `shadowing-handlers/` the nitro `record-shadowed` e2e tests and `routes.test.ts`. The Nuxt e2e tests use the `unread-records/` record (`unread-schemas`), and the `protected-schemas/` record and `filled-path/` page (`schemas-build`).
+- `test/core/fixtures/`: `issue-api.ts` and `fetch-endpoints.ts` hold the endpoints of the core tests, `endpoint-types.ts` the type helpers of the endpoint tests.
+- `test/nitro/fixtures/`: `conflicting-handlers/` serves the nitro and Nuxt `failOn` tests and the nitro `routes.test.ts`. `shadowing-handlers/` serves the nitro `record-shadowed` e2e tests and `routes.test.ts`.
 - `test/nitro/fixtures/app/`: the nitro app the nitro module's tests, e2e tests and type probes run against, with its own `tsconfig.json` and no `package.json`. Its `*.e2e.test.ts` are the typed e2e tests, typed by its tsconfig and the route types generated for it. `test/nitro/fixtures/*.ts` hold module shapes for the nitro unit and type tests.
 - `test/nitro/harness.ts` creates the nitro of the fixture through `nitro/builder` (`createFixture`, without a build, for the unit tests), and builds, prerenders and serves it in-process.
+- `test/nuxt/fixtures/`: the `unread-schemas` e2e tests use `unread-records/`. The `schemas-build` e2e tests use the `protected-schemas/` record and `filled-path/` page.
 - `test/nuxt/fixtures/app/`: the Nuxt app (with the `layers/catalog` layer) the Nuxt module's e2e tests and type probes run against, with its own `tsconfig.json` and no `package.json`. Its `app/*.e2e.test.ts` are the typed e2e tests, typed by its `.nuxt` tsconfig, which types Nuxt's own `$fetch` by the app's routes. `test/nuxt/fixtures/modules.ts` holds module shapes for the Nuxt type tests.
 - `test/nuxt/fixtures/defaults/`: a Nuxt app with the module's default options, typing the auto-imported `useEndpointFetch` under the defaults, with its own `tsconfig.json` and no `package.json`.
 - `test/nuxt/harness.ts` builds the Nuxt fixture through `@nuxt/kit`, each build in a dir of its own, and reads what a build or a page outputs.
@@ -35,6 +37,6 @@ vitest runs three projects: `h3-route-tools` (every `test/**/*.test.ts` but the 
 
 ## Specific suites
 
-- `test/fetch/route-pattern.test.ts` checks the route reader against the installed `rou3`, on listed patterns and a generated corpus.
+- `test/core/fetch/route-pattern.test.ts` checks the route reader against the installed `rou3`, on listed patterns and a generated corpus.
 - `test/packaging.test.ts` builds with `build.config.ts` into a temp dir and checks the chunk boundaries between subpaths.
-- `test/openapi/oas-validator.ts` validates OpenAPI output, in the generator tests and in the nitro build and workerd e2e tests.
+- `test/core/openapi/oas-validator.ts` validates OpenAPI output, in the generator tests and in the nitro build and workerd e2e tests.

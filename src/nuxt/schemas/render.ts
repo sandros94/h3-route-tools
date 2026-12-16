@@ -1,6 +1,6 @@
 import { renderHeader } from "h3-route-tools/nitro/internal";
 
-import { matchMediaType } from "../../_internal/media-type.ts";
+import { matchMediaType } from "../../core/_internal/media-type.ts";
 import type { SchemaExtraction, SchemaImport, SchemaSlot } from "./extract.ts";
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u;

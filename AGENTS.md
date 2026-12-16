@@ -6,7 +6,7 @@ Validation, typing and OpenAPI for h3, nitro and Nuxt endpoints. An endpoint is 
 
 | Task                                                             | Read                                                                      |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Changing what an endpoint does at runtime, or its types          | README `Endpoints`, and the JSDoc of `src/endpoint.ts`                    |
+| Changing what an endpoint does at runtime, or its types          | README `Endpoints`, and the JSDoc of `src/core/endpoint.ts`               |
 | Modeling a behavior of h3, rou3, nitro, Nuxt, ofetch or fetchdts | that package's runtime source in `node_modules`, then `docs/limitations/` |
 | Adding or changing a known limitation                            | `docs/limitations/index.md`, and the page of its upstream                 |
 | Writing or changing tests, fixtures or harnesses                 | `test/AGENTS.md`                                                          |
@@ -29,20 +29,20 @@ Test both sides of the boundary. An improvement to our validators must not chang
 
 ## Entries
 
-Each public subpath has its source in `src/`:
+`src/core/` holds the h3 endpoints, clients and OpenAPI generator. `src/nitro/` and `src/nuxt/` hold the integrations. `test/` mirrors these three directories. The build mirrors `src/` in `dist/`, but public imports omit `core/`:
 
-- `h3-route-tools`: `src/index.ts`, re-exporting `endpoint.ts`, `definition.ts`, `routes.ts`, `wire.ts` and the public validation diagnostics from `src/_internal/validation.ts`. `getValidationFailure(event, error)` matches both arguments. A single event can have several failures, and requests can share a frozen `HTTPError`.
-- `h3-route-tools/fetch`: `src/fetch/`, the typed client (`createEndpointFetch`) and path filling. `src/fetch/route-pattern.ts` reads a route's expansions on rou3's public API.
-- `h3-route-tools/fetchdts`: `src/fetchdts/`, the projection of routes onto fetchdts types.
-- `h3-route-tools/openapi`: `src/openapi/`, the document generator.
+- `h3-route-tools`: `src/core/index.ts`, re-exporting `endpoint.ts`, `definition.ts`, `routes.ts`, `wire.ts` and the public validation diagnostics from `src/core/_internal/validation.ts`. `getValidationFailure(event, error)` matches both arguments. A single event can have several failures, and requests can share a frozen `HTTPError`.
+- `h3-route-tools/fetch`: `src/core/fetch/`, the typed client (`createEndpointFetch`) and path filling. `src/core/fetch/route-pattern.ts` reads a route's expansions on rou3's public API.
+- `h3-route-tools/fetchdts`: `src/core/fetchdts/`, the projection of routes onto fetchdts types.
+- `h3-route-tools/openapi`: `src/core/openapi/`, the document generator.
 - `h3-route-tools/nitro`: `src/nitro/`, the nitro module (`routeTools` options, route types, `register` records, OpenAPI). `src/nitro/runtime/` holds the document handlers nitro bundles (`jit`, `prerender`).
 - `h3-route-tools/nuxt`: `src/nuxt/`, the Nuxt module built on the nitro module, typing Nuxt's own `$fetch` and `useFetch`. `src/nuxt/schemas/` extracts the endpoints' input schemas into `#build/route-tools/schemas/` templates, with the build plugin (unplugin, for every builder Nuxt supports) rewriting `getEndpointSchemas` calls to them. Scope Impound to direct imports from the generated client schema files. It must not change the app's own import rules.
 - `h3-route-tools/nuxt/runtime`: `src/nuxt/runtime/app/client.ts`, the app-side endpoint clients and `getEndpointSchemas`, with its own `tsconfig.json`.
 - The `h3-route-tools` bin: `src/cli.ts`. `h3-route-tools nitro prepare [dir]` writes the route types of a nitro app.
 
-Shared internals live in `src/_internal/`, which is no subpath. Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/internal.ts` for `h3-route-tools/internal`, then `src/fetch/internal.ts`, `src/openapi/internal.ts` and `src/nitro/internal.ts`). Such a file only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition.
+Shared internals live in `src/core/_internal/`, which is no subpath. Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/core/internal.ts` for `h3-route-tools/internal`, then `src/core/fetch/internal.ts`, `src/core/openapi/internal.ts` and `src/nitro/internal.ts`). Such a file only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition.
 
-The nitro and Nuxt entries share the core's bundle and keep `h3-route-tools/*` external, so the `src/_internal/` modules they use land in shared chunks instead of copies. The bin is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file. The nitro module resolves its document handlers through their own exports (`./nitro/runtime/jit`, `./nitro/runtime/prerender`), never by a path next to its own module, since the build moves that module into a shared chunk.
+The nitro and Nuxt entries share the core's bundle and keep `h3-route-tools/*` external, so the `src/core/_internal/` modules they use land in shared chunks instead of copies. The bin is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file. The nitro module resolves its document handlers through their own exports (`./nitro/runtime/jit`, `./nitro/runtime/prerender`), never by a path next to its own module, since the build moves that module into a shared chunk.
 
 ## Commands
 
@@ -50,9 +50,9 @@ The nitro and Nuxt entries share the core's bundle and keep `h3-route-tools/*` e
 - Install with `pnpm install`, then run `pnpm dev:prepare` once: the stub build, the git hooks, the route types of the nitro fixture, `nuxt prepare` of the Nuxt fixtures and each playground's `dev:prepare`. Typecheck and tests resolve `h3-route-tools/*` through `dist/`, so they need at least `pnpm stub`.
 - Build: `pnpm build` (obuild, into `dist/`), or `pnpm stub` for a stub build.
 - Lint and format: `pnpm lint` (oxlint, then `oxfmt --check`), and `pnpm fmt` to fix.
-- Typecheck: `pnpm typecheck`. It checks the root project, `test/registry` and `src/nuxt/runtime/app`, then runs the bin (`node dist/cli.mjs nitro prepare`) and `tsc` on `test/nitro/fixtures/app`, then `nuxt prepare` and `tsc -b` on `test/nuxt/fixtures/app` and `test/nuxt/fixtures/defaults`.
-- Tests: `pnpm test`, or `pnpm exec vitest run test/routes.test.ts` for one file. `pnpm test:coverage` measures the coverage of `src/`. The Nuxt browser tests need Chromium: `pnpm exec playwright-core install chromium-headless-shell`.
-- Runtime matrix: `pnpm test:runtimes` builds, then `test/runtime/matrix.mjs` runs the requests of `test/runtime/suite.mjs` on node, bun, deno and workerd (through miniflare). Bun and Deno come from `PATH`, `~/.bun/bin` or `~/.deno/bin`.
+- Typecheck: `pnpm typecheck`. It checks the root project, `test/core/registry` and `src/nuxt/runtime/app`, then runs the bin (`node dist/cli.mjs nitro prepare`) and `tsc` on `test/nitro/fixtures/app`, then `nuxt prepare` and `tsc -b` on `test/nuxt/fixtures/app` and `test/nuxt/fixtures/defaults`.
+- Tests: `pnpm test`, or `pnpm exec vitest run test/core/routes.test.ts` for one file. `pnpm test:coverage` measures the coverage of `src/`. The Nuxt browser tests need Chromium: `pnpm exec playwright-core install chromium-headless-shell`.
+- Runtime matrix: `pnpm test:runtimes` builds, then `test/core/runtime/matrix.mjs` runs the requests of `test/core/runtime/suite.mjs` on node, bun, deno and workerd (through miniflare). Bun and Deno come from `PATH`, `~/.bun/bin` or `~/.deno/bin`.
 - Playgrounds: `pnpm typecheck:playgrounds`, or `pnpm -C playgrounds/<name> typecheck` for one.
 - The pre-commit hook (simple-git-hooks) runs `pnpm stub && pnpm lint && pnpm typecheck`.
 - CI (`.github/workflows/ci.yml`) runs `dev:prepare`, `lint`, `typecheck`, `typecheck:playgrounds`, the Chromium install, `build`, then `test` against the built `dist/`, then a pkg.pr.new preview publish.

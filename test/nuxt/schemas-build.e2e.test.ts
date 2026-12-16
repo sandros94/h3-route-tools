@@ -7,8 +7,8 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { FIXTURE_DIR, buildFixture, readMatchingScripts, removeBuildDirs } from "./harness.ts";
 
-const protectedSchemas = fileURLToPath(new URL("../fixtures/protected-schemas/", import.meta.url));
-const filledPath = fileURLToPath(new URL("../fixtures/filled-path/", import.meta.url));
+const protectedSchemas = fileURLToPath(new URL("./fixtures/protected-schemas/", import.meta.url));
+const filledPath = fileURLToPath(new URL("./fixtures/filled-path/", import.meta.url));
 
 describe("client schemas in the build", () => {
   afterAll(removeBuildDirs);
