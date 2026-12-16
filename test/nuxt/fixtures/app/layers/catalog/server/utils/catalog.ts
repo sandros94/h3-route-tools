@@ -1,5 +1,7 @@
 import { HTTPError } from "nitro/h3";
 
+import { mug, tee } from "../../shared/products.ts";
+
 export interface Product {
   sku: string;
   name: string;
@@ -8,8 +10,8 @@ export interface Product {
 }
 
 export const products: Product[] = [
-  { sku: "mug", name: "Mug", price: 12, stock: 40 },
-  { sku: "tee", name: "T-shirt", price: 25, stock: 12 },
+  { ...mug, price: 12, stock: 40 },
+  { ...tee, price: 25, stock: 12 },
 ];
 
 export function requireProduct(sku: string): Product {

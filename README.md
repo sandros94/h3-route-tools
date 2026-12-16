@@ -3,7 +3,7 @@
 Validation, typing and OpenAPI for [h3](https://h3.dev) v2, [nitro](https://nitro.build) v3 and [Nuxt](https://nuxt.com) endpoints. You describe an endpoint once, with schemas from any [Standard Schema](https://standardschema.dev) library such as zod, valibot or ArkType. From that one definition, the endpoint validates its requests and responses, a client calling it gets its types, and an OpenAPI 3.2 document describes it.
 
 > [!NOTE]
-> h3-route-tools is experimental. Its goal is to move this logic into h3 itself: you can follow [the proposal in h3's issues](https://github.com/h3js/h3/issues/1437).
+> h3-route-tools is experimental. We use it to try out [proposed changes to h3](https://github.com/h3js/h3/issues/1437) in real applications and refine them before they land upstream. One goal is a clean separation between HTTP transport and application data. For example, a route parameter can stay a string for the router while the handler gets a number from its schema.
 
 ## Contents
 
@@ -147,7 +147,7 @@ const openIssues = await $fetch("/issues", { query: { status: "open" } });
 | `nitro`     | `h3-route-tools/nitro`, the `h3-route-tools` bin    |
 | `@nuxt/kit` | `h3-route-tools/nuxt` (Nuxt 4.7 or later, nitro v3) |
 
-`h3-route-tools/nuxt` also needs `clickable-path`, `magic-string`, `oxc-walker`, `rolldown` and `unplugin`, which Nuxt ships.
+`h3-route-tools/nuxt` also needs `clickable-path`, `impound`, `magic-string`, `oxc-walker`, `rolldown` and `unplugin`, which Nuxt ships.
 
 ## Endpoints
 
@@ -711,14 +711,16 @@ async function submit() {
 - `body` holds every body schema, keyed by media type, for the media types the shortcuts don't cover, such as `application/merge-patch+json` or `application/x-www-form-urlencoded`. A body declared as a single schema is under `application/json`.
 - `ALL` holds the schemas every method of the endpoint shares, or those of an endpoint answering every method.
 
-Pass the route's pattern as a string literal, such as `"/api/polls/:id"`: the module reads it at build time and ships only that route's schemas, without the handler or any other server code. Any other argument fails the build.
+Pass the route's pattern as a string literal, such as `"/api/polls/:id"`. The module reads it at build time and extracts the route's input schemas without the handler. Any other argument fails the build.
+
+Keep the schemas and their dependencies safe to run in the browser. The client build fails if a generated schema module imports directly from the app's or a layer's server directory. Move shared validation to `shared/` and import it directly. The check doesn't follow re-exports or inspect what a package imports.
 
 The schemas run in the browser as part of your app. They can use what the endpoint file imports or declares at its top level, and the `shared/utils/` auto-imports, where you keep the schemas the app and the server share. A `server/utils/` auto-import isn't available in the browser:
 
 - Used at the top level of the schemas, it makes a page calling `getEndpointSchemas` on that route fail to load.
 - Used inside a function, such as a refinement, it makes validating throw.
 
-The build warns at the call. Importing from a server route file fails the build. A schema the module can't read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nuxt.md)).
+The build warns at the call. A schema the module can't read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nuxt.md)).
 
 ## Limitations
 

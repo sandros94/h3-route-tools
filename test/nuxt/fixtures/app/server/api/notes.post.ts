@@ -1,13 +1,9 @@
 import { z } from "zod";
 
-import { products } from "../../layers/catalog/server/utils/catalog";
+import { Stocked } from "../../layers/catalog/shared/products";
 
 const Note = z.object({ note: NoteText });
 type Note = z.infer<typeof Note>;
-
-const Stocked = z.object({
-  sku: z.string().refine((sku) => products.some((item) => item.sku === sku)),
-});
 
 export default defineEndpoint({
   method: "POST",

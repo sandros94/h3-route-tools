@@ -36,7 +36,7 @@ Each public subpath has its source in `src/`:
 - `h3-route-tools/fetchdts`: `src/fetchdts/`, the projection of routes onto fetchdts types.
 - `h3-route-tools/openapi`: `src/openapi/`, the document generator.
 - `h3-route-tools/nitro`: `src/nitro/`, the nitro module (`routeTools` options, route types, `register` records, OpenAPI). `src/nitro/runtime/` holds the document handlers nitro bundles (`jit`, `prerender`).
-- `h3-route-tools/nuxt`: `src/nuxt/`, the Nuxt module built on the nitro module, typing Nuxt's own `$fetch` and `useFetch`. `src/nuxt/schemas/` extracts the endpoints' input schemas into `#build/route-tools/schemas/` templates, with the build plugin (unplugin, for every builder Nuxt supports) rewriting `getEndpointSchemas` calls to them.
+- `h3-route-tools/nuxt`: `src/nuxt/`, the Nuxt module built on the nitro module, typing Nuxt's own `$fetch` and `useFetch`. `src/nuxt/schemas/` extracts the endpoints' input schemas into `#build/route-tools/schemas/` templates, with the build plugin (unplugin, for every builder Nuxt supports) rewriting `getEndpointSchemas` calls to them. Scope Impound to direct imports from the generated client schema files. It must not change the app's own import rules.
 - `h3-route-tools/nuxt/runtime`: `src/nuxt/runtime/app/client.ts`, the app-side endpoint clients and `getEndpointSchemas`, with its own `tsconfig.json`.
 - The `h3-route-tools` bin: `src/cli.ts`. `h3-route-tools nitro prepare [dir]` writes the route types of a nitro app.
 

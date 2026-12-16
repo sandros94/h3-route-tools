@@ -116,6 +116,7 @@
     "fetchdts": "^0.2.0",
     "h3": "^2.1.1",
     "h3-copy": "npm:h3@2.0.7",
+    "impound": "^1.2.1",
     "magic-string": "^1.4.5",
     "miniflare": "^4.20260730.0",
     "nitro": "3.0.261211-rc",
@@ -141,6 +142,7 @@
     "clickable-path": "^0.1.1",
     "fetchdts": "^0.2.0",
     "h3": "^2.1.1",
+    "impound": "^1.2.1",
     "magic-string": "^1.4.5",
     "nitro": "^3.0.261211-rc || >=3.0.1-20261211-140059 <3.0.2-0",
     "ofetch": "^1.5.1",
@@ -156,6 +158,9 @@
       "optional": true
     },
     "fetchdts": {
+      "optional": true
+    },
+    "impound": {
       "optional": true
     },
     "magic-string": {

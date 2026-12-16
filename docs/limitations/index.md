@@ -199,8 +199,7 @@ A client schema keeps only the imports and top-level declarations its expression
 
 The client schemas modules are ordinary app code, which the builder and Nuxt build as every module of Nuxt's build dir. Each import a schema needs is kept as written, a relative one made absolute, and resolves as the app resolves it. A name the endpoint file uses without importing it gets the app's auto-import of that name (not with rspack, see [Auto-imports in the client schemas with rspack](./nuxt.md#auto-imports-in-the-client-schemas-with-rspack)), else the browser's global. Both then mean what they mean in the app, not on the server:
 
-- an import from a server handler (`server/api`, `routes`, `middleware`, `plugins`) or `#server` fails the build through Nuxt's import protection
-- a `server/utils` module imported explicitly ships to the browser, with what it imports, as from any app module
+- a direct import from a generated schema module into the app's or a layer's server directory, including `server/utils/`, fails the client build. The check covers paths and Nuxt aliases such as `#server`. It doesn't follow imports through a shared module or a package. Those dependencies can ship to the browser, even when the schema uses only one of their exports
 - `#imports` and nitro's runtime config resolve to the app's, and nitro's other runtime subpaths, such as `nitro/database`, to nitro's stubs, which warn and throw in the browser
 - a Node.js built-in is Vite's browser stub, which warns on use during dev and is empty in production. Webpack and rspack fail the build on it
 - a package is the copy the app resolves

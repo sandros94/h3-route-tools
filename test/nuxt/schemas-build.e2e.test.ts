@@ -13,11 +13,13 @@ const filledPath = fileURLToPath(new URL("../fixtures/filled-path/", import.meta
 describe("client schemas in the build", () => {
   afterAll(removeBuildDirs);
 
-  it("fails the build for a schema importing a server handler, through Nuxt's import protection", async () => {
-    await expect(
-      buildFixture({
-        // Nuxt protects imports outside its tests only
-        test: false,
+  it.each(["vite", "webpack", "rspack"] as const)(
+    "rejects a generated client schema importing a layer's server utility with %s",
+    async (builder) => {
+      const build = buildFixture({
+        builder,
+        // Disable Nuxt's own protection to check the generated modules' rule alone.
+        test: true,
         routeTools: {
           register: [{ route: "/api/protected", handler: join(protectedSchemas, "record.ts") }],
         },
@@ -26,9 +28,20 @@ describe("client schemas in the build", () => {
             routes.push({ path: "/protected", file: join(protectedSchemas, "page.vue") });
           },
         },
-      }),
-    ).rejects.toThrow("Importing from server is not allowed in the Vue part of your app");
-  });
+      });
+
+      // Nuxt wraps webpack and rspack errors in a diagnostic. Rspack's array has virtual indices.
+      const errors = await build.catch((error: Error) =>
+        Array.isArray(error.cause) ? Array.from(error.cause) : [error],
+      );
+
+      expect(errors).toContainEqual(
+        expect.objectContaining({
+          message: expect.stringContaining("A client schema cannot import from a server directory"),
+        }),
+      );
+    },
+  );
 
   it("fails the build at the call of a filled path, naming the route pattern it matches", async () => {
     await expect(
