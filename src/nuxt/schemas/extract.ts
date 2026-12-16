@@ -81,7 +81,7 @@ export type AnyNode = {
 
 /**
  * Reads the input schemas of a file's default export: a `defineEndpoint` endpoint served at `route`, or with `record` a `defineEndpoints` record mounted at `route`.
- * Each schema keeps only the imports and top-level declarations it references. A name the file neither imports nor declares is kept as written.
+ * Each schema keeps only the imports and top-level declarations it references. For a body descriptor written inline or bound to a top-level `const`, only `schema` contributes dependencies. A name the file neither imports nor declares is kept as written.
  * A schema is refused when it, or a declaration it needs, uses a top-level `await`, `import()`, a class, or a binding the file reassigns.
  * An endpoint definition or record it cannot follow to an object literal is unread. A default export that is not a `defineEndpoint` call has no operations.
  *
@@ -417,10 +417,36 @@ export function extractInputSchemas(
         ];
       }
 
-      const schema = unwrap(property.value);
-      if (schema.type === "Identifier" && schema.name === "undefined") return [];
+      const placement = { part: "body", mediaType } as const;
+      if (property.kind !== "init" || property.method) {
+        return [
+          {
+            ...placement,
+            refused: "the body entry is not a data property",
+            at: property.key.start,
+          },
+        ];
+      }
 
-      return [toSingleSlot(property.value, { part: "body", mediaType })];
+      const entry = resolveNode(property.value);
+      if (entry.type === "Identifier" && entry.name === "undefined") return [];
+      if (entry.type !== "ObjectExpression") return [toSingleSlot(property.value, placement)];
+
+      const fields = getProperties(entry);
+      if (fields.has("~standard")) return [toSingleSlot(property.value, placement)];
+
+      // Select the schema before following references. The parser can depend on server-only code.
+      const descriptor = resolveObjectLiteral(entry, "the body entry");
+      if (typeof descriptor === "string") {
+        return [{ ...placement, refused: descriptor, at: property.value.start }];
+      }
+
+      const schema = fields.get("schema");
+      if (schema?.kind !== "init" || schema.method) {
+        return [{ ...placement, refused: "`schema` is not a data property", at: entry.start }];
+      }
+
+      return [toSingleSlot(schema.value, placement)];
     });
   };
 
