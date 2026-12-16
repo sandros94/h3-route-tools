@@ -29,9 +29,10 @@ Test both sides of the boundary. An improvement to our validators must not chang
 
 ## Entries
 
-`src/core/` holds the h3 endpoints, clients and OpenAPI generator. `src/nitro/` and `src/nuxt/` hold the integrations. `test/` mirrors these three directories. The build mirrors `src/` in `dist/`, but public imports omit `core/`:
+`src/core/` holds the h3 and JSON-RPC endpoints, clients and OpenAPI generator. `src/nitro/` and `src/nuxt/` hold the integrations. `test/` mirrors these three directories. The build mirrors `src/` in `dist/`, but public imports omit `core/`:
 
 - `h3-route-tools`: `src/core/index.ts`, re-exporting `endpoint.ts`, `definition.ts`, `routes.ts`, `wire.ts` and the public validation diagnostics from `src/core/_internal/validation.ts`. `getValidationFailure(event, error)` matches both arguments. A single event can have several failures, and requests can share a frozen `HTTPError`.
+- `h3-route-tools/json-rpc`: `src/core/json-rpc.ts`. `defineJSONRPCEndpoint(definition, options?)` mounts inline or reusable `defineJSONRPCMethod` definitions over HTTP or WebSocket. `InferJSONRPCMethods` reads an endpoint or a method map. h3 owns the transport. `src/core/_internal/json-rpc.ts` owns dispatch, middleware and per-reply encoding. Keep failures local to each invocation, never keyed by a shared event, peer or potentially repeated ID. Validate the final success once after middleware.
 - `h3-route-tools/fetch`: `src/core/fetch/`, the typed client (`createEndpointFetch`) and path filling. `src/core/fetch/route-pattern.ts` reads a route's expansions on rou3's public API.
 - `h3-route-tools/fetchdts`: `src/core/fetchdts/`, the projection of routes onto fetchdts types.
 - `h3-route-tools/openapi`: `src/core/openapi/`, the document generator.
@@ -40,7 +41,7 @@ Test both sides of the boundary. An improvement to our validators must not chang
 - `h3-route-tools/nuxt/runtime`: `src/nuxt/runtime/app/client.ts`, the app-side endpoint clients and `getEndpointSchemas`, with its own `tsconfig.json`.
 - The `h3-route-tools` bin: `src/cli.ts`. `h3-route-tools nitro prepare [dir]` writes the route types of a nitro app.
 
-Shared internals live in `src/core/_internal/`, which is no subpath. Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/core/internal.ts` for `h3-route-tools/internal`, then `src/core/fetch/internal.ts`, `src/core/openapi/internal.ts` and `src/nitro/internal.ts`). Such a file only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition.
+Shared internals live in `src/core/_internal/`, which is no subpath. Each layer exposes the internals a higher layer needs through its `/internal` subpath (`src/core/internal.ts` for `h3-route-tools/internal`, then `src/core/fetch/internal.ts`, `src/core/openapi/internal.ts` and `src/nitro/internal.ts`). Such a file only re-exports, tags each export `@internal` and carries no semver promise. A type-only `/internal` entry declares only its `types` condition. Keep the runtime of `h3-route-tools/internal` free of h3 and transport imports. Its `checkSchema(schema, value)` distinguishes values, reported issues and exceptions without choosing a response.
 
 The nitro and Nuxt entries share the core's bundle and keep `h3-route-tools/*` external, so the `src/core/_internal/` modules they use land in shared chunks instead of copies. The bin is its own bundle, and `src/nitro/runtime/` and `src/nuxt/runtime/` are transformed file by file. The nitro module resolves its document handlers through their own exports (`./nitro/runtime/jit`, `./nitro/runtime/prerender`), never by a path next to its own module, since the build moves that module into a shared chunk.
 

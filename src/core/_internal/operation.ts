@@ -3,8 +3,9 @@ import { defineHandler, getQuery, getRouterParams } from "h3";
 import type { EventHandlerWithFetch, H3Event, Middleware } from "h3";
 
 import type { OperationDefinition, ValidatedInput } from "../endpoint.ts";
-import { chain, runHandler } from "./execution.ts";
+import { runHandler } from "./execution.ts";
 import { createRecord } from "./object.ts";
+import { chain } from "./promise.ts";
 import { createBodyReader } from "./request.ts";
 import { validateResponse } from "./response.ts";
 import { withValidated } from "./route-meta.ts";

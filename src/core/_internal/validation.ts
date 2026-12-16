@@ -3,7 +3,8 @@ import { HTTPError } from "h3";
 import type { ErrorInput, HTTPEvent } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
-import { chain, runValidation } from "./execution.ts";
+import { runValidation } from "./execution.ts";
+import { chain } from "./promise.ts";
 import type { MaybePromise } from "./types.ts";
 
 const VALIDATION_FAILED = "Validation failed";

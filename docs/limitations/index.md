@@ -13,6 +13,8 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [`mount()` under a param base](./h3.md#mount-under-a-param-base)
   - [`tracingPlugin` hides the endpoints](./h3.md#tracingplugin-hides-the-endpoints)
   - [Error hooks don't receive the failed request part](./h3.md#error-hooks-dont-receive-the-failed-request-part)
+  - [JSON-RPC errors and batches](./h3.md#json-rpc-errors-and-batches)
+  - [WebSocket peer types require `crossws`](./h3.md#websocket-peer-types-require-crossws)
 - [rou3](./rou3.md)
   - [Route expansions read on rou3's public API](./rou3.md#route-expansions-read-on-rou3s-public-api)
   - [Unnamed captures after a `**` a group names](./rou3.md#unnamed-captures-after-a--a-group-names)
@@ -62,6 +64,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [Bodies are decoded as UTF-8](#bodies-are-decoded-as-utf-8)
   - [Media type keys are lowercase](#media-type-keys-are-lowercase)
   - [Errors are the platform's](#errors-are-the-platforms)
+  - [A rejected JSON-RPC batch has no ID](#a-rejected-json-rpc-batch-has-no-id)
   - [Native readers bypass validation](#native-readers-bypass-validation)
   - [Defaults that change what a call resolves to](#defaults-that-change-what-a-call-resolves-to)
   - [The static document imports every handler in the prerenderer](#the-static-document-imports-every-handler-in-the-prerenderer)
@@ -114,9 +117,17 @@ Media types are case-insensitive, and h3 reads a request's `content-type` lowerc
 
 ### Errors are the platform's
 
-The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and Nuxt do: a `TypeError` for a misuse (an endpoint definition, a client call, a wrong option or two options that cannot go together), an `Error` for a setup the module cannot run in (a `register` handler that does not resolve, nitro v2 under Nuxt) or a failed build step, and h3's `HTTPError` for a refused request. There is no error class or code of the library's own. A misuse names what it found and the remedy in its message, and an error re-thrown from an upstream carries it as `cause`.
+The library throws what its upstreams throw, as `fetch()`, h3, ofetch, nitro and Nuxt do: a `TypeError` for a misuse (an endpoint definition, a client call, a wrong option or two options that cannot go together), an `Error` for a setup the module cannot run in (a `register` handler that does not resolve, nitro v2 under Nuxt) or a failed build step, and h3's `HTTPError` for a refused request. A `JSONRPCError` is a deliberate error inside a JSON-RPC reply, not an HTTP error. A misuse names what it found and the remedy in its message, and an error re-thrown from an upstream carries it as `cause`.
 
 - **Instead:** tell a failed request apart with `instanceof FetchError` (ofetch) or `HTTPError.isError` (h3).
+
+### A rejected JSON-RPC batch has no ID
+
+`maxBatchSize` limits entries in one array, not bytes, connections or concurrent work. The default is `Infinity`. When a batch exceeds a configured limit, the endpoint doesn't run any calls. It returns one error with `id: null`, not one per request. A batch of only notifications still gets no reply.
+
+JSON-RPC assigns IDs to calls, not batches. A client waiting for individual IDs can't match this error to them. Over WebSocket it can't even tell which of multiple pending batches failed. The connection stays open.
+
+- **Instead:** agree on a batch limit with clients, split larger batches before sending, and set client timeouts. Configure payload limits separately on the HTTP server and WebSocket adapter.
 
 ### Native readers bypass validation
 
