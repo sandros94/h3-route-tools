@@ -14,6 +14,7 @@ describe("routeTools", () => {
   describe("a built app, called by createEndpointFetch", async () => {
     vi.stubEnv("NITRO_ADMIN_TOKEN", ADMIN_TOKEN);
     const app = await buildFixture({
+      plugins: [fileURLToPath(new URL("./lib/report-validation.ts", import.meta.url))],
       handlers: [
         {
           route: "/subrequest",
@@ -71,7 +72,14 @@ describe("routeTools", () => {
         [400, null],
         [404, null],
       ]);
-      expect((await app.fetch("/notes/abc")).status).toBe(400);
+    });
+
+    it("lets a nitro error hook report the failed request part", async () => {
+      const response = await app.fetch("/notes/abc");
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("x-validation-source")).toBe("params");
+      expect(await response.json()).not.toHaveProperty("data.source");
     });
 
     it("serves each registered record under its route, with the middleware of the record", async () => {

@@ -31,7 +31,7 @@ Test both sides of the boundary. An improvement to our validators must not chang
 
 Each public subpath has its source in `src/`:
 
-- `h3-route-tools`: `src/index.ts`, re-exporting `endpoint.ts`, `definition.ts`, `routes.ts` and `wire.ts`.
+- `h3-route-tools`: `src/index.ts`, re-exporting `endpoint.ts`, `definition.ts`, `routes.ts`, `wire.ts` and the public validation diagnostics from `src/_internal/validation.ts`. `getValidationFailure(event, error)` matches both arguments. A single event can have several failures, and requests can share a frozen `HTTPError`.
 - `h3-route-tools/fetch`: `src/fetch/`, the typed client (`createEndpointFetch`) and path filling. `src/fetch/route-pattern.ts` reads a route's expansions on rou3's public API.
 - `h3-route-tools/fetchdts`: `src/fetchdts/`, the projection of routes onto fetchdts types.
 - `h3-route-tools/openapi`: `src/openapi/`, the document generator.

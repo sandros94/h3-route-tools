@@ -6,6 +6,7 @@ import type { OperationDefinition } from "../endpoint.ts";
 import { chain, runValidation } from "./execution.ts";
 import { createRecord } from "./object.ts";
 import type { MaybePromise } from "./types.ts";
+import { throwValidationError } from "./validation.ts";
 
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 
@@ -53,7 +54,7 @@ export function validateResponse(
     }
 
     if (schema && !opaque) {
-      body = validateAgainst(schema, { value, status });
+      body = validateAgainst(schema, { event, value, status });
     } else if (schema && !isRawStatus) {
       if (!isResponse(value) || value.body != null) {
         throw new TypeError(
@@ -61,7 +62,7 @@ export function validateResponse(
         );
       }
 
-      body = chain(validateAgainst(schema, { value: null, status }), () => value);
+      body = chain(validateAgainst(schema, { event, value: null, status }), () => value);
     }
   }
 
@@ -87,7 +88,7 @@ export function validateResponse(
     if (cookies.length > 0) headers["set-cookie"] = cookies;
 
     return chain(
-      validateAgainst(schema, { value: headers, status, part: "headers" }),
+      validateAgainst(schema, { event, value: headers, status, part: "headers" }),
       () => output,
     );
   });
@@ -95,18 +96,25 @@ export function validateResponse(
 
 function validateAgainst(
   schema: StandardSchemaV1,
-  { value, status, part = "body" }: { value: unknown; status: string; part?: "body" | "headers" },
+  {
+    event,
+    value,
+    status,
+    part = "body",
+  }: { event: H3Event; value: unknown; status: string; part?: "body" | "headers" },
 ): MaybePromise<unknown> {
   return runValidation(() =>
     chain(schema["~standard"].validate(value), (result) => {
       if (!result.issues) return result.value;
 
-      throw new HTTPError({
+      const data = { status: Number(status), part, issues: result.issues };
+      const error = new HTTPError({
         status: 500,
         unhandled: true,
         message: "Response validation failed",
-        data: { status: Number(status), part, issues: result.issues },
+        data,
       });
+      throwValidationError(error, { event, failure: { source: "response", ...data } });
     }),
   );
 }

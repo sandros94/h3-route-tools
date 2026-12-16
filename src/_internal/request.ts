@@ -43,7 +43,7 @@ export function createBodyReader(
           ? parse(req, event)
           : parseBody(req, type),
     );
-    return schema ? validate(schema, { data, source: "body", onError }) : data;
+    return schema ? validate(schema, { event, data, source: "body", onError }) : data;
   };
   let output: Promise<unknown> | undefined;
   return () => (output ??= read());

@@ -23,7 +23,12 @@ const APP_IMPORT_NAMES = [
  */
 export type AppImportName = (typeof APP_IMPORT_NAMES)[number];
 
-const SERVER_IMPORT_NAMES = ["defineEndpoint", "defineEndpoints", "getEndpointInput"] as const;
+const SERVER_IMPORT_NAMES = [
+  "defineEndpoint",
+  "defineEndpoints",
+  "getEndpointInput",
+  "getValidationFailure",
+] as const;
 /**
  * A name the module auto-imports in the server.
  *

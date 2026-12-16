@@ -4,6 +4,8 @@ import type {
   RouteIssues as RouteIssuesInternal,
 } from "./routes.ts";
 
+export { getValidationFailure } from "./_internal/validation.ts";
+export type { ValidationFailure } from "./_internal/validation.ts";
 export { getEndpointDefinition } from "./definition.ts";
 export { defineEndpoint, getEndpointInput } from "./endpoint.ts";
 export type {

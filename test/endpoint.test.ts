@@ -46,6 +46,7 @@ import {
   defineEndpoints,
   getEndpointDefinition,
   getEndpointInput,
+  getValidationFailure,
 } from "../src/index.ts";
 import type {
   AnyEndpoint,
@@ -60,6 +61,7 @@ import type {
   UnhandledErrorWire,
   ValidationErrorHook,
   ValidationErrorWire,
+  ValidationFailure,
 } from "../src/index.ts";
 import type {
   OperationsOf,
@@ -858,8 +860,9 @@ describe("defineEndpoint", () => {
 
           handler: () => null,
         });
-        const { app, errors } = createCapturingApp(endpoint);
+        const { app, errors, failures } = createCapturingApp(endpoint);
         const response = await fetchApp(app, part === "hook" ? "/?limit=99" : "/?limit=1");
+        expect(failures).toEqual([undefined]);
         expect(response.status).toBe(500);
         expect(response.headers.has("x-private")).toBe(false);
         expect(await response.json()).toEqual({
@@ -2395,7 +2398,7 @@ describe("defineEndpoint", () => {
           return redirect("/next");
         },
       });
-      const { app, errors } = createCapturingApp(endpoint);
+      const { app, errors, failures } = createCapturingApp(endpoint);
 
       for (const kind of ["h3", "back", "fetch"]) {
         expect((await fetchApp(app, `/?kind=${kind}`)).status).toBe(302);
@@ -2409,6 +2412,12 @@ describe("defineEndpoint", () => {
         "headers",
         "headers",
       ]);
+      expect(failures[0]).toMatchObject({
+        source: "response",
+        status: 302,
+        part: "headers",
+        issues: [{ path: ["location"] }],
+      });
     });
 
     it("sends the body of a { headers, body } status as its bare schema would", async () => {
@@ -3886,6 +3895,125 @@ describe("defineEndpoint", () => {
   });
 });
 
+describe("getValidationFailure", () => {
+  it("keeps the original issues when the validation hook replaces the public details", async () => {
+    const issues = [{ message: "private", path: ["email"] }];
+    const endpoint = defineEndpoint({
+      validate: {
+        headers: { "~standard": { version: 1, vendor: "test", validate: () => ({ issues }) } },
+        onError: () => ({ status: 422, message: "Invalid input", data: null }),
+      },
+
+      handler: () => null,
+    });
+    const { app, failures } = createCapturingApp(endpoint);
+
+    const response = await fetchApp(app, "/");
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      status: 422,
+      statusText: "Validation failed",
+      message: "Invalid input",
+      data: null,
+    });
+    expect(failures[0]).toEqual({ source: "headers", issues });
+    expect(failures[0]?.issues).toBe(issues);
+  });
+
+  it("isolates concurrent requests returning the same frozen HTTPError", async () => {
+    const shared = Object.freeze(new HTTPError({ status: 422, message: "Invalid input" }));
+    const endpoint = defineEndpoint({
+      validate: { params: Params, query: Query, onError: () => shared },
+
+      handler: () => null,
+    });
+    const reports = new Map<string, ValidationFailure | undefined>();
+    const app = new H3({
+      onError(error, event) {
+        expect(error).toBe(shared);
+        reports.set(event.url.pathname, getValidationFailure(event, error));
+      },
+    }).get("/issues/:id", endpoint);
+
+    const responses = await Promise.all([
+      fetchApp(app, "/issues/x"),
+      fetchApp(app, "/issues/1?limit=99"),
+    ]);
+
+    expect(responses.map((response) => response.status)).toEqual([422, 422]);
+    expect(reports.get("/issues/x")).toMatchObject({
+      source: "params",
+      issues: [{ path: ["id"] }],
+    });
+    expect(reports.get("/issues/1")).toMatchObject({
+      source: "query",
+      issues: [{ path: ["limit"] }],
+    });
+  });
+
+  it("matches the same body error in endpoint middleware and the app, not an unrelated replacement", async () => {
+    const reports: (ValidationFailure | undefined)[] = [];
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate: { body: z.string() },
+
+      middleware: [
+        onError((error, event) => {
+          const failure = getValidationFailure(event, error);
+          expectTypeOf(failure).toEqualTypeOf<ValidationFailure | undefined>();
+          reports.push(failure);
+          if (event.url.searchParams.has("replace")) throw new HTTPError({ status: 503 });
+        }),
+      ],
+
+      handler: (event) => event.validated.body(),
+    });
+    const { app, failures } = createCapturingApp(endpoint);
+
+    expect((await fetchApp(app, "/", toJSONInit(42))).status).toBe(400);
+    expect((await fetchApp(app, "/?replace", toJSONInit(42))).status).toBe(503);
+    expect((await fetchApp(app, "/", toJSONInit(42, { body: "{" }))).status).toBe(400);
+
+    expect(reports).toMatchObject([{ source: "body" }, { source: "body" }, undefined]);
+    expect(failures[0]).toBe(reports[0]);
+    expect(failures.slice(1)).toEqual([undefined, undefined]);
+  });
+
+  it("distinguishes a caught body failure from a response failure on the same event", async () => {
+    let caught: unknown;
+    const endpoint = defineEndpoint({
+      method: "POST",
+      validate: { body: z.string(), response: { 201: z.string().min(1) } },
+
+      handler: async (event) => {
+        event.res.status = 201;
+        try {
+          return await event.validated.body();
+        } catch (error) {
+          caught = error;
+          return "";
+        }
+      },
+    });
+    const reports: (ValidationFailure | undefined)[] = [];
+    const app = new H3({
+      silent: true,
+      onError(error, event) {
+        reports.push(getValidationFailure(event, caught), getValidationFailure(event, error));
+      },
+    }).post("/", endpoint);
+
+    const response = await fetchApp(app, "/", toJSONInit(42));
+
+    expect(response.status).toBe(500);
+    expect(reports).toMatchObject([
+      { source: "body" },
+      { source: "response", status: 201, part: "body", issues: [{ path: [] }] },
+    ]);
+  });
+});
+
 describe("getEndpointInput", () => {
   it("reads the validated parts, h3's raw values otherwise, and the request", async () => {
     let input: unknown;
@@ -4401,15 +4529,17 @@ async function fetchApp(app: H3, path: string, init?: RequestInit): Promise<Resp
 }
 
 /** Mounts `handler` on every method of `/` in a silent app collecting the errors h3 reports. */
-function createCapturingApp(handler: AnyEndpoint): { app: H3; errors: HTTPError[] } {
+function createCapturingApp(handler: AnyEndpoint) {
   const errors: HTTPError[] = [];
+  const failures: (ValidationFailure | undefined)[] = [];
   const app = new H3({
     silent: true,
-    onError: (error) => {
+    onError: (error, event) => {
       errors.push(error);
+      failures.push(getValidationFailure(event, error));
     },
   }).all("/", handler);
-  return { app, errors };
+  return { app, errors, failures };
 }
 
 /** Returns a handler storing `event.validated`, and a getter for the last value it stored. */

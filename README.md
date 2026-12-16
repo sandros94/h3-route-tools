@@ -442,9 +442,14 @@ function useUserSession(event: H3Event) {
 
 ### Report errors with their request
 
-`validate.onError` and h3's error hooks do different jobs. `validate.onError` changes the error a client gets when a schema fails. It receives the failure without the event and returns the error right away, so it can't read `event.context` or wait for a database. To log, store or trace an error with the request it came from, use h3's error hooks: they receive the error and the event, for every error an endpoint throws.
+Use `validate.onError` to choose what the client sees. Use `getValidationFailure(event, error)` in an h3 or nitro error hook to read the original schema issues on the server. For example, you can return a localized message with `data: null` and still count which fields failed. The helper doesn't change the response. By default, request validation still sends `data.issues` to the client.
 
-`validate.onError` receives the schema's `issues` and `source`, the part that failed: `"params"`, `"query"`, `"headers"` or `"body"`. To share the source with the client and the error hook, return `data: { source }`. [Error hooks don't receive `source` by default](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/h3.md#error-hooks-dont-receive-the-failed-request-part).
+The helper returns a `ValidationFailure` for the event and error you pass in:
+
+- A request failure has `issues` and a `source` of `"params"`, `"query"`, `"headers"` or `"body"`.
+- A response failure has `issues`, `source: "response"`, `part` (`"body"` or `"headers"`) and `status` (the status the endpoint tried to send before validation failed with `500`).
+
+Pass the error itself, not its `cause`. Other errors return `undefined`, including malformed JSON, exceptions thrown by a schema and errors from [plain h3 handlers](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/h3.md#error-hooks-dont-receive-the-failed-request-part).
 
 When an endpoint wraps an ordinary `Error`, the hook can inspect the original at `error.cause`. The `HTTPError` also keeps its `message`, `data` and `body` for reporting. The default production response hides them. Check for sensitive values before logging them.
 
@@ -452,14 +457,19 @@ h3's `onError` middleware catches errors thrown downstream. An `Error` returned 
 
 ```ts
 import { onError } from "h3";
+import { getValidationFailure } from "h3-route-tools";
 
 const reportErrors = onError((error, event) => {
+  const failure = getValidationFailure(event, error);
+
   event.waitUntil(
     reportError({
       method: event.req.method,
       path: event.url.pathname,
       status: error.status,
       unhandled: error.unhandled,
+      source: failure?.source,
+      issueCount: failure?.issues.length,
     }),
   );
 });
@@ -476,17 +486,21 @@ Under nitro, report from the `error` hook of a plugin instead. nitro calls it fo
 ```ts
 // server/plugins/report-errors.ts
 import { HTTPError } from "h3";
+import { getValidationFailure } from "h3-route-tools";
 import { definePlugin } from "nitro";
 
 export default definePlugin((nitroApp) => {
   nitroApp.hooks.hook("error", async (error, { event }) => {
     if (!event) return;
 
+    const failure = getValidationFailure(event, error);
     await reportError({
       method: event.req.method,
       path: new URL(event.req.url).pathname,
       status: HTTPError.isError(error) ? error.status : 500,
       unhandled: HTTPError.isError(error) ? error.unhandled : true,
+      source: failure?.source,
+      responsePart: failure?.source === "response" ? failure.part : undefined,
     });
   });
 });
@@ -721,7 +735,7 @@ It takes the nitro module's options, with `openapi.mode` either `build` (default
 
 ### Write server endpoints
 
-The server auto-imports `defineEndpoint`, `defineEndpoints` and `getEndpointInput`:
+The server auto-imports `defineEndpoint`, `defineEndpoints`, `getEndpointInput` and `getValidationFailure`:
 
 ```ts
 // server/api/me.get.ts

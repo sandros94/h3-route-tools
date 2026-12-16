@@ -57,7 +57,7 @@ export function createOperationHandler(
       const check = checks[index];
       if (!check) return handle(withValidated(event, { validated, decodeParams }));
       const [source, schema, read] = check;
-      return chain(validate(schema, { data: read(event), source, onError }), (output) => {
+      return chain(validate(schema, { event, data: read(event), source, onError }), (output) => {
         validated[source] = output;
         return validateFrom(index + 1);
       });
