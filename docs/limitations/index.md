@@ -12,6 +12,7 @@ Each entry says what happens, what to do instead, and, for upstream gaps, the up
   - [Route params arrive percent-encoded](./h3.md#route-params-arrive-percent-encoded)
   - [`mount()` under a param base](./h3.md#mount-under-a-param-base)
   - [`tracingPlugin` hides the endpoints](./h3.md#tracingplugin-hides-the-endpoints)
+  - [Error hooks don't receive the failed request part](./h3.md#error-hooks-dont-receive-the-failed-request-part)
 - [rou3](./rou3.md)
   - [Route expansions read on rou3's public API](./rou3.md#route-expansions-read-on-rou3s-public-api)
   - [Unnamed captures after a `**` a group names](./rou3.md#unnamed-captures-after-a--a-group-names)

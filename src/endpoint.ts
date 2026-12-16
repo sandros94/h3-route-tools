@@ -103,10 +103,12 @@ export interface ResponseDescriptor {
 export type StatusResponses = { readonly [status: number]: Schema | ResponseDescriptor };
 
 /**
- * Maps a failed validation to the error to throw instead of the default `400`.
+ * Chooses the client error when a request schema reports issues. Runs synchronously with the failed request part as `source`. Exceptions bypass this hook.
+ *
+ * Return an `HTTPError` to keep it unchanged, or supply public error details instead of the default `400`.
  *
  * @example
- * const onError: ValidationErrorHook = (result) => ({ status: 422, message: result.issues[0]?.message });
+ * const onError: ValidationErrorHook = ({ source }) => ({ status: 422, data: { source } });
  */
 export type ValidationErrorHook = (
   result: StandardSchemaV1.FailureResult & {

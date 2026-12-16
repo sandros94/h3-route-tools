@@ -3,9 +3,9 @@ import { HTTPError, HTTPResponse } from "h3";
 import type { H3Event } from "h3";
 
 import type { OperationDefinition } from "../endpoint.ts";
+import { chain, runValidation } from "./execution.ts";
 import { createRecord } from "./object.ts";
 import type { MaybePromise } from "./types.ts";
-import { chain, runValidation } from "./validation.ts";
 
 const HTTP_RESPONSE = Symbol.for("h3.HTTPResponse");
 

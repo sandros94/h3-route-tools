@@ -1,8 +1,9 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { HTTPError } from "h3";
-import type { ErrorDetails } from "h3";
+import type { ErrorInput } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
+import { chain, runValidation } from "./execution.ts";
 import type { MaybePromise } from "./types.ts";
 
 const VALIDATION_FAILED = "Validation failed";
@@ -16,7 +17,7 @@ const VALIDATION_FAILED = "Validation failed";
 export type ValidationSource = "params" | "query" | "headers" | "body";
 
 /**
- * Validates a request part, returning the schema OUTPUT, synchronously when the schema validates synchronously. A failure throws the error h3's validated handlers throw: a 400 `HTTPError`, or the one built from `onError`'s details.
+ * Validates a request part inline for synchronous schemas. Reported issues produce a 400 `HTTPError` unless `onError` chooses another error. Exceptions bypass `onError`.
  *
  * @example
  * const query = await validate(Query, { data: getQuery(event), source: "query", onError });
@@ -33,75 +34,34 @@ export function validate(
     chain(schema["~standard"].validate(data), (result) => {
       if (!result.issues) return result.value;
 
-      const details = onError?.({ ...result, source, _source: source }) || {
+      const details: ErrorInput & Partial<StandardSchemaV1.FailureResult> = onError?.({
+        ...result,
+        source,
+        _source: source,
+      }) || {
         message: VALIDATION_FAILED,
         issues: result.issues,
       };
       if (HTTPError.isError(details)) throw details;
-      const input = details as Exclude<ErrorDetails, Error> & { issues?: unknown };
-      const message = input.message || VALIDATION_FAILED;
+
+      const message = details.message || VALIDATION_FAILED;
       throw new HTTPError({
         cause: details,
-        status: input.status || input.statusCode || 400,
-        statusText: input.statusText || input.statusMessage || VALIDATION_FAILED,
+        status: details.status || details.statusCode || 400,
+        statusText: details.statusText || details.statusMessage || VALIDATION_FAILED,
         message,
-        headers: input.headers,
-        body: input.body,
+        headers: details.headers,
+        body: details.body,
         data:
-          input.data === undefined
+          details.data === undefined
             ? {
-                issues: input.issues,
+                issues: details.issues,
                 message: details instanceof Error ? VALIDATION_FAILED : message,
               }
-            : input.data,
+            : details.data,
       });
     }),
   );
-}
-
-/** Keeps unexpected validator, hook and parser failures private without making synchronous validation async. */
-export function runValidation<T>(run: () => MaybePromise<T>): MaybePromise<T> {
-  try {
-    const result = normalize(run());
-    return result instanceof Promise ? result.catch(rethrow) : result;
-  } catch (cause) {
-    rethrow(cause);
-  }
-}
-
-function rethrow(cause: unknown): never {
-  if (HTTPError.isError(cause)) throw cause;
-  // h3 inherits HTTP status and headers from a cause passed to the constructor.
-  const error = new HTTPError({
-    unhandled: true,
-    message: cause instanceof Error ? cause.message : undefined,
-  });
-  if (cause instanceof Error && cause.stack) error.stack = cause.stack;
-  Object.defineProperty(error, "cause", { value: cause });
-  throw error;
-}
-
-function normalize<T>(value: MaybePromise<T>): MaybePromise<T> {
-  if (value instanceof Promise) return value;
-  const then = (value as PromiseLike<T> | undefined)?.then;
-  if (typeof then !== "function") return value;
-  // Capture the method once. A foreign thenable need not return a promise.
-  // oxlint-disable-next-line unicorn/no-thenable -- Promise.resolve schedules the captured method with both callbacks.
-  return Promise.resolve<T>({ then: then.bind(value) });
-}
-
-/**
- * Passes a value to `next`, right away when it is not a promise, after it resolves when it is. A promise is anything with a `then` method, as h3 recognizes a handler's async return.
- *
- * @example
- * return chain(handler(event), (value) => validateResponse(value, { event, operation }));
- */
-export function chain<T, TResult>(
-  value: MaybePromise<T>,
-  next: (value: T) => MaybePromise<TResult>,
-): MaybePromise<TResult> {
-  const result = normalize(value);
-  return result instanceof Promise ? result.then(next) : next(result);
 }
 
 /**

@@ -2,13 +2,13 @@ import { HTTPError, requireContentType } from "h3";
 import type { H3Event } from "h3";
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";
+import { runValidation } from "./execution.ts";
 import { matchMediaType, resolveBodylessMediaType, toBodyKind } from "./media-type.ts";
 import { createRecord } from "./object.ts";
 import {
   createInvalidBodyError,
   createMissingContentTypeError,
   createUnsupportedMediaTypeError,
-  runValidation,
   validate,
 } from "./validation.ts";
 

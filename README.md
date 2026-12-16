@@ -21,6 +21,7 @@ Validation, typing and OpenAPI for [h3](https://h3.dev) v2, [nitro](https://nitr
   - [Send raw bodies and streams](#send-raw-bodies-and-streams)
   - [Errors an endpoint answers on its own](#errors-an-endpoint-answers-on-its-own)
   - [Check access before validation](#check-access-before-validation)
+  - [Report errors with their request](#report-errors-with-their-request)
 - [Typed client](#typed-client)
   - [Type a fetchdts client](#type-a-fetchdts-client)
 - [OpenAPI](#openapi)
@@ -387,7 +388,11 @@ A request that doesn't match its endpoint gets:
 - `405` with an `Allow` header for a method the endpoint doesn't declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas refuse, or a plain value for a status without a body schema. The issues stay on the server.
 
-A parser, schema or validation hook that throws an `HTTPError` keeps that error. Other exceptions from them become unhandled `500` errors. `validate.onError` runs only for issues a request schema reports, not exceptions. Issues can contain input values. Return only the details you want to share.
+`validate.onError` runs only for issues a request schema reports, not exceptions. Synchronous schemas report issues immediately. Issues can contain input values. Return only the details you want to share.
+
+Throw an `HTTPError` to choose a status and headers. An ordinary `Error` from an endpoint handler, middleware, parser, schema or validation hook becomes an unhandled `500`, even if it carries a status or headers. Throwing a number selects a status in handlers and middleware, but counts as an unhandled failure in parsers, schemas and validation hooks.
+
+These rules apply to endpoints, not plain h3 routes. They follow the proposals for [custom validation errors](https://github.com/h3js/h3/pull/1730), [unhandled errors](https://github.com/h3js/h3/pull/1731) and [synchronous validation](https://github.com/h3js/h3/pull/1732).
 
 ### Check access before validation
 
@@ -434,6 +439,64 @@ function useUserSession(event: H3Event) {
 - A middleware throws to refuse the request, and returns nothing to let it through. One that returns a value answers with it instead of the endpoint, unvalidated. `onRequest` ignores what its function returns, so a check written with it never answers by mistake.
 - h3 unseals a session once per request: the handler's `useUserSession` reuses the session the middleware read.
 - `defineEndpoints(record, { middleware: [signedIn] })` checks every endpoint of the record **after** non-body validation.
+
+### Report errors with their request
+
+`validate.onError` and h3's error hooks do different jobs. `validate.onError` changes the error a client gets when a schema fails. It receives the failure without the event and returns the error right away, so it can't read `event.context` or wait for a database. To log, store or trace an error with the request it came from, use h3's error hooks: they receive the error and the event, for every error an endpoint throws.
+
+`validate.onError` receives the schema's `issues` and `source`, the part that failed: `"params"`, `"query"`, `"headers"` or `"body"`. To share the source with the client and the error hook, return `data: { source }`. [Error hooks don't receive `source` by default](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/h3.md#error-hooks-dont-receive-the-failed-request-part).
+
+When an endpoint wraps an ordinary `Error`, the hook can inspect the original at `error.cause`. The `HTTPError` also keeps its `message`, `data` and `body` for reporting. The default production response hides them. Check for sensitive values before logging them.
+
+h3's `onError` middleware catches errors thrown downstream. An `Error` returned instead of thrown reaches the app's `onError` hook, but not this middleware. Send the report through `event.waitUntil`: the response doesn't wait for it, and serverless runtimes such as Cloudflare Workers keep the request alive until it's sent.
+
+```ts
+import { onError } from "h3";
+
+const reportErrors = onError((error, event) => {
+  event.waitUntil(
+    reportError({
+      method: event.req.method,
+      path: event.url.pathname,
+      status: error.status,
+      unhandled: error.unhandled,
+    }),
+  );
+});
+```
+
+The function returns nothing, so h3 answers with the error as before. A function that returns a value answers with that value instead. Register the middleware where the reports should start:
+
+- `middleware: [reportErrors]` reports errors downstream of that middleware, including lazy body reads, the handler and response validation.
+- `defineEndpoints(record, { middleware: [reportErrors] })` does the same for every endpoint in the record. Neither sees failures before endpoint middleware runs.
+- `app.use(reportErrors)` also catches errors thrown before endpoint middleware runs and the `404` of an unknown path.
+
+Under nitro, report from the `error` hook of a plugin instead. nitro calls it for every error of the app and keeps the request alive until the hook settles, so the hook can `await`:
+
+```ts
+// server/plugins/report-errors.ts
+import { HTTPError } from "h3";
+import { definePlugin } from "nitro";
+
+export default definePlugin((nitroApp) => {
+  nitroApp.hooks.hook("error", async (error, { event }) => {
+    if (!event) return;
+
+    await reportError({
+      method: event.req.method,
+      path: new URL(event.req.url).pathname,
+      status: HTTPError.isError(error) ? error.status : 500,
+      unhandled: HTTPError.isError(error) ? error.unhandled : true,
+    });
+  });
+});
+```
+
+- The hook also runs without `event`, for errors outside a request such as a plugin failing at startup.
+- `event` is typed as h3's `HTTPEvent`, which holds only the request. At runtime it's the app's `H3Event`: narrow it with h3's `isEvent(event)` to read `event.context`, such as a database client a middleware stored there.
+- To change the error response itself, use nitro's `errorHandler` option.
+
+To trace errors with the rest of the request, turn on h3's tracing: `tracingChannel: { h3: true }` in the nitro config, or `new H3({ plugins: [tracingPlugin()] })` with `tracingPlugin` from `h3/tracing`. Each handler and middleware then runs inside the `h3.request` channel of `node:diagnostics_channel`, and one that fails publishes an `error` event with its `event` and `error` for your tracer to record. On an h3 app, the plugin hides the endpoints from the OpenAPI document (see [what to do instead](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/h3.md#tracingplugin-hides-the-endpoints)).
 
 ## Typed client
 

@@ -20,6 +20,7 @@ import {
   HTTPError,
   HTTPResponse,
   noContent,
+  onError,
   readBody,
   redirect,
   redirectBack,
@@ -319,6 +320,89 @@ describe("defineEndpoint", () => {
 
       expect(await (await single.fetch(toRequest("/"))).text()).toBe("giulia");
       expect(await (await multi.fetch(toRequest("/"))).text()).toBe("admin");
+    });
+  });
+
+  describe("error reporting", () => {
+    it.each(["throw", "rejection", "return"])(
+      "ignores an ordinary error's HTTP metadata on %s before error hooks run",
+      async (part) => {
+        const cause = Object.assign(new Error("Lookup failed"), {
+          status: 401,
+          statusText: "Private",
+          headers: { "x-private": "secret" },
+          data: { id: 7 },
+          body: { trace: "private" },
+        });
+        const report = vi.fn<(error: HTTPError) => void>();
+        const endpoint = defineEndpoint({
+          middleware: [
+            onError((error) => report(error)),
+            () => {
+              if (part === "rejection") return Promise.reject(cause);
+            },
+          ],
+
+          handler: () => {
+            if (part === "return") return cause;
+            throw cause;
+          },
+        });
+        const { app, errors } = createCapturingApp(endpoint);
+
+        const response = await fetchApp(app, "/");
+
+        expect(response.status).toBe(500);
+        expect(response.headers.has("x-private")).toBe(false);
+        expect(await response.json()).toEqual({
+          status: 500,
+          unhandled: true,
+          message: "HTTPError",
+        });
+        expect(errors[0]).toMatchObject({ status: 500, data: cause.data, body: cause.body });
+        expect(errors[0]?.cause).toBe(cause);
+        expect(report.mock.calls[0]?.[0]).toBe(part === "return" ? undefined : errors[0]);
+      },
+    );
+
+    it("keeps numeric status shorthand in handlers but not in schemas", async () => {
+      const report = vi.fn<(error: HTTPError) => void>();
+      const validate = vi
+        .fn<StandardSchemaV1["~standard"]["validate"]>()
+        .mockRejectedValueOnce(418)
+        .mockReturnValue({ value: {} });
+      const endpoint = defineEndpoint({
+        validate: { query: { "~standard": { version: 1, vendor: "test", validate } } },
+
+        middleware: [onError((error) => report(error))],
+
+        handler: () => Promise.reject(418),
+      });
+      const { app, errors } = createCapturingApp(endpoint);
+
+      expect((await fetchApp(app, "/")).status).toBe(500);
+      expect(errors[0]?.cause).toBe(418);
+      expect(report).not.toHaveBeenCalled();
+
+      expect((await fetchApp(app, "/")).status).toBe(418);
+      expect(report.mock.calls[0]?.[0]).toBe(errors[1]);
+    });
+
+    it("keeps explicit HTTP errors even when marked unhandled", async () => {
+      const cause = new HTTPError({
+        status: 503,
+        headers: { "retry-after": "5" },
+        unhandled: true,
+      });
+      const { app, errors } = createCapturingApp(
+        defineEndpoint({ handler: () => Promise.reject(cause) }),
+      );
+
+      const response = await fetchApp(app, "/");
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("5");
+      expect(errors[0]).toBe(cause);
     });
   });
 
@@ -708,7 +792,8 @@ describe("defineEndpoint", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
-    it("keeps the request source and the public error details chosen by the hook", async () => {
+    it("reports synchronous issues inline and keeps the source and public details chosen by the hook", async () => {
+      const report = vi.fn<(source: string) => void>();
       const endpoint = defineEndpoint({
         validate: {
           query: {
@@ -724,8 +809,10 @@ describe("defineEndpoint", () => {
           },
           onError: ({ source, _source }) => {
             expectTypeOf(source).toEqualTypeOf<"params" | "query" | "headers" | "body">();
+            report(source);
             return {
-              status: 422,
+              statusCode: 422,
+              statusMessage: "Invalid input",
               headers: { "x-source": source },
               data: null,
               body: { field: _source },
@@ -735,8 +822,13 @@ describe("defineEndpoint", () => {
 
         handler: () => null,
       });
-      const response = await endpoint.fetch(toRequest("/"));
+
+      const pending = endpoint.fetch(toRequest("/"));
+      expect(report).toHaveBeenCalledWith("query");
+
+      const response = await pending;
       expect(response.status).toBe(422);
+      expect(response.statusText).toBe("Invalid input");
       expect(response.headers.get("x-source")).toBe("query");
       expect(await response.json()).toMatchObject({ field: "query", data: null });
     });
@@ -748,6 +840,8 @@ describe("defineEndpoint", () => {
           status: 401,
           headers: { "x-private": "secret" },
           issues: [{ message: "not a public issue" }],
+          data: { id: 7 },
+          body: { trace: "private" },
         });
         const fail = (): never => {
           throw cause;
@@ -768,7 +862,12 @@ describe("defineEndpoint", () => {
         const response = await fetchApp(app, part === "hook" ? "/?limit=99" : "/?limit=1");
         expect(response.status).toBe(500);
         expect(response.headers.has("x-private")).toBe(false);
-        expect(await response.text()).not.toContain("private");
+        expect(await response.json()).toEqual({
+          status: 500,
+          unhandled: true,
+          message: "HTTPError",
+        });
+        expect(errors[0]).toMatchObject({ data: cause.data, body: cause.body });
         expect(errors[0]?.cause).toBe(cause);
         expect(onError).toHaveBeenCalledTimes(part === "hook" ? 1 : 0);
       },
