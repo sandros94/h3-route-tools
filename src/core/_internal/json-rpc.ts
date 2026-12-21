@@ -1,46 +1,77 @@
 import { HTTPError } from "h3";
 import type { H3Event, WebSocketPeer } from "h3";
 
-import type {
-  JSONRPCCall,
-  JSONRPCEndpointDefinition,
-  JSONRPCMiddleware,
-  JSONRPCValidate,
-} from "../json-rpc.ts";
+import type { JSONRPCCall, JSONRPCMiddleware, JSONRPCValidate } from "../json-rpc.ts";
 import { createRecord, isPlainObject } from "./object.ts";
+import type { ProtocolError } from "./rpc-errors.ts";
+import type { ProtocolChannel, Reply } from "./rpc-http.ts";
 import { checkSchema } from "./schema.ts";
 import type { SchemaCheck } from "./schema.ts";
 import type { MaybePromise } from "./types.ts";
 
-const parseError = { code: -32700, message: "Parse error" };
-const invalidRequest = { code: -32600, message: "Invalid Request" };
-const methodNotFound = { code: -32601, message: "Method not found" };
-const invalidParams = { code: -32602, message: "Invalid params" };
-const internalError = { code: -32603, message: "Internal error" };
+const standard = {
+  parseError: { code: -32700, message: "Parse error" },
+  invalidRequest: { code: -32600, message: "Invalid Request" },
+  methodNotFound: { code: -32601, message: "Method not found" },
+  invalidParams: { code: -32602, message: "Invalid params" },
+  internalError: { code: -32603, message: "Internal error" },
+};
 const noFailure = Symbol("noFailure");
 
 /** Private diagnostics for one occurrence. A message can fail before there is a method or ID. */
-export type JSONRPCFailure = {
-  readonly method?: string;
-  readonly id?: ID;
-} & (
-  | ({ readonly source: "params" | "result" } & Exclude<SchemaCheck<never>, { kind: "success" }>)
-  | {
-      readonly source: "parse" | "middleware" | "handler" | "serialization";
-      readonly kind: "exception";
-      readonly cause: unknown;
-    }
-  | {
-      readonly source: "middleware" | "handler";
-      readonly kind: "application";
-      readonly cause: JSONRPCError;
-    }
-  | {
-      readonly source: "batch" | "request" | "method" | "params";
-      readonly kind: "protocol";
-      readonly code: number;
-    }
-);
+export type JSONRPCFailure = Location &
+  (
+    | ({ readonly source: "params" | "result" } & Exclude<SchemaCheck<never>, { kind: "success" }>)
+    | {
+        readonly source: "parse" | "middleware" | "handler" | "serialization";
+        readonly kind: "exception";
+        readonly cause: unknown;
+      }
+    | {
+        readonly source: "middleware" | "handler";
+        readonly kind: "application";
+        readonly cause: JSONRPCError;
+      }
+    | {
+        readonly source: "batch" | "request" | "method" | "params";
+        readonly kind: "protocol";
+        readonly code: number;
+      }
+  );
+
+/** Failures seen by a single-request protocol, including private inspection diagnostics. */
+export type ProtocolFailure =
+  | Exclude<JSONRPCFailure, { kind: "application" }>
+  | (Location &
+      (
+        | { readonly source: "inspect"; readonly kind: "exception"; readonly cause: unknown }
+        | {
+            readonly source: "inspect" | "middleware" | "handler";
+            readonly kind: "declared";
+            readonly cause: ProtocolError;
+          }
+      ));
+
+/** A decoded, identified request before method selection and schema transforms. */
+export interface ProtocolRequest {
+  readonly method: string;
+  readonly id: string | number;
+  readonly params?: unknown;
+}
+
+/** HTTP status overrides for the dispatcher's own errors. */
+export type ProtocolStatus = Partial<Record<keyof typeof standard, number>>;
+
+export interface ProtocolDispatch {
+  readonly channel: ProtocolChannel;
+  readonly signal: AbortSignal;
+  readonly status?: ProtocolStatus;
+  readonly validID: (value: string | number) => boolean;
+  readonly isError: (value: unknown) => value is ProtocolError;
+  readonly inspect: (
+    request: ProtocolRequest,
+  ) => MaybePromise<{ protocol: unknown } | ProtocolError>;
+}
 
 /**
  * A deliberate public failure. Return it for middleware to observe via `next()`, or throw it for middleware to catch.
@@ -76,19 +107,14 @@ export class JSONRPCError extends Error {
 
 /** Bind a method table once. Only the transport context is shared across calls in a batch. */
 export function createDispatcher(
-  definition: JSONRPCEndpointDefinition<
-    string,
-    Record<string, unknown>,
-    Record<string, unknown>,
-    never
-  >,
+  definition: { readonly methods: object },
   maxBatchSize: number,
-): (read: () => unknown, context: Context) => Promise<string | undefined> {
+): Dispatch {
   if (maxBatchSize !== Infinity && (!Number.isSafeInteger(maxBatchSize) || maxBatchSize < 0)) {
     throw new TypeError("maxBatchSize must be a non-negative integer or Infinity");
   }
 
-  // Registration checks the context and schema directions. Dispatch checks the method name and params.
+  // Each factory checks the context and schema directions before erasing the method keys.
   const { methods, middleware = [], onError } = definition as RuntimeDefinition;
   const table = createRecord<RuntimeMethod>();
   for (const [name, method] of Object.entries(methods)) {
@@ -99,11 +125,8 @@ export function createDispatcher(
     };
   }
 
-  return async function dispatch(
-    read: () => unknown,
-    context: Context,
-  ): Promise<string | undefined> {
-    async function report(failure: JSONRPCFailure) {
+  return async function dispatch(read, context, protocol) {
+    async function report(failure: Failure) {
       try {
         await onError?.(failure, context);
       } catch {
@@ -117,14 +140,18 @@ export function createDispatcher(
     } catch (cause) {
       if (HTTPError.isError(cause)) throw cause;
       await report({ source: "parse", kind: "exception", cause });
-      return encodeError(null, parseError);
+      return encodeError(
+        protocol ? undefined : null,
+        standard.parseError,
+        protocol?.status?.parseError,
+      );
     }
 
-    const run = (item: unknown) => dispatchCall(item, table, context, report);
-    if (!Array.isArray(body)) return run(body);
+    const run = (item: unknown) => dispatchCall(item, table, context, report, protocol);
+    if (protocol || !Array.isArray(body)) return run(body);
     if (body.length === 0) {
-      await report({ source: "batch", kind: "protocol", code: invalidRequest.code });
-      return encodeError(null, invalidRequest);
+      await report({ source: "batch", kind: "protocol", code: standard.invalidRequest.code });
+      return encodeError(null, standard.invalidRequest);
     }
     if (body.length > maxBatchSize) {
       const error =
@@ -137,17 +164,24 @@ export function createDispatcher(
     }
 
     const replies = await Promise.all(body.map(run));
-    const messages = replies.filter((reply) => reply !== undefined);
-    if (messages.length) return `[${messages.join(",")}]`;
+    const messages = replies.flatMap((reply) => (reply ? [reply.text] : []));
+    if (messages.length) return { text: `[${messages.join(",")}]` };
   };
 }
 
 // #region internal
 
 type ID = string | number | null;
+type Location = { readonly method?: string; readonly id?: ID };
 type Context = H3Event | WebSocketPeer;
 type ErrorDetails = { code: number; message: string; data?: unknown };
-type Report = (failure: JSONRPCFailure) => Promise<void>;
+type Failure = JSONRPCFailure | ProtocolFailure;
+type Report = (failure: Failure) => Promise<void>;
+type Dispatch = (
+  read: () => unknown,
+  context: Context,
+  protocol?: ProtocolDispatch,
+) => Promise<Reply | undefined>;
 type RuntimeMethod = {
   validate?: JSONRPCValidate;
   middleware?: readonly JSONRPCMiddleware[];
@@ -156,7 +190,7 @@ type RuntimeMethod = {
 type RuntimeDefinition = {
   methods: Record<string, RuntimeMethod>;
   middleware?: readonly JSONRPCMiddleware[];
-  onError?: (failure: JSONRPCFailure, context: Context) => MaybePromise<void>;
+  onError?: (failure: Failure, context: Context) => MaybePromise<void>;
 };
 
 function isID(value: unknown): value is ID {
@@ -183,53 +217,103 @@ async function dispatchCall(
   table: Record<string, RuntimeMethod>,
   context: Context,
   report: Report,
-): Promise<string | undefined> {
-  if (!isRequest(item)) {
-    const id = isPlainObject(item) && isID(item.id) ? item.id : null;
-    await report({ source: "request", kind: "protocol", code: invalidRequest.code, id });
-    return encodeError(id, invalidRequest);
+  protocol?: ProtocolDispatch,
+): Promise<Reply | undefined> {
+  const rawID = isPlainObject(item) && Object.hasOwn(item, "id") ? item.id : undefined;
+  const valid = isID(rawID) && (!protocol || (rawID !== null && protocol.validID(rawID)));
+  if (!isRequest(item) || (rawID !== undefined && !valid)) {
+    const id = valid ? rawID : protocol ? undefined : null;
+    await report({ source: "request", kind: "protocol", code: standard.invalidRequest.code, id });
+    return encodeError(id, standard.invalidRequest, protocol?.status?.invalidRequest);
   }
 
   const { method, id } = item;
-  const fail = async (failure: JSONRPCFailure, error: ErrorDetails = internalError) => {
+  async function fail(failure: Failure, key: keyof typeof standard = "internalError") {
     await report({ ...failure, method, id });
-    return id === undefined ? undefined : encodeError(id, error);
-  };
+    if (id !== undefined) return encodeError(id, standard[key], protocol?.status?.[key]);
+  }
+
+  async function reject(source: "inspect" | "middleware" | "handler", cause: unknown) {
+    let failure: Failure;
+    let status: number | undefined;
+    if (protocol?.isError(cause)) {
+      failure = { source, kind: "declared", cause };
+      status = cause.status;
+    } else if (!protocol && source !== "inspect" && JSONRPCError.isJSONRPCError(cause)) {
+      failure = { source, kind: "application", cause };
+    } else {
+      return fail({ source, kind: "exception", cause });
+    }
+
+    let reply: Reply | undefined;
+    try {
+      if (id !== undefined) reply = encodeError(id, failure.cause, status);
+    } catch (error) {
+      return fail({ source: "serialization", kind: "exception", cause: error });
+    }
+    await report({ ...failure, id, method });
+    return reply;
+  }
+
+  let checkedProtocol: unknown;
+  if (protocol) {
+    if (id === undefined || id === null || protocol.signal.aborted) return;
+    try {
+      const checked = await protocol.inspect({ method, id, params: item.params });
+      if (protocol.isError(checked)) return reject("inspect", checked);
+      checkedProtocol = checked.protocol;
+    } catch (cause) {
+      return reject("inspect", cause);
+    }
+  }
 
   let params = item.params;
   if (params !== undefined && (typeof params !== "object" || params === null)) {
-    return fail({ source: "params", kind: "protocol", code: invalidParams.code }, invalidParams);
+    return fail(
+      { source: "params", kind: "protocol", code: standard.invalidParams.code },
+      "invalidParams",
+    );
   }
   const selected = table[method];
   if (!selected || method.startsWith("rpc.")) {
-    return fail({ source: "method", kind: "protocol", code: methodNotFound.code }, methodNotFound);
+    return fail(
+      { source: "method", kind: "protocol", code: standard.methodNotFound.code },
+      "methodNotFound",
+    );
   }
 
   const { validate } = selected;
   if (validate?.params) {
     const checked = await checkSchema(validate.params, params);
-    if (checked.kind !== "success") {
+    if (checked.kind !== "success")
       return fail(
         { source: "params", ...checked },
-        checked.kind === "issues" ? invalidParams : internalError,
+        checked.kind === "issues" ? "invalidParams" : "internalError",
       );
-    }
     params = checked.value;
   }
 
-  const call = id === undefined ? { method, params } : { method, id, params };
-  const outcome = await invoke(selected, call, context);
-  if (outcome.kind === "exception") return fail(outcome);
-  if (outcome.kind === "application") {
-    let reply: string | undefined;
-    try {
-      if (id !== undefined) reply = encodeError(id, outcome.cause);
-    } catch (cause) {
-      return fail({ source: "serialization", kind: "exception", cause });
-    }
-    await report({ ...outcome, method, id });
-    return reply;
-  }
+  if (protocol?.signal.aborted) return;
+  const call = protocol
+    ? {
+        method,
+        id,
+        params,
+        protocol: checkedProtocol,
+        channel: protocol.channel,
+        signal: protocol.signal,
+      }
+    : id === undefined
+      ? { method, params }
+      : { method, id, params };
+  const outcome = await invoke(
+    selected,
+    call,
+    context,
+    protocol?.isError ?? JSONRPCError.isJSONRPCError,
+  );
+  if (protocol?.signal.aborted) return;
+  if (outcome.kind === "failure") return reject(outcome.source, outcome.cause);
 
   let result = outcome.value;
   if (validate?.result) {
@@ -241,11 +325,10 @@ async function dispatchCall(
 
   try {
     // Keep the native toJSON('result') key and detect omission without traversing the value twice.
-    const reply = JSON.stringify({ result: result ?? null, jsonrpc: "2.0", id });
-    if (!reply.startsWith('{"result":')) {
+    const text = JSON.stringify({ result: result ?? null, jsonrpc: "2.0", id });
+    if (!text.startsWith('{"result":'))
       throw new TypeError("JSON serialization omitted the result");
-    }
-    return reply;
+    return { text };
   } catch (cause) {
     return fail({ source: "serialization", kind: "exception", cause });
   }
@@ -255,23 +338,22 @@ async function invoke(
   { handler, middleware = [] }: RuntimeMethod,
   call: JSONRPCCall,
   context: Context,
+  isError: (value: unknown) => boolean,
 ) {
   // Let middleware catch the original throw or inspect a returned error, without wrapping either.
   let handlerFailure: unknown = noFailure;
-
   async function run(index: number): Promise<unknown> {
     const layer = middleware[index];
     if (!layer) {
       try {
         const value = await handler(call, context);
-        if (JSONRPCError.isJSONRPCError(value)) handlerFailure = value;
+        if (isError(value)) handlerFailure = value;
         return value;
       } catch (cause) {
         handlerFailure = cause;
         throw cause;
       }
     }
-
     let downstream: Promise<unknown> | undefined;
     const next = () => (downstream ??= run(index + 1));
     const value = await layer(call, context, next);
@@ -279,26 +361,23 @@ async function invoke(
   }
 
   function failure(cause: unknown) {
-    const source: "handler" | "middleware" = Object.is(cause, handlerFailure)
-      ? "handler"
-      : "middleware";
-    return JSONRPCError.isJSONRPCError(cause)
-      ? ({ source, kind: "application", cause } as const)
-      : ({ source, kind: "exception", cause } as const);
+    const source = Object.is(cause, handlerFailure) ? "handler" : "middleware";
+    return { source, kind: "failure", cause } as const;
   }
-
   try {
     const value = await run(0);
-    return JSONRPCError.isJSONRPCError(value)
-      ? failure(value)
-      : ({ kind: "success", value } as const);
+    return isError(value) ? failure(value) : ({ kind: "success", value } as const);
   } catch (cause) {
     return failure(cause);
   }
 }
 
-function encodeError(id: ID, { code, message, data }: ErrorDetails): string {
-  return JSON.stringify({ jsonrpc: "2.0", id, error: { code, message, data } });
+function encodeError(
+  id: ID | undefined,
+  { code, message, data }: ErrorDetails,
+  status?: number,
+): Reply {
+  return { text: JSON.stringify({ jsonrpc: "2.0", id, error: { code, message, data } }), status };
 }
 
 // #endregion

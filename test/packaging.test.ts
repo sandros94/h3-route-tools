@@ -132,6 +132,7 @@ describe("the package", () => {
         ".",
         "./internal",
         "./json-rpc",
+        "./json-rpc/internal",
         "./fetch",
         "./fetch/internal",
         "./fetchdts",
@@ -152,7 +153,12 @@ describe("the package", () => {
     });
   });
 
-  describe.each(["core/index.mjs", "core/fetch/index.mjs", "core/json-rpc.mjs"])("%s", (entry) => {
+  describe.each([
+    "core/index.mjs",
+    "core/fetch/index.mjs",
+    "core/json-rpc.mjs",
+    "core/json-rpc/internal.mjs",
+  ])("%s", (entry) => {
     it("is emitted as an entry chunk", () => {
       expect(chunks.get(entry)?.isEntry).toBe(true);
     });

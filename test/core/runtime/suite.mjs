@@ -27,6 +27,33 @@ export const cases = {
       ]);
     },
   ],
+  "a protocol error before streaming keeps its HTTP status": [
+    "/rpc/stream",
+    createJSONInit({ jsonrpc: "2.0", method: "lookup", id: 0, params: { id: "007" } }),
+    async (response, assertEqual) => {
+      assertEqual(response.status, 400);
+      assertEqual(await response.json(), {
+        jsonrpc: "2.0",
+        id: 0,
+        error: { code: -32020, message: "Missing token" },
+      });
+    },
+  ],
+  "a notification opens SSE and the correlated reply closes it": [
+    "/rpc/stream",
+    createJSONInit({ jsonrpc: "2.0", method: "lookup", id: 0, params: { id: "007", token: 0 } }),
+    async (response, assertEqual) => {
+      assertEqual(response.headers.get("content-type"), "text/event-stream");
+      const frames = (await response.text())
+        .trim()
+        .split("\n\n")
+        .map((line) => JSON.parse(line.slice(6)));
+      assertEqual(frames, [
+        { jsonrpc: "2.0", method: "progress", params: { token: 0 } },
+        { jsonrpc: "2.0", result: 7, id: 0 },
+      ]);
+    },
+  ],
   "params/query/headers validated": [
     "/issues/7?limit=5&tag=a&tag=b",
     { headers: { "X-Tenant": "acme" } },

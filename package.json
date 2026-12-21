@@ -43,6 +43,10 @@
       "types": "./dist/core/json-rpc.d.mts",
       "import": "./dist/core/json-rpc.mjs"
     },
+    "./json-rpc/internal": {
+      "types": "./dist/core/json-rpc/internal.d.mts",
+      "import": "./dist/core/json-rpc/internal.mjs"
+    },
     "./fetch": {
       "types": "./dist/core/fetch/index.d.mts",
       "import": "./dist/core/fetch/index.mjs"

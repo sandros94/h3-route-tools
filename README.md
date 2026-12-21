@@ -568,6 +568,14 @@ Batch entries run concurrently on one event or peer. Keep state local to each ca
 
 An oversized batch runs no methods and gets one `-32010` error with `data: { limit }`. Both batch refusals use `id: null` and leave the socket open. Notification-only batches stay silent. [Clients can't match batch refusals to individual IDs](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md#a-rejected-json-rpc-batch-has-no-id).
 
+### Building on the dispatcher
+
+`h3-route-tools/json-rpc/internal` is an experimental integration entry without a semver guarantee. `defineErrors(definitions)` builds a protocol's error constructor. `defineProtocol({ errors, validID, inspect, status })` returns `method(definition)` and `endpoint(definition, options?)` for single-request HTTP protocols. Unlike ordinary endpoints, these reject arrays, notifications and null IDs. Errors without a usable ID omit it.
+
+`inspect(request, event)` runs before lookup and validation. Return `{ protocol }` to supply `call.protocol` to middleware and handlers, or return or throw a declared error. `call.params` still follows the method schema. A declared error's HTTP status stays off the JSON wire. `status` overrides HTTP 200 for dispatcher errors such as `methodNotFound`.
+
+Use `call.channel.notify(method, params)` to open an h3 event stream and send a notification, or `call.channel.start()` to open it explicitly. Check any condition requiring an HTTP error status first. After opening, the final reply travels on the stream and cannot change HTTP 200. Pass `call.signal` to cancellable work. It covers both request abort and premature stream closure.
+
 ## Typed client
 
 `createEndpointFetch` from `h3-route-tools/fetch` is an ofetch `$fetch` typed by a route map. It takes a path as a rou3 pattern filled with `routerParams`, or as a concrete path. `method`, `query`, `headers`, `body` and the response are typed by the route the path reaches, the response as it arrives over the wire.

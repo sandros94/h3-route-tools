@@ -1,10 +1,10 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { defineHandler, defineWebSocketHandler, HTTPError, isCorsOriginAllowed } from "h3";
+import { defineHandler, defineWebSocketHandler } from "h3";
 import type { EventHandlerWithFetch, H3Event, Middleware, WebSocketHooks, WebSocketPeer } from "h3";
 
 import { createDispatcher } from "./_internal/json-rpc.ts";
 import type { JSONRPCError, JSONRPCFailure } from "./_internal/json-rpc.ts";
-import { isMediaTypeKey, toBodyKind } from "./_internal/media-type.ts";
+import { checkJSONRequest, checkOrigin, jsonResponse } from "./_internal/rpc-http.ts";
 import type { Serialize } from "./_internal/serialize.ts";
 import type { InputOf, MaybePromise, OutputOf } from "./_internal/types.ts";
 
@@ -137,7 +137,7 @@ export function defineJSONRPCEndpoint(
       ...options.hooks,
       async message(peer, message) {
         const reply = await dispatch(() => message.json(), peer);
-        if (reply !== undefined) peer.send(reply);
+        if (reply) peer.send(reply.text);
       },
     });
     return defineHandler({
@@ -152,23 +152,11 @@ export function defineJSONRPCEndpoint(
   return defineHandler({
     middleware,
     async handler(event) {
-      if (event.req.method !== "POST") {
-        throw new HTTPError({ status: 405, headers: { allow: "POST" } });
-      }
-      const type = event.req.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-      if (
-        !type ||
-        !isMediaTypeKey(type) ||
-        (type !== "application/json-rpc" && toBodyKind(type) !== "json")
-      ) {
-        throw new HTTPError({ status: 415 });
-      }
+      checkJSONRequest(event);
       checkOrigin(event, allowedOrigins);
 
       const reply = await dispatch(() => event.req.json(), event);
-      return reply === undefined
-        ? new Response(null, { status: 204 })
-        : new Response(reply, { headers: { "content-type": "application/json; charset=utf-8" } });
+      return reply ? jsonResponse(reply) : new Response(null, { status: 204 });
     },
   });
 }
@@ -236,18 +224,5 @@ type WireResult<T> = unknown extends T
       : T extends JSONValue
         ? T
         : Serialize<T>;
-
-function checkOrigin(event: H3Event, allowed: JSONRPCOptions["allowedOrigins"]): void {
-  const origin = event.req.headers.get("origin");
-  if (origin === null) return;
-  const policy = allowed ?? event.url.origin;
-  if (
-    !isCorsOriginAllowed(origin, {
-      origin: typeof policy === "string" && policy !== "*" ? [policy] : policy,
-    })
-  ) {
-    throw new HTTPError({ status: 403, message: "Origin not allowed" });
-  }
-}
 
 // #endregion
