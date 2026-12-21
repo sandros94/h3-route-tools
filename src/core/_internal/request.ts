@@ -2,7 +2,6 @@ import { HTTPError, requireContentType } from "h3";
 import type { H3Event } from "h3";
 
 import type { MediaType, OperationDefinition } from "../endpoint.ts";
-import { runValidation } from "./execution.ts";
 import { matchMediaType, resolveBodylessMediaType, toBodyKind } from "./media-type.ts";
 import { createRecord } from "./object.ts";
 import {
@@ -36,13 +35,10 @@ export function createBodyReader(
     const parse = key && bodyParsers?.[key];
     if (type && !schema)
       throw createUnsupportedMediaTypeError(type, { declared: Object.keys(body) });
-    const data = await runValidation(() =>
-      type === undefined
-        ? readEmpty(req, declared)
-        : parse
-          ? parse(req, event)
-          : parseBody(req, type),
-    );
+    let data: unknown;
+    if (type === undefined) data = await readEmpty(req, declared);
+    else if (parse) data = await parse(req, event);
+    else data = await parseBody(req, type);
     return schema ? validate(schema, { event, data, source: "body", onError }) : data;
   };
   let output: Promise<unknown> | undefined;

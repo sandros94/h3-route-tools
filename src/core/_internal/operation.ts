@@ -3,8 +3,8 @@ import { defineHandler, getQuery, getRouterParams } from "h3";
 import type { EventHandlerWithFetch, H3Event, Middleware } from "h3";
 
 import type { OperationDefinition, ValidatedInput } from "../endpoint.ts";
-import { chain, runHandler } from "./execution.ts";
 import { createRecord } from "./object.ts";
+import { chain, normalize } from "./promise.ts";
 import { createBodyReader } from "./request.ts";
 import { validateResponse } from "./response.ts";
 import { withValidated } from "./route-meta.ts";
@@ -40,12 +40,10 @@ export function createOperationHandler(
     middleware: middleware.map(
       (layer): Middleware =>
         (event, next) =>
-          runHandler(() => layer(event, next)),
+          normalize(layer(event, next)),
     ),
     handler: (event) =>
-      runHandler(() =>
-        chain(operation.handler(event), (value) => validateResponse(value, { event, operation })),
-      ),
+      chain(operation.handler(event), (value) => validateResponse(value, { event, operation })),
   });
   return defineHandler((event) => {
     const validated: ValidatedInput = {};

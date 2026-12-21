@@ -81,7 +81,7 @@ describe("createBodyReader", () => {
     expectTypeOf<{ id: number }>().not.toExtend<Body["application/json"]>();
   });
 
-  it("shares failures and preserves explicit HTTP errors, not an ordinary parser's HTTP details", async () => {
+  it("shares the original parser failure across reads and leaves its status to h3", async () => {
     for (const cause of [
       new HTTPError({ status: 403 }),
       Object.assign(new Error("private"), { status: 401 }),
@@ -92,14 +92,14 @@ describe("createBodyReader", () => {
           validate: { body: { "application/json": { schema: Content, parse } } },
           handler: async ({ validated }) => {
             const first = validated.body();
-            await first.catch(() => {});
+            await expect(first).rejects.toBe(cause);
             expect(validated.body()).toBe(first);
             return first;
           },
         },
       });
       const response = await new H3({ silent: true }).post("/", endpoint).fetch(post());
-      expect(response.status).toBe(cause instanceof HTTPError ? 403 : 500);
+      expect(response.status).toBe(cause.status);
       expect(parse).toHaveBeenCalledOnce();
     }
   });

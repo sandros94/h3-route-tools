@@ -3,14 +3,14 @@ import { HTTPError } from "h3";
 import type { ErrorInput, HTTPEvent } from "h3";
 
 import type { ValidationErrorHook } from "../endpoint.ts";
-import { chain, runValidation } from "./execution.ts";
+import { runValidation } from "./execution.ts";
 import type { MaybePromise } from "./types.ts";
 
 const VALIDATION_FAILED = "Validation failed";
 const FAILURES = Symbol.for("h3-route-tools.validationFailures");
 
 /**
- * The request part a value was read from, passed to `validate.onError` as `source`.
+ * The request part a value was read from, passed to `validate.onError` as `_source`.
  *
  * @example
  * const source: ValidationSource = "query";
@@ -79,39 +79,33 @@ export function validate(
     onError: ValidationErrorHook | undefined;
   },
 ): MaybePromise<unknown> {
-  return runValidation(() =>
-    chain(schema["~standard"].validate(data), (result) => {
-      if (!result.issues) return result.value;
-
-      const failure = { source, issues: result.issues };
-      const details = onError?.({ ...result, source, _source: source }) || {
-        message: VALIDATION_FAILED,
-        issues: failure.issues,
-      };
-      throwValidationError(createValidationError(details), { event, failure });
-    }),
-  );
+  return runValidation(schema, data, (result) => {
+    const failure = { source, issues: result.issues };
+    const details = onError?.({ ...result, _source: source }) || {
+      message: VALIDATION_FAILED,
+      issues: failure.issues,
+    };
+    throwValidationError(createValidationError(details), { event, failure });
+  });
 }
 
 function createValidationError(
-  details: ErrorInput & Partial<StandardSchemaV1.FailureResult>,
+  cause: ErrorInput & Partial<StandardSchemaV1.FailureResult>,
 ): HTTPError {
-  if (HTTPError.isError(details)) return details;
+  if (HTTPError.isError(cause)) return cause;
 
-  const message = details.message || VALIDATION_FAILED;
+  // Like h3, only treat plain details as an explicit choice of public data and body.
+  const details = cause instanceof Error ? undefined : cause;
+  const message = cause.message || VALIDATION_FAILED;
   return new HTTPError({
-    cause: details,
-    status: details.status || details.statusCode || 400,
-    statusText: details.statusText || details.statusMessage || VALIDATION_FAILED,
+    cause,
+    status: cause.status || details?.statusCode || 400,
+    statusText: cause.statusText || details?.statusMessage || VALIDATION_FAILED,
     message,
-    headers: details.headers,
-    body: details.body,
+    body: details?.body,
     data:
-      details.data === undefined
-        ? {
-            issues: details.issues,
-            message: details instanceof Error ? VALIDATION_FAILED : message,
-          }
+      details?.data === undefined
+        ? { issues: cause.issues, message: cause instanceof Error ? VALIDATION_FAILED : message }
         : details.data,
   });
 }

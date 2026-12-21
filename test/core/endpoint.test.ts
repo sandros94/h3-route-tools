@@ -327,12 +327,12 @@ describe("defineEndpoint", () => {
 
   describe("error reporting", () => {
     it.each(["throw", "rejection", "return"])(
-      "ignores an ordinary error's HTTP metadata on %s before error hooks run",
+      "lets h3 render an ordinary error's HTTP metadata on %s",
       async (part) => {
         const cause = Object.assign(new Error("Lookup failed"), {
           status: 401,
-          statusText: "Private",
-          headers: { "x-private": "secret" },
+          statusText: "Unauthorized",
+          headers: { "www-authenticate": "Bearer" },
           data: { id: 7 },
           body: { trace: "private" },
         });
@@ -354,20 +354,21 @@ describe("defineEndpoint", () => {
 
         const response = await fetchApp(app, "/");
 
-        expect(response.status).toBe(500);
-        expect(response.headers.has("x-private")).toBe(false);
+        expect(response.status).toBe(401);
+        expect(response.headers.get("www-authenticate")).toBe("Bearer");
         expect(await response.json()).toEqual({
-          status: 500,
+          status: 401,
+          statusText: "Unauthorized",
           unhandled: true,
           message: "HTTPError",
         });
-        expect(errors[0]).toMatchObject({ status: 500, data: cause.data, body: cause.body });
+        expect(errors[0]).toMatchObject({ status: 401, data: cause.data, body: cause.body });
         expect(errors[0]?.cause).toBe(cause);
         expect(report.mock.calls[0]?.[0]).toBe(part === "return" ? undefined : errors[0]);
       },
     );
 
-    it("keeps numeric status shorthand in handlers but not in schemas", async () => {
+    it("lets h3 interpret numeric rejections before and inside error middleware", async () => {
       const report = vi.fn<(error: HTTPError) => void>();
       const validate = vi
         .fn<StandardSchemaV1["~standard"]["validate"]>()
@@ -382,11 +383,15 @@ describe("defineEndpoint", () => {
       });
       const { app, errors } = createCapturingApp(endpoint);
 
-      expect((await fetchApp(app, "/")).status).toBe(500);
-      expect(errors[0]?.cause).toBe(418);
+      const reject = () => Promise.reject(418);
+      const native = new H3({ silent: true })
+        .get("/before", reject)
+        .get("/inside", defineHandler({ middleware: [onError(() => {})], handler: reject }));
+
+      expect((await fetchApp(app, "/")).status).toBe((await fetchApp(native, "/before")).status);
       expect(report).not.toHaveBeenCalled();
 
-      expect((await fetchApp(app, "/")).status).toBe(418);
+      expect((await fetchApp(app, "/")).status).toBe((await fetchApp(native, "/inside")).status);
       expect(report.mock.calls[0]?.[0]).toBe(errors[1]);
     });
 
@@ -804,18 +809,20 @@ describe("defineEndpoint", () => {
               vendor: "test",
               validate: () => ({
                 issues: [{ message: "private" }],
-                source: "other",
                 _source: "other",
               }),
             },
           },
-          onError: ({ source, _source }) => {
-            expectTypeOf(source).toEqualTypeOf<"params" | "query" | "headers" | "body">();
-            report(source);
+          onError: (result) => {
+            expect(result).not.toHaveProperty("source");
+            expectTypeOf(result).not.toHaveProperty("source");
+            expectTypeOf(result._source).toEqualTypeOf<"params" | "query" | "headers" | "body">();
+            const { _source } = result;
+            report(_source);
             return {
               statusCode: 422,
               statusMessage: "Invalid input",
-              headers: { "x-source": source },
+              headers: { "x-source": _source },
               data: null,
               body: { field: _source },
             };
@@ -835,8 +842,33 @@ describe("defineEndpoint", () => {
       expect(await response.json()).toMatchObject({ field: "query", data: null });
     });
 
+    it("handles returned errors and plain validation details like h3", async () => {
+      const details = {
+        status: 409,
+        headers: { "x-reason": "conflict" },
+        body: { trace: "private" },
+        data: { id: 7 },
+      };
+      for (const cause of [
+        Object.assign(new Error("Conflict"), details),
+        Object.assign(new Error("Bad limit"), { statusCode: 422, statusMessage: "Invalid" }),
+        { ...details, data: false },
+      ]) {
+        const validate = { query: Query, onError: () => cause };
+        const native = defineValidatedHandler({ validate, handler: () => null });
+        const endpoint = defineEndpoint({ validate, handler: () => null });
+        const { app, failures } = createCapturingApp(endpoint);
+        const ours = await fetchApp(app, "/?limit=99");
+        const theirs = await native.fetch(toRequest("/?limit=99"));
+        expect(ours.status).toBe(theirs.status);
+        expect(ours.headers.get("x-reason")).toBe(theirs.headers.get("x-reason"));
+        expect(await ours.json()).toEqual(await theirs.json());
+        expect(failures[0]).toMatchObject({ source: "query", issues: [{ path: ["limit"] }] });
+      }
+    });
+
     it.each(["schema", "hook", "response"])(
-      "keeps thrown %s errors private for the client",
+      "passes thrown %s errors to h3 without recording schema issues",
       async (part) => {
         const cause = Object.assign(new Error("private"), {
           status: 401,
@@ -863,10 +895,10 @@ describe("defineEndpoint", () => {
         const { app, errors, failures } = createCapturingApp(endpoint);
         const response = await fetchApp(app, part === "hook" ? "/?limit=99" : "/?limit=1");
         expect(failures).toEqual([undefined]);
-        expect(response.status).toBe(500);
-        expect(response.headers.has("x-private")).toBe(false);
+        expect(response.status).toBe(401);
+        expect(response.headers.get("x-private")).toBe("secret");
         expect(await response.json()).toEqual({
-          status: 500,
+          status: 401,
           unhandled: true,
           message: "HTTPError",
         });
@@ -1289,10 +1321,7 @@ describe("defineEndpoint", () => {
           const data = await event.req.json();
           expect(event.req.bodyUsed).toBe(true);
           await expect(event.req.text()).rejects.toBeInstanceOf(TypeError);
-          await expect(event.validated.body()).rejects.toMatchObject({
-            status: 500,
-            unhandled: true,
-          });
+          await expect(event.validated.body()).rejects.toBeInstanceOf(TypeError);
           return { data, clone: await clone.json() };
         },
       });
@@ -2500,6 +2529,32 @@ describe("defineEndpoint", () => {
         { etag: '"v2"' },
         { "content-type": "application/json", "etag": '"v2"', "set-cookie": ["a=1", "b=2"] },
       ]);
+    });
+
+    it.each([200, 401])("validates the list headers h3 merges at status %i", async (status) => {
+      const received: unknown[] = [];
+      const headers = z.record(z.string(), z.string()).transform((value) => received.push(value));
+      const endpoint = defineEndpoint({
+        validate: { response: { 200: { headers }, 401: { headers } } },
+
+        handler: (event) => {
+          const native = event.url.searchParams.has("native");
+          const staged = native && status >= 400 ? event.res.errHeaders : event.res.headers;
+          staged.set("vary", "accept");
+          staged.set("server-timing", "handler");
+          const init = { status, headers: { "vary": "origin", "server-timing": "lookup" } };
+          return native ? new Response(null, init) : new HTTPResponse(null, init);
+        },
+      });
+
+      for (const path of ["/", "/?native"]) {
+        const response = await endpoint.fetch(toRequest(path));
+        expect(response.status).toBe(status);
+        expect(received.shift()).toEqual({
+          "vary": response.headers.get("vary"),
+          "server-timing": response.headers.get("server-timing"),
+        });
+      }
     });
 
     it("validates set-cookie as the list of cookies sent", async () => {

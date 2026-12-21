@@ -382,17 +382,16 @@ const imports = defineEndpoint({
 A request that doesn't match its endpoint gets:
 
 - `400` when `params`, `query`, `headers` or the body fail their schema, with the issues in `data.issues` (`ValidationErrorWire`), and when the body can't be read as its media type, without `data` (`InvalidBodyErrorWire`).
-- `validate.onError({ source, issues })` can return an `HTTPError` or choose `status`, `statusText`, `message`, `headers`, `data` and top-level `body` fields. `source` names the failed request part. `_source` is deprecated. Declare a custom status under `validate.response` to type it in the client and document it.
 - `415` for an undeclared body media type or an announced body without `content-type`. The validated reader also rejects [unannounced bytes](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/index.md#native-readers-bypass-validation).
 - `422` for a `content-type` that isn't a media type, such as `json`.
 - `405` with an `Allow` header for a method the endpoint doesn't declare. Under nitro, a method file's route answers other methods as nitro's router does (see [the nitro limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nitro.md)).
 - `500` when the handler returns a value or headers its response schemas refuse, or a plain value for a status without a body schema. The issues stay on the server.
 
-`validate.onError` runs only for issues a request schema reports, not exceptions. Synchronous schemas report issues immediately. Issues can contain input values. Return only the details you want to share.
+`validate.onError({ _source, issues })` runs when a request schema reports issues, not when it throws. Synchronous schemas report issues immediately. `_source` names the failed request part. Issues can contain input values.
 
-Throw an `HTTPError` to choose a status and headers. An ordinary `Error` from an endpoint handler, middleware, parser, schema or validation hook becomes an unhandled `500`, even if it carries a status or headers. Throwing a number selects a status in handlers and middleware, but counts as an unhandled failure in parsers, schemas and validation hooks.
+Return an `HTTPError` or plain details to choose `status`, `statusText`, `message`, `headers`, `data` and top-level `body` fields. Declare a custom status under `validate.response` to type it in the client and document it. If you return an ordinary `Error` from this hook, h3 can send its message, status, status text and headers, but ignores its custom `data` and `body`.
 
-These rules apply to endpoints, not plain h3 routes. They follow the proposals for [custom validation errors](https://github.com/h3js/h3/pull/1730), [unhandled errors](https://github.com/h3js/h3/pull/1731) and [synchronous validation](https://github.com/h3js/h3/pull/1732).
+Exceptions from handlers, middleware, parsers, schemas and validation hooks go to h3 unchanged. For an ordinary `Error`, h3 hides the message, `data` and `body` by default, but can still send the status, status text and headers. Throw an `HTTPError` to choose the response explicitly.
 
 ### Check access before validation
 
@@ -451,7 +450,7 @@ The helper returns a `ValidationFailure` for the event and error you pass in:
 
 Pass the error itself, not its `cause`. Other errors return `undefined`, including malformed JSON, exceptions thrown by a schema and errors from [plain h3 handlers](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/h3.md#error-hooks-dont-receive-the-failed-request-part).
 
-When an endpoint wraps an ordinary `Error`, the hook can inspect the original at `error.cause`. The `HTTPError` also keeps its `message`, `data` and `body` for reporting. The default production response hides them. Check for sensitive values before logging them.
+When h3 wraps an ordinary `Error`, the hook can inspect the original at `error.cause`. The `HTTPError` also keeps its `message`, `data` and `body` for reporting. The default production response hides them. Check for sensitive values before logging them.
 
 h3's `onError` middleware catches errors thrown downstream. An `Error` returned instead of thrown reaches the app's `onError` hook, but not this middleware. Send the report through `event.waitUntil`: the response doesn't wait for it, and serverless runtimes such as Cloudflare Workers keep the request alive until it's sent.
 

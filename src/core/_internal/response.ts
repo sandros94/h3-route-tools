@@ -3,8 +3,9 @@ import { HTTPError, HTTPResponse } from "h3";
 import type { H3Event } from "h3";
 
 import type { OperationDefinition } from "../endpoint.ts";
-import { chain, runValidation } from "./execution.ts";
+import { runValidation } from "./execution.ts";
 import { createRecord } from "./object.ts";
+import { chain } from "./promise.ts";
 import type { MaybePromise } from "./types.ts";
 import { throwValidationError } from "./validation.ts";
 
@@ -71,13 +72,14 @@ export function validateResponse(
   const schema = responseHeaders[Number(status)]!;
 
   return chain(body, (output) => {
-    // The headers h3 sends, merged as its `prepareResponse` does: a `Response`'s own under `event.res.headers` (`event.res.errHeaders` from status 400), an `HTTPResponse`'s own under `event.res.headers`, a later `set-cookie` appended, any other header replaced
+    // h3 uses error headers only for a native Response with an error status.
     const merged =
       value instanceof Response && Number(status) >= 400 ? event.res.errHeaders : event.res.headers;
 
     const sent = new Headers(isResponse(value) ? value.headers : undefined);
     for (const [name, entry] of merged) {
-      if (name === "set-cookie") sent.append(name, entry);
+      if (name === "set-cookie" || name === "server-timing" || name === "vary")
+        sent.append(name, entry);
       else sent.set(name, entry);
     }
 
@@ -103,20 +105,16 @@ function validateAgainst(
     part = "body",
   }: { event: H3Event; value: unknown; status: string; part?: "body" | "headers" },
 ): MaybePromise<unknown> {
-  return runValidation(() =>
-    chain(schema["~standard"].validate(value), (result) => {
-      if (!result.issues) return result.value;
-
-      const data = { status: Number(status), part, issues: result.issues };
-      const error = new HTTPError({
-        status: 500,
-        unhandled: true,
-        message: "Response validation failed",
-        data,
-      });
-      throwValidationError(error, { event, failure: { source: "response", ...data } });
-    }),
-  );
+  return runValidation(schema, value, ({ issues }) => {
+    const data = { status: Number(status), part, issues };
+    const error = new HTTPError({
+      status: 500,
+      unhandled: true,
+      message: "Response validation failed",
+      data,
+    });
+    throwValidationError(error, { event, failure: { source: "response", ...data } });
+  });
 }
 
 function isResponse(value: unknown): value is Response | HTTPResponse {
