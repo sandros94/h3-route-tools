@@ -15,10 +15,18 @@ export default defineBuildConfig({
         "./src/nitro/index.ts",
         "./src/nitro/internal.ts",
         "./src/nuxt/index.ts",
+        "./src/nuxt/internal.ts",
       ],
       rolldown: {
         platform: "neutral",
-        external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//, /^node:/],
+        external: [
+          /^h3-route-tools(\/|$)/,
+          "@nuxt/schema",
+          /^@nuxt\/nitro-v3-server\//,
+          "nuxt/app",
+          "vue",
+          /^node:/,
+        ],
       },
     },
     {
@@ -37,7 +45,10 @@ export default defineBuildConfig({
       type: "transform",
       input: "./src/nuxt/runtime",
       outDir: "./dist/nuxt/runtime",
-      filter: (file) => !file.endsWith(".d.ts") && !file.endsWith(".json"),
+      filter: (file) =>
+        !file.endsWith(".d.ts") &&
+        !file.endsWith(".json") &&
+        !file.endsWith("endpoint-use-fetch.ts"),
     },
   ],
 });

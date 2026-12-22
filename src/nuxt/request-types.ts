@@ -1,13 +1,15 @@
-import type {
-  RequestBodyOf as StockBodyOf,
-  RequestHeadersOf as StockHeadersOf,
-  RequestQueryOf as StockQueryOf,
-  ResponseBodyOf as StockResponseOf,
-} from "@nuxt/nitro-v3-server/request-types";
 import type { Endpoint } from "fetchdts";
 import type { EndpointRoute } from "h3-route-tools";
 import type { ToFetchdts } from "h3-route-tools/fetchdts";
 import type { EndpointOf } from "h3-route-tools/nitro";
+
+/** The Nuxt module adds the server builder's request and response types for `this["handler"]`. */
+export interface NuxtHandlerTypes {
+  handler: unknown;
+}
+
+type Stock<THandler, K extends string> = (NuxtHandlerTypes & { handler: THandler })[K &
+  keyof NuxtHandlerTypes];
 
 /**
  * The body a handler accepts: an endpoint's request body as its client sends it, as JSON, form data or a stream. For any other handler, it is what Nuxt reads from it.
@@ -18,7 +20,7 @@ import type { EndpointOf } from "h3-route-tools/nitro";
  * type Body = RequestBodyOf<typeof import("./server/api/upload.post.ts").default>;
  */
 export type RequestBodyOf<THandler> = [EndpointOf<THandler>] extends [never]
-  ? StockBodyOf<THandler>
+  ? Stock<THandler, "body">
   : OperationPart<THandler, "body">;
 
 /**
@@ -30,7 +32,7 @@ export type RequestBodyOf<THandler> = [EndpointOf<THandler>] extends [never]
  * type Query = RequestQueryOf<typeof import("./server/api/search.get.ts").default>;
  */
 export type RequestQueryOf<THandler> = [EndpointOf<THandler>] extends [never]
-  ? StockQueryOf<THandler>
+  ? Stock<THandler, "query">
   : OperationPart<THandler, "query">;
 
 /**
@@ -42,7 +44,7 @@ export type RequestQueryOf<THandler> = [EndpointOf<THandler>] extends [never]
  * type Headers = RequestHeadersOf<typeof import("./server/api/me.get.ts").default>;
  */
 export type RequestHeadersOf<THandler> = [EndpointOf<THandler>] extends [never]
-  ? StockHeadersOf<THandler>
+  ? Stock<THandler, "headers">
   : OperationPart<THandler, "headers">;
 
 /**
@@ -54,7 +56,7 @@ export type RequestHeadersOf<THandler> = [EndpointOf<THandler>] extends [never]
  * type Issue = ResponseBodyOf<typeof import("./server/api/issues.post.ts").default>;
  */
 export type ResponseBodyOf<THandler> = [EndpointOf<THandler>] extends [never]
-  ? StockResponseOf<THandler>
+  ? Stock<THandler, "response">
   : OperationPart<THandler, "response">;
 
 // #region internal

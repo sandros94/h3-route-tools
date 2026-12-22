@@ -49,6 +49,7 @@ export type {
   ShadowIssues,
 } from "./types.ts";
 export type {
+  NuxtHandlerTypes,
   RequestBodyOf,
   RequestHeadersOf,
   RequestQueryOf,
@@ -62,7 +63,7 @@ const CHECKS_TEMPLATE = "route-tools/routes.check.ts";
 /**
  * The Nuxt module of h3-route-tools, configured by the `routeTools` config key:
  *
- * - It registers the endpoint routes of every layer for `createEndpointFetch()`, and types Nuxt's `$fetch` and `useFetch` from the endpoint definitions.
+ * - It registers the endpoint routes of every layer for `createEndpointFetch()`, and types Nuxt's `$fetch` and `useFetch` from the endpoint definitions. Plain handlers keep the types of the host's Nitro builder on both Nuxt 4.7 and Nuxt 5.
  * - It checks the params schemas, the methods of method files, and the record paths other routes take.
  * - It auto-imports the endpoint clients in the app, as `routeTools.autoImports` lists them: `$endpointFetch`, `useRequestEndpointFetch`, `useEndpointFetch` typed by the endpoint client, and the `endpointClient` add-on of `createUseFetch`. It auto-imports the endpoint helpers in the server.
  * - It serves the `defineEndpoints` records of `routeTools.register` under their routes, and an OpenAPI document with `routeTools.openapi`.
@@ -114,7 +115,6 @@ export default defineNuxtModule<ModuleOptions>({
       getEndpointSchemas: schemasPath,
       useEndpointSchemas: schemasPath,
     };
-    const endpointUseFetchPath = await resolver.resolvePath("./runtime/app/endpoint-use-fetch");
     // Without the client schemas, nothing rewrites `getEndpointSchemas` calls
     const appImports = autoImports.app.filter(
       (name) => !MACRO_NAMES.includes(name) || experimental.clientSchemas,
@@ -123,7 +123,11 @@ export default defineNuxtModule<ModuleOptions>({
       appImports.map((name) => ({
         name,
         from: importSources[name],
-        ...(name === "useEndpointFetch" && { typeFrom: endpointUseFetchPath }),
+        // #imports drops file extensions, so a path to an .mjs file loses its .d.mts declaration.
+        typeFrom:
+          name === "useEndpointFetch"
+            ? "h3-route-tools/nuxt/internal"
+            : "h3-route-tools/nuxt/runtime",
         ...(name === "EndpointErrors" && { type: true }),
       })),
     );

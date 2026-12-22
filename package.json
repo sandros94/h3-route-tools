@@ -76,6 +76,9 @@
       "types": "./dist/nuxt/index.d.mts",
       "import": "./dist/nuxt/index.mjs"
     },
+    "./nuxt/internal": {
+      "types": "./dist/nuxt/internal.d.mts"
+    },
     "./nuxt/runtime": {
       "types": "./dist/nuxt/runtime/app/client.d.mts",
       "import": "./dist/nuxt/runtime/app/client.mjs"
@@ -113,7 +116,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "arktype": "^2.2.10",
     "clickable-path": "^0.1.1",
-    "fetchdts": "^0.2.0",
+    "fetchdts": "^0.2.2",
     "h3": "^2.1.2",
     "h3-copy": "npm:h3@2.0.7",
     "impound": "^1.2.1",

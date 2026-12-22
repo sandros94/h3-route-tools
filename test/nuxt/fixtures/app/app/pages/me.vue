@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { $endpointFetch, useEndpointFetch, useRequestEndpointFetch } from "#imports";
+
 const { data: composable } = useEndpointFetch("/api/me");
 
 const requestFetch = useRequestEndpointFetch();

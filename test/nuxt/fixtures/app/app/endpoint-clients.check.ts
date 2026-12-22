@@ -1,10 +1,12 @@
 import { endpointClient as importedClient } from "h3-route-tools/nuxt/runtime";
 import { expectTypeOf } from "vitest";
 
+import { $endpointFetch as fetchEndpoint, useEndpointFetch as useEndpoint } from "#imports";
+
 type Product = { sku: string; name: string; price: number; stock: number };
 
 export async function checkEndpointClients() {
-  expectTypeOf(await $endpointFetch("/api/me")).toEqualTypeOf<{
+  expectTypeOf(await fetchEndpoint("/api/me")).toEqualTypeOf<{
     session: string | null;
     network: boolean;
   }>();
@@ -20,7 +22,11 @@ export async function checkEndpointClients() {
   ).toEqualTypeOf<{ sku: string; rating: number; text: string }[]>();
 
   // @ts-expect-error the sku param is required
-  await $endpointFetch("/api/catalog/:sku", { routerParams: {} });
+  await fetchEndpoint("/api/catalog/:sku", { routerParams: {} });
+
+  expectTypeOf(useEndpoint("/api/catalog/mug").data.value).toEqualTypeOf<Product | undefined>();
+  // @ts-expect-error #imports must also require the sku param
+  void useEndpoint("/api/catalog/:sku");
 
   expectTypeOf(await $endpointFetch("/api/health")).toEqualTypeOf<{
     ok: boolean;

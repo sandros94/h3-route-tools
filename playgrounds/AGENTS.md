@@ -4,8 +4,8 @@ Each playground is a realistic project built on h3-route-tools, a pnpm workspace
 
 - `h3-bookmarks/`: an h3 app on a Cloudflare Worker (`src/app.ts`, `src/worker.ts`), storing bookmarks in a Durable Object's SQLite, with a command line client typed by the app's routes (`cli.ts`).
 - `nitro-links/`: a nitro link shortener API on the nitro module: accounts, sessions, SQLite through `useDatabase`, `302` redirects recording clicks, an NDJSON click report and an HTML admin page. Its server needs `NITRO_SESSION_PASSWORD` (see its `.env.example`).
-- `nuxt-polls/`: a Nuxt poll app, SQLite through nitro's `useDatabase` and Valibot schemas. It types Nuxt's own `useFetch` and `$fetch` without the endpoint clients, and validates its new-poll form before submitting with Formisch, on the endpoint's own schema (`getEndpointSchemas`).
-- `nuxt-tracker/`: a full-stack Nuxt issue tracker on the Nuxt module and its endpoint clients: accounts, sessions through nuxt-auth-utils, SQLite through nitro's `useDatabase`. Its sign-up shares a `shared/utils` schema that each side extends with the data checks only it can run: the server against the database, the app through `/api/auth/_check`. Its built server needs `NUXT_APP_SECRET` (see its `.env.example`).
+- `nuxt-polls/`: a Nuxt 5 alpha poll app, SQLite through nitro's `useDatabase` and Valibot schemas. It types Nuxt's own `useFetch` and `$fetch` without the endpoint clients, and validates its new-poll form before submitting with Formisch, on the endpoint's own schema (`getEndpointSchemas`).
+- `nuxt-tracker/`: a full-stack Nuxt 4.7 issue tracker on the Nuxt module and its endpoint clients: accounts, sessions through nuxt-auth-utils, SQLite through nitro's `useDatabase`. Its sign-up shares a `shared/utils` schema that each side extends with the data checks only it can run: the server against the database, the app through `/api/auth/_check`. Its built server needs `NUXT_APP_SECRET` (see its `.env.example`).
 
 Typecheck them all with `pnpm typecheck:playgrounds`, or one with `pnpm -C playgrounds/<name> typecheck`.
 

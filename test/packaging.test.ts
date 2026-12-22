@@ -33,7 +33,7 @@ const internalDir = join(coreDir, "_internal") + "/";
 /** The runtime files shipped unbundled, by their folder in the build. */
 const RUNTIME_FILES = {
   "nitro/runtime": ["document", "jit", "prerender"],
-  "nuxt/runtime/app": ["client", "endpoint-use-fetch", "schemas", "use-endpoint-fetch"],
+  "nuxt/runtime/app": ["client", "schemas", "use-endpoint-fetch"],
 };
 
 const execFileAsync = promisify(execFile);
@@ -141,8 +141,12 @@ describe("the package", () => {
         "./nitro/runtime/jit",
         "./nitro/runtime/prerender",
         "./nuxt",
+        "./nuxt/internal",
         "./nuxt/runtime",
       ]);
+      expect(packageJSON.exports["./nuxt/internal"]).toEqual({
+        types: "./dist/nuxt/internal.d.mts",
+      });
       expect(emittedFiles).not.toContain(undefined);
     });
   });
