@@ -1,120 +1,99 @@
 # h3-route-tools
 
-Validation, typing and OpenAPI for [h3](https://h3.dev) v2, [nitro](https://nitro.build) v3 and [Nuxt](https://nuxt.com) endpoints. You describe an endpoint once, with schemas from any [Standard Schema](https://standardschema.dev) library such as zod, valibot or ArkType. From that one definition, the endpoint validates its requests and responses, a client calling it gets its types, and an OpenAPI 3.2 document describes it.
+Define an HTTP endpoint once for [h3](https://h3.dev) v2, [nitro](https://nitro.build) v3 or [Nuxt](https://nuxt.com). Its schemas validate requests and responses, type client calls and describe the route in OpenAPI 3.2. Use any [Standard Schema](https://standardschema.dev) library, such as Zod, Valibot or ArkType. [OpenAPI generation](#customize-the-document) also needs a way to convert those schemas to JSON Schema.
 
 > [!NOTE]
 > h3-route-tools is experimental. We use it to try out [proposed changes to h3](https://github.com/h3js/h3/issues/1437) in real applications and refine them before they land upstream. One goal is a clean separation between HTTP transport and application data. For example, a route parameter can stay a string for the router while the handler gets a number from its schema.
 
 ## Contents
 
-- [Quick start](#quick-start)
-  - [Define your endpoints](#define-your-endpoints)
-  - [Call them with types](#call-them-with-types)
-  - [Read the OpenAPI document](#read-the-openapi-document)
-- [Installation](#installation)
-- [Endpoints](#endpoints)
-  - [Validate the params, query and headers](#validate-the-params-query-and-headers)
-  - [Read the request body](#read-the-request-body)
-  - [Validate the response](#validate-the-response)
-  - [Share schemas between methods](#share-schemas-between-methods)
-  - [Group endpoints under paths](#group-endpoints-under-paths)
-  - [Send raw bodies and streams](#send-raw-bodies-and-streams)
-  - [Errors an endpoint answers on its own](#errors-an-endpoint-answers-on-its-own)
-  - [Check access before validation](#check-access-before-validation)
-  - [Report errors with their request](#report-errors-with-their-request)
-- [Typed client](#typed-client)
-  - [Type a fetchdts client](#type-a-fetchdts-client)
-- [OpenAPI](#openapi)
-  - [What the document holds](#what-the-document-holds)
-  - [Customize the document](#customize-the-document)
-- [nitro](#nitro)
-  - [Type the routes](#type-the-routes)
-  - [Module options](#module-options)
-  - [Serve a record next to file routes](#serve-a-record-next-to-file-routes)
-- [Nuxt](#nuxt)
-  - [Write server endpoints](#write-server-endpoints)
-  - [Call endpoints from the app](#call-endpoints-from-the-app)
-  - [Validate forms with the endpoint's schemas](#validate-forms-with-the-endpoints-schemas)
-- [Limitations](#limitations)
+- [Installation](#installation) and [quick start](#quick-start)
+- [HTTP endpoints](#endpoints): [request bodies](#read-the-request-body), [responses](#validate-the-response), [raw data and streams](#send-raw-bodies-and-streams), [middleware](#check-access-before-validation) and [error reporting](#report-errors-with-their-request)
+- [Typed client](#typed-client) and [OpenAPI](#openapi)
+- [nitro](#nitro) and [Nuxt](#nuxt), including [client-side form validation](#validate-forms-with-the-endpoints-schemas)
+- [Playgrounds](#playgrounds), [migrating from 0.3](#migrating-from-03) and [limitations](#limitations)
+
+## Installation
+
+For a plain h3 app, install the package, h3 and your schema library. The [quick start](#quick-start) uses Zod:
+
+```sh
+pnpm add h3-route-tools h3@^2.1.2 zod
+```
+
+`h3` is the only required peer. Add the other packages for the features you use:
+
+| Use case                          | Entry                                      | What you need                                              |
+| --------------------------------- | ------------------------------------------ | ---------------------------------------------------------- |
+| HTTP endpoints and OpenAPI        | `h3-route-tools`, `h3-route-tools/openapi` | h3 `^2.1.2`                                                |
+| Typed HTTP client                 | `h3-route-tools/fetch`                     | `ofetch`                                                   |
+| Route types for a fetchdts client | `h3-route-tools/fetchdts`                  | `fetchdts`                                                 |
+| [nitro module and CLI](#nitro)    | `h3-route-tools/nitro`                     | `nitro` v3                                                 |
+| [Nuxt module](#nuxt)              | `h3-route-tools/nuxt`                      | Nuxt 4.7 or 5 alpha with `nitro` v3 as a direct dependency |
+
+In an existing nitro or Nuxt app, add `h3-route-tools` and follow the module setup below instead of starting a separate h3 server. Nuxt supplies `@nuxt/kit`, `clickable-path`, `impound`, `magic-string`, `oxc-walker`, `rolldown` and `unplugin`.
 
 ## Quick start
 
-This walkthrough builds a small h3 app with zod, calls it from a typed client and serves its OpenAPI document. For a nitro or Nuxt app, install the package the same way, then follow [nitro](#nitro) or [Nuxt](#nuxt).
+Build `POST /issues`, send it a request, then add a typed client and an OpenAPI document. The commands use Node.js with native TypeScript support in an ES module project (`"type": "module"` in `package.json`).
 
-```sh
-pnpm add h3-route-tools h3 zod ofetch
+### Define an endpoint
+
+`defineEndpoint` returns an h3 handler. Declare what the client sends under `validate.body` and what the handler returns under `validate.response`:
+
+```ts
+// issues.ts
+import { defineEndpoint } from "h3-route-tools";
+import { z } from "zod";
+
+const NewIssue = z.object({ title: z.string().trim().min(1) });
+const Issue = z.object({ id: z.number(), title: z.string() });
+const issues: z.infer<typeof Issue>[] = [];
+
+export const createIssue = defineEndpoint({
+  method: "POST",
+  validate: { body: NewIssue, response: { 201: Issue } },
+
+  handler: async (event) => {
+    const { title } = await event.validated.body();
+    const issue = { id: issues.length + 1, title };
+    issues.push(issue);
+    event.res.status = 201;
+    return issue;
+  },
+});
 ```
 
-`ofetch` is needed only by the typed client. Any Standard Schema library works in place of zod.
+`await event.validated.body()` reads the JSON and validates it. The handler gets the trimmed title. Reading `event.req.json()` instead would skip validation.
 
-### Define your endpoints
+### Serve the route
 
-An endpoint declares the schemas of its request and its responses next to its handler. This server answers `GET /issues` with the list of issues and `POST /issues` with a new one:
+Use `defineEndpoints` to associate the handler with a path. The server registers this record and the client imports its type.
 
 ```ts
 // server.ts
 import { H3, serve } from "h3";
-import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
-import { defineOpenAPIHandler } from "h3-route-tools/openapi";
-import { z } from "zod";
+import { defineEndpoints } from "h3-route-tools";
 
-const Issue = z.object({ id: z.number(), title: z.string(), status: z.enum(["open", "closed"]) });
-type Issue = z.infer<typeof Issue>;
+import { createIssue } from "./issues.ts";
 
-const issues: Issue[] = [];
+export const endpoints = defineEndpoints({ "/issues": createIssue });
+const app = new H3().register(endpoints);
 
-export const endpoints = defineEndpoints({
-  "/issues": defineEndpoint({
-    get: {
-      validate: {
-        query: z.object({ status: z.enum(["open", "closed"]).optional() }),
-        response: z.array(Issue),
-      },
-      handler: (event) => {
-        const { status } = getEndpointInput(event).query;
-
-        return status ? issues.filter((issue) => issue.status === status) : issues;
-      },
-    },
-    post: {
-      validate: {
-        body: z.object({ title: z.string().trim().min(1) }),
-        response: { 201: Issue },
-      },
-      handler: async (event) => {
-        const { title } = await event.validated.body();
-
-        const issue: Issue = { id: issues.length + 1, title, status: "open" };
-        issues.push(issue);
-        event.res.status = 201;
-
-        return issue;
-      },
-    },
-  }),
-});
-
-const app = new H3()
-  .register(endpoints)
-  .get(
-    "/_openapi.json",
-    defineOpenAPIHandler({ document: { info: { title: "Issues", version: "1.0.0" } } }),
-  );
-
-serve(app, { port: 3000 });
+serve(app, { hostname: "127.0.0.1", port: 3000 });
 ```
 
-Each method of the endpoint has its own schemas under `validate` and its own `handler`:
+Run `node server.ts`. In another terminal, send a request:
 
-- A failed query check answers `400` before the handler runs. A failed body check answers `400` when the handler calls `await event.validated.body()`.
-- The handler reads the query from `getEndpointInput(event).query` and gets an already trimmed `title` from the body reader.
-- `response` checks what the handler returns, for each status. A value the schema refuses answers `500`, and the issues stay on the server.
+```sh
+curl -i --json '{"title":"  Write the docs  "}' http://127.0.0.1:3000/issues
+```
 
-`defineEndpoints` maps each path to its endpoint, and `register` adds them all to the app.
+The first response is `201` with `{"id":1,"title":"Write the docs"}`. Try a title containing only spaces to get `400`. If the handler returns a value that fails the `201` schema, the endpoint answers `500` and keeps the issues on the server. This example stores issues in memory until you restart it.
 
-### Call them with types
+### Call the endpoint with types
 
-The client takes its types from the server's definitions, so a change on the server shows up as a type error in the client:
+Install `ofetch` with `pnpm add ofetch`. The client needs only the type of `endpoints`, so importing it won't start another server:
 
 ```ts
 // client.ts
@@ -124,31 +103,31 @@ import { createEndpointFetch } from "h3-route-tools/fetch";
 import type { endpoints } from "./server.ts";
 
 const $fetch = createEndpointFetch<InferRoutes<typeof endpoints>>({
-  baseURL: "http://localhost:3000",
+  baseURL: "http://127.0.0.1:3000",
 });
 
-const created = await $fetch("/issues", { method: "POST", body: { title: "Write the docs" } });
-const openIssues = await $fetch("/issues", { query: { status: "open" } });
+const created = await $fetch("/issues", { method: "POST", body: { title: "Add a search box" } });
+console.log(created.id, created.title);
 ```
 
-`created` is typed as one issue and `openIssues` as a list of them. TypeScript refuses a call without a `title`, or with a `status` the query schema doesn't allow.
+Run `node client.ts` while the server is running. TypeScript checks that the body has a `title` and infers `created` as `{ id: number, title: string }`. The server still checks constraints such as the minimum title length.
 
-### Read the OpenAPI document
+If TypeScript reports a missing `undici` module in ofetch 1.5.1's declarations, run `pnpm add -D undici@7`. The client doesn't need it at runtime on Node.js with built-in `fetch`.
 
-`GET /_openapi.json` answers with an OpenAPI 3.2 document of every endpoint on the app: the query, the body and each response status, plus the `400`, `415`, `422` and `500` responses an endpoint answers on its own. Tools such as Swagger UI or Scalar render it as interactive docs.
+### Serve the OpenAPI document
 
-## Installation
+In `server.ts`, add this import and register the document route after creating `app`, before `serve()`:
 
-`h3` is the only required peer. Each optional peer is needed by the entries listed next to it:
+```ts
+import { defineOpenAPIHandler } from "h3-route-tools/openapi";
 
-| Peer        | Needed by                                           |
-| ----------- | --------------------------------------------------- |
-| `ofetch`    | `h3-route-tools/fetch`                              |
-| `fetchdts`  | `h3-route-tools/fetchdts`                           |
-| `nitro`     | `h3-route-tools/nitro`, the `h3-route-tools` bin    |
-| `@nuxt/kit` | `h3-route-tools/nuxt` (Nuxt 4.7 or later, nitro v3) |
+app.get(
+  "/_openapi.json",
+  defineOpenAPIHandler({ document: { info: { title: "Issues", version: "1.0.0" } } }),
+);
+```
 
-`h3-route-tools/nuxt` also needs `clickable-path`, `impound`, `magic-string`, `oxc-walker`, `rolldown` and `unplugin`, which Nuxt ships.
+Restart the server and open `http://127.0.0.1:3000/_openapi.json`. Under `paths` you'll find `POST /issues`, its JSON request body, the `201` response and the errors the endpoint can return.
 
 ## Endpoints
 
@@ -159,7 +138,7 @@ The examples in this reference build on this app, where names such as `listIssue
 ```ts
 // app.ts
 import { H3 } from "h3";
-import { defineEndpoint, defineEndpoints, getEndpointInput } from "h3-route-tools";
+import { defineEndpoint, defineEndpoints } from "h3-route-tools";
 import { z } from "zod";
 
 const Issue = z.object({ id: z.number(), title: z.string(), createdAt: z.iso.datetime() });
@@ -181,7 +160,7 @@ export const endpoints = defineEndpoints({
         response: z.array(Issue),
       },
       handler: (event) => {
-        const { params, query } = getEndpointInput(event);
+        const { params, query } = event.validated;
 
         return listIssues(params.projectId, query.status);
       },
@@ -192,7 +171,7 @@ export const endpoints = defineEndpoints({
         response: { 201: Issue, 404: NotFound },
       },
       handler: async (event) => {
-        const { params, body } = getEndpointInput(event);
+        const { params, body } = event.validated;
 
         const issue = await createIssue(params.projectId, await body());
         event.res.status = 201;
@@ -214,13 +193,13 @@ A schema's _input_ is the value it accepts, and its _output_ the value it return
 
 `getEndpointInput(event)` combines these outputs with h3's values for parts without a schema. `decodeParams: true` decodes params once for the schema or the helper. The router's `event.context.params`, URL and request headers keep their original values.
 
-Migrating from `0.3`? Replace `event.context.validated` with `event.validated`. For reusable callbacks, `ValidatedEvent<{ params: { id: number } }>` describes the output they need. `ValidatedOutput<typeof validate>` derives the output from schemas.
+For reusable callbacks, `ValidatedEvent<{ params: { id: number } }>` describes the output they need. `ValidatedOutput<typeof validate>` derives the output from schemas.
 
 ### Read the request body
 
 Call `await event.validated.body()` for the output of the matched schema. With a body schema, `getEndpointInput(event).body()` is the same reader. Destructuring `const { body } = event.validated` reads nothing. The first call reads the current request. Middleware and the handler share one promise, even on failure. If nobody calls it, the body isn't validated.
 
-**Migrating from `0.3`:** replace `event.req.json()`, `text()`, `formData()` and `readBody(event)` with `await event.validated.body()` wherever you rely on validation. Native readers bypass the endpoint schema and consume the stream. Reading the request first can leave nothing for validation. Without a body schema, the helper's `body()` uses h3's `readBody(event)`.
+Native readers bypass the endpoint schema and consume the stream. Reading the request first can leave nothing for validation. Without a body schema, `getEndpointInput(event).body()` uses h3's `readBody(event)`.
 
 A bare schema means `application/json`. A map declares one schema per media type:
 
@@ -304,7 +283,7 @@ const invoice = defineEndpoint({
   raw: { response: { 200: { "application/pdf": true } } },
 
   handler: async (event) => {
-    const file = await findInvoice(getEndpointInput(event).params.id);
+    const file = await findInvoice(event.validated.params.id);
 
     return new Response(file.stream(), { headers: { "content-type": "application/pdf" } });
   },
@@ -607,15 +586,16 @@ if (diagnostics.length > 0) console.warn(formatDiagnostics(diagnostics));
 
 ## nitro
 
-Add the module, then write route files whose default export is an endpoint:
+Import the module in `nitro.config.ts` so TypeScript loads the `routeTools` option types. Export an endpoint from each route file. This example uses Valibot. For OpenAPI to include the `id` constraint, install `@valibot/to-json-schema` and add the [converter in `server/openapi.config.ts`](#module-options).
 
 ```ts
 // nitro.config.ts
+import routeTools from "h3-route-tools/nitro";
 import { defineConfig } from "nitro";
 
 export default defineConfig({
   serverDir: "./server",
-  modules: ["h3-route-tools/nitro"],
+  modules: [routeTools],
   routeTools: {
     openapi: { document: { info: { title: "Tracker", version: "1.0.0" } } },
   },
@@ -624,14 +604,14 @@ export default defineConfig({
 
 ```ts
 // server/routes/projects/[id].ts
-import { defineEndpoint, getEndpointInput } from "h3-route-tools";
+import { defineEndpoint } from "h3-route-tools";
 import * as v from "valibot";
 
 export default defineEndpoint({
   method: "GET",
   validate: { params: v.object({ id: v.pipe(v.string(), v.minLength(1)) }) },
 
-  handler: (event) => findProject(getEndpointInput(event).params.id),
+  handler: (event) => findProject(event.validated.params.id),
 });
 ```
 
@@ -693,8 +673,11 @@ Each config file merges over the ones of later scan dirs, and over the inline op
 
 ```ts
 // nitro.config.ts
+import routeTools from "h3-route-tools/nitro";
+import { defineConfig } from "nitro";
+
 export default defineConfig({
-  modules: ["h3-route-tools/nitro"],
+  modules: [routeTools],
   routeTools: { register: [{ route: "/api", handler: "./server/lib/api.ts" }] },
 });
 ```
@@ -725,7 +708,7 @@ export default defineNuxtConfig({
 });
 ```
 
-The module types Nuxt's `$fetch` and `useFetch` from the endpoint definitions, the `register` records included, and each method of a file without a method suffix on its own. Nuxt's `TypedServerError` reads the error bodies (`400` and up) of every endpoint, method files (`orders.post.ts`) included: the declared ones, and the `400`, `415`, `422` and `500` an endpoint answers on its own. The auto-imported `EndpointErrors` type gives the same bodies by status (see [Call endpoints from the app](#call-endpoints-from-the-app)).
+Nuxt's `$fetch` and `useFetch` infer each route's types from the endpoint definition. This includes `register` records and each method in a file without a method suffix. You don't need a separate client.
 
 It takes the nitro module's options, with `openapi.mode` either `build` (default) or `jit`, plus:
 
@@ -734,16 +717,32 @@ It takes the nitro module's options, with `openapi.mode` either `build` (default
 
 ### Write server endpoints
 
-The server auto-imports `defineEndpoint`, `defineEndpoints`, `getEndpointInput` and `getValidationFailure`:
+The server auto-imports `defineEndpoint`, `defineEndpoints`, `getEndpointInput` and `getValidationFailure`. This example uses Zod and keeps issues in memory for the lifetime of the server process:
 
 ```ts
-// server/api/me.get.ts
-import { getCookie } from "nitro/h3";
+// server/api/issues.ts
+import { z } from "zod";
+
+const Issue = z.object({ title: z.string(), priority: z.number() });
+const issues: z.infer<typeof Issue>[] = [];
 
 export default defineEndpoint({
-  method: "GET",
-
-  handler: (event) => ({ session: getCookie(event, "session") ?? null }),
+  get: {
+    validate: { response: z.array(Issue) },
+    handler: () => issues,
+  },
+  post: {
+    validate: {
+      body: z.object({ title: z.string().trim().min(1), priority: z.number().int().min(1) }),
+      response: { 201: Issue },
+    },
+    handler: async (event) => {
+      const issue = await event.validated.body();
+      issues.push(issue);
+      event.res.status = 201;
+      return issue;
+    },
+  },
 });
 ```
 
@@ -751,7 +750,25 @@ To answer `401` before an endpoint validates its input, call nuxt-auth-utils' `r
 
 ### Call endpoints from the app
 
-The app auto-imports the endpoint clients, typed by the app's endpoints:
+Start with Nuxt's own `useFetch` for page data and `$fetch` for actions. Both use the server route types. Here `issues` holds a list and the `POST` body needs both `title` and `priority`:
+
+```vue
+<script setup lang="ts">
+const { data: issues, refresh } = await useFetch("/api/issues");
+
+async function addIssue() {
+  await $fetch("/api/issues", { method: "POST", body: { title: "Write the docs", priority: 1 } });
+  await refresh();
+}
+</script>
+
+<template>
+  <button @click="addIssue">Add issue</button>
+  <p v-for="(issue, index) in issues" :key="index">{{ issue.title }}</p>
+</template>
+```
+
+For a dynamic path, use the auto-imported endpoint clients when you want to pass typed `routerParams` instead of building a URL. For example, in a project with an issue detail route:
 
 ```vue
 <script setup lang="ts">
@@ -761,7 +778,7 @@ const { data: issue } = useEndpointFetch("/api/projects/:id/issues/:number", {
 });
 
 const api = useRequestEndpointFetch();
-const { data: me } = useAsyncData("me", () => api("/api/me"));
+const { data: issues } = useAsyncData("issues", () => api("/api/issues"));
 </script>
 ```
 
@@ -777,15 +794,15 @@ const { data: me } = useAsyncData("me", () => api("/api/me"));
   export const useLazyEndpointFetch = createUseFetch({ lazy: true, addons: [endpointClient] });
   ```
 
-- `EndpointErrors<path, method>`: the type of a route's error responses by status, for helpers of your own reading them:
+Nuxt's `TypedServerError` includes the error bodies an endpoint declares and the `400`, `415`, `422` and `500` responses it can send on its own. This also works for method files such as `orders.post.ts`. To read the same bodies by status in your own helpers, use the auto-imported `EndpointErrors<path, method>`:
 
-  ```ts
-  type SignUpErrors = EndpointErrors<"/api/auth/signup", "POST">;
+```ts
+type SignUpErrors = EndpointErrors<"/api/auth/signup", "POST">;
 
-  function toFieldErrors(error: SignUpErrors[400]) {
-    return error.data?.issues ?? [];
-  }
-  ```
+function toFieldErrors(error: SignUpErrors[400]) {
+  return error.data?.issues ?? [];
+}
+```
 
 ### Validate forms with the endpoint's schemas
 
@@ -824,6 +841,25 @@ The schemas run in the browser as part of your app. They can use what the endpoi
 - Used inside a function, such as a refinement, it makes validating throw.
 
 The build warns at the call. A schema the module can't read is left out, with a build warning naming the file, the line and the reason. With webpack and rspack, restart `nuxt dev` to pick up schema changes, and with rspack import shared names explicitly (see [the Nuxt limitations](https://github.com/sandros94/h3-route-tools/blob/main/docs/limitations/nuxt.md)).
+
+## Playgrounds
+
+From a checkout, run `pnpm install` and `pnpm dev:prepare`. Start one app with `pnpm -C playgrounds/nuxt-polls dev`, replacing `nuxt-polls` with the directory you want.
+
+- [h3 bookmarks](./playgrounds/h3-bookmarks): a Cloudflare Worker with SQLite in a Durable Object and a command-line client typed from the server routes.
+- [nitro links](./playgrounds/nitro-links): a link shortener with session checks, redirects and a streamed NDJSON report. Set `NITRO_SESSION_PASSWORD` as described in its `.env.example`.
+- [Nuxt polls](./playgrounds/nuxt-polls): native `$fetch` and `useFetch` on Nuxt 5 alpha. The poll form uses the endpoint's Valibot schema with Formisch.
+- [Nuxt tracker](./playgrounds/nuxt-tracker): typed `routerParams` on Nuxt 4.7 and a sign-up schema with different checks in the browser and on the server. Set `NUXT_APP_SECRET` for the built server.
+
+## Migrating from 0.3
+
+Check middleware and body readers first. A route can still answer requests even when a check no longer runs where you expect it.
+
+- **Authentication:** move checks that must run before validation to [host middleware](#check-access-before-validation). Record, endpoint and method middleware now run after the method, media type, params, query and headers checks. Keep authorization that needs validated values on the endpoint.
+- **Request bodies:** replace `event.req.json()`, `event.req.text()`, `event.req.formData()` and `readBody(event)` with `await event.validated.body()` wherever you rely on schema validation. Native reads consume the stream without validating it. `getEndpointInput(event).body()` still uses the validated reader when a body schema matches.
+- **Validated values:** replace `event.context.validated` with `event.validated`. Use `getEndpointInput(event)` when you also need parts without schemas.
+- **Types:** replace `ValidatedInput<typeof validate>` with `ValidatedOutput<typeof validate>`. `ValidatedInput` now describes the shape of the validated parts. Use `EndpointEvent<typeof validate>` for the whole event. The request is native, so use `Request` instead of `EndpointRequest`.
+- **Errors:** review what your `validate.onError` hook returns. The `data` and `body` fields of plain error details can now reach the client. Check `headers` for sensitive values too. Keep diagnostics in a [server error hook](#report-errors-with-their-request) instead.
 
 ## Limitations
 
