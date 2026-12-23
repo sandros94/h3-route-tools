@@ -236,6 +236,28 @@ describe("defineJSONRPCEndpoint", () => {
     expect(transformed.toSorted((a, b) => a - b)).toEqual([0, 4, 5]);
   });
 
+  it("keeps a rejected next() available when middleware waits before deciding", async () => {
+    const cause = new Error("private");
+    const failures: JSONRPCFailure[] = [];
+    const rpc = defineJSONRPCEndpoint({
+      middleware: [
+        async ({ id }, _event, next) => {
+          void next();
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (id === 1) return "fallback";
+        },
+      ],
+      methods: { read: { handler: () => Promise.reject(cause) } },
+      onError(failure) {
+        failures.push(failure);
+      },
+    });
+    const app = new H3().post("/rpc", rpc);
+    const response = await post(app, [call("read", 1), call("read", 2)]);
+    expect(await response.json()).toEqual([success(1, "fallback"), error(2, internalError)]);
+    expect(failures).toMatchObject([{ id: 2, source: "handler", cause }]);
+  });
+
   it("distinguishes returned, thrown and plain errors, including errors from middleware", async () => {
     const observed: string[] = [];
     const failure = new JSONRPCError(denied);

@@ -545,7 +545,7 @@ Send `{ "jsonrpc": "2.0", "id": 1, "method": "issues.url", "params": { "id": "00
 
 1. `options.middleware` runs on the h3 route, once per HTTP request or WebSocket upgrade. Authenticate here or in `options.hooks.upgrade` for WebSocket.
 2. Each call supplies `method`, optional `id` and `params`. Without a schema, `params` is an object, an array or `undefined` when omitted. `validate.params` replaces that value with its output. Invalid params stop the call before RPC middleware.
-3. `definition.middleware` runs before the selected method's `middleware` and `handler`. Narrow `call.method` to read that method's params. Return `undefined` to continue or reuse the result of `await next()`. Any other return, even `false`, `0` or `null`, replaces the result.
+3. `definition.middleware` runs before the selected method's `middleware` and `handler`. Narrow `call.method` to read that method's params. Return `undefined` to continue or reuse the result of `await next()`. Any other return, even `false`, `0` or `null`, replaces the result. A replacement doesn't cancel work you've already started with `next()`. Use `await next()` and `try`/`catch` to see failures before replacing the result.
 4. `validate.result` runs once on the final success. The handler returns the schema's input. Without a result schema the client type follows the handler's return, so middleware replacements must match it. Both schemas are optional.
 
 A successful `undefined` becomes `null`. Each reply uses native JSON serialization. A `Date` becomes a string. A cycle, `bigint` or omitted `result` fails only that call.

@@ -355,7 +355,14 @@ async function invoke(
       }
     }
     let downstream: Promise<unknown> | undefined;
-    const next = () => (downstream ??= run(index + 1));
+    function next() {
+      if (!downstream) {
+        downstream = run(index + 1);
+        // Middleware may wait before adopting or replacing this promise. Keep its rejection intact.
+        void downstream.catch(() => {});
+      }
+      return downstream;
+    }
     const value = await layer(call, context, next);
     return value === undefined ? next() : value;
   }
