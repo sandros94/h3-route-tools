@@ -5,12 +5,16 @@ import type {
   InferJSONRPCMethods,
   JSONRPCEndpoint,
   JSONRPCMethodDefinition,
-  JSONRPCMiddleware,
   JSONRPCOptions,
   JSONRPCValidate,
 } from "../json-rpc.ts";
 import { createDispatcher } from "./json-rpc.ts";
-import type { ProtocolFailure, ProtocolRequest, ProtocolStatus } from "./json-rpc.ts";
+import type {
+  InvocationMiddleware,
+  ProtocolFailure,
+  ProtocolRequest,
+  ProtocolStatus,
+} from "./json-rpc.ts";
 import { checkErrorStatus } from "./rpc-errors.ts";
 import type { ProtocolError, ProtocolErrors } from "./rpc-errors.ts";
 import { checkJSONRequest, checkOrigin, streamResponse } from "./rpc-http.ts";
@@ -48,7 +52,7 @@ export interface Protocol<P> {
       readonly methods: Record<N, unknown> & {
         [K in keyof V]: Method<P, V[K] & JSONRPCValidate, K & string, unknown>;
       } & { [K in keyof R]: { handler: (...args: never[]) => R[K] } };
-      readonly middleware?: readonly JSONRPCMiddleware<Shared<P, NoInfer<V>>, H3Event>[];
+      readonly middleware?: readonly InvocationMiddleware<Shared<P, NoInfer<V>>, H3Event>[];
       readonly onError?: (failure: ProtocolFailure, event: H3Event) => MaybePromise<void>;
     },
     options?: Pick<JSONRPCOptions, "allowedOrigins" | "middleware">,
@@ -97,7 +101,7 @@ export function defineJSONRPCProtocol<A extends unknown[], P>(
 
 type Method<P, V extends JSONRPCValidate, K extends string, R> = {
   readonly validate?: V;
-  readonly middleware?: readonly JSONRPCMiddleware<ProtocolCall<P, NoInfer<V>, K>, H3Event>[];
+  readonly middleware?: readonly InvocationMiddleware<ProtocolCall<P, NoInfer<V>, K>, H3Event>[];
   readonly handler: (
     call: ProtocolCall<P, NoInfer<V>, K>,
     event: H3Event,

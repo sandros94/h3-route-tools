@@ -15,7 +15,12 @@ import {
   defineJSONRPCEndpoint,
   defineJSONRPCMethod,
 } from "../../src/core/json-rpc.ts";
-import type { InferJSONRPCMethods, JSONRPCFailure, JSONValue } from "../../src/core/json-rpc.ts";
+import type {
+  InferJSONRPCMethods,
+  JSONRPCFailure,
+  JSONRPCMiddleware,
+  JSONValue,
+} from "../../src/core/json-rpc.ts";
 
 const Lookup = z.object({ id: z.string().regex(/^\d+$/) }).transform(({ id }) => Number(id));
 const invalidParams = { code: -32602, message: "Invalid params" };
@@ -75,6 +80,8 @@ describe("defineJSONRPCMethod", () => {
     defineJSONRPCMethod({ validate, handler: () => true });
     // @ts-expect-error Inline handlers follow the same contract.
     defineJSONRPCEndpoint({ methods: { test: { validate, handler: () => true } } });
+    // @ts-expect-error Middleware supplies the result schema's string input, not its boolean output.
+    defineJSONRPCMethod({ validate, middleware: [() => true], handler: () => "true" });
   });
 });
 
@@ -193,6 +200,55 @@ describe("defineJSONRPCEndpoint", () => {
     expect(log).toHaveLength(7);
   });
 
+  it("checks replacements against the handler without widening the inferred result", async () => {
+    const count = defineJSONRPCMethod({
+      middleware: [({ id }) => (id === 1 ? 0 : undefined)],
+      handler: async () => 42,
+    });
+    const methods = { count, title: { handler: () => "Issues" } };
+    const forward: JSONRPCMiddleware = (_call, _event, next) => next();
+    const rpc = defineJSONRPCEndpoint({
+      middleware: [forward, async (_call, _event, next) => await next()],
+      methods,
+    });
+    type Methods = InferJSONRPCMethods<typeof rpc>;
+    expectTypeOf<Methods["count"]["result"]>().toEqualTypeOf<number>();
+    expectTypeOf<Methods["title"]["result"]>().toEqualTypeOf<string>();
+    const app = new H3().post("/rpc", rpc);
+    const response = await post(app, [call("count", 1), call("count", 2), call("title", 3)]);
+    expect(await response.json()).toEqual([success(1, 0), success(2, 42), success(3, "Issues")]);
+
+    const wrong = () => ({ count: 0 });
+    // @ts-expect-error A replacement can't change the number promised by a reusable method.
+    defineJSONRPCMethod({ middleware: [wrong], handler: async () => 42 });
+    // @ts-expect-error Inline middleware can't change the handler's result either.
+    defineJSONRPCEndpoint({ methods: { count: { middleware: [wrong], handler: () => 42 } } });
+    // @ts-expect-error A shared replacement must also work for title, not just count.
+    defineJSONRPCEndpoint({ middleware: [() => 0], methods });
+    // @ts-expect-error A shared replacement must respect even a single method's result.
+    defineJSONRPCEndpoint({ middleware: [wrong], methods: { count } });
+  });
+
+  it("shares a replacement across handler returns and schema inputs, not wire results", async () => {
+    const methods = {
+      count: { handler: (): number | null => null },
+      label: {
+        validate: { result: z.number().transform(String) },
+        handler: () => 1,
+      },
+    };
+    const rpc = defineJSONRPCEndpoint({ middleware: [() => 0], methods });
+    type Methods = InferJSONRPCMethods<typeof rpc>;
+    expectTypeOf<Methods["count"]["result"]>().toEqualTypeOf<number | null>();
+    expectTypeOf<Methods["label"]["result"]>().toEqualTypeOf<string>();
+    const app = new H3().post("/rpc", rpc);
+    const response = await post(app, [call("count", 1), call("label", 2)]);
+    expect(await response.json()).toEqual([success(1, 0), success(2, "0")]);
+
+    // @ts-expect-error Only count accepts null.
+    defineJSONRPCEndpoint({ middleware: [() => null], methods });
+  });
+
   it("reuses next, accepts replacements and validates each final success exactly once", async () => {
     const transformed: number[] = [];
     const result = z.number().transform((n) => {
@@ -205,6 +261,7 @@ describe("defineJSONRPCEndpoint", () => {
         read: {
           validate: { result },
           middleware: [
+            // @ts-expect-error Exercise the runtime check when middleware returns an invalid null.
             async ({ id }, _event, next) => {
               if (id === 1) return 0;
               if (id === 2) return null;
@@ -247,7 +304,7 @@ describe("defineJSONRPCEndpoint", () => {
           if (id === 1) return "fallback";
         },
       ],
-      methods: { read: { handler: () => Promise.reject(cause) } },
+      methods: { read: { handler: () => Promise.reject<string>(cause) } },
       onError(failure) {
         failures.push(failure);
       },
@@ -414,7 +471,7 @@ describe("defineJSONRPCEndpoint", () => {
             throw proxy;
           },
         },
-        missing: { middleware: [() => Promise.reject(undefined)], handler: () => 1 },
+        missing: { middleware: [() => Promise.reject<never>(undefined)], handler: () => 1 },
       },
       onError(failure) {
         failures.push(failure);

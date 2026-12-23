@@ -1,7 +1,7 @@
 import { HTTPError } from "h3";
 import type { H3Event, WebSocketPeer } from "h3";
 
-import type { JSONRPCCall, JSONRPCMiddleware, JSONRPCValidate } from "../json-rpc.ts";
+import type { JSONRPCCall, JSONRPCValidate } from "../json-rpc.ts";
 import { createRecord, isPlainObject } from "./object.ts";
 import type { ProtocolError } from "./rpc-errors.ts";
 import type { ProtocolChannel, Reply } from "./rpc-http.ts";
@@ -182,14 +182,20 @@ type Dispatch = (
   context: Context,
   protocol?: ProtocolDispatch,
 ) => Promise<Reply | undefined>;
+/** The dispatcher handles both public methods and protocols with their own result and error types. */
+export type InvocationMiddleware<TCall = JSONRPCCall, TContext = Context> = (
+  call: TCall,
+  context: TContext,
+  next: () => Promise<unknown>,
+) => unknown;
 type RuntimeMethod = {
   validate?: JSONRPCValidate;
-  middleware?: readonly JSONRPCMiddleware[];
+  middleware?: readonly InvocationMiddleware[];
   handler: (call: JSONRPCCall, context: Context) => unknown;
 };
 type RuntimeDefinition = {
   methods: Record<string, RuntimeMethod>;
-  middleware?: readonly JSONRPCMiddleware[];
+  middleware?: readonly InvocationMiddleware[];
   onError?: (failure: Failure, context: Context) => MaybePromise<void>;
 };
 

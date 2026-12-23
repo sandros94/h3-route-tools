@@ -598,7 +598,11 @@ Both transports check `Origin` when present. `options.allowedOrigins` replaces t
 1. `options.middleware` runs on the h3 route, once per HTTP request or WebSocket upgrade. Authenticate here or in `options.hooks.upgrade` for WebSocket.
 2. Each call supplies `method`, optional `id` and `params`. Without a schema, `params` is an object, an array or `undefined` when omitted. `validate.params` replaces that value with its output. Invalid params stop the call before RPC middleware.
 3. `definition.middleware` runs before the selected method's `middleware` and `handler`. Narrow `call.method` to read that method's params. Return `undefined` to continue or reuse the result of `await next()`. Any other return, even `false`, `0` or `null`, replaces the result. A replacement doesn't cancel work you've already started with `next()`. Use `await next()` and `try`/`catch` to see failures before replacing the result.
-4. `validate.result` runs once on the final success. The handler returns the schema's input. Without a result schema the client type follows the handler's return, so middleware replacements must match it. Both schemas are optional.
+4. `validate.result` runs once on the final success. Both the handler and middleware supply the schema's input. Without a result schema, TypeScript checks replacements against the handler's resolved return type. Middleware doesn't widen the client type. Both schemas are optional.
+
+A shared replacement must work for **every method** on the endpoint. If `count` returns a number and `title` returns a string, put a fallback of `0` in `count.middleware`, even if you check `call.method` first. Shared middleware can still return `next()`, return nothing or refuse a call with `JSONRPCError`.
+
+When forwarding a result, prefer `return next()` or `return await next()` inside a `try` block. TypeScript 7 can reject `return next().then(value => value)` even though it forwards the same value. For a rejection, use `throw cause` or `return Promise.reject<never>(cause)` to avoid inferring a success type.
 
 A successful `undefined` becomes `null`. Each reply uses native JSON serialization. A `Date` becomes a string. A cycle, `bigint` or omitted `result` fails only that call.
 

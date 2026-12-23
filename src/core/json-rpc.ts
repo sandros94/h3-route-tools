@@ -36,11 +36,20 @@ export interface JSONRPCCall<TParams = unknown, TMethod extends string = string>
   readonly params: TParams;
 }
 
-/** Runs after params validation. Return a result or JSONRPCError to short-circuit the call. */
+/**
+ * Runs after params validation. Return nothing to continue, forward `next()` or return a JSONRPCError.
+ * A replacement must fit the result schema's input or, without one, the handler's resolved return.
+ * For standalone middleware, specify `TResult` only if it can replace a success.
+ */
 export type JSONRPCMiddleware<
   TCall extends JSONRPCCall = JSONRPCCall,
   TContext = H3Event | WebSocketPeer,
-> = (call: TCall, context: TContext, next: () => Promise<unknown>) => unknown;
+  TResult = never,
+> = <TNext>(
+  call: TCall,
+  context: TContext,
+  next: () => Promise<TNext>,
+) => MaybePromise<TNext | TResult | JSONRPCError | void>;
 
 /** Optional Standard Schemas. The handler reads params output and returns result input. */
 export interface JSONRPCValidate {
@@ -56,7 +65,11 @@ export interface JSONRPCMethodDefinition<
   TName extends string = string,
 > {
   readonly validate?: TValidate;
-  readonly middleware?: readonly JSONRPCMiddleware<Call<NoInfer<TValidate>, TName>, TContext>[];
+  readonly middleware?: readonly JSONRPCMiddleware<
+    Call<NoInfer<TValidate>, TName>,
+    TContext,
+    Replacement<NoInfer<TValidate>, NoInfer<TReturn>>
+  >[];
   readonly handler: (
     call: Call<NoInfer<TValidate>, TName>,
     context: TContext,
@@ -187,12 +200,16 @@ export interface JSONRPCEndpointDefinition<
   readonly methods: Record<TName, unknown> & {
     [K in keyof TValidate]: JSONRPCMethodDefinition<
       TValidate[K] & JSONRPCValidate,
-      unknown,
+      NoInfer<TReturn[K & string]>,
       TContext,
       K & string
     >;
   } & { [K in keyof TReturn]: { handler: (...args: never[]) => TReturn[K] } };
-  readonly middleware?: readonly JSONRPCMiddleware<SharedCall<NoInfer<TValidate>>, TContext>[];
+  readonly middleware?: readonly JSONRPCMiddleware<
+    SharedCall<NoInfer<TValidate>>,
+    TContext,
+    SharedReplacement<NoInfer<TValidate>, NoInfer<TReturn>>
+  >[];
   readonly onError?: (failure: JSONRPCFailure, context: TContext) => MaybePromise<void>;
 }
 
@@ -204,6 +221,19 @@ type Call<V, K extends string> = JSONRPCCall<
   K
 >;
 type SharedCall<V> = { [K in keyof V & string]: Call<V[K], K> }[keyof V & string];
+type Replacement<V, R> = V extends { result: infer S }
+  ? InputOf<S>
+  : Exclude<Awaited<R>, JSONRPCError>;
+
+// Intersect across methods, not across the alternatives within one method's result.
+// A method returning `any` must not erase the other methods' constraints.
+type Known<T> = unknown extends T ? unknown : T;
+type SharedReplacement<V, R> = {
+  [K in keyof R]: (value: Known<Replacement<K extends keyof V ? V[K] : {}, R[K]>>) => void;
+}[keyof R] extends (value: infer T) => void
+  ? T
+  : never;
+
 type ResultInput<V> = V extends { result: infer S }
   ? MaybePromise<InputOf<S> | JSONRPCError>
   : unknown;
