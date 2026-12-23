@@ -28,9 +28,7 @@ export function defineErrors<const T extends Record<string, ProtocolErrorDefinit
     if (!Number.isInteger(code) || typeof message !== "string") {
       throw new TypeError(`Expected an integer code and a message for ${name}`);
     }
-    if (!Number.isInteger(status) || (status !== 200 && (status < 400 || status > 599))) {
-      throw new TypeError(`Expected HTTP 200 or an error status for ${name}`);
-    }
+    checkErrorStatus(name, status);
     catalog.set(name, { code, message, status, data });
   }
 
@@ -59,6 +57,13 @@ export function defineErrors<const T extends Record<string, ProtocolErrorDefinit
       return typeof value === "object" && value !== null && #code in value;
     }
   };
+}
+
+/** Protocol errors need an HTTP status that can carry the JSON-RPC error body. */
+export function checkErrorStatus(name: string, status: number): void {
+  if (!Number.isInteger(status) || (status !== 200 && (status < 400 || status > 599))) {
+    throw new TypeError(`Expected HTTP 200 or an error status for ${name}`);
+  }
 }
 
 type ArgumentsFor<T> = {

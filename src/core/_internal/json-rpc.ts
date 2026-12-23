@@ -260,7 +260,8 @@ async function dispatchCall(
     if (id === undefined || id === null || protocol.signal.aborted) return;
     try {
       const checked = await protocol.inspect({ method, id, params: item.params });
-      if (protocol.isError(checked)) return reject("inspect", checked);
+      if (protocol.signal.aborted) return;
+      if (protocol.isError(checked) || !("protocol" in checked)) return reject("inspect", checked);
       checkedProtocol = checked.protocol;
     } catch (cause) {
       return reject("inspect", cause);
@@ -306,12 +307,7 @@ async function dispatchCall(
     : id === undefined
       ? { method, params }
       : { method, id, params };
-  const outcome = await invoke(
-    selected,
-    call,
-    context,
-    protocol?.isError ?? JSONRPCError.isJSONRPCError,
-  );
+  const outcome = await invoke(selected, call, context, protocol);
   if (protocol?.signal.aborted) return;
   if (outcome.kind === "failure") return reject(outcome.source, outcome.cause);
 
@@ -338,11 +334,13 @@ async function invoke(
   { handler, middleware = [] }: RuntimeMethod,
   call: JSONRPCCall,
   context: Context,
-  isError: (value: unknown) => boolean,
+  protocol?: ProtocolDispatch,
 ) {
+  const isError = protocol?.isError ?? JSONRPCError.isJSONRPCError;
   // Let middleware catch the original throw or inspect a returned error, without wrapping either.
   let handlerFailure: unknown = noFailure;
   async function run(index: number): Promise<unknown> {
+    protocol?.signal.throwIfAborted();
     const layer = middleware[index];
     if (!layer) {
       try {

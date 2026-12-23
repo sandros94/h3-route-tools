@@ -11,6 +11,7 @@ import type {
 } from "../json-rpc.ts";
 import { createDispatcher } from "./json-rpc.ts";
 import type { ProtocolFailure, ProtocolRequest, ProtocolStatus } from "./json-rpc.ts";
+import { checkErrorStatus } from "./rpc-errors.ts";
 import type { ProtocolError, ProtocolErrors } from "./rpc-errors.ts";
 import { checkJSONRequest, checkOrigin, streamResponse } from "./rpc-http.ts";
 import type { ProtocolChannel } from "./rpc-http.ts";
@@ -61,7 +62,12 @@ export interface Protocol<P> {
 export function defineJSONRPCProtocol<A extends unknown[], P>(
   options: ProtocolOptions<A, P>,
 ): Protocol<P> {
-  const { errors, inspect, validID, status } = options;
+  const { errors, inspect, validID } = options;
+  const status = { ...options.status };
+  for (const [name, value] of Object.entries(status)) {
+    if (value !== undefined) checkErrorStatus(name, value);
+  }
+
   return {
     method: (definition) => definition,
     endpoint(definition, { middleware, allowedOrigins } = {}) {

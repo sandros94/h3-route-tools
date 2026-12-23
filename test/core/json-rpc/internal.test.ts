@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { InferJSONRPCMethods } from "../../../src/core/json-rpc.ts";
 import { defineErrors, defineProtocol } from "../../../src/core/json-rpc/internal.ts";
+import type { ProtocolFailure } from "../../../src/core/json-rpc/internal.ts";
 
 const errors = {
   mismatch: { code: -32020, message: "Mismatch", status: 400 },
@@ -113,6 +114,50 @@ describe("defineProtocol", () => {
     });
     expect(transform).toHaveBeenCalledTimes(2);
     expect(result).toHaveBeenCalledOnce();
+  });
+
+  it("requires successful inspection before dispatch, even with another catalog's error", async () => {
+    const Other = defineErrors(errors);
+    const foreign = new Other("mismatch");
+    const handler = vi.fn<() => string>(() => "ok");
+    const onError = vi.fn<(failure: ProtocolFailure) => void>();
+    const protocol = defineProtocol({
+      errors: Fault,
+      validID: () => true,
+      inspect: (_, event) =>
+        event.req.headers.get("token") === "ok" ? { protocol: undefined } : foreign,
+    });
+    const endpoint = protocol.endpoint({ methods: { lookup: { handler } }, onError });
+    expect(await (await endpoint.fetch(request(message, "other"))).json()).toEqual({
+      jsonrpc: "2.0",
+      id: 0,
+      error: { code: -32603, message: "Internal error" },
+    });
+    expect(onError.mock.calls[0]?.[0]).toMatchObject({
+      source: "inspect",
+      kind: "exception",
+      cause: foreign,
+    });
+    expect(await (await endpoint.fetch(request(message))).json()).toMatchObject({ result: "ok" });
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it("validates status overrides at registration and keeps the checked values", async () => {
+    const status = { methodNotFound: 204 };
+    const options = {
+      errors: Fault,
+      status,
+      validID: () => true,
+      inspect: () => ({ protocol: {} }),
+    };
+    expect(() => defineProtocol(options)).toThrow(/methodNotFound/);
+    status.methodNotFound = 404;
+    const protocol = defineProtocol(options);
+    status.methodNotFound = 204;
+    const endpoint = protocol.endpoint({ methods: {} });
+    const response = await endpoint.fetch(request(message));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: -32601 } });
   });
 
   it("rejects invalid envelopes, arrays and notifications without invoking methods", async () => {
@@ -241,6 +286,31 @@ describe("defineProtocol", () => {
       expect((await reader.read()).done).toBe(true);
       expect(check).not.toHaveBeenCalled();
     }
+  });
+
+  it("does not start the next layer after a stream closes during middleware", async () => {
+    const handler = vi.fn<() => number>(() => 1);
+    const layer = vi.fn<() => void>();
+    for (const explicit of [true, false]) {
+      const resumed = Promise.withResolvers<void>();
+      const endpoint = rpc.endpoint({
+        middleware: [
+          async ({ channel, signal }, _event, next) => {
+            channel.start();
+            await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+            resumed.resolve();
+            if (explicit) return next();
+          },
+        ],
+        methods: { lookup: { middleware: [layer], handler } },
+      });
+      const response = await endpoint.fetch(request(message));
+      await response.body!.cancel();
+      await resumed.promise;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    expect(layer).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it("lets application code manage a session on the current h3 event", async () => {
