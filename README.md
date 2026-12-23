@@ -558,6 +558,8 @@ Params issues produce `-32602`. Result issues, unexpected exceptions (including 
 
 Only an omitted `id` makes a notification. `0`, `""` and `null` require replies. After processing notifications, including failures, the endpoint sends no JSON-RPC response for them. If no replies remain, HTTP returns `204` and WebSocket sends nothing.
 
+Use a string for a request `id` outside [JavaScript's safe integer range](https://www.rfc-editor.org/rfc/rfc8259#section-6). Both HTTP and WebSocket parse JSON numbers as JavaScript numbers. If you send `9007199254740993`, the reply carries `9007199254740992`. Send `"9007199254740993"` to preserve the exact ID.
+
 ### Transports and batches
 
 HTTP requires POST and `application/json`, `application/json-rpc` or a `+json` media type. For WebSockets, enable upgrades on the server and install h3's optional `crossws` peer for types. `options.hooks` accepts h3's WebSocket hooks except `message`.
