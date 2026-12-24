@@ -836,7 +836,7 @@ The check file also checks that each `register` module exports a `defineEndpoint
 
 ## Nuxt
 
-The module supports Nuxt 4.7 and the Nuxt 5 alpha (`5.0.0-alpha.0`) on nitro v3. Declare `nitro` in the dependencies of the root `package.json`. The module selects the host's route types automatically.
+The module supports Nuxt 4.7 and the Nuxt 5 alpha on nitro v3. We've tested `4.7.0`, `4.7.1` and `5.0.0-alpha.1` with `nitro@3.0.26122300`. Declare `nitro` in the dependencies of the root `package.json`. The module selects the host's route types automatically.
 
 ```ts
 // nuxt.config.ts
