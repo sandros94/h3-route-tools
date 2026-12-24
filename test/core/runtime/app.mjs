@@ -6,6 +6,8 @@ import { H3, bodyLimit } from "h3";
 import { z } from "zod";
 
 import { defineEndpoint, getEndpointInput } from "../../../dist/core/index.mjs";
+import { defineJSONRPCEndpoint, defineJSONRPCMethod } from "../../../dist/core/json-rpc.mjs";
+import { defineErrors, defineProtocol } from "../../../dist/core/json-rpc/internal.mjs";
 
 const Params = z.object({ id: z.coerce.number().int() });
 const Query = z.object({
@@ -21,7 +23,46 @@ const Upload = z.object({ title: z.string(), tags: z.array(z.string()), file: z.
 const Event = z.object({ type: z.string(), amount: z.number() });
 const Item = z.object({ id: z.number().max(10), title: z.string() });
 
+const Fault = defineErrors({ missing: { code: -32020, message: "Missing token", status: 400 } });
+const rpc = defineProtocol({
+  errors: Fault,
+  validID: Number.isInteger,
+  inspect({ params }) {
+    return params?.token === undefined
+      ? new Fault("missing")
+      : { protocol: { token: params.token } };
+  },
+});
+
 export const app = new H3()
+  .post(
+    "/rpc/stream",
+    rpc.endpoint({
+      methods: {
+        lookup: rpc.method({
+          validate: { params: Params },
+          async handler({ protocol, channel, params }) {
+            await channel.notify("progress", { token: protocol.token });
+            return params.id;
+          },
+        }),
+      },
+    }),
+  )
+  .post(
+    "/rpc",
+    defineJSONRPCEndpoint({
+      methods: {
+        lookup: defineJSONRPCMethod({
+          validate: {
+            params: Params,
+            result: Item.transform(({ id, title }) => [id, title]),
+          },
+          handler: async ({ params }) => ({ id: params.id, title: "Issue" }),
+        }),
+      },
+    }),
+  )
   .get(
     "/issues/:id",
     defineEndpoint({

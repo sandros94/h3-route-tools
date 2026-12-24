@@ -7,6 +7,8 @@ export default defineBuildConfig({
       input: [
         "./src/core/index.ts",
         "./src/core/internal.ts",
+        "./src/core/json-rpc.ts",
+        "./src/core/json-rpc/internal.ts",
         "./src/core/fetch/index.ts",
         "./src/core/fetch/internal.ts",
         "./src/core/fetchdts/index.ts",

@@ -2,6 +2,7 @@
  * The requests of the runtime matrix and the checks their responses must pass, run by
  * `matrix.mjs` against the app of `app.mjs` on each runtime. Not run on its own.
  */
+import { deepStrictEqual } from "node:assert";
 import { createHash } from "node:crypto";
 
 const rawIssue = `{ "title" : "caffè ☕",\n  "due": "2026-03-01" }  `;
@@ -9,6 +10,50 @@ const rawEvent = `{"type":"payment.succeeded",  "amount": 4200}\n`;
 
 /** Each case: a request against the base URL and the checks its response must pass. */
 export const cases = {
+  "JSON-RPC batch keeps successes, params and result failures separate": [
+    "/rpc",
+    createJSONInit([
+      { jsonrpc: "2.0", method: "lookup", id: 0, params: { id: "007" } },
+      { jsonrpc: "2.0", method: "lookup", id: 1, params: {} },
+      { jsonrpc: "2.0", method: "lookup", id: 2, params: { id: "11" } },
+      { jsonrpc: "2.0", method: "lookup", params: { id: "1" } },
+    ]),
+    async (response, assertEqual) => {
+      assertEqual(response.status, 200);
+      assertEqual(await response.json(), [
+        { jsonrpc: "2.0", id: 0, result: [7, "Issue"] },
+        { jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Invalid params" } },
+        { jsonrpc: "2.0", id: 2, error: { code: -32603, message: "Internal error" } },
+      ]);
+    },
+  ],
+  "a protocol error before streaming keeps its HTTP status": [
+    "/rpc/stream",
+    createJSONInit({ jsonrpc: "2.0", method: "lookup", id: 0, params: { id: "007" } }),
+    async (response, assertEqual) => {
+      assertEqual(response.status, 400);
+      assertEqual(await response.json(), {
+        jsonrpc: "2.0",
+        id: 0,
+        error: { code: -32020, message: "Missing token" },
+      });
+    },
+  ],
+  "a notification opens SSE and the correlated reply closes it": [
+    "/rpc/stream",
+    createJSONInit({ jsonrpc: "2.0", method: "lookup", id: 0, params: { id: "007", token: 0 } }),
+    async (response, assertEqual) => {
+      assertEqual(response.headers.get("content-type"), "text/event-stream");
+      const frames = (await response.text())
+        .trim()
+        .split("\n\n")
+        .map((line) => JSON.parse(line.slice(6)));
+      assertEqual(frames, [
+        { jsonrpc: "2.0", method: "progress", params: { token: 0 } },
+        { jsonrpc: "2.0", result: 7, id: 0 },
+      ]);
+    },
+  ],
   "params/query/headers validated": [
     "/issues/7?limit=5&tag=a&tag=b",
     { headers: { "X-Tenant": "acme" } },
@@ -197,13 +242,7 @@ export async function runSuite(baseURL) {
     try {
       const response = await fetch(new URL(path, baseURL), init);
 
-      await check(response, (actual, expected) => {
-        const [actualJson, expectedJson] = [JSON.stringify(actual), JSON.stringify(expected)];
-
-        if (actualJson !== expectedJson) {
-          throw new Error(`expected ${expectedJson}, got ${actualJson}`);
-        }
-      });
+      await check(response, deepStrictEqual);
     } catch (error) {
       failures[name] = error instanceof Error ? error.message : String(error);
     }
