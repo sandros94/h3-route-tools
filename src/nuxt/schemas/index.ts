@@ -29,6 +29,7 @@ import { getRefusedSchemas, renderRouteModule, renderSchemaModule } from "./rend
 import type { RefusedSchema } from "./render.ts";
 
 const TEMPLATES_DIR = "route-tools/schemas";
+const FILES_DIR = `${TEMPLATES_DIR}/files/`;
 const TYPES_TEMPLATE = "route-tools/schemas.d.ts";
 
 /** A route's client module, why its operations without schemas could not be read, and the names its files leave to the auto-imports, each with where it is used. */
@@ -196,16 +197,21 @@ export function setupClientSchemas(
     });
   }
 
-  // Nuxt gives the builders a virtual id with the template's root-relative path encoded.
-  const files = join(nuxt.options.buildDir, TEMPLATES_DIR, "files") + "/";
-  const virtualFiles = `virtual:nuxt:${encodeURIComponent(relative(nuxt.options.rootDir, files) + "/")}`;
+  // Nuxt 4.7.1 and 5 alpha.1 encode build templates under #build. Earlier versions
+  // encode the path relative to the project root instead.
+  const files = join(nuxt.options.buildDir, FILES_DIR);
+  const virtualFiles = [`#build/${FILES_DIR}`, relative(nuxt.options.rootDir, files) + "/"].map(
+    (path) => `virtual:nuxt:${encodeURIComponent(path)}`,
+  );
   const servers = getLayerDirectories(nuxt).map(({ server }) => server);
   const protection: ImpoundOptions = {
     include: [/route-tools(?:\/|%2F)schemas/],
     patterns: [
       [
         (id, importer) => {
-          if (!importer.startsWith(files) && !importer.includes(virtualFiles)) return false;
+          if (!importer.startsWith(files) && !virtualFiles.some((id) => importer.includes(id))) {
+            return false;
+          }
 
           const path = normalize(resolveAlias(id, nuxt.options.alias));
           return servers.some((server) => `${path}/`.startsWith(server));
@@ -399,7 +405,7 @@ export function generateClientSchemas(
         rendered.set(path, schemas);
       }
 
-      addScript(`${TEMPLATES_DIR}/files/${name}`, schemas.code);
+      addScript(`${FILES_DIR}${name}`, schemas.code);
       // Reported at each call of the route, as reading them throws in the app
       globalsByModule.set(
         `../files/${name}`,
