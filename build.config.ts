@@ -5,20 +5,28 @@ export default defineBuildConfig({
     {
       type: "bundle",
       input: [
-        "./src/index.ts",
-        "./src/internal.ts",
-        "./src/fetch/index.ts",
-        "./src/fetch/internal.ts",
-        "./src/fetchdts/index.ts",
-        "./src/openapi/index.ts",
-        "./src/openapi/internal.ts",
+        "./src/core/index.ts",
+        "./src/core/internal.ts",
+        "./src/core/fetch/index.ts",
+        "./src/core/fetch/internal.ts",
+        "./src/core/fetchdts/index.ts",
+        "./src/core/openapi/index.ts",
+        "./src/core/openapi/internal.ts",
         "./src/nitro/index.ts",
         "./src/nitro/internal.ts",
         "./src/nuxt/index.ts",
+        "./src/nuxt/internal.ts",
       ],
       rolldown: {
         platform: "neutral",
-        external: [/^h3-route-tools(\/|$)/, "@nuxt/schema", /^@nuxt\/nitro-v3-server\//, /^node:/],
+        external: [
+          /^h3-route-tools(\/|$)/,
+          "@nuxt/schema",
+          /^@nuxt\/nitro-v3-server\//,
+          "nuxt/app",
+          "vue",
+          /^node:/,
+        ],
       },
     },
     {
@@ -37,7 +45,10 @@ export default defineBuildConfig({
       type: "transform",
       input: "./src/nuxt/runtime",
       outDir: "./dist/nuxt/runtime",
-      filter: (file) => !file.endsWith(".d.ts") && !file.endsWith(".json"),
+      filter: (file) =>
+        !file.endsWith(".d.ts") &&
+        !file.endsWith(".json") &&
+        !file.endsWith("endpoint-use-fetch.ts"),
     },
   ],
 });

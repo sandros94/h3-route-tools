@@ -4,7 +4,7 @@ import {
   legacyHandlers,
   rootRecord,
   shadowingHandlers,
-} from "../fixtures/shadowing-handlers/index.ts";
+} from "./fixtures/shadowing-handlers/index.ts";
 import { buildFixture, readPrerenderedDocument, readTracedResponse } from "./harness.ts";
 
 describe("routeTools", () => {

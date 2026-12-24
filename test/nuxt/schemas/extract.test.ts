@@ -369,6 +369,87 @@ export default defineEndpoint({ method: "POST", validate: { body: Body }, handle
     ]);
   });
 
+  it("keeps only the schema of an inline or local body descriptor in the client module", async () => {
+    const { code, globals, refused } = renderSchemas(`
+      import { z } from "zod";
+      import { verify } from "./verify.server";
+      const schema = z.object({ id: z.string().transform(Number) });
+      const signed = { schema, parse: verify } as const;
+      const entry = signed satisfies object;
+      export default defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "application/json": entry,
+            "text/plain": {
+              schema: z.string().trim(),
+              async parse(req) { return (await import("./decode.server")).decode(req, serverKey) },
+            },
+            "multipart/form-data": z.object({ file: z.file() }),
+          },
+        },
+        handler: () => null,
+      });
+    `);
+
+    expect(refused).toEqual([]);
+    expect([...globals.keys()]).toEqual(["Number"]);
+    expect(code).not.toMatch(/verify|signed|decode|serverKey|parse/);
+
+    const { POST } = await loadSchemaModule(code);
+
+    expect(POST.json).toBe(POST.body["application/json"]);
+    expect(POST.json.parse({ id: "42" })).toEqual({ id: 42 });
+    expect(POST.text.parse(" note ")).toBe("note");
+    expect(POST.formData).toBe(POST.body["multipart/form-data"]);
+  });
+
+  it("refuses an unreadable descriptor or schema without importing the parser or falling back to a range", async () => {
+    const { code, reasons } = renderSchemas(`
+      import { z } from "zod";
+      import { verify, options } from "./verify.server";
+      export default defineEndpoint({
+        method: "POST",
+        validate: {
+          body: {
+            "application/json": { schema: z.string(), ...options },
+            get "application/xml"() { return { schema: z.string(), parse: verify } },
+            "text/plain": { get schema() { return z.string() }, parse: verify },
+            "multipart/form-data": { schema: await loadSchema(), parse: verify },
+            "*/*": z.unknown(),
+          },
+        },
+        handler: () => null,
+      });
+    `);
+
+    expect(reasons).toEqual([
+      "the body entry has a spread or a computed key",
+      "the body entry is not a data property",
+      "`schema` is not a data property",
+      "it awaits at the top level",
+    ]);
+    expect(code).not.toMatch(/verify|options|loadSchema/);
+
+    const { POST } = await loadSchemaModule(code);
+
+    expect(Object.keys(POST)).toEqual(["body"]);
+    expect(Object.keys(POST.body)).toEqual(["*/*"]);
+  });
+
+  it("keeps a bare Standard Schema even when it also has schema and parse properties", async () => {
+    const { code, refused } = renderSchemas(`
+      import { z } from "zod";
+      const Body = { "~standard": z.string()["~standard"], schema: z.number(), parse: Number };
+      export default defineEndpoint({ method: "POST", validate: { body: { "application/json": Body } }, handler: () => null });
+    `);
+
+    const { POST } = await loadSchemaModule(code);
+
+    expect(refused).toEqual([]);
+    expect(await POST.json["~standard"].validate("note")).toEqual({ value: "note" });
+  });
+
   it("drops an undefined media type", () => {
     const { code, extraction } = renderSchemas(`
       import { z } from "zod";

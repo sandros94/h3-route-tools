@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { getDocumentHandlers } from "../../src/nitro/openapi.ts";
 import { getServedRoutes } from "../../src/nitro/routes.ts";
-import { conflictingHandlers } from "../fixtures/conflicting-handlers/index.ts";
-import { shadowingHandlers } from "../fixtures/shadowing-handlers/index.ts";
+import { conflictingHandlers } from "./fixtures/conflicting-handlers/index.ts";
+import { shadowingHandlers } from "./fixtures/shadowing-handlers/index.ts";
 import { createFixture, fixtureDir } from "./harness.ts";
 
 const handler = shadowingHandlers[0]!.handler;

@@ -12,8 +12,6 @@ export default defineEndpoint({
   openapi: { tags: ["projects"] },
   validate: { params: ProjectParams },
 
-  middleware: [signedIn],
-
   get: {
     openapi: { summary: "A project" },
     validate: { response: { 200: Project, 401: APIError, 404: APIError } },

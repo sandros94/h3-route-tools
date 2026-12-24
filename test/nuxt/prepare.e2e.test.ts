@@ -78,6 +78,9 @@ describe("a prepared app", () => {
     });
     const none = await prepareFixture({ routeTools: { autoImports: false } });
 
+    const imports = await readFile(join(listed, "imports.d.ts"), "utf8");
+    expect(imports).toContain("export { useEndpointFetch } from 'h3-route-tools/nuxt/internal'");
+    expect(imports).toContain("export { EndpointErrors } from 'h3-route-tools/nuxt/runtime'");
     expect(await readDeclaredImports(listed, "imports.d.ts", app)).toEqual([
       "useEndpointFetch",
       "EndpointErrors",

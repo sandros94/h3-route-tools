@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { APIError } from "../../../utils/errors.ts";
 import { Link, Slug, Target } from "../../../utils/links.ts";
-import { requireUserSession, signedIn } from "../../../utils/session.ts";
+import { requireUserSession } from "../../../utils/session.ts";
 
 /** A new link: its target, and a custom slug, or none for a generated one. */
 const NewLink = z.object({ target: Target, slug: Slug.optional() });
@@ -28,8 +28,6 @@ const NewLinkText = z
 
 export default defineEndpoint({
   openapi: { tags: ["links"] },
-
-  middleware: [signedIn],
 
   get: {
     openapi: { summary: "The links of the signed-in user, newest first" },

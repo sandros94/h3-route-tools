@@ -4,7 +4,7 @@ import { Miniflare } from "miniflare";
 import { join } from "pathe";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { findOpenAPIErrors, getOperationIds } from "../openapi/oas-validator.ts";
+import { findOpenAPIErrors, getOperationIds } from "../core/openapi/oas-validator.ts";
 import { buildApp, createFixture, findGeneratorFiles } from "./harness.ts";
 
 describe("routeTools", () => {

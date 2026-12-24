@@ -9,7 +9,7 @@ import type { IsOpaqueRoute, RouteNodes, Segments } from "h3-route-tools/fetch/i
 import type { OperationKey, RecordNeeds, RouteIssues } from "h3-route-tools/internal";
 import type { HTTPMethod } from "nitro/h3";
 
-import type { Flat } from "../_internal/types.ts";
+import type { Flat } from "../core/_internal/types.ts";
 
 /**
  * The handler files of an app by route path in rou3 syntax, then by registered method (`""` for a file without a method suffix), each as the type of its module.

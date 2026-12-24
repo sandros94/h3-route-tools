@@ -5,5 +5,5 @@ export default defineEndpoint({
   openapi: { tags: ["catalog"] },
   validate: { params: z.object({ sku: z.string().min(1) }) },
 
-  handler: (event) => ({ removed: event.context.validated.params.sku }),
+  handler: (event) => ({ removed: event.validated.params.sku }),
 });

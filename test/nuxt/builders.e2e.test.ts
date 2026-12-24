@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { FIXTURE_DIR, readMatchingScripts, toParagraphs, useNuxtOptions } from "./harness.ts";
 
-// Text of the fixture's handlers, response schemas and server data, which the client schemas leave out. Strings and property names, which survive minification. Not h3's `randomUUID`: the catalog util a schema imports brings h3 along, which these builders tree-shake less than Vite does
+// Text of the fixture's handlers, response schemas and server data, which the client schemas leave out. Strings and property names, which survive minification.
 const SERVER_MARKERS = /Not enough stock|Keeps coffee warm|\bsaved:/;
 
 const SCHEMAS_PAGE = {

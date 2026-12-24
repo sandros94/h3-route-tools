@@ -17,8 +17,6 @@ export default defineEndpoint({
   openapi: { tags: ["comments"] },
   validate: { params: CommentParams },
 
-  middleware: [signedIn],
-
   patch: {
     openapi: { summary: "Edit a comment, as its author" },
     validate: {

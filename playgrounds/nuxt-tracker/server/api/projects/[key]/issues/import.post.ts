@@ -18,8 +18,6 @@ export default defineEndpoint({
     response: { 201: z.array(Issue), 401: APIError, 404: APIError, 422: APIError },
   },
 
-  middleware: [signedIn],
-
   handler: async (event) => {
     const { user } = await requireUserSession(event);
     const { params, body } = getEndpointInput(event);

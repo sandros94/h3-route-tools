@@ -18,7 +18,7 @@ export default defineEndpoint({
   },
 
   handler: async (event) => {
-    const { username, password } = await event.req.json();
+    const { username, password } = await event.validated.body();
 
     // Opened before the insert: a missing session password refuses before the account exists
     const session = await useUserSession(event);

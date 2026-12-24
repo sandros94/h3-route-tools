@@ -32,29 +32,29 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "types": "./dist/index.d.mts",
-      "import": "./dist/index.mjs"
+      "types": "./dist/core/index.d.mts",
+      "import": "./dist/core/index.mjs"
     },
     "./internal": {
-      "types": "./dist/internal.d.mts"
+      "types": "./dist/core/internal.d.mts"
     },
     "./fetch": {
-      "types": "./dist/fetch/index.d.mts",
-      "import": "./dist/fetch/index.mjs"
+      "types": "./dist/core/fetch/index.d.mts",
+      "import": "./dist/core/fetch/index.mjs"
     },
     "./fetch/internal": {
-      "types": "./dist/fetch/internal.d.mts"
+      "types": "./dist/core/fetch/internal.d.mts"
     },
     "./fetchdts": {
-      "types": "./dist/fetchdts/index.d.mts"
+      "types": "./dist/core/fetchdts/index.d.mts"
     },
     "./openapi": {
-      "types": "./dist/openapi/index.d.mts",
-      "import": "./dist/openapi/index.mjs"
+      "types": "./dist/core/openapi/index.d.mts",
+      "import": "./dist/core/openapi/index.mjs"
     },
     "./openapi/internal": {
-      "types": "./dist/openapi/internal.d.mts",
-      "import": "./dist/openapi/internal.mjs"
+      "types": "./dist/core/openapi/internal.d.mts",
+      "import": "./dist/core/openapi/internal.mjs"
     },
     "./nitro": {
       "types": "./dist/nitro/index.d.mts",
@@ -76,6 +76,9 @@
       "types": "./dist/nuxt/index.d.mts",
       "import": "./dist/nuxt/index.mjs"
     },
+    "./nuxt/internal": {
+      "types": "./dist/nuxt/internal.d.mts"
+    },
     "./nuxt/runtime": {
       "types": "./dist/nuxt/runtime/app/client.d.mts",
       "import": "./dist/nuxt/runtime/app/client.mjs"
@@ -90,8 +93,8 @@
     "prepack": "pnpm build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:runtimes": "pnpm build && node test/runtime/matrix.mjs",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test/registry && tsc --noEmit -p src/nuxt/runtime/app && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && tsc --noEmit -p test/nitro/fixtures/app && nuxt prepare test/nuxt/fixtures/app && tsc -b test/nuxt/fixtures/app && nuxt prepare test/nuxt/fixtures/defaults && tsc -b test/nuxt/fixtures/defaults",
+    "test:runtimes": "pnpm build && node test/core/runtime/matrix.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/core/registry && tsc --noEmit -p src/nuxt/runtime/app && node dist/cli.mjs nitro prepare test/nitro/fixtures/app && tsc --noEmit -p test/nitro/fixtures/app && nuxt prepare test/nuxt/fixtures/app && tsc -b test/nuxt/fixtures/app && nuxt prepare test/nuxt/fixtures/defaults && tsc -b test/nuxt/fixtures/defaults",
     "typecheck:playgrounds": "pnpm -r --filter \"./playgrounds/*\" typecheck"
   },
   "dependencies": {
@@ -113,9 +116,10 @@
     "@vitest/coverage-v8": "^5.1.2",
     "arktype": "^2.2.10",
     "clickable-path": "^0.1.1",
-    "fetchdts": "^0.2.0",
-    "h3": "^2.1.1",
+    "fetchdts": "^0.2.2",
+    "h3": "^2.1.2",
     "h3-copy": "npm:h3@2.0.7",
+    "impound": "^1.2.1",
     "magic-string": "^1.4.5",
     "miniflare": "^4.20260730.0",
     "nitro": "3.0.261211-rc",
@@ -140,7 +144,8 @@
     "@nuxt/kit": ">=4.7.0",
     "clickable-path": "^0.1.1",
     "fetchdts": "^0.2.0",
-    "h3": "^2.1.1",
+    "h3": "^2.1.2",
+    "impound": "^1.2.1",
     "magic-string": "^1.4.5",
     "nitro": "^3.0.261211-rc || >=3.0.1-20261211-140059 <3.0.2-0",
     "ofetch": "^1.5.1",
@@ -156,6 +161,9 @@
       "optional": true
     },
     "fetchdts": {
+      "optional": true
+    },
+    "impound": {
       "optional": true
     },
     "magic-string": {

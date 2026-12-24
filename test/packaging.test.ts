@@ -23,16 +23,17 @@ import config from "../build.config.ts";
 
 const rootDir = fileURLToPath(new URL("..", import.meta.url));
 const srcDir = join(rootDir, "src") + "/";
-const openapiDir = join(srcDir, "openapi") + "/";
-const fetchDir = join(srcDir, "fetch") + "/";
+const coreDir = join(srcDir, "core");
+const openapiDir = join(coreDir, "openapi") + "/";
+const fetchDir = join(coreDir, "fetch") + "/";
 const nitroDir = join(srcDir, "nitro") + "/";
 const nuxtDir = join(srcDir, "nuxt") + "/";
-const internalDir = join(srcDir, "_internal") + "/";
+const internalDir = join(coreDir, "_internal") + "/";
 
 /** The runtime files shipped unbundled, by their folder in the build. */
 const RUNTIME_FILES = {
   "nitro/runtime": ["document", "jit", "prerender"],
-  "nuxt/runtime/app": ["client", "endpoint-use-fetch", "schemas", "use-endpoint-fetch"],
+  "nuxt/runtime/app": ["client", "schemas", "use-endpoint-fetch"],
 };
 
 const execFileAsync = promisify(execFile);
@@ -140,13 +141,17 @@ describe("the package", () => {
         "./nitro/runtime/jit",
         "./nitro/runtime/prerender",
         "./nuxt",
+        "./nuxt/internal",
         "./nuxt/runtime",
       ]);
+      expect(packageJSON.exports["./nuxt/internal"]).toEqual({
+        types: "./dist/nuxt/internal.d.mts",
+      });
       expect(emittedFiles).not.toContain(undefined);
     });
   });
 
-  describe.each(["index.mjs", "fetch/index.mjs"])("%s", (entry) => {
+  describe.each(["core/index.mjs", "core/fetch/index.mjs"])("%s", (entry) => {
     it("is emitted as an entry chunk", () => {
       expect(chunks.get(entry)?.isEntry).toBe(true);
     });
@@ -154,27 +159,29 @@ describe("the package", () => {
     it("never reaches the openapi entry", () => {
       const reached = getReachableChunks(entry).map((chunk) => chunk.fileName);
 
-      expect(reached).not.toContain("openapi/index.mjs");
+      expect(reached).not.toContain("core/openapi/index.mjs");
     });
 
-    it("bundles no module from src/openapi", () => {
+    it("bundles no module from src/core/openapi", () => {
       const modules = getReachableChunks(entry).flatMap((chunk) => chunk.moduleIds);
 
       expect(modules.filter((id) => id.startsWith(openapiDir))).toEqual([]);
     });
   });
 
-  describe("fetch/index.mjs", () => {
-    it("bundles only modules from src/fetch", () => {
-      const modules = getReachableChunks("fetch/index.mjs").flatMap((chunk) => chunk.moduleIds);
+  describe("core/fetch/index.mjs", () => {
+    it("bundles only modules from src/core/fetch", () => {
+      const modules = getReachableChunks("core/fetch/index.mjs").flatMap(
+        (chunk) => chunk.moduleIds,
+      );
 
       expect(modules.filter((id) => id.startsWith(srcDir) && !id.startsWith(fetchDir))).toEqual([]);
     });
   });
 
-  describe("fetch/index.d.mts", () => {
+  describe("core/fetch/index.d.mts", () => {
     it("never refers to the optional fetchdts peer", async () => {
-      const declarations = await readReachableDeclarations("fetch/index.d.mts");
+      const declarations = await readReachableDeclarations("core/fetch/index.d.mts");
 
       const importing = [...declarations].filter(([, source]) => /["']fetchdts["']/.test(source));
 
@@ -182,18 +189,18 @@ describe("the package", () => {
     });
   });
 
-  describe("fetchdts/index.d.mts", () => {
+  describe("core/fetchdts/index.d.mts", () => {
     it("declares ToFetchdts from fetchdts", async () => {
-      const source = await readFile(join(outDir, "fetchdts/index.d.mts"), "utf8");
+      const source = await readFile(join(outDir, "core/fetchdts/index.d.mts"), "utf8");
 
       expect(source).toMatch(/from "fetchdts"/);
       expect(source).toMatch(/export (type )?\{[^}]*\bToFetchdts\b/);
     });
   });
 
-  describe("index.mjs", () => {
-    it("bundles no module from src/fetch", () => {
-      const modules = getReachableChunks("index.mjs").flatMap((chunk) => chunk.moduleIds);
+  describe("core/index.mjs", () => {
+    it("bundles no module from src/core/fetch", () => {
+      const modules = getReachableChunks("core/index.mjs").flatMap((chunk) => chunk.moduleIds);
 
       expect(modules.filter((id) => id.startsWith(fetchDir))).toEqual([]);
     });

@@ -15,7 +15,7 @@ export default defineEndpoint({
   },
 
   handler: async (event) => {
-    const { text } = await event.req.json();
+    const { text } = await event.validated.body();
 
     const matches = products.filter(({ name }) => name.toLowerCase().includes(text.toLowerCase()));
 

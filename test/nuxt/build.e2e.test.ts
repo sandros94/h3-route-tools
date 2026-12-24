@@ -112,7 +112,7 @@ describe("a built app", async () => {
       // `json` is the schema `body` holds under application/json, a JSON-only endpoint has no `formData`
       "json": "true",
       "form-data": "true",
-      // The stocked schema imports a server util, which ships to the browser as from any app module
+      // The second schema comes from the catalog layer's shared directory
       "note-media": "application/json,application/x-stocked+json",
       // The shared util the endpoint auto-imports, which the app auto-imports too
       "note-invalid": "1",

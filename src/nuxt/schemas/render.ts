@@ -1,6 +1,6 @@
 import { renderHeader } from "h3-route-tools/nitro/internal";
 
-import { matchMediaType } from "../../_internal/media-type.ts";
+import { matchMediaType } from "../../core/_internal/media-type.ts";
 import type { SchemaExtraction, SchemaImport, SchemaSlot } from "./extract.ts";
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u;
@@ -50,6 +50,7 @@ export function renderSchemaModule(
   const globals = new Map<string, number>();
   const schemaIds = new Map<string, string>();
   let usesBodyOf = false;
+  let usesSchemaOf = false;
 
   // Returns the id of the slot's schema, `undefined` for a refused slot
   const addSlot = (slot: SchemaSlot): string | undefined => {
@@ -68,9 +69,10 @@ export function renderSchemaModule(
     for (const { name, at } of slot.globals) if (!globals.has(name)) globals.set(name, at);
 
     let expression = slot.expression;
-    if (slot.part === "body" && slot.mediaType === undefined) {
-      usesBodyOf = true;
-      expression = `${freeName("bodyOf")}(${expression})`;
+    if (slot.part === "body") {
+      usesSchemaOf = true;
+      if (slot.mediaType === undefined) usesBodyOf = true;
+      expression = `${freeName(slot.mediaType === undefined ? "bodyOf" : "schemaOf")}(${expression})`;
     }
 
     const knownId = schemaIds.get(expression);
@@ -157,11 +159,27 @@ export function renderSchemaModule(
   const declarations = [...units]
     .sort((a, b) => a - b)
     .map((start) => extraction.units.get(start)!);
+
+  // An import or a factory can supply a descriptor even when the file only names the entry.
+  const schemaType = freeName("SchemaOf");
+  const schemaOf = freeName("schemaOf");
+  if (usesSchemaOf) {
+    declarations.push(
+      `type ${schemaType}<T> = T extends { readonly "~standard": unknown } ? T : T extends { readonly schema: infer S } ? S : T;`,
+      `function ${schemaOf}<T>(entry: T): ${schemaType}<T> {`,
+      `  return (entry && typeof entry === "object" && !("~standard" in entry) && "schema" in entry ? entry.schema : entry) as ${schemaType}<T>;`,
+      `}`,
+    );
+  }
+
   if (usesBodyOf) {
     declarations.push(
-      `function ${freeName("bodyOf")}<T>(value: T): T extends { readonly "~standard": unknown } ? { readonly body: { readonly "application/json": T }; readonly json: T } : { readonly body: T } {`,
+      `function ${freeName("bodyOf")}<T>(value: T): T extends { readonly "~standard": unknown } ? { readonly body: { readonly "application/json": T }; readonly json: T } : { readonly body: { [K in keyof T]: ${schemaType}<T[K]> } } {`,
       `  if ((typeof value !== "object" || value === null) && typeof value !== "function") return { body: value } as never;`,
-      `  return ("~standard" in value ? { body: { "application/json": value }, json: value } : { body: value }) as never;`,
+      `  if ("~standard" in value) return { body: { "application/json": value }, json: value } as never;`,
+      `  const body = { ...value } as { [key: string]: unknown };`,
+      `  for (const key in body) body[key] = ${schemaOf}(body[key]);`,
+      `  return { body } as never;`,
       `}`,
     );
   }
